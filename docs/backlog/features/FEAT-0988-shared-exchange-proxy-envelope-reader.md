@@ -2,7 +2,9 @@
 id: FEAT-0988
 title: Share exchange proxy response envelope parsing across signed fetch callers
 type: feature
-status: ready
+status: done
+assignee: antigravity
+branch: feature/feat-0988-shared-venue-response-reader
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -99,18 +101,18 @@ Create a dedicated response-parsing module `src/services/trade/venueResponse.ts`
 
 ## Acceptance criteria
 
-- [ ] `src/services/trade/venueResponse.ts` exports `parseVenueResponseEnvelope`
+- [x] `src/services/trade/venueResponse.ts` exports `parseVenueResponseEnvelope`
       and `readApiEnvelopeResponse` (keeping `tradeErrors.ts` a zero-import
       leaf module), and both `signedRequest` and `accountSettingRequest` use
       `parseVenueResponseEnvelope`
-- [ ] `parseVenueResponseEnvelope` rejects non-JSON, empty (`""`), `null`,
+- [x] `parseVenueResponseEnvelope` rejects non-JSON, empty (`""`), `null`,
       array, and primitive response bodies fail-closed: throws
       `invalidVenueResponseError` on `!response.ok` (e.g. 502 HTML) and on
       non-mutating `response.ok`, and throws `OrderStatusUnknownError` (with
       `invalidVenueResponseError(200, venueLabel)` as `cause`) on mutating
       `response.ok` so traders get status-unknown / reconcile guidance rather
       than silent success or misleading `"Bitunix Error: 200"`
-- [ ] `readApiEnvelopeResponse` is used by `readFreshPositions`,
+- [x] `readApiEnvelopeResponse` is used by `readFreshPositions`,
       `fetchLeverageMarginMode`, and `fetchPositionMode`: non-JSON / empty /
       non-object HTTP 502 responses never leak raw `SyntaxError`, thrown errors
       preserve HTTP status via `BitunixApiError`; on HTTP 200 with
@@ -118,7 +120,7 @@ Create a dedicated response-parsing module `src/services/trade/venueResponse.ts`
       throw fail-closed `BitunixApiError` preserving envelope code/message or
       HTTP status, while `fetchLeverageMarginMode` and `fetchPositionMode`
       silently preserve previous values
-- [ ] Unit tests in `src/services/trade/venueResponse.test.ts`,
+- [x] Unit tests in `src/services/trade/venueResponse.test.ts`,
       `src/services/trade/accountSettings.test.ts`,
       `src/services/tradeService_orderDeadline.test.ts`, and
       `positionLifecycle` / close-all tests cover: non-JSON 502, empty-body

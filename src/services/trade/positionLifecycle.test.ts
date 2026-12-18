@@ -36,6 +36,7 @@ import {
     createPositionLifecycleService,
     type PositionLifecyclePorts,
 } from "./positionLifecycle";
+import { BitunixApiError, TRADE_ERRORS } from "./tradeErrors";
 
 const exchangeSignedFetchMock = vi.hoisted(() => vi.fn());
 vi.mock("../../utils/exchange/browserSigning", async (importOriginal) => {
@@ -250,6 +251,131 @@ describe("positionLifecycle flat verification", () => {
         const service = createPositionLifecycleService(ports);
 
         expect(await service.verifyFlat("bitget")).toEqual({
+            leftover: [],
+            unverified: true,
+        });
+    });
+
+    it("preserves HTTP 502 status on non-JSON HTML response (never leaks SyntaxError) and fails verifyFlat closed (FEAT-0988)", async () => {
+        const html502 = {
+            ok: false,
+            status: 502,
+            text: async () => "<html>502 Bad Gateway</html>",
+        };
+        exchangeSignedFetchMock.mockResolvedValue(html502);
+        const service = createPositionLifecycleService(makePorts());
+
+        const err = await service.readFreshPositions("bitunix").catch((e) => e);
+        expect(err).toBeInstanceOf(BitunixApiError);
+        expect(err).not.toBeInstanceOf(SyntaxError);
+        expect(err).toMatchObject({
+            code: 502,
+            message: "apiErrors.invalidResponse",
+            rawMessage: "Bitunix Error: 502",
+        });
+
+        expect(await service.verifyFlat("bitunix")).toEqual({
+            leftover: [],
+            unverified: true,
+        });
+    });
+
+    it("preserves HTTP status and envelope message on !ok JSON response (FEAT-0988)", async () => {
+        exchangeSignedFetchMock.mockResolvedValue({
+            ok: false,
+            status: 503,
+            text: async () =>
+                JSON.stringify({
+                    success: false,
+                    error: { code: "UPSTREAM", message: "Positions service unavailable" },
+                }),
+        });
+        const service = createPositionLifecycleService(makePorts());
+
+        await expect(service.readFreshPositions("bitget")).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: 503,
+            message: "apiErrors.generic",
+            rawMessage: "Positions service unavailable",
+        });
+    });
+
+    it.each([
+        ["empty string", ""],
+        ["JSON null", "null"],
+        ["JSON array", "[]"],
+        ["JSON primitive", "42"],
+    ])(
+        "rejects HTTP 200 %s fail-closed with BitunixApiError and leaves verifyFlat unverified (FEAT-0988)",
+        async (_label, rawBody) => {
+            exchangeSignedFetchMock.mockResolvedValue({
+                ok: true,
+                status: 200,
+                text: async () => rawBody,
+            });
+            const service = createPositionLifecycleService(makePorts());
+
+            const err = await service.readFreshPositions("bitunix").catch((e) => e);
+            expect(err).toBeInstanceOf(BitunixApiError);
+            expect(err).toMatchObject({
+                code: 200,
+                message: "apiErrors.invalidResponse",
+                rawMessage: "Bitunix Error: 200",
+            });
+
+            expect(await service.verifyFlat("bitunix")).toEqual({
+                leftover: [],
+                unverified: true,
+            });
+        },
+    );
+
+    it("throws fail-closed BitunixApiError on HTTP 200 { success: false } and bare {} and leaves verifyFlat unverified (FEAT-0988)", async () => {
+        const service = createPositionLifecycleService(makePorts());
+
+        exchangeSignedFetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            text: async () =>
+                JSON.stringify({
+                    success: false,
+                    error: { code: "50012", message: "Upstream position read failed" },
+                }),
+        });
+        await expect(service.readFreshPositions("bitunix")).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: "50012",
+            message: "Upstream position read failed",
+        });
+
+        exchangeSignedFetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ success: false }),
+        });
+        await expect(service.readFreshPositions("bitunix")).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: 200,
+            message: TRADE_ERRORS.FETCH_FAILED,
+        });
+
+        exchangeSignedFetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            text: async () => "{}",
+        });
+        await expect(service.readFreshPositions("bitunix")).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: 200,
+            message: TRADE_ERRORS.FETCH_FAILED,
+        });
+
+        exchangeSignedFetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            text: async () => "{}",
+        });
+        expect(await service.verifyFlat("bitunix")).toEqual({
             leftover: [],
             unverified: true,
         });

@@ -33,7 +33,6 @@ import { settingsState, type ApiKeys } from "../stores/settings.svelte";
 import { marketState } from "../stores/market.svelte";
 import { tradeState } from "../stores/trade.svelte";
 import { effectsState } from "../stores/effects.svelte";
-import { safeJsonParse } from "../utils/safeJson";
 import {
     containsSensitiveErrorToken,
     formatVenueActionError,
@@ -88,11 +87,11 @@ import {
 export { BitunixApiError, TradeError, TRADE_ERRORS, OrderStatusUnknownError } from "./trade/tradeErrors";
 export type { TpSlOrder, PlaceOrderParams, ModifyOrderParams } from "./trade/tradeParams";
 import {
+    BitunixApiError,
     TRADE_ERRORS,
     OrderStatusUnknownError,
-    invalidVenueResponseError,
-    venueEnvelopeFailure,
 } from "./trade/tradeErrors";
+import { parseVenueResponseEnvelope } from "./trade/venueResponse";
 
 /** Client-side deadline (ms) for mutating order requests (PA-01). */
 const ORDER_DEADLINE_MS = 15_000;
@@ -747,35 +746,14 @@ class TradeService {
 
         if (response === undefined) throw new OrderStatusUnknownError();
         const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
-        const text = await response.text();
-        let data: Record<string, unknown> = {};
         try {
-            data = safeJsonParse(text);
-        } catch {
-            // If response is not JSON (e.g. 502 Bad Gateway HTML, or 429 plain text)
-            // use the status code as the error code. Do NOT expose raw text or statusText.
-            if (!response.ok) {
-                throw invalidVenueResponseError(response.status, venueLabel);
+            return await parseVenueResponseEnvelope<T>(response, venueLabel, { isMutating });
+        } catch (e) {
+            if (e instanceof BitunixApiError) {
+                logger.debug("api", `[${venueLabel}] API Exception: ${e.rawMessage}`);
             }
+            throw e;
         }
-
-        // The one envelope reading, shared with accountSettingRequest
-        // (tradeErrors.venueEnvelopeFailure): a malformed `code` on an
-        // HTTP 200 fails closed instead of returning `data` as success.
-        const failure = venueEnvelopeFailure({
-            ok: response.ok,
-            status: response.status,
-            code: data.code,
-            msg: data.msg,
-            error: data.error,
-            venueLabel,
-        });
-        if (failure) {
-            logger.debug("api", `[Bitunix] API Exception: ${failure.rawMessage}`);
-            throw failure;
-        }
-
-        return data as T;
     }
 
     /** Read-only: current leverage + margin mode for a symbol. Rationale and

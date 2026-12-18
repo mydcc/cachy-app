@@ -98,17 +98,15 @@ function venuePosition(symbol: string, side: string, size: string) {
 }
 
 function positionsEnvelope(positions: Array<{ symbol: string; side: string; size: string }>) {
+    const body = {
+        success: true,
+        data: { positions: positions.map((p) => venuePosition(p.symbol, p.side, p.size)) },
+    };
     return {
         ok: true,
-        json: async () => ({
-            success: true,
-            data: { positions: positions.map((p) => venuePosition(p.symbol, p.side, p.size)) },
-        }),
-        text: async () =>
-            JSON.stringify({
-                success: true,
-                data: { positions: positions.map((p) => venuePosition(p.symbol, p.side, p.size)) },
-            }),
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
     } as unknown as Response;
 }
 

@@ -386,4 +386,62 @@ describe("BUG-0953 — signedRequest preserves venue error code when message is 
             rawMessage: "Bitget Error: 502",
         });
     });
+
+    it.each([
+        ["HTML non-JSON", "<html>CDN OK</html>"],
+        ["empty string", ""],
+        ["JSON null", "null"],
+        ["JSON array", "[]"],
+        ["JSON primitive", "123"],
+    ])(
+        "FEAT-0988: throws OrderStatusUnknownError on mutating HTTP 200 %s instead of failing open",
+        async (_label, body) => {
+            useVenue(async () =>
+                ({
+                    ok: true,
+                    status: 200,
+                    text: async () => body,
+                }) as unknown as Response,
+            );
+
+            const err = await close().catch((e) => e);
+            expect(err).toBeInstanceOf(OrderStatusUnknownError);
+            expect((err as OrderStatusUnknownError).cause).toBeInstanceOf(BitunixApiError);
+            expect((err as OrderStatusUnknownError).cause).toMatchObject({
+                code: 200,
+                message: "apiErrors.invalidResponse",
+                rawMessage: "Bitget Error: 200",
+            });
+        },
+    );
+
+    it.each([
+        ["HTML non-JSON", "<html>CDN OK</html>"],
+        ["empty string", ""],
+        ["JSON null", "null"],
+        ["JSON array", "[]"],
+        ["JSON primitive", '"ok"'],
+    ])(
+        "FEAT-0988: throws invalidVenueResponseError on non-mutating HTTP 200 %s",
+        async (_label, body) => {
+            useVenue(async () =>
+                ({
+                    ok: true,
+                    status: 200,
+                    text: async () => body,
+                }) as unknown as Response,
+            );
+
+            const err = await tradeService
+                .signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" })
+                .catch((e) => e);
+            expect(err).toBeInstanceOf(BitunixApiError);
+            expect(err).not.toBeInstanceOf(OrderStatusUnknownError);
+            expect(err).toMatchObject({
+                code: 200,
+                message: "apiErrors.invalidResponse",
+                rawMessage: "Bitget Error: 200",
+            });
+        },
+    );
 });

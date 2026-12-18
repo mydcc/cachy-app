@@ -29,8 +29,6 @@ import { logger } from "../logger";
 import { accountEpoch } from "../accountEpoch.svelte";
 import { accountReadOrder, leverageReadOrder } from "../accountReadOrder";
 import { paperAccountFeed } from "../paperAccountFeed";
-import { safeJsonParse } from "../../utils/safeJson";
-import { unwrapApiEnvelope } from "../../utils/utils";
 import { normalizeMarginMode } from "../../utils/marginMode";
 import { exchangeSignedFetch } from "../../utils/exchange/browserSigning";
 import {
@@ -43,7 +41,8 @@ import { BitunixLeverageMarginModeSchema } from "../../types/apiSchemas";
 // allows it (`allowTypeImports: true`) precisely because this carries no
 // coupling. Re-declaring the union here would be a second place to change.
 import type { ExchangeProvider } from "../../stores/settings/accounts";
-import { BitunixApiError, invalidVenueResponseError, venueEnvelopeFailure } from "./tradeErrors";
+import { BitunixApiError } from "./tradeErrors";
+import { parseVenueResponseEnvelope, readApiEnvelopeResponse } from "./venueResponse";
 
 /**
  * Attempts for a post-write read-back, the immediate one included
@@ -247,28 +246,16 @@ async function accountSettingRequest(
     });
 
     const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
-    const text = await response.text();
-    let data: Record<string, unknown> = {};
+    let data: Record<string, unknown>;
     try {
-        data = safeJsonParse(text);
-    } catch {
-        if (!response.ok) throw invalidVenueResponseError(response.status, venueLabel);
-    }
-
-    // The same envelope reading as signedRequest (tradeErrors.venueEnvelopeFailure),
-    // so a missing/whitespace message or a `code: "0"` on a failed HTTP layer
-    // still surfaces the HTTP status instead of a generic label (BUG-0953 review).
-    const failure = venueEnvelopeFailure({
-        ok: response.ok,
-        status: response.status,
-        code: data.code,
-        msg: data.msg,
-        error: data.error,
-        venueLabel,
-    });
-    if (failure) {
-        logger.debug("api", `[TradeService] Account setting rejected: ${failure.rawMessage}`);
-        throw failure;
+        data = await parseVenueResponseEnvelope<Record<string, unknown>>(response, venueLabel, {
+            isMutating: true,
+        });
+    } catch (e) {
+        if (e instanceof BitunixApiError) {
+            logger.debug("api", `[TradeService] Account setting rejected: ${e.rawMessage}`);
+        }
+        throw e;
     }
 
     return data.data ?? null;
@@ -308,8 +295,11 @@ export function createAccountSettingsService(
                 payload: { exchange: provider, symbol },
                 queryParams: buildLeverageMarginModeQueryParams({ symbol }),
             });
-            const json = await response.json();
-            const { data } = unwrapApiEnvelope<Record<string, unknown>>(json);
+            const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
+            const { data } = await readApiEnvelopeResponse<Record<string, unknown>>(
+                response,
+                venueLabel,
+            );
             if (!data) return;
 
             const validation = BitunixLeverageMarginModeSchema.safeParse(data);
@@ -372,8 +362,11 @@ export function createAccountSettingsService(
                 headers: { "X-Provider": provider },
                 fetchFn: appFetch,
             });
-            const json = await response.json();
-            const { data } = unwrapApiEnvelope<{ positionMode?: unknown }>(json);
+            const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
+            const { data } = await readApiEnvelopeResponse<{ positionMode?: unknown }>(
+                response,
+                venueLabel,
+            );
             if (!data) return;
             // Leaves the "a failed read changes nothing" contract above
             // intact: only a read that actually produced a snapshot claims

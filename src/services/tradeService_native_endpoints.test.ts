@@ -79,12 +79,25 @@ vi.mock("./toastService.svelte", () => ({
   },
 }));
 
+function jsonResponse(body: unknown, ok = true, status = 200): Response {
+  const serialized = JSON.stringify(body);
+  return {
+    ok,
+    status,
+    json: async () => body,
+    text: async () => serialized,
+  } as unknown as Response;
+}
+
 // The Bitunix native close-all verifies flat afterwards through the same
 // `/api/positions` read the positions panel uses. Pin it to an empty book
 // so no test performs an exchange read.
 vi.mock("../utils/exchange/browserSigning", () => ({
   exchangeSignedFetch: vi.fn(async () => ({
+    ok: true,
+    status: 200,
     json: async () => ({ success: true, data: { positions: [] } }),
+    text: async () => JSON.stringify({ success: true, data: { positions: [] } }),
   })),
   SIGNING_ERRORS: {},
 }));
@@ -98,6 +111,7 @@ const GATE_PASS = expect.anything();
 describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    accountState.hydratePositions([], "live");
   });
 
   describe("cancelAllOrders", () => {
@@ -151,24 +165,22 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
       const signedRequestSpy = vi
         .spyOn(tradeService, "signedRequest")
         .mockResolvedValue({ success: true });
-      const ethPositionResponse = {
-        json: async () => ({
-          success: true,
-          data: {
-            positions: [
-              {
-                symbol: "ETHUSDT",
-                side: "LONG",
-                size: "1",
-                entryPrice: "3000",
-                markPrice: "3100",
-                leverage: "10",
-                marginMode: "cross",
-              },
-            ],
-          },
-        }),
-      } as unknown as Response;
+      const ethPositionResponse = jsonResponse({
+        success: true,
+        data: {
+          positions: [
+            {
+              symbol: "ETHUSDT",
+              side: "LONG",
+              size: "1",
+              entryPrice: "3000",
+              markPrice: "3100",
+              leverage: "10",
+              marginMode: "cross",
+            },
+          ],
+        },
+      });
       // Pre-close fresh read sees ETHUSDT; post-flatten verifyFlat still sees ETHUSDT.
       vi.mocked(exchangeSignedFetch)
         .mockResolvedValueOnce(ethPositionResponse)
@@ -208,43 +220,25 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
     });
 
     it("BUG-0970: surfaces the OrderRefusedError reason in the account-wide shortfall toast", async () => {
+      const ethPosition = {
+        success: true,
+        data: {
+          positions: [
+            {
+              symbol: "ETHUSDT",
+              side: "LONG",
+              size: "1",
+              entryPrice: "3000",
+              markPrice: "3100",
+              leverage: "10",
+              marginMode: "cross",
+            },
+          ],
+        },
+      };
       vi.mocked(exchangeSignedFetch)
-        .mockResolvedValueOnce({
-          json: async () => ({
-            success: true,
-            data: {
-              positions: [
-                {
-                  symbol: "ETHUSDT",
-                  side: "LONG",
-                  size: "1",
-                  entryPrice: "3000",
-                  markPrice: "3100",
-                  leverage: "10",
-                  marginMode: "cross",
-                },
-              ],
-            },
-          }),
-        } as unknown as Response)
-        .mockResolvedValueOnce({
-          json: async () => ({
-            success: true,
-            data: {
-              positions: [
-                {
-                  symbol: "ETHUSDT",
-                  side: "LONG",
-                  size: "1",
-                  entryPrice: "3000",
-                  markPrice: "3100",
-                  leverage: "10",
-                  marginMode: "cross",
-                },
-              ],
-            },
-          }),
-        } as unknown as Response);
+        .mockResolvedValueOnce(jsonResponse(ethPosition))
+        .mockResolvedValueOnce(jsonResponse(ethPosition));
 
       const refused = new OrderRefusedError({
         field: "symbol",
@@ -273,9 +267,9 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
     });
 
     it("BUG-0970: translates trade.fetchFailed instead of leaking raw i18n key when pre-close read fails", async () => {
-      vi.mocked(exchangeSignedFetch).mockResolvedValueOnce({
-        json: async () => ({ success: false }),
-      } as unknown as Response);
+      vi.mocked(exchangeSignedFetch).mockResolvedValueOnce(
+        jsonResponse({ success: false }),
+      );
 
       await expect(tradeService.closeAllPositions()).rejects.toThrow(
         "trade.closeAllFailed",
@@ -400,12 +394,8 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
         .spyOn(tradeService, "signedRequest")
         .mockResolvedValue({ success: true });
       vi.mocked(exchangeSignedFetch)
-        .mockResolvedValueOnce({
-          json: async () => ({ success: true, data: { positions: [] } }),
-        } as unknown as Response)
-        .mockResolvedValueOnce({
-          json: async () => ({ success: true, data: { positions: [] } }),
-        } as unknown as Response);
+        .mockResolvedValueOnce(jsonResponse({ success: true, data: { positions: [] } }))
+        .mockResolvedValueOnce(jsonResponse({ success: true, data: { positions: [] } }));
 
       let thrown: unknown;
       try {
@@ -530,8 +520,8 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
         .spyOn(tradeService, "signedRequest")
         .mockResolvedValue({ success: true });
       vi.mocked(exchangeSignedFetch)
-        .mockResolvedValueOnce({
-          json: async () => ({
+        .mockResolvedValueOnce(
+          jsonResponse({
             success: true,
             data: {
               positions: [
@@ -541,10 +531,8 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
               ],
             },
           }),
-        } as unknown as Response)
-        .mockResolvedValue({
-          json: async () => ({ success: true, data: { positions: [] } }),
-        } as unknown as Response);
+        )
+        .mockResolvedValue(jsonResponse({ success: true, data: { positions: [] } }));
 
       try {
         const run = tradeService.closeAllPositions();
@@ -576,8 +564,8 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
             return { success: true };
           });
         vi.mocked(exchangeSignedFetch)
-          .mockResolvedValueOnce({
-            json: async () => ({
+          .mockResolvedValueOnce(
+            jsonResponse({
               success: true,
               data: {
                 positions: [
@@ -586,10 +574,8 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
                 ],
               },
             }),
-          } as unknown as Response)
-          .mockResolvedValue({
-            json: async () => ({ success: true, data: { positions: [] } }),
-          } as unknown as Response);
+          )
+          .mockResolvedValue(jsonResponse({ success: true, data: { positions: [] } }));
 
         // Start an account-wide close (2 symbols) and a concurrent symbol-scoped close on the same account.
         const run1 = tradeService.closeAllPositions();
@@ -634,6 +620,48 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
           signedRequestSpy.mockRestore();
           feedSpy.mockRestore();
           paperEnabledSpy.mockRestore();
+        }
+      });
+
+      it("FEAT-0988: mutating HTTP 200 non-JSON close-all throws OrderStatusUnknownError and invokes verifyFlat", async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date("2026-12-17T12:15:00.000Z"));
+        const pathsCalled: string[] = [];
+        vi.mocked(exchangeSignedFetch).mockImplementation(async (args: unknown) => {
+          const path = (args as { cachyPath?: string })?.cachyPath ?? "";
+          pathsCalled.push(path);
+          if (path.startsWith("/api/orders")) {
+            return {
+              ok: true,
+              status: 200,
+              text: async () => "<html>CDN OK</html>",
+            } as unknown as Response;
+          }
+          return jsonResponse({ success: true, data: { positions: [] } });
+        });
+
+        try {
+          let thrown: unknown;
+          const pending = tradeService.closeAllPositions("BTCUSDT").catch((e) => {
+            thrown = e;
+          });
+          await vi.advanceTimersByTimeAsync(1_500);
+          await pending;
+
+          expect(thrown).toBeInstanceOf(Error);
+          expect((thrown as Error).message).toBe("trade.closeAllFailed");
+          expect((thrown as Error).cause).toBeInstanceOf(OrderStatusUnknownError);
+          expect(((thrown as Error).cause as OrderStatusUnknownError).cause).toBeInstanceOf(
+            BitunixApiError,
+          );
+          expect(pathsCalled).toHaveLength(2);
+          expect(pathsCalled[0]).toMatch(/^\/api\/orders/);
+          expect(pathsCalled[1]).toBe("/api/positions");
+          const toastMsg = vi.mocked(toastService.error).mock.calls[0]?.[0] ?? "";
+          expect(toastMsg).toContain("Order status unknown");
+          expect(toastMsg).not.toContain("Bitunix Error: 200");
+        } finally {
+          vi.useRealTimers();
         }
       });
     });
