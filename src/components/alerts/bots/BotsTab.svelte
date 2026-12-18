@@ -1738,7 +1738,14 @@
 
     {#snippet deleteConfirm(kind: "bot" | "grid")}
         {#if pendingDelete?.kind === kind}
-            <RowConfirm oncancel={cancelDelete} testid={`${kind}-delete-confirm-${pendingDelete.id}`}>
+            <RowConfirm
+                oncancel={cancelDelete}
+                testid={`${kind}-delete-confirm-${pendingDelete.id}`}
+                cancelLabel={$_("common.cancel")}
+                actionLabel={$_("common.delete")}
+                onaction={confirmDelete}
+                actionDisabled={kind === "bot" && pendingBotDeleteBlocked}
+            >
                 <span>
                     {$_(kind === "bot"
                         ? "settings.automation.deleteBotConfirm"
@@ -1753,17 +1760,6 @@
                         })}
                     </span>
                 {/if}
-                <Button variant="ghost" size="xs" onClick={cancelDelete}>
-                    {$_("common.cancel")}
-                </Button>
-                <Button
-                    variant="danger"
-                    size="xs"
-                    disabled={kind === "bot" && pendingBotDeleteBlocked}
-                    onClick={confirmDelete}
-                >
-                    {$_("common.delete")}
-                </Button>
                 {#if kind === "grid" && journalText !== ""}
                     <span class="risk-badge" role="status">
                         {$_("settings.automation.journalResetWarning")}
@@ -1867,9 +1863,6 @@
             {#if bots.length === 0 && hiddenBotCount === 0}
                 <div class="empty-row">
                     <span>{$_("settings.automation.noBots")}</span>
-                    <Button variant="outline-accent" size="xs" onClick={createInInspector}>
-                        {$_("settings.automation.editor.createButton")}
-                    </Button>
                 </div>
             {:else}
                 <ControlTable label={$_("settings.automation.botView.signals")}>
@@ -2071,13 +2064,6 @@
             {#if gridViews.length === 0}
                 <div class="empty-row">
                     <span>{$_("settings.automation.grid.empty")}</span>
-                    <Button
-                        variant="outline-accent"
-                        size="xs"
-                        onClick={() => void createGridInInspector()}
-                    >
-                        {$_("settings.automation.grid.createButton")}
-                    </Button>
                 </div>
             {:else}
                 <ControlTable label={$_("settings.automation.botView.grids")} wide>
@@ -2313,7 +2299,14 @@
                             {#if stoppingGrid?.grid.id === g.id}
                                 <tr class="confirm-row">
                                     <td colspan="10">
-                                        <RowConfirm oncancel={cancelGridStop} testid={`control-grid-stop-confirm-${g.id}`}>
+                                        <RowConfirm
+                                            oncancel={cancelGridStop}
+                                            testid={`control-grid-stop-confirm-${g.id}`}
+                                            cancelLabel={$_("botsList.grid.stopConfirmCancel")}
+                                            actionLabel={$_("botsList.grid.stopConfirmExecute")}
+                                            onaction={() => void confirmControlGridStop(g.id)}
+                                            actionDisabled={pendingGridIds.has(g.id)}
+                                        >
                                             <span>
                                                 {#if stoppingGrid.positions.length > 0}
                                                     {$_(isLiveGrid(g) ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
@@ -2335,17 +2328,6 @@
                                                     })}
                                                 {/if}
                                             </span>
-                                            <Button variant="ghost" size="xs" onClick={cancelGridStop}>
-                                                {$_("botsList.grid.stopConfirmCancel")}
-                                            </Button>
-                                            <Button
-                                                variant="danger"
-                                                size="xs"
-                                                onClick={() => void confirmControlGridStop(g.id)}
-                                                disabled={pendingGridIds.has(g.id)}
-                                            >
-                                                {$_("botsList.grid.stopConfirmExecute")}
-                                            </Button>
                                         </RowConfirm>
                                     </td>
                                 </tr>
@@ -2353,19 +2335,15 @@
                             {#if orphanEndId === g.id}
                                 <tr class="confirm-row">
                                     <td colspan="10">
-                                        <RowConfirm oncancel={cancelEndOrphan} testid={`grid-end-orphan-confirm-${g.id}`}>
+                                        <RowConfirm
+                                            oncancel={cancelEndOrphan}
+                                            testid={`grid-end-orphan-confirm-${g.id}`}
+                                            cancelLabel={$_("botsList.grid.stopConfirmCancel")}
+                                            actionLabel={$_("botsList.grid.endOrphan.execute")}
+                                            onaction={() => void endOrphan(g.id)}
+                                            actionDisabled={pendingGridIds.has(g.id)}
+                                        >
                                             <span>{$_("botsList.grid.endOrphan.confirm")}</span>
-                                            <Button variant="ghost" size="xs" onClick={cancelEndOrphan}>
-                                                {$_("botsList.grid.stopConfirmCancel")}
-                                            </Button>
-                                            <Button
-                                                variant="danger"
-                                                size="xs"
-                                                onClick={() => void endOrphan(g.id)}
-                                                disabled={pendingGridIds.has(g.id)}
-                                            >
-                                                {$_("botsList.grid.endOrphan.execute")}
-                                            </Button>
                                         </RowConfirm>
                                     </td>
                                 </tr>

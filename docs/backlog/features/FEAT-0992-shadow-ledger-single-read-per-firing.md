@@ -2,7 +2,7 @@
 id: FEAT-0992
 title: Read the shadow ledger once per firing on the automation desk
 type: feature
-status: ready
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -50,11 +50,11 @@ but couples the log button to the panel being mounted.
 
 ## Acceptance criteria
 
-- [ ] One firing causes at most one parse of the stored ledger across the
+- [x] One firing causes at most one parse of the stored ledger across the
       desk, the list and the sidebar badge
-- [ ] The unread count, the log list and the badge show the same records they
+- [x] The unread count, the log list and the badge show the same records they
       show today after a firing, a cleared ledger and a write from another tab
-- [ ] No ledger data leaves the device; nothing new is stored
+- [x] No ledger data leaves the device; nothing new is stored
       (`docs/adr/0001-local-first-boundary.md`)
 
 ## Out of scope
@@ -64,8 +64,13 @@ but couples the log button to the panel being mounted.
 
 ## Open questions
 
-Cache in the service (1) or derive from the panel (2): decided when picked up,
-with the parse count measured before and after.
+None. Decided for option 1, keyed differently from the sketch: the parsed
+records are kept with the stored text they came from (`lastRead` in
+`shadowLedger.ts`). Any write, a clear or a write from another tab changes that
+text, so the next read parses again and there is no version or `storage`
+listener to keep in step. The cache is in memory only; each reader still gets
+its own copy of the record list. Measured with a `JSON.parse` spy: three
+reads after a write parse once instead of three times.
 
 ## Links
 

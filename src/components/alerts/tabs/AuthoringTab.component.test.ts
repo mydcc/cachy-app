@@ -65,11 +65,12 @@ function lookup(key: string): string {
 
 vi.mock("../../../locales/i18n", async () => {
     const { readable, writable } = await import("svelte/store");
+    const { resolvePlurals } = await import("../../../tests/helpers/i18nMessages");
     const translate = (
         key: string,
         vars?: { values?: Record<string, unknown> },
     ) => {
-        const template = lookup(key) ?? key;
+        const template = resolvePlurals(lookup(key) ?? key, vars?.values);
         if (!vars?.values) return template;
         return template.replace(/\{(\w+)\}/g, (_, name: string) =>
             String(vars.values?.[name] ?? ""),
@@ -457,6 +458,27 @@ describe("AuthoringTab (FEAT-0817)", () => {
             host.querySelector(".banner")?.textContent?.length,
         ).toBeGreaterThan(0);
 
+        unmount(component as never);
+    });
+
+    it("resolves the staged-exits plural in the banner", async () => {
+        mocks.transport.mockResolvedValue(
+            JSON.stringify({
+                ok: true,
+                draft: {
+                    name: "Hourly cross",
+                    conditions: GROUP_CONDITION,
+                    exits: [{ when: GROUP_CONDITION, close: "all" }],
+                },
+            }),
+        );
+        const { host, component } = mountTab();
+
+        await ask(host);
+
+        const banner = host.querySelector(".banner[role='note']");
+        expect(banner?.textContent).toContain("1 exit proposed");
+        expect(banner?.textContent).not.toContain("plural");
         unmount(component as never);
     });
 

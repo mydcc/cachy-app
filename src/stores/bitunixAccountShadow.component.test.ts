@@ -133,6 +133,24 @@ describe("bitunixAccountShadow", () => {
         expect(cycles.openOrders).toEqual({ agree: 1, diverge: 0, inconclusive: 0 });
     });
 
+    it("agrees after a WS push spells the isolated margin mode as the venue does", async () => {
+        const isolated = { ...VENUE_POSITION, positionId: "p2", marginMode: "isolated" };
+        venuePositions = [isolated];
+        accountState.hydratePositions(venuePositions as NormalizedPosition[], "live");
+        accountState.updatePositionFromWs({
+            positionId: "p2",
+            symbol: "BTCUSDT",
+            side: "LONG",
+            qty: "0.5",
+            averagePrice: "50000",
+            leverage: "10",
+            marginMode: "ISOLATION",
+        });
+        await settle(FIRST_CYCLE_MS);
+
+        expect(shadowConsole()!.report().cycles.positions).toEqual({ agree: 1, diverge: 0, inconclusive: 0 });
+    });
+
     it("records a pushed position whose entry the venue states differently, and writes nothing", async () => {
         venuePositions = [VENUE_POSITION];
         accountState.updatePositionFromWs({

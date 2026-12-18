@@ -28,7 +28,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import { Decimal } from "decimal.js";
+import { get } from "svelte/store";
+import { locale as svelteLocale } from "svelte-i18n";
 
+import { i18nReady, setLocale, updateEffectiveLocale } from "../../../locales/i18n";
 import JournalBotCards from "./JournalBotCards.svelte";
 import {
     botTrackRecords,
@@ -139,6 +142,44 @@ afterEach(() => {
     if (component) unmount(component);
     component = null;
     host.remove();
+});
+
+describe("FEAT-0998 — JournalBotCards writes figures in the app's language", () => {
+    it("groups and separates the English money figure", () => {
+        render([botTrade({ netProfit: "1234.5", rr: "2", status: "Won" })]);
+
+        expect(textAt("metric-total-pnl")).toBe("1,234.50");
+    });
+
+    it("tones a money figure that rounds to zero as flat, not down", () => {
+        render([botTrade({ netProfit: "-0.004", rr: "1", status: "Lost" })]);
+
+        expect(textAt("metric-total-pnl")).toBe("0.00");
+        expect(at("metric-total-pnl")?.className).toContain("tone-flat");
+        expect(at("metric-total-pnl")?.className).not.toContain("tone-down");
+    });
+
+    it("writes the German decimal comma and thousands point, and leaves the sparkline alone", async () => {
+        await i18nReady;
+        setLocale("de");
+        await updateEffectiveLocale(false);
+        await vi.waitFor(() => expect(get(svelteLocale)).toBe("de"), { timeout: 3_000 });
+        try {
+            render([
+                botTrade({ netProfit: "1234.5", rr: "2", status: "Won" }),
+                botTrade({ netProfit: "-100", rr: "-1", status: "Lost", exitDate: "2026-01-02T06:00:00.000Z" }),
+            ]);
+
+            expect(textAt("metric-total-pnl")).toBe("1.134,50");
+            expect(textAt("metric-win-rate")).toBe("50,0%");
+            expect(textAt("metric-avg-r")).toBe("0,50R");
+            const points = host.querySelector("polyline")?.getAttribute("points") ?? "";
+            expect(points).toMatch(/^\d+\.\d{2},\d+\.\d{2}( \d+\.\d{2},\d+\.\d{2})*$/);
+        } finally {
+            setLocale("en");
+            await updateEffectiveLocale(false);
+        }
+    });
 });
 
 describe("FEAT-0812 — JournalBotCards", () => {

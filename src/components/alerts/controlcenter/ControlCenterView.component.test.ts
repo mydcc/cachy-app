@@ -29,6 +29,7 @@ import { setPaperLeverageFeed } from "../../../services/paperExchange";
 import { Decimal } from "decimal.js";
 import { flushSync, mount, tick, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
+import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
 import ControlCenterView from "./ControlCenterView.svelte";
 import { ControlCenterWindow } from "../../../lib/windows/implementations/ControlCenterWindow.svelte";
 import { modalState } from "../../../stores/modal.svelte";
@@ -49,9 +50,10 @@ function translate(key: string, options?: { values?: Record<string, unknown> }):
         current = (current as Record<string, unknown>)[part];
     }
     if (typeof current !== "string") return key;
+    const resolved = resolvePlurals(current, options?.values);
     return Object.entries(options?.values ?? {}).reduce(
         (out, [name, value]) => out.replace(`{${name}}`, String(value)),
-        current,
+        resolved,
     );
 }
 
@@ -618,6 +620,18 @@ describe("FEAT-0749: ControlCenterView", () => {
                 alertState.seriesGapReport = [];
             }
         });
+    });
+
+    it("FEAT-1000: offers New alert once on an empty desk, in the header", () => {
+        localStorage.removeItem("cachy_rules_v1");
+        render();
+
+        expect(target.querySelector(".empty-state")).not.toBeNull();
+        const offers = [...target.querySelectorAll("button")].filter(
+            (element) => element.textContent?.trim() === "New alert",
+        );
+        expect(offers).toHaveLength(1);
+        expect(offers[0].classList.contains("cc-new")).toBe(true);
     });
 
     it("opens the Super-Alert builder for a new alert on the current market", () => {

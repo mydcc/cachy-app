@@ -166,16 +166,16 @@
     </header>
 
     {#if hasVeto && confirmingRemove}
-        <RowConfirm oncancel={cancelRemove} testid="veto-remove-confirm">
+        <RowConfirm
+            oncancel={cancelRemove}
+            testid="veto-remove-confirm"
+            cancelLabel={$_("common.cancel")}
+            cancelTestid="veto-remove-no"
+            actionLabel={$_("dashboard.alerts.veto.remove")}
+            actionTestid="veto-remove-yes"
+            onaction={removeVeto}
+        >
             <span>{$_("dashboard.alerts.veto.removeConfirm")}</span>
-            <div class="confirm-actions">
-                <button type="button" class="remove" data-testid="veto-remove-no" onclick={cancelRemove}>
-                    {$_("common.cancel")}
-                </button>
-                <button type="button" class="remove danger" data-testid="veto-remove-yes" onclick={removeVeto}>
-                    {$_("dashboard.alerts.veto.remove")}
-                </button>
-            </div>
         </RowConfirm>
     {/if}
 
@@ -276,15 +276,6 @@
         color: var(--text-secondary);
         font-size: var(--text-xs);
         cursor: pointer;
-    }
-    .confirm-actions {
-        display: flex;
-        gap: var(--space-2);
-        margin-block-start: var(--space-1);
-    }
-    .remove.danger {
-        border-color: var(--danger-ink);
-        color: var(--danger-ink);
     }
     .remove:hover {
         border-color: var(--danger-ink);

@@ -1592,19 +1592,19 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
   });
 
-  it("offers the same grid start from the empty grid list — FEAT-0853", () => {
+  it("offers the grid start once on an empty grid list, in the section header — FEAT-0853, FEAT-1000", () => {
     localStorage.clear();
     tradeState.symbol = "BTCUSDT";
     render();
     showBotView("grids");
 
     const createLabel = text("settings.automation.grid.createButton");
-    const rows = [...host.querySelectorAll<HTMLElement>(".empty-row")];
-    const create = rows
-      .flatMap((row) => [...row.querySelectorAll<HTMLButtonElement>("button")])
-      .find((element) => element.textContent?.trim() === createLabel);
-    expect(create, "the empty grid row offers no create").toBeDefined();
-    create!.click();
+    const creates = [...host.querySelectorAll<HTMLButtonElement>("button")].filter(
+      (element) => element.textContent?.trim() === createLabel,
+    );
+    expect(creates).toHaveLength(1);
+    expect(host.querySelectorAll(".empty-row button")).toHaveLength(0);
+    creates[0].click();
     flushSync();
 
     expect(mocks.startGridInDesk).toHaveBeenCalledExactlyOnceWith("BTCUSDT");
@@ -2067,15 +2067,18 @@ describe("FEAT-0842 — a new bot starts in the inspector", () => {
     expect(mocks.createBotDraft).not.toHaveBeenCalled();
   });
 
-  it("offers the same start from the empty list", () => {
+  it("offers the bot start once on an empty list, in the section header — FEAT-1000", () => {
     tradeState.symbol = "BTCUSDT";
     render();
 
     const empty = host.querySelector(".empty-row");
     expect(empty, "the empty-list row is missing").not.toBeNull();
-    [...empty!.querySelectorAll<HTMLButtonElement>("button")]
-      .find((element) => element.textContent?.trim() === createLabel())!
-      .click();
+    expect(empty!.querySelectorAll("button")).toHaveLength(0);
+    const creates = [...host.querySelectorAll<HTMLButtonElement>("button")].filter(
+      (element) => element.textContent?.trim() === createLabel(),
+    );
+    expect(creates).toHaveLength(1);
+    creates[0].click();
     flushSync();
 
     expect(mocks.startNewInDesk).toHaveBeenCalledExactlyOnceWith("BTCUSDT");

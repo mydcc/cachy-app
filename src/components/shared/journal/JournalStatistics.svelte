@@ -16,7 +16,10 @@
 -->
 
 <script lang="ts">
-    import { _ } from "../../../locales/i18n";
+    import { Decimal } from "decimal.js";
+    import { _, locale } from "../../../locales/i18n";
+    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+    import { intlTagFor } from "../../../lib/i18n/intlTag";
 
     interface PerformanceData {
         totalPnl?: number | null;
@@ -46,6 +49,29 @@
         currency = "USDT",
     }: Props = $props();
 
+    // FEAT-0998 — the figures arrive as finite numbers (checked below) and are
+    // written in the app's language. `Decimal(number)` takes the number's
+    // shortest decimal string and formatDecimalFixed rounds half-up, so at an
+    // exact .xx5 tie the last digit can differ by one from Number#toFixed
+    // (which rounds the binary float). Deliberate: half-up is the app-wide
+    // display convention; the tie is pinned by a test.
+    let intlTag = $derived(intlTagFor($locale));
+    function fixed(value: number, places: number, signed = false): string {
+        return formatDecimalFixed(new Decimal(value), places, intlTag, { signed });
+    }
+
+    // Sign of a figure after rounding to the places it is shown with, so a
+    // figure that rounds to zero shows neither a sign nor a minused drawdown.
+    function roundedSign(value: number, places: number): number {
+        const rounded = new Decimal(value).toDecimalPlaces(places);
+        return rounded.isZero() ? 0 : rounded.isNegative() ? -1 : 1;
+    }
+
+    function drawdownText(value: number, places: number): string {
+        const sign = roundedSign(value, places) > 0 ? "-" : "";
+        return `${sign}${fixed(value, places)} ${currency}`;
+    }
+
     let hasTrades = $derived((performanceData?.totalTrades ?? 0) > 0);
     let pnlVal = $derived(
         hasTrades && performanceData?.totalPnl != null && Number.isFinite(performanceData.totalPnl)
@@ -72,6 +98,8 @@
             ? performanceData.maxDrawdown
             : null,
     );
+    let pnlSign0 = $derived(pnlVal === null ? 0 : roundedSign(pnlVal, 0));
+    let pnlSign2 = $derived(pnlVal === null ? 0 : roundedSign(pnlVal, 2));
 </script>
 
 {#if isPro}
@@ -83,12 +111,12 @@
                     <span class="mini-label">{$_("journal.stats.totalPnL")}</span>
                     <span
                         class="mini-value"
-                        class:positive={pnlVal !== null && pnlVal >= 0}
-                        class:negative={pnlVal !== null && pnlVal < 0}
+                        class:positive={pnlSign0 > 0}
+                        class:negative={pnlSign0 < 0}
                     >
                         {pnlVal === null
                             ? "—"
-                            : `${pnlVal >= 0 ? "+" : ""}${pnlVal.toFixed(0)} ${currency}`}
+                            : `${fixed(pnlVal, 0, true)} ${currency}`}
                     </span>
                 </div>
 
@@ -96,7 +124,7 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.winRate")}</span>
                     <span class="mini-value">
-                        {winRateVal === null ? "—" : `${winRateVal.toFixed(0)}%`}
+                        {winRateVal === null ? "—" : `${fixed(winRateVal, 0)}%`}
                     </span>
                 </div>
 
@@ -104,7 +132,7 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.profitFactor")}</span>
                     <span class="mini-value">
-                        {pfVal === null ? "—" : pfVal.toFixed(1)}
+                        {pfVal === null ? "—" : fixed(pfVal, 1)}
                     </span>
                 </div>
 
@@ -120,15 +148,18 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.avgRR")}</span>
                     <span class="mini-value">
-                        {avgRVal === null ? "—" : `${avgRVal.toFixed(1)}R`}
+                        {avgRVal === null ? "—" : `${fixed(avgRVal, 1)}R`}
                     </span>
                 </div>
 
                 <!-- Max DD -->
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.maxDrawdown")}</span>
-                    <span class="mini-value" class:negative={maxDdVal !== null && maxDdVal > 0}>
-                        {maxDdVal === null || maxDdVal <= 0 ? "—" : `-${maxDdVal.toFixed(0)} ${currency}`}
+                    <span
+                        class="mini-value"
+                        class:negative={maxDdVal !== null && maxDdVal > 0 && roundedSign(maxDdVal, 0) > 0}
+                    >
+                        {maxDdVal === null || maxDdVal <= 0 ? "—" : drawdownText(maxDdVal, 0)}
                     </span>
                 </div>
             </div>
@@ -139,12 +170,12 @@
                     <div class="stat-label">{$_("journal.stats.totalPnL")}</div>
                     <div
                         class="stat-value"
-                        class:positive={pnlVal !== null && pnlVal >= 0}
-                        class:negative={pnlVal !== null && pnlVal < 0}
+                        class:positive={pnlSign2 > 0}
+                        class:negative={pnlSign2 < 0}
                     >
                         {pnlVal === null
                             ? "—"
-                            : `${pnlVal >= 0 ? "+" : ""}${pnlVal.toFixed(2)} ${currency}`}
+                            : `${fixed(pnlVal, 2, true)} ${currency}`}
                     </div>
                 </div>
 
@@ -156,7 +187,7 @@
                         class:positive={winRateVal !== null && winRateVal >= 50}
                         class:neutral={winRateVal === null || winRateVal < 50}
                     >
-                        {winRateVal === null ? "—" : `${winRateVal.toFixed(1)}%`}
+                        {winRateVal === null ? "—" : `${fixed(winRateVal, 1)}%`}
                     </div>
                 </div>
 
@@ -168,7 +199,7 @@
                         class:positive={pfVal !== null && pfVal >= 1.5}
                         class:neutral={pfVal === null || pfVal < 1.5}
                     >
-                        {pfVal === null ? "—" : pfVal.toFixed(2)}
+                        {pfVal === null ? "—" : fixed(pfVal, 2)}
                     </div>
                 </div>
 
@@ -188,15 +219,18 @@
                         class:positive={avgRVal !== null && avgRVal >= 1}
                         class:neutral={avgRVal === null || avgRVal < 1}
                     >
-                        {avgRVal === null ? "—" : `${avgRVal.toFixed(2)}R`}
+                        {avgRVal === null ? "—" : `${fixed(avgRVal, 2)}R`}
                     </div>
                 </div>
 
                 <!-- Max Drawdown -->
                 <div class="stat-card">
                     <div class="stat-label">{$_("journal.stats.maxDrawdown")}</div>
-                    <div class="stat-value" class:negative={maxDdVal !== null && maxDdVal > 0}>
-                        {maxDdVal === null || maxDdVal <= 0 ? "—" : `-${maxDdVal.toFixed(2)} ${currency}`}
+                    <div
+                        class="stat-value"
+                        class:negative={maxDdVal !== null && maxDdVal > 0 && roundedSign(maxDdVal, 2) > 0}
+                    >
+                        {maxDdVal === null || maxDdVal <= 0 ? "—" : drawdownText(maxDdVal, 2)}
                     </div>
                 </div>
             </div>

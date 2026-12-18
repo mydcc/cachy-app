@@ -1198,7 +1198,16 @@
             {/key}
 
             {#if stopConfirmGridId === row.id && !row.readOnly && row.life.status !== "account_unavailable"}
-              <RowConfirm oncancel={cancelStopGrid} testid="grid-stop-confirm">
+              <RowConfirm
+                oncancel={cancelStopGrid}
+                testid="grid-stop-confirm"
+                cancelLabel={$_("botsList.grid.stopConfirmCancel")}
+                cancelTestid="grid-stop-confirm-cancel"
+                actionLabel={$_("botsList.grid.stopConfirmExecute")}
+                actionTestid="grid-stop-confirm-execute"
+                onaction={() => void confirmStopGrid(row)}
+                actionDisabled={pendingGridIds.has(row.id)}
+              >
                 {#if row.positions.length > 0}
                   {$_(row.live ? "botsList.grid.stopConfirmWithPositionLive" : "botsList.grid.stopConfirmWithPosition", {
                     values: {
@@ -1218,23 +1227,6 @@
                     },
                   })}
                 {/if}
-                <button
-                  type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)]"
-                  data-testid="grid-stop-confirm-cancel"
-                  onclick={cancelStopGrid}
-                >
-                  {$_("botsList.grid.stopConfirmCancel")}
-                </button>
-                <button
-                  type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
-                  data-testid="grid-stop-confirm-execute"
-                  onclick={() => void confirmStopGrid(row)}
-                  disabled={pendingGridIds.has(row.id)}
-                >
-                  {$_("botsList.grid.stopConfirmExecute")}
-                </button>
               </RowConfirm>
             {/if}
 
