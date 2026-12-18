@@ -103,11 +103,11 @@ describe("bitunixVenue.executeOrder cancel-order", () => {
     expect(result).toEqual({ successList: [{ orderId: "42" }], failureList: [] });
   });
 
-  it("resolves quietly on 400/404 — the order is already filled or cancelled", async () => {
+  it("resolves quietly on 400/404 with a plain-object sentinel — the order is already filled or cancelled", async () => {
     for (const status of [400, 404]) {
       fetchMock.mockResolvedValue({ ok: false, status, text: async () => "gone" });
 
-      await expect(executeAsRoute(cancelOrder())).resolves.toBeUndefined();
+      await expect(executeAsRoute(cancelOrder())).resolves.toEqual({ success: true });
     }
   });
 

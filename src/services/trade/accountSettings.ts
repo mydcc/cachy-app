@@ -311,10 +311,9 @@ export function createAccountSettingsService(
                 payload: { exchange: provider, symbol },
                 queryParams: buildLeverageMarginModeQueryParams({ symbol }),
             });
-            const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
             const { data } = await readApiEnvelopeResponse<Record<string, unknown>>(
                 response,
-                venueLabel,
+                "Bitunix",
             );
             if (!data) return;
 
