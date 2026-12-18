@@ -157,7 +157,11 @@ export class MarketWatcher {
               const tf = channel.replace("kline_", "");
               const klineLastUpdated = data?.klinesLastUpdated?.[tf] || 0;
               const isKlineStale = (now - klineLastUpdated) > 10000; // 10s
-              if (isWsConnected && !isKlineStale) return;
+              if (isWsConnected && !isKlineStale) {
+                // Fresh only says that the newest candle is current (BUG-1004).
+                void this.historyFetcher.repairLiveSeries(symbol, tf);
+                return;
+              }
             } else {
               // Non-kline channels (ticker, depth, etc): use the global staleness guard.
               if (isWsConnected && !isStale) return;
@@ -216,6 +220,7 @@ export class MarketWatcher {
         this.historyFetcher.pendingRequests.clear();
         this.historyFetcher.requestStartTimes.clear();
         this.historyFetcher.exhaustedHistory.clear();
+        this.historyFetcher.forgetHoles();
         this.registry.prunedRequestIds.clear();
         this.historyFetcher.historyLocks.clear();
         this.staggerTimeouts.forEach(clearTimeout);
@@ -237,6 +242,7 @@ export class MarketWatcher {
         this.historyFetcher.pendingRequests.clear();
         this.historyFetcher.requestStartTimes.clear();
         this.historyFetcher.exhaustedHistory.clear();
+        this.historyFetcher.forgetHoles();
         this.registry.prunedRequestIds.clear();
         this.historyFetcher.historyLocks.clear();
     }

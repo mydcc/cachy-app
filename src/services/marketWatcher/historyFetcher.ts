@@ -37,6 +37,24 @@ import { type SubscriptionRegistry } from "./subscriptionRegistry";
  */
 export type LoadMoreHistoryResult = "loaded" | "exhausted" | "busy" | "error";
 
+/** Candles the venue returns per request, whatever limit is asked for. */
+const VENUE_PAGE = 200;
+
+/**
+ * Requests one repair may spend. A longer hole is closed from its newest end,
+ * so what is left of it moves back and the next repair carries on from there.
+ */
+const MAX_REPAIR_PAGES = 10;
+
+/** Minimum pause between two checks of the same live series. */
+const HOLE_CHECK_INTERVAL_MS = 10_000;
+
+/** Two neighbouring candles with missing ones between them. */
+interface Hole {
+    from: number;
+    to: number;
+}
+
 export class HistoryFetcher {
     constructor(registry: SubscriptionRegistry) {
         this.registry = registry;
@@ -48,6 +66,9 @@ export class HistoryFetcher {
     public historyLocks = new Set<string>();
     public inFlight: number = 0;
     public onHistoryUpdated?: (symbol: string, tf: string) => void;
+    /** Holes the venue was asked about and has no candles for. */
+    private venueHoles = new Set<string>();
+    private lastHoleCheck = new Map<string, number>();
     private lastErrorLog: number = 0;
     private readonly errorLogIntervalMs: number = 30000;
 
@@ -87,6 +108,84 @@ export class HistoryFetcher {
         }
     }
 
+    /** Ask the venue again about every hole (BUG-1004). */
+    public forgetHoles() {
+        this.venueHoles.clear();
+        this.lastHoleCheck.clear();
+    }
+
+    /** The newest hole the venue may still have candles for (BUG-1004). */
+    private newestHole(symbol: string, tf: string): Hole | null {
+        const series = marketState.data[symbol]?.klines[tf] || [];
+        const threshold = safeTfToMs(tf) * 1.1; // months differ in length, as in fillGaps
+        for (let i = series.length - 1; i > 0; i--) {
+            const from = series[i - 1].time;
+            const to = series[i].time;
+            if (to - from > threshold && !this.venueHoles.has(`${symbol}:${tf}:${from}:${to}`)) {
+                return { from, to };
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Load the candles missing inside the stored series, newest hole first.
+     *
+     * BUG-1004: every other path adds candles at one end only. After a pause
+     * longer than one request reaches back, the middle stayed missing and the
+     * indicators were drawn across it. The caller holds the history lock.
+     */
+    private async closeHoles(symbol: string, tf: string): Promise<boolean> {
+        let changed = false;
+        for (let page = 0; page < MAX_REPAIR_PAGES; page++) {
+            const hole = this.newestHole(symbol, tf);
+            if (!hole) break;
+
+            const batch = await apiService.fetchBitunixKlines(symbol, tf, VENUE_PAGE, undefined, hole.to - 1);
+            const missing = (batch || []).filter((k) => k.time > hole.from && k.time < hole.to);
+            if (missing.length === 0) {
+                // The venue answered and has nothing in there: a real gap. It
+                // stays visible instead of being filled with invented candles.
+                this.venueHoles.add(`${symbol}:${tf}:${hole.from}:${hole.to}`);
+                continue;
+            }
+
+            const filled = this.fillGaps(missing, safeTfToMs(tf));
+            marketState.updateSymbolKlines(symbol, tf, filled, "rest");
+            storageService.saveKlines("bitunix", symbol, tf, filled);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * Repair a live series. After the machine slept or the socket dropped, the
+     * first new candle makes the series look fresh, so staleness polling never
+     * notices what was missed in between.
+     */
+    public async repairLiveSeries(symbol: string, tf: string): Promise<void> {
+        if (settingsState.apiProvider !== "bitunix") return;
+        if (!settingsState.entitlement.capabilities.marketData) return;
+        const lockKey = `${symbol}:${tf}`;
+        if (this.historyLocks.has(lockKey)) return;
+
+        const now = Date.now();
+        if (now - (this.lastHoleCheck.get(lockKey) ?? 0) < HOLE_CHECK_INTERVAL_MS) return;
+        this.lastHoleCheck.set(lockKey, now);
+        if (!this.newestHole(symbol, tf)) return;
+
+        let changed = false;
+        this.historyLocks.add(lockKey);
+        try {
+            changed = await this.closeHoles(symbol, tf);
+        } catch (e) {
+            logger.warn("market", `[History] Could not load missed candles for ${lockKey}, will retry.`, e);
+        } finally {
+            this.historyLocks.delete(lockKey);
+        }
+        if (changed) this.onHistoryUpdated?.(symbol, tf);
+    }
+
     /**
      * Backfill `symbol`:`tf` history into marketState, paginating around the
      * exchange's per-request candle cap (Bitunix hard-caps at 200 regardless
@@ -118,8 +217,18 @@ export class HistoryFetcher {
             const limit = targetLimit ?? (settingsState.chartHistoryLimit || 1000);
             const exhaustKey = `${symbol}:${tf}`;
 
-            if (currentData.length >= limit || this.exhaustedHistory.has(exhaustKey)) {
-                return false; // No more to fetch
+            // BUG-1004: enough candles is not the same as current ones. A cache
+            // that ends before a pause has to be joined to the present first.
+            const newest = currentData.at(-1)?.time ?? 0;
+            const isCurrent = Date.now() - newest < 2 * safeTfToMs(tf);
+            const isDeepEnough = () =>
+                (marketState.data[symbol]?.klines[tf]?.length ?? 0) >= limit ||
+                this.exhaustedHistory.has(exhaustKey);
+
+            if (isDeepEnough() && isCurrent) {
+                const repaired = await this.closeHoles(symbol, tf);
+                if (repaired) this.onHistoryUpdated?.(symbol, tf);
+                return repaired;
             }
 
             // 3. Execute Fetch Logic
@@ -132,6 +241,8 @@ export class HistoryFetcher {
                 const filled1 = this.fillGaps(klines1, safeTfToMs(tf));
                 marketState.updateSymbolKlines(symbol, tf, filled1, "rest");
                 storageService.saveKlines(provider, symbol, tf, filled1); // Async save
+                // Before counting depth: candles behind a hole are not usable depth.
+                await this.closeHoles(symbol, tf);
 
                 // Check if we have enough history now
                 const currentLen = klines1.length;
@@ -140,7 +251,9 @@ export class HistoryFetcher {
                 }
 
                 // Parallel Backfill (Hardened for Bitunix 200-candle limit)
-                if (currentLen < limit) {
+                if (isDeepEnough()) {
+                    this.onHistoryUpdated?.(symbol, tf);
+                } else if (currentLen < limit) {
                     const batchSize = 200;
                     const intervalMs = safeTfToMs(tf);
                     const MAX_PARALLEL = 6; // W-12: Aligned with maxConcurrentPolls (6) to stay within rate-limiter budget
