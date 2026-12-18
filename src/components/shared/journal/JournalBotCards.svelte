@@ -137,8 +137,11 @@
     }
 
     function toneOf(value: Decimal): string {
-        if (value.gt(0)) return "tone-up";
-        if (value.lt(0)) return "tone-down";
+        // Tone follows the displayed figure: money metrics print at 2dp, so
+        // a value that rounds to zero is flat, not up/down by its raw sign.
+        const rounded = value.toDecimalPlaces(2);
+        if (rounded.gt(0)) return "tone-up";
+        if (rounded.lt(0)) return "tone-down";
         return "tone-flat";
     }
 

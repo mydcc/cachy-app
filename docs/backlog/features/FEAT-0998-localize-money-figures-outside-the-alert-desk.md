@@ -53,7 +53,10 @@ durations, anything that is parsed back, settings sliders.
 
 Behaviour that changes with slice 1: the decimal comma in German, thousands
 grouping in both languages (`1,234.50`), and no sign on a figure that rounds to
-zero (`-0.00` and `+0` become `0.00` and `0`). Digits do not change.
+zero (`-0.00` and `+0` become `0.00` and `0`). The digits of the bot cards do
+not change; in `JournalStatistics` an exact `.xx5` tie can round one digit up
+(`1.005` → `1.01`, where `toFixed` printed `1.00`): `Decimal(number)` plus
+half-up is the app-wide display convention, and the tie is pinned by test.
 
 ## Money consequence
 

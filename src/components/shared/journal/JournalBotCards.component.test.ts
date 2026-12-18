@@ -151,6 +151,14 @@ describe("FEAT-0998 — JournalBotCards writes figures in the app's language", (
         expect(textAt("metric-total-pnl")).toBe("1,234.50");
     });
 
+    it("tones a money figure that rounds to zero as flat, not down", () => {
+        render([botTrade({ netProfit: "-0.004", rr: "1", status: "Lost" })]);
+
+        expect(textAt("metric-total-pnl")).toBe("0.00");
+        expect(at("metric-total-pnl")?.className).toContain("tone-flat");
+        expect(at("metric-total-pnl")?.className).not.toContain("tone-down");
+    });
+
     it("writes the German decimal comma and thousands point, and leaves the sparkline alone", async () => {
         await i18nReady;
         setLocale("de");
@@ -166,7 +174,6 @@ describe("FEAT-0998 — JournalBotCards writes figures in the app's language", (
             expect(textAt("metric-win-rate")).toBe("50,0%");
             expect(textAt("metric-avg-r")).toBe("0,50R");
             const points = host.querySelector("polyline")?.getAttribute("points") ?? "";
-            expect(points).not.toContain(",".repeat(2));
             expect(points).toMatch(/^\d+\.\d{2},\d+\.\d{2}( \d+\.\d{2},\d+\.\d{2})*$/);
         } finally {
             setLocale("en");

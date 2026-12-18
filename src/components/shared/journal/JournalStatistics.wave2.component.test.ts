@@ -59,11 +59,32 @@ describe("FEAT-0998 — JournalStatistics writes figures in the app's language",
         return host.textContent ?? "";
     }
 
+    function renderCustom(
+        performanceData: {
+            totalTrades: number;
+            totalPnl: number | null;
+            winRate: number | null;
+            profitFactor: number | null;
+            maxDrawdown: number | null;
+        },
+        avgR: number | null,
+        minimal = false,
+    ) {
+        component = mount(JournalStatistics, {
+            target: host,
+            props: { isPro: true, minimal, performanceData, qualityData: { avgR } },
+        });
+        flushSync();
+        return host.textContent ?? "";
+    }
+
     it("groups and separates the English figures", () => {
         const text = renderFull();
 
         expect(text).toContain("+1,234.50 USDT");
         expect(text).toContain("59.5%");
+        expect(text).toContain("1.25");
+        expect(text).toContain("0.50R");
         expect(text).toContain("-2,000.75 USDT");
     });
 
@@ -77,12 +98,55 @@ describe("FEAT-0998 — JournalStatistics writes figures in the app's language",
 
             expect(text).toContain("+1.234,50 USDT");
             expect(text).toContain("59,5%");
+            expect(text).toContain("1,25");
+            expect(text).toContain("0,50R");
             expect(text).toContain("-2.000,75 USDT");
             expect(text).not.toContain("1234.50");
         } finally {
             setLocale("en");
             await updateEffectiveLocale(false);
         }
+    });
+
+    it("rounds an exact .xx5 tie half-up (Decimal), unlike toFixed", () => {
+        const text = renderCustom(
+            { totalTrades: 4, totalPnl: 1.005, winRate: 50, profitFactor: 1, maxDrawdown: 10 },
+            0,
+        );
+
+        expect(text).toContain("+1.01 USDT");
+        expect(text).toContain("-10.00 USDT");
+    });
+
+    it("shows no sign or negative tone for figures that round to zero", () => {
+        const text = renderCustom(
+            { totalTrades: 4, totalPnl: -0.004, winRate: 50, profitFactor: 1, maxDrawdown: 0.004 },
+            0,
+        );
+
+        expect(text).toContain("0.00 USDT");
+        expect(text).not.toContain("-0.00");
+        expect(host.querySelector(".stat-value.negative")).toBeNull();
+    });
+
+    it("writes the minimal tiles in the app's language too", () => {
+        const text = renderCustom(
+            {
+                totalTrades: 4,
+                totalPnl: 1234.5,
+                winRate: 59.5,
+                profitFactor: 1.25,
+                maxDrawdown: 2000.75,
+            },
+            0.5,
+            true,
+        );
+
+        expect(text).toContain("+1,235 USDT");
+        expect(text).toContain("60%");
+        expect(text).toContain("1.3");
+        expect(text).toContain("0.5R");
+        expect(text).toContain("-2,001 USDT");
     });
 });
 
