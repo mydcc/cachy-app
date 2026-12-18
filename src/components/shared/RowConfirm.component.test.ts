@@ -63,6 +63,32 @@ describe("RowConfirm — owns the answer buttons (FEAT-0994)", () => {
         expect(buttons.map((b) => b.getAttribute("data-testid"))).toEqual(["q-cancel", "q-action"]);
     });
 
+    it("tones the action danger by default and accent when asked", () => {
+        const home = add("section");
+        mount(RowConfirm, { target: home, props: { oncancel: () => {}, children, ...answer() } });
+        flushSync();
+        expect(home.querySelector('[data-testid="q-action"]')!.className).toContain("btn-danger");
+
+        const accentHome = add("section");
+        mount(RowConfirm, {
+            target: accentHome,
+            props: { oncancel: () => {}, children, ...answer({ actionTone: "accent" }) },
+        });
+        flushSync();
+        expect(accentHome.querySelector('[data-testid="q-action"]')!.className).toContain("btn-accent");
+    });
+
+    it("renders no answer buttons when the answer props are incomplete", () => {
+        const home = add("section");
+        mount(RowConfirm, {
+            target: home,
+            props: { oncancel: () => {}, children, ...answer({ cancelLabel: undefined }) },
+        });
+        flushSync();
+
+        expect(home.querySelectorAll("button")).toHaveLength(0);
+    });
+
     it("calls oncancel from the cancel button and onaction from the action", () => {
         const home = add("section");
         const calls: string[] = [];

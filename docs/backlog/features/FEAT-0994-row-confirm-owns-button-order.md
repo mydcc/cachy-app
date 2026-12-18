@@ -34,8 +34,9 @@ the question must never be the action.
   `actionTone` (`danger` default, `accent`), `cancelTestid`, `actionTestid`
 - cancel is always first, the action second; cancel calls `oncancel`, the same
   handler Escape uses
-- all five answer props are given together or not at all (a type error
-  otherwise); a question with its own layout (`LiveGridConfirm`) keeps using
+- the required answer props are given together, or not at all (a type error
+  otherwise; the runtime guard checks all three); a question with its own
+  layout (`LiveGridConfirm`) keeps using
   children only
 - `Button` gets an optional `testid` so the shared buttons keep their hooks
 

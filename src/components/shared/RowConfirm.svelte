@@ -145,15 +145,17 @@
     data-testid={testid}
 >
     {@render children()}
-    {#if onaction}
-        <Button variant="ghost" size="xs" testid={cancelTestid} onClick={oncancel}>{cancelLabel}</Button>
-        <Button
-            variant={actionTone}
-            size="xs"
-            testid={actionTestid}
-            disabled={actionDisabled}
-            onClick={onaction}>{actionLabel}</Button
-        >
+    {#if onaction && cancelLabel && actionLabel}
+        <div class="row-confirm-answers">
+            <Button variant="ghost" size="xs" testid={cancelTestid} onClick={oncancel}>{cancelLabel}</Button>
+            <Button
+                variant={actionTone}
+                size="xs"
+                testid={actionTestid}
+                disabled={actionDisabled}
+                onClick={onaction}>{actionLabel}</Button
+            >
+        </div>
     {/if}
 </div>
 
@@ -164,6 +166,15 @@
         inset-inline-start: var(--space-2);
         max-inline-size: calc(100cqi - 2 * var(--space-3));
         white-space: normal;
+    }
+
+    /* The warning tone gaps its flex items itself; the bare tone gets the
+       same spacing from this wrapper around the two answers. */
+    .row-confirm-answers {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: var(--space-2);
     }
 
     .warning {
