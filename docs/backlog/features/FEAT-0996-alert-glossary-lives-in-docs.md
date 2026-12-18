@@ -31,7 +31,7 @@ to a term would edit a closed ticket.
 - FEAT-0991 keeps its history and links to the page instead of carrying the
   table (one fact in one file)
 - The row for "New alert" drops "empty list": the empty list no longer offers
-  it (FEAT-0999)
+  it (FEAT-1000)
 
 ## Acceptance criteria
 
