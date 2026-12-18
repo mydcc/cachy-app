@@ -53,9 +53,18 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** A multiple of 3 minutes, so both timeframes have a candle opening here. */
 const NOW = Math.floor(1_797_600_000_000 / (3 * MINUTE)) * 3 * MINUTE;
-const STEP: Record<string, number> = { "1m": MINUTE, "3m": 3 * MINUTE };
+const STEP: Record<string, number> = { "1m": MINUTE, "3m": 3 * MINUTE, "6m": 6 * MINUTE };
 
 const watcher = marketWatcher as unknown as { performPollingCycle: () => Promise<void> };
+const fetcher = (
+    marketWatcher as unknown as {
+        historyFetcher: {
+            isRepairing(symbol: string, tf: string): boolean;
+            repairLiveSeries(symbol: string, tf: string): Promise<void>;
+            historyLocks: Set<string>;
+        };
+    }
+).historyFetcher;
 const fetchKlines = vi.mocked(apiService.fetchBitunixKlines);
 
 function candle(time: number): Kline {
@@ -71,10 +80,11 @@ function candles(from: number, to: number, step: number): Kline[] {
 
 /** Serves 200 candles per request, newest at or before `endTime`, none inside `outage`. */
 function venue(outage?: { from: number; to: number }) {
-    fetchKlines.mockImplementation(async (_symbol, tf, _limit, _start, end) => {
+    fetchKlines.mockImplementation(async (_symbol, tf, limit, _start, end) => {
         const step = STEP[tf];
         const out: Kline[] = [];
-        for (let t = Math.floor(Math.min(end ?? NOW, NOW) / step) * step; out.length < 200; t -= step) {
+        const rows = Math.min(limit ?? 200, 200);
+        for (let t = Math.floor(Math.min(end ?? NOW, NOW) / step) * step; out.length < rows; t -= step) {
             if (outage && t >= outage.from && t <= outage.to) continue;
             out.unshift(candle(t));
         }
@@ -165,8 +175,7 @@ describe("BUG-1004: an open chart that resumes after a pause", () => {
         marketState.updateSymbolKlines(SYMBOL, "1m", [candle(NOW)], "rest");
     }
 
-    const settled = () =>
-        vi.waitFor(() => expect(marketWatcher.isBackfilling(SYMBOL, "1m")).toBe(false));
+    const settled = () => vi.waitFor(() => expect(fetcher.isRepairing(SYMBOL, "1m")).toBe(false));
 
     it("loads the missed candles although the socket delivers again", async () => {
         resumeAfterPause();
@@ -209,5 +218,126 @@ describe("BUG-1004: an open chart that resumes after a pause", () => {
         await settled();
 
         expect(holes("1m")).toEqual([]);
+    });
+});
+
+describe("BUG-1004: what a repair asks for and what it stores", () => {
+    const seed = (tf: string, ...parts: Kline[][]) =>
+        marketState.updateSymbolKlines(SYMBOL, tf, parts.flat(), "rest");
+    const MIN_30 = 30 * MINUTE;
+
+    it("asks for the missing candles, not for a whole page", async () => {
+        seed("1m", candles(NOW - 10 * HOUR, NOW - MIN_30, MINUTE), [candle(NOW)]);
+
+        await fetcher.repairLiveSeries(SYMBOL, "1m");
+
+        expect(fetchKlines).toHaveBeenCalledTimes(1);
+        expect(fetchKlines.mock.calls[0][2]).toBe(29);
+        expect(holes("1m")).toEqual([]);
+    });
+
+    it("stores only candles the venue returned, and shows what it lacks", async () => {
+        // Inside the pause, and out of reach of the 200 newest candles.
+        const gone = { from: NOW - 6 * HOUR, to: NOW - 5 * HOUR };
+        venue(gone);
+        vi.mocked(storageService.getKlines).mockResolvedValue(
+            candles(NOW - 12 * HOUR, NOW - 8 * HOUR, MINUTE),
+        );
+
+        await marketWatcher.ensureHistory(SYMBOL, "1m");
+
+        expect(holes("1m")).toEqual([{ from: gone.from - MINUTE, to: gone.to + MINUTE }]);
+        expect(series("1m").every((k) => k.volume.gt(0))).toBe(true);
+    });
+
+    it("does not call a hole the venue's after an empty answer", async () => {
+        seed("1m", candles(NOW - 10 * HOUR, NOW - 5 * HOUR, MINUTE), [candle(NOW)]);
+        fetchKlines.mockResolvedValueOnce([]);
+
+        await fetcher.repairLiveSeries(SYMBOL, "1m");
+        expect(holes("1m")).toHaveLength(1);
+
+        vi.mocked(Date.now).mockReturnValue(NOW + 11_000);
+        await fetcher.repairLiveSeries(SYMBOL, "1m");
+        expect(holes("1m")).toEqual([]);
+    });
+
+    it("waits longer after every failure, up to a limit", async () => {
+        seed("1m", candles(NOW - 10 * HOUR, NOW - 5 * HOUR, MINUTE), [candle(NOW)]);
+        fetchKlines.mockRejectedValue(new Error("429"));
+
+        let at = NOW;
+        const attempts: number[] = [];
+        for (let i = 0; i < 8; i++) {
+            vi.mocked(Date.now).mockReturnValue(at);
+            const before = fetchKlines.mock.calls.length;
+            await fetcher.repairLiveSeries(SYMBOL, "1m");
+            if (fetchKlines.mock.calls.length > before) attempts.push(at);
+            at += 15_000;
+        }
+
+        // 10 s, then 20 s, 40 s ... apart: far fewer than one try per check.
+        expect(attempts.length).toBeLessThanOrEqual(4);
+        expect(attempts.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("runs one live repair at a time, whatever the series", async () => {
+        seed("1m", candles(NOW - 10 * HOUR, NOW - 5 * HOUR, MINUTE), [candle(NOW)]);
+        seed("3m", candles(NOW - 35 * HOUR, NOW - 5 * HOUR, 3 * MINUTE), [candle(NOW)]);
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        const serve = fetchKlines.getMockImplementation()!;
+        fetchKlines.mockImplementationOnce(async (...args) => {
+            await held;
+            return serve(...args);
+        });
+
+        const first = fetcher.repairLiveSeries(SYMBOL, "1m");
+        await fetcher.repairLiveSeries(SYMBOL, "3m");
+
+        expect(fetchKlines).toHaveBeenCalledTimes(1);
+        expect(fetchKlines.mock.calls[0][1]).toBe("1m");
+        // Its own lock: loading history is not told "already loading".
+        expect(fetcher.isRepairing(SYMBOL, "1m")).toBe(true);
+        expect(fetcher.historyLocks.has(`${SYMBOL}:1m`)).toBe(false);
+
+        release();
+        await first;
+        await fetcher.repairLiveSeries(SYMBOL, "3m");
+        expect(fetchKlines.mock.calls.at(-1)?.[1]).toBe("3m");
+    });
+
+    it("leaves a hole alone that lies behind the chart's window", async () => {
+        settingsState.chartHistoryLimit = 5000; // keep all of it while seeding
+        seed(
+            "1m",
+            candles(NOW - 40 * HOUR, NOW - 35 * HOUR, MINUTE),
+            candles(NOW - 30 * HOUR, NOW, MINUTE),
+        );
+        expect(holes("1m")).toHaveLength(1);
+        settingsState.chartHistoryLimit = 1000;
+
+        await fetcher.repairLiveSeries(SYMBOL, "1m");
+
+        expect(fetchKlines).not.toHaveBeenCalled();
+    });
+
+    it("counts a synthetic timeframe by the base candles it costs", async () => {
+        // 100 missing 6m candles are 600 one-minute candles: three pages, the
+        // whole budget of a live repair. A second hole waits for the next one.
+        const at = Math.floor(NOW / (6 * MINUTE)) * 6 * MINUTE;
+        const six = 6 * MINUTE;
+        seed(
+            "6m",
+            candles(at - 500 * six, at - 400 * six, six),
+            candles(at - 300 * six, at - 200 * six, six),
+            candles(at - 100 * six, at, six),
+        );
+        expect(holes("6m")).toHaveLength(2);
+
+        await fetcher.repairLiveSeries(SYMBOL, "6m");
+
+        expect(fetchKlines).toHaveBeenCalledTimes(1);
+        expect(holes("6m")).toHaveLength(1);
     });
 });

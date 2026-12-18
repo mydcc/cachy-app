@@ -22,7 +22,8 @@ import { tradeState } from "../../stores/trade.svelte";
 import { RequestDeduplicator } from "../../utils/requestDeduplicator";
 import { logger } from "../logger";
 import { storageService } from "../storageService";
-import { safeTfToMs } from "../../utils/timeUtils";
+import { getOptimalTimeframe, safeTfToMs } from "../../utils/timeUtils";
+import { BROKER_CAPABILITIES } from "../../config/brokerCapabilities";
 import { Decimal } from "decimal.js";
 import { type Kline } from "../technicalsTypes";
 import { settingsState } from "../../stores/settings.svelte";
@@ -41,13 +42,25 @@ export type LoadMoreHistoryResult = "loaded" | "exhausted" | "busy" | "error";
 const VENUE_PAGE = 200;
 
 /**
- * Requests one repair may spend. A longer hole is closed from its newest end,
- * so what is left of it moves back and the next repair carries on from there.
+ * HTTP pages one repair may spend, counted the way the venue does: a synthetic
+ * timeframe (3m, 6m, ...) costs one page per 200 BASE candles. A longer hole
+ * is closed from its newest end, so what is left of it moves back and the next
+ * repair carries on from there.
  */
-const MAX_REPAIR_PAGES = 10;
+const OPEN_REPAIR_PAGES = 10;
+/** A repair of a live series competes with the user's own loads; it stays small. */
+const LIVE_REPAIR_PAGES = 3;
+/** Live repairs running at once, across every symbol and timeframe. */
+const MAX_LIVE_REPAIRS = 1;
 
 /** Minimum pause between two checks of the same live series. */
 const HOLE_CHECK_INTERVAL_MS = 10_000;
+/** Wait after a repair failed or found nothing to ask for; doubles up to the maximum. */
+const BACKOFF_START_MS = 10_000;
+const BACKOFF_MAX_MS = 5 * 60_000;
+const WARN_INTERVAL_MS = 30_000;
+/** Bookkeeping per series and hole stays bounded over a long session. */
+const MAX_REMEMBERED = 1000;
 
 /** Two neighbouring candles with missing ones between them. */
 interface Hole {
@@ -66,9 +79,12 @@ export class HistoryFetcher {
     public historyLocks = new Set<string>();
     public inFlight: number = 0;
     public onHistoryUpdated?: (symbol: string, tf: string) => void;
-    /** Holes the venue was asked about and has no candles for. */
+    /** Holes the venue answered for without a candle inside them. */
     private venueHoles = new Set<string>();
     private lastHoleCheck = new Map<string, number>();
+    private repairBackoff = new Map<string, { until: number; delay: number }>();
+    private liveRepairs = 0;
+    private lastRepairWarn = 0;
     private lastErrorLog: number = 0;
     private readonly errorLogIntervalMs: number = 30000;
 
@@ -108,17 +124,51 @@ export class HistoryFetcher {
         }
     }
 
+    /** Whether a live series is being repaired right now (BUG-1004). */
+    public isRepairing(symbol: string, tf: string): boolean {
+        return this.historyLocks.has(`${symbol}:${tf}:repair`);
+    }
+
     /** Ask the venue again about every hole (BUG-1004). */
     public forgetHoles() {
         this.venueHoles.clear();
         this.lastHoleCheck.clear();
+        this.repairBackoff.clear();
     }
 
-    /** The newest hole the venue may still have candles for (BUG-1004). */
+    private remember<K, V>(map: Map<K, V>, key: K, value: V) {
+        map.set(key, value);
+        if (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value as K);
+    }
+
+    private markVenueHole(symbol: string, tf: string, hole: Hole) {
+        this.venueHoles.add(`${symbol}:${tf}:${hole.from}:${hole.to}`);
+        if (this.venueHoles.size > MAX_REMEMBERED) {
+            this.venueHoles.delete(this.venueHoles.values().next().value as string);
+        }
+    }
+
+    private backOff(key: string) {
+        const delay = Math.min((this.repairBackoff.get(key)?.delay ?? BACKOFF_START_MS / 2) * 2, BACKOFF_MAX_MS);
+        this.remember(this.repairBackoff, key, { until: Date.now() + delay, delay });
+    }
+
+    /** HTTP pages a request for `candles` candles of `tf` costs. */
+    private httpPages(tf: string, candles: number): number {
+        const natives = BROKER_CAPABILITIES["bitunix"]?.nativeTimeframes || ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"];
+        const { multiplier } = getOptimalTimeframe(tf, natives);
+        return Math.max(1, Math.ceil((candles * multiplier) / VENUE_PAGE));
+    }
+
+    /**
+     * The newest hole the venue may still have candles for, within the window
+     * the chart and its indicators use (BUG-1004).
+     */
     private newestHole(symbol: string, tf: string): Hole | null {
         const series = marketState.data[symbol]?.klines[tf] || [];
         const threshold = safeTfToMs(tf) * 1.1; // months differ in length, as in fillGaps
-        for (let i = series.length - 1; i > 0; i--) {
+        const window = Math.max(settingsState.chartHistoryLimit || 1000, VENUE_PAGE);
+        for (let i = series.length - 1; i >= Math.max(1, series.length - window); i--) {
             const from = series[i - 1].time;
             const to = series[i].time;
             if (to - from > threshold && !this.venueHoles.has(`${symbol}:${tf}:${from}:${to}`)) {
@@ -129,59 +179,103 @@ export class HistoryFetcher {
     }
 
     /**
-     * Load the candles missing inside the stored series, newest hole first.
+     * Load the candles missing inside the stored series, newest hole first, and
+     * spend at most `maxPages` HTTP pages doing it. Never throws: a failure
+     * starts a wait before the next attempt. Only candles the venue returned
+     * are stored; nothing is filled in.
      *
      * BUG-1004: every other path adds candles at one end only. After a pause
      * longer than one request reaches back, the middle stayed missing and the
      * indicators were drawn across it. The caller holds the history lock.
+     *
+     * @returns whether candles were added
      */
-    private async closeHoles(symbol: string, tf: string): Promise<boolean> {
-        let changed = false;
-        for (let page = 0; page < MAX_REPAIR_PAGES; page++) {
-            const hole = this.newestHole(symbol, tf);
-            if (!hole) break;
+    private async closeHoles(symbol: string, tf: string, maxPages: number): Promise<boolean> {
+        const key = `${symbol}:${tf}`;
+        if ((this.repairBackoff.get(key)?.until ?? 0) > Date.now()) return false;
 
-            const batch = await apiService.fetchBitunixKlines(symbol, tf, VENUE_PAGE, undefined, hole.to - 1);
-            const missing = (batch || []).filter((k) => k.time > hole.from && k.time < hole.to);
-            if (missing.length === 0) {
-                // The venue answered and has nothing in there: a real gap. It
-                // stays visible instead of being filled with invented candles.
-                this.venueHoles.add(`${symbol}:${tf}:${hole.from}:${hole.to}`);
-                continue;
+        const step = safeTfToMs(tf);
+        let added = false;
+        let spent = 0;
+        let previous: Hole | null = null;
+        try {
+            for (;;) {
+                const hole = this.newestHole(symbol, tf);
+                if (!hole) break;
+                // The same hole twice means the last answer changed nothing.
+                if (previous && previous.from === hole.from && previous.to === hole.to) {
+                    this.markVenueHole(symbol, tf, hole);
+                    previous = null;
+                    continue;
+                }
+                previous = hole;
+
+                // Ask for what is missing, not for a full page.
+                const wanted = Math.min(VENUE_PAGE, Math.max(1, Math.round((hole.to - hole.from) / step) - 1));
+                const cost = this.httpPages(tf, wanted);
+                if (spent > 0 && spent + cost > maxPages) break;
+                spent += cost;
+
+                const batch = await apiService.fetchBitunixKlines(symbol, tf, wanted, undefined, hole.to - 1);
+                if (!batch || batch.length === 0) {
+                    // An empty answer shows nothing about the hole: try again later.
+                    this.backOff(key);
+                    return added;
+                }
+                const missing = batch.filter((k) => k.time > hole.from && k.time < hole.to);
+                if (missing.length === 0) {
+                    // Candles before the hole, none inside it: the venue has
+                    // none. The gap stays visible instead of being invented.
+                    this.markVenueHole(symbol, tf, hole);
+                    continue;
+                }
+
+                marketState.updateSymbolKlines(symbol, tf, missing, "rest");
+                storageService.saveKlines("bitunix", symbol, tf, missing);
+                added = true;
             }
-
-            const filled = this.fillGaps(missing, safeTfToMs(tf));
-            marketState.updateSymbolKlines(symbol, tf, filled, "rest");
-            storageService.saveKlines("bitunix", symbol, tf, filled);
-            changed = true;
+            if (added) this.repairBackoff.delete(key);
+        } catch (e) {
+            this.backOff(key);
+            const now = Date.now();
+            if (now - this.lastRepairWarn > WARN_INTERVAL_MS) {
+                this.lastRepairWarn = now;
+                logger.warn("market", `[History] Could not load missed candles for ${key}, will retry.`, e);
+            }
         }
-        return changed;
+        return added;
     }
 
     /**
      * Repair a live series. After the machine slept or the socket dropped, the
      * first new candle makes the series look fresh, so staleness polling never
      * notices what was missed in between.
+     *
+     * One repair runs at a time across all series, so waking from standby does
+     * not send every chart's repair to the venue at once. It takes its own lock:
+     * `ensureHistory` neither waits for it nor reports "already loading".
      */
     public async repairLiveSeries(symbol: string, tf: string): Promise<void> {
         if (settingsState.apiProvider !== "bitunix") return;
         if (!settingsState.entitlement.capabilities.marketData) return;
-        const lockKey = `${symbol}:${tf}`;
-        if (this.historyLocks.has(lockKey)) return;
+        const key = `${symbol}:${tf}`;
+        const repairKey = `${key}:repair`;
+        if (this.historyLocks.has(key) || this.historyLocks.has(repairKey)) return;
+        if (this.liveRepairs >= MAX_LIVE_REPAIRS) return;
 
         const now = Date.now();
-        if (now - (this.lastHoleCheck.get(lockKey) ?? 0) < HOLE_CHECK_INTERVAL_MS) return;
-        this.lastHoleCheck.set(lockKey, now);
+        if (now - (this.lastHoleCheck.get(key) ?? 0) < HOLE_CHECK_INTERVAL_MS) return;
+        this.remember(this.lastHoleCheck, key, now);
         if (!this.newestHole(symbol, tf)) return;
 
-        let changed = false;
-        this.historyLocks.add(lockKey);
+        let changed: boolean;
+        this.liveRepairs++;
+        this.historyLocks.add(repairKey);
         try {
-            changed = await this.closeHoles(symbol, tf);
-        } catch (e) {
-            logger.warn("market", `[History] Could not load missed candles for ${lockKey}, will retry.`, e);
+            changed = await this.closeHoles(symbol, tf, LIVE_REPAIR_PAGES);
         } finally {
-            this.historyLocks.delete(lockKey);
+            this.historyLocks.delete(repairKey);
+            this.liveRepairs--;
         }
         if (changed) this.onHistoryUpdated?.(symbol, tf);
     }
@@ -226,7 +320,7 @@ export class HistoryFetcher {
                 this.exhaustedHistory.has(exhaustKey);
 
             if (isDeepEnough() && isCurrent) {
-                const repaired = await this.closeHoles(symbol, tf);
+                const repaired = await this.closeHoles(symbol, tf, OPEN_REPAIR_PAGES);
                 if (repaired) this.onHistoryUpdated?.(symbol, tf);
                 return repaired;
             }
@@ -242,7 +336,7 @@ export class HistoryFetcher {
                 marketState.updateSymbolKlines(symbol, tf, filled1, "rest");
                 storageService.saveKlines(provider, symbol, tf, filled1); // Async save
                 // Before counting depth: candles behind a hole are not usable depth.
-                await this.closeHoles(symbol, tf);
+                const repaired = await this.closeHoles(symbol, tf, OPEN_REPAIR_PAGES);
 
                 // Check if we have enough history now
                 const currentLen = klines1.length;
@@ -252,7 +346,7 @@ export class HistoryFetcher {
 
                 // Parallel Backfill (Hardened for Bitunix 200-candle limit)
                 if (isDeepEnough()) {
-                    this.onHistoryUpdated?.(symbol, tf);
+                    if (repaired) this.onHistoryUpdated?.(symbol, tf);
                 } else if (currentLen < limit) {
                     const batchSize = 200;
                     const intervalMs = safeTfToMs(tf);
