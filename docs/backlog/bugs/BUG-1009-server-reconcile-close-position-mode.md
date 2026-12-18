@@ -2,7 +2,7 @@
 id: BUG-1009
 title: Order route cannot check a Bitunix close's claimed position mode against the account
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -40,14 +40,31 @@ client can sign a read of it.
 
 ## Fix
 
-Open question — needs a human decision, because each option changes
-what happens to a close when the check cannot run:
+**Decision: B**, taken on the instruction "choose the option that protects
+the user's money best". Recorded 2026-12-19; the account holder may
+overrule it.
 
-- **A. Accept the client gate as the boundary (recommended).** The
-  payload and the gate run in the same client; a server check only adds
-  protection against a modified client, which could also forge the
-  extra read. Document the boundary in the route and close this item.
-  Money: no new way to block a close.
+Why B protects more than A: the route would compare the claim with the
+mode the *venue* reports, which no client can alter. The reviewers of
+PR #5092 found two things in the first reading of A. (1) "A modified client
+could also forge the extra read" is wrong: the client presigns the read,
+but the route executes it and judges the venue's answer. (2) The gate's
+"actual mode" comes from the same cached stores the close lanes build the
+claim from, so a stale value in both passes the gate. B is the only
+independent check of the shape that BUG-1001 sent live (an adding close).
+
+What B costs, accepted: a close whose account read fails or is slow is
+refused, and the exposure stays open until the trader retries or closes on
+the exchange. That is the fail-closed rule of `AGENTS.md`; it must show a
+reason, never a silent drop. No lane is exempt without a human decision,
+the flash and panic closes included; they are named here so that nobody
+adds an exemption quietly.
+
+Options as first written (kept for the record):
+
+- **A. Accept the client gate as the boundary.** Document the boundary
+  in the route and close this item. Money: no new way to block a close,
+  but no independent check either (see the decision above).
 - **B. Second presigned envelope.** The client presigns an account read
   with each Bitunix close; the route reads the mode, compares it with
   the claim and refuses on mismatch or failed read. Money: a failed or
@@ -56,12 +73,17 @@ what happens to a close when the check cannot run:
 
 ## Acceptance criteria
 
-- [ ] Decision A or B recorded here by a human
-- [ ] A: route doc comment states that the client gate owns the
-      mode reconciliation; no behaviour change
-- [ ] B: route tests refuse both mismatch directions and a failed
-      account read, pass matching claims, and the wire body still never
-      carries `positionMode`
+- [x] Decision recorded: B (see Fix; the account holder may overrule it)
+- [ ] The route requires the presigned account read for every live
+      Bitunix `place-order` that reduces (`reduceOnly`), whatever its
+      `tradeSide`, and refuses one that arrives without it
+- [ ] Route tests refuse both mismatch directions, a failed or slow
+      account read, and a missing read; pass matching claims; and the wire
+      body still never carries `positionMode`
+- [ ] Every lane that closes (dialog, flash, panic, grid close, bots)
+      shows the refusal reason when the read fails; none is exempt
+- [ ] The extra read has a deadline shorter than the order's own, so a
+      hung read cannot hold a close longer than a hung order
 
 ## Out of scope
 

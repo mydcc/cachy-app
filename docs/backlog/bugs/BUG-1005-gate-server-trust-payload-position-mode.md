@@ -101,8 +101,17 @@ reconciliation block on a scratch copy turned all 10 new tests red.
 signs nothing (FEAT-0405 A5: the client presigns each envelope), so it
 has no account read to take the actual mode from. A server check needs a
 second client-presigned account read per close, a protocol change whose
-failure mode blocks closes. That trade-off needs a human decision and is
-tracked in BUG-1009.
+failure mode blocks closes. BUG-1009 records the decision (B: the route
+checks, a failed read refuses) and is `ready`; until it ships, the server
+half of this item is open and the client gate is the only check.
+
+**Residual of the gate:** the "actual" mode it compares with comes from the
+position row and the account store, the same sources the close lanes build
+the claim from. The lanes refresh the account mode before building, and the
+venue does not allow a mode change while a position or order is open
+(`docs/bitunix-api/02_account.md`), so a stale value would need a position
+row without its own mode. That window is narrow but not zero; BUG-1009 closes
+it with a read that does not come from these stores.
 
 ## Out of scope
 
