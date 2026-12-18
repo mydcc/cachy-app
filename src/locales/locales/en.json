@@ -5103,6 +5103,9 @@
     "tpSlPlanAmbiguous": "TP/SL not changed: the exchange's answer does not say clearly which plan belongs to this position. Nothing was sent; change it on the exchange.",
     "tpSlQtyOnPositionPlan": "TP/SL not changed: this plan always covers the whole position and takes no amount. Nothing was sent. Clear the amount, or create a partial TP/SL.",
     "tpSlQtyMissing": "TP/SL not changed: one level of this plan has no amount on the exchange. Nothing was sent; change it on the exchange.",
+    "tpSlQtyInvalid": "TP/SL not changed: the amount is not a number above zero. Nothing was sent.",
+    "tpSlLegUnreadable": "TP/SL not changed: the exchange reports a trigger or order type this app does not know. Nothing was sent; change it on the exchange.",
+    "tpSlReadFailed": "TP/SL not changed: the plans could not be read in time or not completely. Nothing was sent. Check your protection and try again.",
     "tpSlLimitLeg": "TP/SL not changed: this level is a limit order and its limit price would not move with it. Nothing was sent; change it on the exchange.",
     "dataError": "Data Inconsistency Detected",
     "orderNotFound": "Order not found"

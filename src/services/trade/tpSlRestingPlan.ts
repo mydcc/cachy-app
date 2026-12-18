@@ -55,6 +55,12 @@ export const TPSL_MODIFY_REFUSALS = {
     QTY_MISSING: "tradeErrors.tpSlQtyMissing",
     /** The edited leg rests as a limit order; its limit price cannot follow the trigger. */
     LIMIT_LEG: "tradeErrors.tpSlLimitLeg",
+    /** The typed quantity is not a number above zero. */
+    QTY_INVALID: "tradeErrors.tpSlQtyInvalid",
+    /** A leg names a trigger or order type this client does not know. */
+    LEG_UNREADABLE: "tradeErrors.tpSlLegUnreadable",
+    /** The plans could not be read in time, or not completely. */
+    READ_FAILED: "tradeErrors.tpSlReadFailed",
 } as const satisfies Record<string, TranslationKey>;
 
 /** A modify refused before anything was sent. Names its own reason. */
@@ -80,22 +86,42 @@ function positive(raw: string | undefined): Decimal | undefined {
     }
 }
 
-function readLeg(row: Record<string, unknown>, prefix: "tp" | "sl"): RestingTpSlLeg | undefined {
+/**
+ * One leg of a row. `unreadable` is set when the venue named a trigger or
+ * order type this client does not know: dropping it would let the venue's
+ * default (market) apply to the leg, so the caller refuses instead.
+ *
+ * A limit price with no order type is read as a limit leg. The venue's own
+ * default is market, but a row that carries a limit price was not placed as
+ * one.
+ */
+function readLeg(
+    row: Record<string, unknown>,
+    prefix: "tp" | "sl",
+): { leg: RestingTpSlLeg; unreadable: boolean } | undefined {
     const raw = readLegFields(row, prefix);
     const price = positive(raw.price);
     if (price === undefined) return undefined;
     const orderPrice = positive(raw.orderPrice);
     const qty = positive(raw.qty);
+    const stopType = raw.stopType?.trim().toUpperCase();
+    const named = raw.orderType?.trim().toUpperCase();
+    const knownStop: TpSlStopType | undefined =
+        stopType === "LAST_PRICE" || stopType === "MARK_PRICE" ? stopType : undefined;
+    const knownOrder: "LIMIT" | "MARKET" | undefined =
+        named === "LIMIT" || named === "MARKET" ? named : undefined;
+    const orderType = knownOrder ?? (orderPrice !== undefined ? "LIMIT" : undefined);
     return {
-        price,
-        ...(raw.stopType === "LAST_PRICE" || raw.stopType === "MARK_PRICE"
-            ? { stopType: raw.stopType }
-            : {}),
-        ...(raw.orderType === "LIMIT" || raw.orderType === "MARKET"
-            ? { orderType: raw.orderType }
-            : {}),
-        ...(orderPrice !== undefined ? { orderPrice } : {}),
-        ...(qty !== undefined ? { qty } : {}),
+        leg: {
+            price,
+            ...(knownStop !== undefined ? { stopType: knownStop } : {}),
+            ...(orderType !== undefined ? { orderType } : {}),
+            ...(orderPrice !== undefined ? { orderPrice } : {}),
+            ...(qty !== undefined ? { qty } : {}),
+        },
+        unreadable:
+            (stopType !== undefined && knownStop === undefined) ||
+            (named !== undefined && knownOrder === undefined),
     };
 }
 
@@ -106,7 +132,9 @@ function text(value: unknown): string {
 const rowId = (row: Record<string, unknown>): string => text(row.id) || text(row.orderId);
 
 const isPositionWide = (row: Record<string, unknown>): boolean => {
-    const legs = [readLeg(row, "tp"), readLeg(row, "sl")].filter((leg) => leg !== undefined);
+    const legs = [readLeg(row, "tp"), readLeg(row, "sl")]
+        .filter((read) => read !== undefined)
+        .map((read) => read.leg);
     return legs.length > 0 && legs.every((leg) => leg.qty === undefined);
 };
 
@@ -122,8 +150,15 @@ export function resolveRestingTpSlPlan(
     const row = records.find((candidate) => rowId(candidate) === orderId);
     if (!row) throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.PLAN_GONE);
 
-    const takeProfit = readLeg(row, "tp");
-    const stopLoss = readLeg(row, "sl");
+    const readTp = readLeg(row, "tp");
+    const readSl = readLeg(row, "sl");
+    // A type the client cannot read is refused for either leg: the one that
+    // is repeated unchanged would otherwise fall to the venue's default too.
+    if (readTp?.unreadable || readSl?.unreadable) {
+        throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.LEG_UNREADABLE);
+    }
+    const takeProfit = readTp?.leg;
+    const stopLoss = readSl?.leg;
     const legs: RestingLegs = {
         ...(takeProfit ? { takeProfit } : {}),
         ...(stopLoss ? { stopLoss } : {}),

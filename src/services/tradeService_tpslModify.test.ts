@@ -30,6 +30,7 @@ import { Decimal } from "decimal.js";
 import { OrderRefusedError } from "./orderGate";
 import { asVenueOrderId } from "./tpslNormalize";
 import { tradeService } from "./tradeService";
+import { accountEpoch } from "./accountEpoch.svelte";
 import { TpSlRequestSchema } from "../types/apiSchemas";
 
 vi.mock("./omsService", () => ({
@@ -103,6 +104,40 @@ const CONTEXT = {
     // BUG-0881: levels of an open position are judged against the live price.
     referencePrice: new Decimal(60000),
 };
+
+describe("modifyTpSlOrder — the real session pin (BUG-1003)", () => {
+    const modify = () =>
+        tradeService.modifyTpSlOrder({
+            orderId: asVenueOrderId("1"),
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            context: CONTEXT,
+            triggerPrice: "55000",
+        });
+
+    it("sends nothing when the account is switched while the plan is read", async () => {
+        const spy = vi
+            .spyOn(tradeService, "signedRequest")
+            .mockImplementation((async (_endpoint: string, payload: Record<string, unknown>) => {
+                if (payload.action !== "pending") return { orderId: "1" };
+                accountEpoch.rotate("account-switch");
+                return { rows: [SL_ROW] };
+            }) as never);
+
+        await expect(modify()).rejects.toMatchObject({
+            refusal: { messageKey: "orderGate.sessionRotated" },
+        });
+        expect(writes(spy)).toEqual([]);
+    });
+
+    it("sends the modify when nothing was switched", async () => {
+        const spy = spyRequest([SL_ROW]);
+
+        await modify();
+
+        expect(writes(spy)).toHaveLength(1);
+    });
+});
 
 describe("modifyTpSlOrder — wire shape", () => {
     it("sends tpPrice, not the old triggerPrice/planType shape", async () => {

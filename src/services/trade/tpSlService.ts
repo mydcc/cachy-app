@@ -44,6 +44,13 @@ import type { TpSlOrder } from "./tradeParams";
 import type { PartialIntent } from "./payloadCodec";
 import type { SessionPin } from "./dispatchSession";
 
+/** Rows per page of the resting-plan read; the venue's documented maximum. */
+const READ_PAGE = 100;
+/** Pages read before a symbol with more plans is refused rather than guessed. */
+const READ_MAX_PAGES = 5;
+/** How long a modify waits for the venue's answer to the plan read. */
+const READ_DEADLINE_MS = 10_000;
+
 /** The venue the UI is configured for; decides the envelope below. */
 export type TpSlVenue = "bitunix" | "bitget";
 
@@ -348,16 +355,44 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
 
     /** The venue's resting TP/SL rows for one symbol, read now (BUG-1003). */
     async function readRestingRows(symbol: string): Promise<unknown[]> {
-        // The venue lists ten rows unless asked for its maximum.
-        const params = { symbol, limit: "100" };
-        const data = await ports.signedRequest<Record<string, unknown>>(
-            "/api/tpsl",
-            { exchange: "bitunix", action: "pending", params },
-            undefined,
-            buildTpslReadQueryParams(params),
-        );
-        if (Array.isArray(data)) return data;
-        return Array.isArray(data.rows) ? data.rows : [];
+        const rows: unknown[] = [];
+        for (let page = 0; page < READ_MAX_PAGES; page++) {
+            // The venue lists ten rows unless asked for its maximum.
+            const params = {
+                symbol,
+                limit: String(READ_PAGE),
+                ...(page > 0 ? { skip: String(page * READ_PAGE) } : {}),
+            };
+            const data = await withDeadline(
+                ports.signedRequest<Record<string, unknown>>(
+                    "/api/tpsl",
+                    { exchange: "bitunix", action: "pending", params },
+                    undefined,
+                    buildTpslReadQueryParams(params),
+                ),
+            );
+            const chunk = Array.isArray(data) ? data : Array.isArray(data.rows) ? data.rows : [];
+            rows.push(...chunk);
+            if (chunk.length < READ_PAGE) return rows;
+        }
+        // A row past the last page may exist, and so may a second position-wide
+        // plan beside the one being modified. Not knowing is a refusal.
+        throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED);
+    }
+
+    /**
+     * A read that never answers must not hold the queue of its symbol: every
+     * later modify would wait behind it and the stop could not be moved.
+     */
+    function withDeadline<T>(read: Promise<T>): Promise<T> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const expired = new Promise<never>((_, reject) => {
+            timer = setTimeout(
+                () => reject(new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED)),
+                READ_DEADLINE_MS,
+            );
+        });
+        return Promise.race([read, expired]).finally(() => clearTimeout(timer));
     }
 
     /**
@@ -393,7 +428,31 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
      * the first moved.
      */
     function modifyTpSlOrder(params: ModifyTpSlParams) {
-        return serialized(params.symbol, () => modifyRestingTpSlOrder(params));
+        // Pinned when asked, not when the queue gets to it: a switch while this
+        // modify waits behind another must refuse it, not move it to the new
+        // account.
+        const assertSameSession = ports.pinSession();
+        return serialized(params.symbol, () => modifyRestingTpSlOrder(params, assertSameSession));
+    }
+
+    /**
+     * The quantity the trader typed, if any. Zero reads as "none typed", since
+     * a modal prefills it from a row that names no amount, and is never sent.
+     * Anything else that is not a finite number above zero refuses: a request
+     * must not go out with a quantity the venue could read as something else.
+     */
+    function readTypedQty(raw: string | undefined): Decimal | undefined {
+        if (raw === undefined) return undefined;
+        let value: Decimal;
+        try {
+            value = new Decimal(raw);
+        } catch {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_INVALID);
+        }
+        if (!value.isFinite() || value.isNegative()) {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_INVALID);
+        }
+        return value.isZero() ? undefined : value;
     }
 
     const modifyQueue = new Map<string, Promise<unknown>>();
@@ -410,8 +469,12 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         return run;
     }
 
-    async function modifyRestingTpSlOrder(params: ModifyTpSlParams) {
-        const assertSameSession = ports.pinSession();
+    async function modifyRestingTpSlOrder(
+        params: ModifyTpSlParams,
+        assertSameSession: SessionPin,
+    ) {
+        // After the wait in the queue, before the read goes out.
+        assertSameSession();
         const isProfit = params.planType === "PROFIT";
         const resting = resolveRestingTpSlPlan(
             await readRestingRows(params.symbol),
@@ -419,7 +482,8 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             isProfit ? "takeProfit" : "stopLoss",
         );
         const positionWide = resting.scope === "position";
-        if (positionWide && params.qty !== undefined) {
+        const typedQty = readTypedQty(params.qty);
+        if (positionWide && typedQty !== undefined) {
             throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_ON_POSITION_PLAN);
         }
 
@@ -430,8 +494,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         if (restingEdited.orderType === "LIMIT") {
             throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.LIMIT_LEG);
         }
-        const editedQty =
-            params.qty !== undefined ? new Decimal(params.qty) : restingEdited.qty;
+        const editedQty = typedQty ?? restingEdited.qty;
         const stopType = params.stopType ?? restingEdited.stopType;
         const edited: RestingTpSlLeg = {
             price: new Decimal(params.triggerPrice),
@@ -443,7 +506,10 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         };
         const takeProfit = isProfit ? edited : resting.takeProfit;
         const stopLoss = isProfit ? resting.stopLoss : edited;
-        if (!positionWide && [takeProfit, stopLoss].some((leg) => leg && !leg.qty)) {
+        if (
+            !positionWide &&
+            [takeProfit, stopLoss].some((leg) => leg && !leg.qty?.gt(0))
+        ) {
             throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_MISSING);
         }
 

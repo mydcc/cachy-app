@@ -139,7 +139,7 @@ from it, for the chart and the edit modal alike:
 |---|---|
 | Partial (names a quantity) | `modify_order` with the resting quantity, or the one the trader typed |
 | Position-wide (no quantity) | `position/modify_order`, addressed by `positionId` |
-| Row or edited leg gone, plan not attributable to one position, quantity typed for a position-wide plan, a partial plan with a leg that has no quantity, the edited leg rests as a limit order, the account changed during the read, read failed | refused, nothing sent, reason shown |
+| Row or edited leg gone, plan not attributable to one position, quantity typed for a position-wide plan, a partial plan with a leg that has no quantity, the edited leg rests as a limit order, a trigger or order type the client does not know, a typed quantity that is not above zero, the account changed while queued or during the read, read failed or too long or too many rows | refused, nothing sent, reason shown |
 
 **Payload decision shared with BUG-1002:** the leg that was not edited is
 sent at its resting value. The venue does not document what it does to an
@@ -154,12 +154,33 @@ order type fall to the documented market default). A resting limit leg is
 refused: its limit price would stay where it was while the trigger moves, so
 the stop might not fill.
 
+**What is read, and what is refused.** A trigger or order type this client
+does not know is refused, not dropped: dropping it would let the venue's
+default (market) apply. A limit price with no order type counts as a limit
+leg. A typed quantity must be a finite number above zero; zero reads as none
+typed (the modal prefills it from a row that names no amount) and is never
+sent.
+
 **Ordering and session.** The plan is read behind an await, so the account is
-pinned before the read and checked before the request goes to the gate
-(`createSessionPin` from BUG-1007; this branch is stacked on that one). Modifies
-of one symbol run one after the other, so a second drag reads the plan the
-first one left and cannot put its leg back. Plans past the first 100 pending
-rows are refused as gone rather than guessed.
+pinned when the modify is asked for, checked once the queue reaches it and
+again before the request goes to the gate (`createSessionPin` from BUG-1007;
+this branch is stacked on that one). Modifies of one symbol run one after the
+other, so a second drag reads the plan the first one left and cannot put its
+leg back. The read has a 10 s deadline, so a read that never answers cannot
+hold the queue of its symbol. It pages through up to 500 pending rows; a
+symbol with more, or a page that never ends, is refused as unreadable rather
+than guessed.
+
+**Residual, not closed here:**
+
+- The gate also checks the untouched leg against the live price. If that
+  leg is already on the wrong side of it, edits of the other leg are refused
+  until the venue has acted. Nothing wrong is sent.
+- The venue's success answer does not prove the change has landed
+  (`06_tp_sl.md`). A second drag started right after the first could read
+  the plan before it shows the first change.
+- The reference price the gate judges against was taken when the drag
+  started; the read adds a short wait between that and the send.
 
 ## Out of scope
 
