@@ -105,6 +105,7 @@ Gortex and jCodeMunch are required MCP servers — both mandatory for every agen
   - Linked worktrees are automatic checkouts: never `gortex track` them. After `git worktree add`, run `gortex repos reconcile <abs-main-checkout>` and `gortex repos explain-view <abs-worktree>`. Gortex CLI resolves relative paths against the daemon's cwd, not yours — pass absolute paths.
   - Edit in batches; wait for the write receipt before the next batch. Do not edit a checkout while its generation is building.
   - Open MCP sessions hold generations. Close sessions you no longer use. If `retiring` in `gortex daemon status` does not fall after that, report it; restarting the OpenCode server or the daemon is a human decision.
+  - After work stops, `retiring` must drain to 0 within minutes. If it does not, check in this order: WAL size (`store.sqlite-wal`, over the 256 MB retirement mark pauses deletion), `leases`, open sessions (close unused ones).
   - Before changing Gortex config, check the key's scope in Gortex `docs/configuration.md`. Daemon-only keys (`views.*`, `semantic.*`) in the repo `.gortex.yaml` are ignored; an unknown-key warning means the change did nothing — revert it. Daemon settings live on the machine, not in this repo.
   - On failed generations or `file changed while index mutation`: stop editing, read `gortex daemon status`, then `gortex repos reconcile <abs-main-checkout>`.
   - Never delete, reset or vacuum the store; `gortex store` only offers `cleanup-backup`.
