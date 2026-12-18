@@ -16,8 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
+import { get } from "svelte/store";
+import { locale as svelteLocale } from "svelte-i18n";
+import { i18nReady, setLocale, updateEffectiveLocale } from "../../../locales/i18n";
 import JournalStatistics from "./JournalStatistics.svelte";
 
 let host: HTMLElement;
@@ -34,6 +37,53 @@ afterEach(() => {
         component = null;
     }
     host.remove();
+});
+
+describe("FEAT-0998 — JournalStatistics writes figures in the app's language", () => {
+    function renderFull() {
+        component = mount(JournalStatistics, {
+            target: host,
+            props: {
+                isPro: true,
+                performanceData: {
+                    totalTrades: 4,
+                    totalPnl: 1234.5,
+                    winRate: 59.5,
+                    profitFactor: 1.25,
+                    maxDrawdown: 2000.75,
+                },
+                qualityData: { avgR: 0.5 },
+            },
+        });
+        flushSync();
+        return host.textContent ?? "";
+    }
+
+    it("groups and separates the English figures", () => {
+        const text = renderFull();
+
+        expect(text).toContain("+1,234.50 USDT");
+        expect(text).toContain("59.5%");
+        expect(text).toContain("-2,000.75 USDT");
+    });
+
+    it("writes the German decimal comma and thousands point", async () => {
+        await i18nReady;
+        setLocale("de");
+        await updateEffectiveLocale(false);
+        await vi.waitFor(() => expect(get(svelteLocale)).toBe("de"), { timeout: 3_000 });
+        try {
+            const text = renderFull();
+
+            expect(text).toContain("+1.234,50 USDT");
+            expect(text).toContain("59,5%");
+            expect(text).toContain("-2.000,75 USDT");
+            expect(text).not.toContain("1234.50");
+        } finally {
+            setLocale("en");
+            await updateEffectiveLocale(false);
+        }
+    });
 });
 
 describe("BUG-0950 — JournalStatistics null/Infinity display", () => {

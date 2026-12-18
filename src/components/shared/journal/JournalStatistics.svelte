@@ -16,7 +16,10 @@
 -->
 
 <script lang="ts">
-    import { _ } from "../../../locales/i18n";
+    import { Decimal } from "decimal.js";
+    import { _, locale } from "../../../locales/i18n";
+    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+    import { intlTagFor } from "../../../lib/i18n/intlTag";
 
     interface PerformanceData {
         totalPnl?: number | null;
@@ -45,6 +48,14 @@
         minimal = false,
         currency = "USDT",
     }: Props = $props();
+
+    // FEAT-0998 — the figures arrive as finite numbers (checked below) and are
+    // written in the app's language; `Decimal(number)` is exact, so the digits
+    // are the ones `toFixed` printed.
+    let intlTag = $derived(intlTagFor($locale));
+    function fixed(value: number, places: number, signed = false): string {
+        return formatDecimalFixed(new Decimal(value), places, intlTag, { signed });
+    }
 
     let hasTrades = $derived((performanceData?.totalTrades ?? 0) > 0);
     let pnlVal = $derived(
@@ -88,7 +99,7 @@
                     >
                         {pnlVal === null
                             ? "—"
-                            : `${pnlVal >= 0 ? "+" : ""}${pnlVal.toFixed(0)} ${currency}`}
+                            : `${fixed(pnlVal, 0, true)} ${currency}`}
                     </span>
                 </div>
 
@@ -96,7 +107,7 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.winRate")}</span>
                     <span class="mini-value">
-                        {winRateVal === null ? "—" : `${winRateVal.toFixed(0)}%`}
+                        {winRateVal === null ? "—" : `${fixed(winRateVal, 0)}%`}
                     </span>
                 </div>
 
@@ -104,7 +115,7 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.profitFactor")}</span>
                     <span class="mini-value">
-                        {pfVal === null ? "—" : pfVal.toFixed(1)}
+                        {pfVal === null ? "—" : fixed(pfVal, 1)}
                     </span>
                 </div>
 
@@ -120,7 +131,7 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.avgRR")}</span>
                     <span class="mini-value">
-                        {avgRVal === null ? "—" : `${avgRVal.toFixed(1)}R`}
+                        {avgRVal === null ? "—" : `${fixed(avgRVal, 1)}R`}
                     </span>
                 </div>
 
@@ -128,7 +139,7 @@
                 <div class="stat-mini">
                     <span class="mini-label">{$_("journal.stats.maxDrawdown")}</span>
                     <span class="mini-value" class:negative={maxDdVal !== null && maxDdVal > 0}>
-                        {maxDdVal === null || maxDdVal <= 0 ? "—" : `-${maxDdVal.toFixed(0)} ${currency}`}
+                        {maxDdVal === null || maxDdVal <= 0 ? "—" : `-${fixed(maxDdVal, 0)} ${currency}`}
                     </span>
                 </div>
             </div>
@@ -144,7 +155,7 @@
                     >
                         {pnlVal === null
                             ? "—"
-                            : `${pnlVal >= 0 ? "+" : ""}${pnlVal.toFixed(2)} ${currency}`}
+                            : `${fixed(pnlVal, 2, true)} ${currency}`}
                     </div>
                 </div>
 
@@ -156,7 +167,7 @@
                         class:positive={winRateVal !== null && winRateVal >= 50}
                         class:neutral={winRateVal === null || winRateVal < 50}
                     >
-                        {winRateVal === null ? "—" : `${winRateVal.toFixed(1)}%`}
+                        {winRateVal === null ? "—" : `${fixed(winRateVal, 1)}%`}
                     </div>
                 </div>
 
@@ -168,7 +179,7 @@
                         class:positive={pfVal !== null && pfVal >= 1.5}
                         class:neutral={pfVal === null || pfVal < 1.5}
                     >
-                        {pfVal === null ? "—" : pfVal.toFixed(2)}
+                        {pfVal === null ? "—" : fixed(pfVal, 2)}
                     </div>
                 </div>
 
@@ -188,7 +199,7 @@
                         class:positive={avgRVal !== null && avgRVal >= 1}
                         class:neutral={avgRVal === null || avgRVal < 1}
                     >
-                        {avgRVal === null ? "—" : `${avgRVal.toFixed(2)}R`}
+                        {avgRVal === null ? "—" : `${fixed(avgRVal, 2)}R`}
                     </div>
                 </div>
 
@@ -196,7 +207,7 @@
                 <div class="stat-card">
                     <div class="stat-label">{$_("journal.stats.maxDrawdown")}</div>
                     <div class="stat-value" class:negative={maxDdVal !== null && maxDdVal > 0}>
-                        {maxDdVal === null || maxDdVal <= 0 ? "—" : `-${maxDdVal.toFixed(2)} ${currency}`}
+                        {maxDdVal === null || maxDdVal <= 0 ? "—" : `-${fixed(maxDdVal, 2)} ${currency}`}
                     </div>
                 </div>
             </div>
