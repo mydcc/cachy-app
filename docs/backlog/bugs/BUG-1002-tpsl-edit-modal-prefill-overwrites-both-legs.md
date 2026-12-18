@@ -82,8 +82,9 @@ item.
 - [x] A component test mounts `TpSlEditModal` for a PROFIT leg whose
       resting `triggerPrice` differs from the sibling LOSS leg's and
       asserts the initial field equals the mounted leg's own trigger;
-      repeated for a LOSS leg. Fails with the bogus prefill before the
-      fix
+      repeated for a LOSS leg. It passes without a code change: the edit
+      modal was not the cause (see Resolution), so these tests are pins.
+      The test that fails before the fix is in the "Set TP/SL" window
 - [x] A component test edits one leg's field and asserts the emitted
       `modifyTpSlOrder` call changes only that leg: the other leg's
       resting value remains in effect (either absent from the body or
@@ -91,10 +92,11 @@ item.
       is never replaced by the edited value or a default
 - [ ] The live row shape that produced the wrong prefill is recorded
       in this item (field names and relationship only, no ids/prices)
-      before the fix lands
+      before the fix lands. Open: the row was never recorded; tracked
+      with the live re-check in `docs/TODO.md` #41
 - [ ] Live re-check by the account holder: modal opens with the actual
       resting TP and SL values, and nudging + saving one leg updates
-      only that leg on Bitunix
+      only that leg on Bitunix. Tracked in `docs/TODO.md` #41
 
 ## Resolution
 
