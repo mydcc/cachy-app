@@ -75,14 +75,14 @@ Follow the same discipline as `src/services/exchange/__fixtures__/bitget/rest/RE
 
 ## Live wire observations (FEAT-0984)
 
-> Placeholder — to be populated by the account holder when executing `FEAT-0984`
-> (Step 6), using explicit `observed: <details>` or `not observed: <reason>`
-> entries and adhering strictly to the redaction rules above.
+Live run 2026-12-18 on build `1797619424022` (`1.6.0-beta.723`), account
+holder at the controls; no payload was captured, so both entries stay
+`not observed` with the reason named:
 
 - **(a) Resting Bitunix close-leg modify (`modifyOrder` margin check after `reduceOnly: false`):**
-  `not observed: pending FEAT-0984 live run`
+  `not observed: no margin refusal observed during FEAT-0984; the modify attempts that did occur failed with the generic message only (see BUG-1003)`
 - **(b) Live `get_pending_orders` / `get_history_trades` `tradeSide` (and `side`) wire presence:**
-  `not observed: pending FEAT-0984 live run`
+  `not observed: no REST response was inspected during FEAT-0984; the venue UI (Order History showed "No Data" for filled orders, Trade History showed the fills) exposes no tradeSide field`
 
 ---
 

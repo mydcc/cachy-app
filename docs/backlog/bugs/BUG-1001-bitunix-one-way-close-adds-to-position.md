@@ -2,7 +2,7 @@
 id: BUG-1001
 title: Bitunix close-position dialog adds to a one-way position instead of closing it
 type: bug
-status: in-progress
+status: done
 assignee: opencode
 branch: fix/bitunix-one-way-close-adds
 priority: P0
@@ -100,17 +100,33 @@ same-side `tradeSide: "CLOSE"` shape is only a close in hedge mode.
       effect
 - [x] Gate and server guard refuse a mode-less or mode-contradicting
       Bitunix close
-- [ ] Live check by the account holder: partial and full close through
+- [x] Live check by the account holder: partial and full close through
       the dialog on one-way (FEAT-0984 Step 3)
 
 ## Out of scope
 
 - TP/SL modal prefill and chart drag 30006 from the same session
-  (separate items).
+  (separate items: BUG-1002, BUG-1003).
 - Changing Bitunix's native flash-close path.
+
+## Live verification
+
+2026-12-18 on `dev.cachy.app` (beta 723, build `1797619424022`), account
+holder at the controls, Bitunix one-way account, SOLUSDT short at 2x:
+a partial close and then a 100 % close through the close-position dialog
+both sent the opposite side with `reduceOnly: true`,
+`tradeSide: "CLOSE"`, `positionId` and `positionMode: "ONE_WAY"` in the
+Cachy payload, and Bitunix accepted both. Bitunix's own Trade History
+shows the matching Sell fill followed by two Buy fills closing it, and
+the account ended flat (0 positions, 0 open orders, 0 used margin).
+The Order History tab itself showed "No Data" for the filled orders.
+Merged as PR #5080 (`7f2478db8`); shipped on `develop` in
+`1.6.0-beta.723` (`ac241a7f0`).
 
 ## Links
 
 - BUG-0062, BUG-0063, BUG-0971 — earlier close-shape contracts
+- BUG-1002, BUG-1003, BUG-1004 — same-session follow-ups; BUG-1005,
+  BUG-1006, BUG-1007, BUG-1008 — PR #5080 review findings F–I
 - FEAT-0984 — Bitunix live verification
 - `docs/bitunix-api/07_trade.md`, `docs/bitunix-api/09_error_codes.md`
