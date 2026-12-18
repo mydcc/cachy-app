@@ -49,6 +49,9 @@ async function openDesk(page: Page, width: number): Promise<Locator> {
             localStorage.setItem(key, JSON.stringify({ disclaimerAccepted: true }));
         }
         localStorage.setItem("cachy_performance_warning_shown", "true");
+        // Pin the locale the rail entry name below assumes; the app falls
+        // back to en only while no locale is stored.
+        localStorage.setItem("locale", "en");
     });
     await page.route("**/*", (route) =>
         route.request().url().startsWith("http://localhost:4173") ? route.continue() : route.abort(),
@@ -65,17 +68,22 @@ async function openDesk(page: Page, width: number): Promise<Locator> {
     await expect(async () => {
         await rail.click({ timeout: 5000 });
         await expect(desk).toBeVisible({ timeout: 5000 });
-    }).toPass({ timeout: 60000 });
+    }).toPass({ timeout: 30000 });
     return desk;
 }
 
 async function inside(inner: Locator, outer: Locator, what: string): Promise<void> {
+    await expect(inner, `${what} is visible`).toBeVisible();
     const a = await inner.boundingBox();
     const b = await outer.boundingBox();
     expect(a, `${what} has a box`).not.toBeNull();
     expect(b, "the window frame has a box").not.toBeNull();
     expect(a!.x, `${what} starts inside the window`).toBeGreaterThanOrEqual(b!.x - 1);
     expect(a!.x + a!.width, `${what} ends inside the window`).toBeLessThanOrEqual(b!.x + b!.width + 1);
+    expect(a!.y, `${what} starts within the window vertically`).toBeGreaterThanOrEqual(b!.y - 1);
+    expect(a!.y + a!.height, `${what} ends within the window vertically`).toBeLessThanOrEqual(
+        b!.y + b!.height + 1,
+    );
 }
 
 for (const width of WIDTHS) {
@@ -87,6 +95,7 @@ for (const width of WIDTHS) {
             const overflow = await desk.evaluate((el) => el.scrollWidth - el.clientWidth);
             expect(overflow, "the desk scrolls sideways").toBeLessThanOrEqual(1);
 
+            await inside(desk.locator(".cc-title-block"), frame, "the title block");
             await inside(desk.locator(".cc-tabs"), frame, "the filter tabs");
             await inside(desk.getByTestId("cc-log-toggle"), frame, "the log button");
             await inside(desk.locator(".cc-new"), frame, "the New alert button");
@@ -98,7 +107,14 @@ for (const width of WIDTHS) {
 
             const heights: Record<string, number> = {};
             for (const tab of TABS) {
-                await desk.getByTestId(`cc-filter-${tab}`).click();
+                const tabButton = desk.getByTestId(`cc-filter-${tab}`);
+                await tabButton.click();
+                // The bar is visible from the previous tab too; only the
+                // selected attribute proves the click actually switched.
+                await expect(tabButton, `the ${tab} tab is selected`).toHaveAttribute(
+                    "aria-selected",
+                    "true",
+                );
                 const bar = desk.locator(".manage-filters").first();
                 await expect(bar, `the filter bar on ${tab}`).toBeVisible();
                 heights[tab] = (await bar.boundingBox())!.height;
