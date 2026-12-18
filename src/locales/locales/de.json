@@ -2899,6 +2899,9 @@
         "opacity": "Deckkraft",
         "blur": "Unschärfe",
         "intensity": "Intensität",
+        "intensityLow": "Dezent",
+        "intensityMedium": "Mittel",
+        "intensityHigh": "Hoch",
         "typeTradeFlow": "Trade Flow"
       }
     },

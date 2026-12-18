@@ -2726,6 +2726,9 @@
         "opacity": "Opacity",
         "blur": "Blur",
         "intensity": "Intensity",
+        "intensityLow": "Low",
+        "intensityMedium": "Medium",
+        "intensityHigh": "High",
         "typeTradeFlow": "Trade Flow"
       }
     },
