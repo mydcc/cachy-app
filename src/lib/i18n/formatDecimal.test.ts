@@ -17,7 +17,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { Decimal } from "decimal.js";
-import { formatDecimalFixed } from "./formatDecimal";
+import { formatDecimalDynamic, formatDecimalFixed } from "./formatDecimal";
 
 describe("formatDecimalFixed", () => {
   it("writes a German number with a decimal comma and dotted thousands", () => {
@@ -66,5 +66,28 @@ describe("formatDecimalFixed", () => {
     } finally {
       construct.mockRestore();
     }
+  });
+});
+
+describe("formatDecimalDynamic", () => {
+  it("keeps the digits of formatDynamicDecimal and changes only the separators", () => {
+    expect(formatDecimalDynamic("61500.5000", 4, "en-US")).toBe("61,500.5");
+    expect(formatDecimalDynamic("61500.5000", 4, "de-DE")).toBe("61.500,5");
+    expect(formatDecimalDynamic(new Decimal("98.45"), 2, "de-DE")).toBe("98,45");
+  });
+
+  it("drops trailing zeros and the decimal mark of a whole number", () => {
+    expect(formatDecimalDynamic("1234.0000", 4, "de-DE")).toBe("1.234");
+    expect(formatDecimalDynamic("0.10", 2, "de-DE")).toBe("0,1");
+  });
+
+  it("rounds at the requested places before writing", () => {
+    expect(formatDecimalDynamic("1.23456", 4, "de-DE")).toBe("1,2346");
+    expect(formatDecimalDynamic("-0.004", 2, "de-DE")).toBe("0");
+  });
+
+  it("leaves a value that cannot be read as the dash", () => {
+    expect(formatDecimalDynamic("limit", 2, "de-DE")).toBe("-");
+    expect(formatDecimalDynamic(null, 2, "de-DE")).toBe("-");
   });
 });

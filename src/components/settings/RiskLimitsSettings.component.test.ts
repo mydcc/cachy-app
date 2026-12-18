@@ -520,6 +520,34 @@ describe("FEAT-0526 — kill switch explanation and configuration", () => {
         );
     });
 
+    // FEAT-0998 — a German trader reads `1.250,00`, not `1250.00`; the wrong
+    // decimal mark would put the threshold off by a factor of 1000.
+    it("writes the threshold and the loss with German separators", () => {
+        locale.current = "de";
+        dailyLoss.loss = "-300.5";
+        riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "1250");
+        remount();
+
+        expect(host.textContent).toContain(
+            lookup(de, "settings.risk.killSwitch.autoEngage.armed", {
+                threshold: "1.250,00",
+                loss: "300,50",
+            }),
+        );
+    });
+
+    it("groups thousands in the English threshold too", () => {
+        riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "1250");
+        remount();
+
+        expect(host.textContent).toContain(
+            lookup(en, "settings.risk.killSwitch.autoEngage.armed", {
+                threshold: "1,250.00",
+                loss: "0.00",
+            }),
+        );
+    });
+
     it("says the threshold is already reached instead of claiming it is armed", () => {
         dailyLoss.loss = "-300";
         riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "250");

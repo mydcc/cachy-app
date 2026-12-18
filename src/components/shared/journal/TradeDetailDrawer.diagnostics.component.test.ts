@@ -30,6 +30,12 @@ vi.mock("../../../locales/i18n", () => ({
       return () => {};
     },
   },
+  locale: {
+    subscribe: (fn: (value: string) => void) => {
+      fn("en");
+      return () => {};
+    },
+  },
 }));
 
 import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
