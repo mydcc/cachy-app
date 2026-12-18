@@ -68,6 +68,7 @@ vi.mock("./logger", () => ({
     warn: vi.fn(),
     error: vi.fn(),
     log: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
@@ -627,6 +628,7 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date("2026-12-17T12:15:00.000Z"));
         const pathsCalled: string[] = [];
+        const prevImpl = vi.mocked(exchangeSignedFetch).getMockImplementation();
         vi.mocked(exchangeSignedFetch).mockImplementation(async (args: unknown) => {
           const path = (args as { cachyPath?: string })?.cachyPath ?? "";
           pathsCalled.push(path);
@@ -661,6 +663,11 @@ describe("FEAT-0071: TradeService Native Endpoints & Safe Modify", () => {
           expect(toastMsg).toContain("Order status unknown");
           expect(toastMsg).not.toContain("Bitunix Error: 200");
         } finally {
+          if (prevImpl) {
+            vi.mocked(exchangeSignedFetch).mockImplementation(prevImpl);
+          } else {
+            vi.mocked(exchangeSignedFetch).mockReset();
+          }
           vi.useRealTimers();
         }
       });

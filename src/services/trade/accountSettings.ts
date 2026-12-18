@@ -41,7 +41,8 @@ import { BitunixLeverageMarginModeSchema } from "../../types/apiSchemas";
 // allows it (`allowTypeImports: true`) precisely because this carries no
 // coupling. Re-declaring the union here would be a second place to change.
 import type { ExchangeProvider } from "../../stores/settings/accounts";
-import { BitunixApiError } from "./tradeErrors";
+import { containsSensitiveErrorToken, sanitizeErrorText } from "../../utils/errorUtils";
+import { BitunixApiError, OrderStatusUnknownError } from "./tradeErrors";
 import { parseVenueResponseEnvelope, readApiEnvelopeResponse } from "./venueResponse";
 
 /**
@@ -252,8 +253,23 @@ async function accountSettingRequest(
             isMutating: true,
         });
     } catch (e) {
+        const safeDetail = (raw: string, fallback: string): string => {
+            const cleaned = sanitizeErrorText(raw, 200);
+            return cleaned.length > 0 && !containsSensitiveErrorToken(cleaned)
+                ? cleaned
+                : fallback;
+        };
         if (e instanceof BitunixApiError) {
-            logger.debug("api", `[TradeService] Account setting rejected: ${e.rawMessage}`);
+            logger.debug(
+                "api",
+                `[TradeService] Account setting rejected: ${safeDetail(e.rawMessage, `${venueLabel} Error: ${e.code}`)}`,
+            );
+        } else if (e instanceof OrderStatusUnknownError) {
+            const causeDetail =
+                e.cause instanceof BitunixApiError
+                    ? safeDetail(e.cause.rawMessage, `${venueLabel} Error: ${e.cause.code}`)
+                    : safeDetail(e.message, e.code);
+            logger.debug("api", `[TradeService] Account setting status unknown: ${causeDetail}`);
         }
         throw e;
     }
@@ -400,11 +416,18 @@ export function createAccountSettingsService(
         }
         // Leverage is already validated as finite, integer, and positive.
         // Converting to native number for the wire protocol.
-        await accountSettingRequest(ports, {
-            type: "change-leverage",
-            symbol,
-            leverage: +leverage,
-        });
+        try {
+            await accountSettingRequest(ports, {
+                type: "change-leverage",
+                symbol,
+                leverage: +leverage,
+            });
+        } catch (e) {
+            if (e instanceof OrderStatusUnknownError) {
+                await fetchLeverageMarginMode(symbol);
+            }
+            throw e;
+        }
         await fetchLeverageMarginMode(symbol);
     }
 
@@ -418,7 +441,14 @@ export function createAccountSettingsService(
         symbol: string,
         marginMode: "ISOLATION" | "CROSS",
     ): Promise<void> {
-        await accountSettingRequest(ports, { type: "change-margin-mode", symbol, marginMode });
+        try {
+            await accountSettingRequest(ports, { type: "change-margin-mode", symbol, marginMode });
+        } catch (e) {
+            if (e instanceof OrderStatusUnknownError) {
+                await fetchLeverageMarginMode(symbol);
+            }
+            throw e;
+        }
 
         ports.setMarginModeVerifying(true);
         try {
@@ -457,7 +487,15 @@ export function createAccountSettingsService(
      * cannot be an older answer than the one already applied.
      */
     async function changePositionMode(positionMode: "ONE_WAY" | "HEDGE"): Promise<void> {
-        await accountSettingRequest(ports, { type: "change-position-mode", positionMode });
+        try {
+            await accountSettingRequest(ports, { type: "change-position-mode", positionMode });
+        } catch (e) {
+            if (e instanceof OrderStatusUnknownError) {
+                await fetchPositionMode();
+                ports.requestSync();
+            }
+            throw e;
+        }
 
         ports.setPositionModeVerifying(true);
         try {
@@ -501,13 +539,20 @@ export function createAccountSettingsService(
         // emits the value's own precision in normal notation, which is what
         // the venue expects — no rounding, no exponential form.
         const amountStr = amount.toFixed();
-        await accountSettingRequest(ports, {
-            type: "adjust-position-margin",
-            symbol,
-            amount: amountStr,
-            ...(side ? { side } : {}),
-            ...(positionId ? { positionId } : {}),
-        });
+        try {
+            await accountSettingRequest(ports, {
+                type: "adjust-position-margin",
+                symbol,
+                amount: amountStr,
+                ...(side ? { side } : {}),
+                ...(positionId ? { positionId } : {}),
+            });
+        } catch (e) {
+            if (e instanceof OrderStatusUnknownError) {
+                ports.requestSync();
+            }
+            throw e;
+        }
         ports.requestSync();
     }
 

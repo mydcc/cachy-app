@@ -122,14 +122,121 @@ describe("parseVenueResponseEnvelope (FEAT-0988)", () => {
         ["null", null],
         ["boolean", true],
         ["object", {}],
-    ])("fails closed on malformed code (%s) on HTTP 200", async (_label, code) => {
+    ])("fails closed with BitunixApiError on malformed code (%s) on non-mutating HTTP 200", async (_label, code) => {
         const err = await parseVenueResponseEnvelope(
             mockResponse(JSON.stringify({ code, msg: "success" }), true, 200),
             "Bitunix",
+            { isMutating: false },
         ).catch((e) => e);
 
         expect(err).toBeInstanceOf(BitunixApiError);
+        expect(err).not.toBeInstanceOf(OrderStatusUnknownError);
         expect((err as BitunixApiError).code).toBe(-1);
+    });
+
+    it.each([
+        ["empty string", ""],
+        ["whitespace", "   "],
+        ["null", null],
+        ["boolean", true],
+        ["object", {}],
+    ])(
+        "maps malformed code (%s) on mutating HTTP 200 to OrderStatusUnknownError",
+        async (_label, code) => {
+            const err = await parseVenueResponseEnvelope(
+                mockResponse(JSON.stringify({ code, msg: "success" }), true, 200),
+                "Bitunix",
+                { isMutating: true },
+            ).catch((e) => e);
+
+            expect(err).toBeInstanceOf(OrderStatusUnknownError);
+            expect((err as OrderStatusUnknownError).cause).toBeInstanceOf(BitunixApiError);
+            expect(((err as OrderStatusUnknownError).cause as BitunixApiError).code).toBe(-1);
+        },
+    );
+
+    it("permits JSON array bodies only when allowArray is true on non-mutating HTTP 200", async () => {
+        const rows = [{ id: "123", symbol: "BTCUSDT" }];
+        const okRes = await parseVenueResponseEnvelope<typeof rows>(
+            mockResponse(JSON.stringify(rows), true, 200),
+            "Bitunix",
+            { isMutating: false, allowArray: true },
+        );
+        expect(okRes).toEqual(rows);
+
+        const mutatingErr = await parseVenueResponseEnvelope(
+            mockResponse(JSON.stringify(rows), true, 200),
+            "Bitunix",
+            { isMutating: true, allowArray: true },
+        ).catch((e) => e);
+        expect(mutatingErr).toBeInstanceOf(OrderStatusUnknownError);
+
+        const httpErr = await parseVenueResponseEnvelope(
+            mockResponse(JSON.stringify(rows), false, 502),
+            "Bitunix",
+            { isMutating: false, allowArray: true },
+        ).catch((e) => e);
+        expect(httpErr).toBeInstanceOf(BitunixApiError);
+        expect((httpErr as BitunixApiError).code).toBe(502);
+    });
+
+    it("maps response.text() rejection fail-closed while preserving caller aborts", async () => {
+        const streamAbort = () =>
+            ({
+                ok: true,
+                status: 200,
+                text: async () => {
+                    throw new DOMException("aborted", "AbortError");
+                },
+            }) as unknown as Response;
+
+        const mutatingErr = await parseVenueResponseEnvelope(streamAbort(), "Bitunix", {
+            isMutating: true,
+        }).catch((e) => e);
+        expect(mutatingErr).toBeInstanceOf(OrderStatusUnknownError);
+        expect((mutatingErr as OrderStatusUnknownError).cause).toMatchObject({
+            name: "BitunixApiError",
+            code: 200,
+            message: "apiErrors.invalidResponse",
+        });
+
+        const readErr = await parseVenueResponseEnvelope(streamAbort(), "Bitunix", {
+            isMutating: false,
+        }).catch((e) => e);
+        expect(readErr).toBeInstanceOf(BitunixApiError);
+        expect(readErr).not.toBeInstanceOf(OrderStatusUnknownError);
+        expect(readErr).toMatchObject({ code: 200, message: "apiErrors.invalidResponse" });
+
+        const badStatusErr = await parseVenueResponseEnvelope(
+            {
+                ok: false,
+                status: 502,
+                text: async () => {
+                    throw new DOMException("aborted", "AbortError");
+                },
+            } as unknown as Response,
+            "Bitunix",
+            { isMutating: true },
+        ).catch((e) => e);
+        expect(badStatusErr).toBeInstanceOf(BitunixApiError);
+        expect(badStatusErr).not.toBeInstanceOf(OrderStatusUnknownError);
+        expect(badStatusErr).toMatchObject({ code: 502, message: "apiErrors.invalidResponse" });
+
+        const controller = new AbortController();
+        controller.abort("user-cancel");
+        const abortErr = new DOMException("aborted", "AbortError");
+        const callerAborted = await parseVenueResponseEnvelope(
+            {
+                ok: true,
+                status: 200,
+                text: async () => {
+                    throw abortErr;
+                },
+            } as unknown as Response,
+            "Bitunix",
+            { isMutating: true, callerSignal: controller.signal },
+        ).catch((e) => e);
+        expect(callerAborted).toBe(abortErr);
     });
 
     it('preserves HTTP status on !ok even when venue code is "0" or 0', async () => {
@@ -255,5 +362,92 @@ describe("readApiEnvelopeResponse (FEAT-0988)", () => {
             message: "apiErrors.generic",
             rawMessage: "Bitget Error: 503",
         });
+    });
+
+    it("maps response.text() rejection to invalidVenueResponseError while preserving caller aborts", async () => {
+        const streamErr = await readApiEnvelopeResponse(
+            {
+                ok: false,
+                status: 502,
+                text: async () => {
+                    throw new DOMException("aborted", "AbortError");
+                },
+            } as unknown as Response,
+            "Bitunix",
+        ).catch((e) => e);
+        expect(streamErr).toBeInstanceOf(BitunixApiError);
+        expect(streamErr).toMatchObject({
+            code: 502,
+            message: "apiErrors.invalidResponse",
+            rawMessage: "Bitunix Error: 502",
+        });
+
+        const controller = new AbortController();
+        controller.abort("cancel");
+        const abortErr = new DOMException("aborted", "AbortError");
+        const callerAborted = await readApiEnvelopeResponse(
+            {
+                ok: true,
+                status: 200,
+                text: async () => {
+                    throw abortErr;
+                },
+            } as unknown as Response,
+            "Bitunix",
+            { callerSignal: controller.signal },
+        ).catch((e) => e);
+        expect(callerAborted).toBe(abortErr);
+    });
+
+    it("treats non-boolean success values as fail-closed no-data", async () => {
+        for (const success of ["false", 0, null, "true"]) {
+            const res = await readApiEnvelopeResponse(
+                mockResponse(
+                    JSON.stringify({
+                        success,
+                        data: { positions: [{ symbol: "BTCUSDT" }] },
+                        error: { code: "BAD_FLAG", message: "Non-boolean success" },
+                    }),
+                    true,
+                    200,
+                ),
+                "Bitunix",
+            );
+            expect(res.data).toBeNull();
+            expect(res.code).toBe("BAD_FLAG");
+            expect(res.message).toBe("Non-boolean success");
+        }
+    });
+
+    it("caps long proxy error text at 200 chars and strips sensitive tokens back to the status label", async () => {
+        const longText = "X".repeat(300);
+        const capped = await readApiEnvelopeResponse(
+            mockResponse(JSON.stringify({ success: false, error: { message: longText } }), false, 502),
+            "Bitunix",
+        ).catch((e) => e);
+        expect(capped).toBeInstanceOf(BitunixApiError);
+        expect((capped as BitunixApiError).rawMessage.length).toBeLessThanOrEqual(200);
+        expect((capped as BitunixApiError).rawMessage.endsWith("…")).toBe(true);
+
+        for (const leaky of [
+            "SIGNING_INVALID_KEY rejected",
+            "Authorization Bearer supersecrettoken123",
+            "apiKey=my-live-key-value failed",
+            "sig 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        ]) {
+            const err = await readApiEnvelopeResponse(
+                mockResponse(JSON.stringify({ success: false, error: { message: leaky } }), false, 502),
+                "Bitunix",
+            ).catch((e) => e);
+            expect(err).toBeInstanceOf(BitunixApiError);
+            expect((err as BitunixApiError).rawMessage).toBe("Bitunix Error: 502");
+
+            const okFailed = await readApiEnvelopeResponse(
+                mockResponse(JSON.stringify({ success: false, error: { code: "E1", message: leaky } }), true, 200),
+                "Bitunix",
+            );
+            expect(okFailed.data).toBeNull();
+            expect(okFailed.message).toBeUndefined();
+        }
     });
 });

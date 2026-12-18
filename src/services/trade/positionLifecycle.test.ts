@@ -345,7 +345,8 @@ describe("positionLifecycle flat verification", () => {
         await expect(service.readFreshPositions("bitunix")).rejects.toMatchObject({
             name: "BitunixApiError",
             code: "50012",
-            message: "Upstream position read failed",
+            message: TRADE_ERRORS.FETCH_FAILED,
+            rawMessage: "Upstream position read failed",
         });
 
         exchangeSignedFetchMock.mockResolvedValueOnce({
@@ -358,6 +359,34 @@ describe("positionLifecycle flat verification", () => {
             code: 200,
             message: TRADE_ERRORS.FETCH_FAILED,
         });
+
+        exchangeSignedFetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            text: async () => {
+                throw new DOMException("aborted", "AbortError");
+            },
+        });
+        await expect(service.readFreshPositions("bitunix")).rejects.toMatchObject({
+            name: "BitunixApiError",
+            code: 200,
+            message: "apiErrors.invalidResponse",
+            rawMessage: "Bitunix Error: 200",
+        });
+
+        const controller = new AbortController();
+        controller.abort("user-cancel");
+        const callerAbort = new DOMException("aborted", "AbortError");
+        exchangeSignedFetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            text: async () => {
+                throw callerAbort;
+            },
+        });
+        await expect(
+            service.readFreshPositions("bitunix", controller.signal),
+        ).rejects.toBe(callerAbort);
 
         exchangeSignedFetchMock.mockResolvedValueOnce({
             ok: true,

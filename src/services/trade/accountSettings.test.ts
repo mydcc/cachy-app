@@ -252,11 +252,13 @@ describe("accountSettings envelope failures (BUG-0953 review)", () => {
         });
     });
 
-    it("fails closed on a malformed code on HTTP 200", async () => {
+    it("fails closed with OrderStatusUnknownError on a malformed code on HTTP 200", async () => {
         exchangeSignedFetchMock.mockResolvedValue(respond({ code: null, msg: "success" }, true, 200));
         const service = createAccountSettingsService(makePorts({ sessionFetch: workingSessionFetch() }));
 
-        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toMatchObject({
+        const err = await service.changeLeverage("BTCUSDT", new Decimal(10)).catch((e) => e);
+        expect(err).toBeInstanceOf(OrderStatusUnknownError);
+        expect((err as OrderStatusUnknownError).cause).toMatchObject({
             name: "BitunixApiError",
             code: -1,
         });
@@ -295,8 +297,67 @@ describe("accountSettings envelope failures (BUG-0953 review)", () => {
                 message: "apiErrors.invalidResponse",
                 rawMessage: "Bitunix Error: 200",
             });
+            expect(loggerMock.debug).toHaveBeenCalledWith(
+                "api",
+                expect.stringContaining("[TradeService] Account setting status unknown:"),
+            );
         },
     );
+
+    it("reconciles via read-back before rethrowing OrderStatusUnknownError on unreadable HTTP 200 account-setting writes (FEAT-0988)", async () => {
+        const leverageReadBody = {
+            success: true,
+            data: {
+                symbol: "BTCUSDT",
+                marginCoin: "USDT",
+                leverage: "10",
+                marginMode: "CROSS",
+            },
+        };
+        const accountReadBody = {
+            success: true,
+            data: { positionMode: "HEDGE" },
+        };
+
+        exchangeSignedFetchMock.mockImplementation(async (req: { cachyPath: string }) => {
+            if (req.cachyPath === "/api/leverage-margin-mode") {
+                return respond(leverageReadBody, true, 200);
+            }
+            if (req.cachyPath === "/api/account") {
+                return respond(accountReadBody, true, 200);
+            }
+            return respond("<html>CDN OK</html>", true, 200);
+        });
+
+        const ports = makePorts({ sessionFetch: workingSessionFetch() });
+        const service = createAccountSettingsService(ports);
+
+        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toBeInstanceOf(
+            OrderStatusUnknownError,
+        );
+        expect(ports.applyRemoteLeverageMargin).toHaveBeenCalledWith(new Decimal(10), "CROSS");
+
+        vi.mocked(ports.applyRemoteLeverageMargin).mockClear();
+        await expect(service.changeMarginMode("BTCUSDT", "CROSS")).rejects.toBeInstanceOf(
+            OrderStatusUnknownError,
+        );
+        expect(ports.applyRemoteLeverageMargin).toHaveBeenCalledWith(new Decimal(10), "CROSS");
+
+        await expect(service.changePositionMode("HEDGE")).rejects.toBeInstanceOf(
+            OrderStatusUnknownError,
+        );
+        expect(ports.setPositionMode).toHaveBeenCalledWith("HEDGE");
+        expect(ports.requestSync).toHaveBeenCalledTimes(1);
+
+        await expect(
+            service.adjustPositionMargin({
+                symbol: "BTCUSDT",
+                amount: new Decimal(25),
+                side: "LONG",
+            }),
+        ).rejects.toBeInstanceOf(OrderStatusUnknownError);
+        expect(ports.requestSync).toHaveBeenCalledTimes(2);
+    });
 
     it.each([
         ["non-JSON 502 HTML", "<html>502 Bad Gateway</html>", false, 502],

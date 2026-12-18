@@ -747,10 +747,29 @@ class TradeService {
         if (response === undefined) throw new OrderStatusUnknownError();
         const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
         try {
-            return await parseVenueResponseEnvelope<T>(response, venueLabel, { isMutating });
+            return await parseVenueResponseEnvelope<T>(response, venueLabel, {
+                isMutating,
+                allowArray: endpoint === "/api/tpsl" && !isMutating,
+                callerSignal: signal,
+            });
         } catch (e) {
+            const safeDetail = (raw: string, fallback: string): string => {
+                const cleaned = sanitizeErrorText(raw, 200);
+                return cleaned.length > 0 && !containsSensitiveErrorToken(cleaned)
+                    ? cleaned
+                    : fallback;
+            };
             if (e instanceof BitunixApiError) {
-                logger.debug("api", `[${venueLabel}] API Exception: ${e.rawMessage}`);
+                logger.debug(
+                    "api",
+                    `[${venueLabel}] API Exception: ${safeDetail(e.rawMessage, `${venueLabel} Error: ${e.code}`)}`,
+                );
+            } else if (e instanceof OrderStatusUnknownError) {
+                const causeDetail =
+                    e.cause instanceof BitunixApiError
+                        ? safeDetail(e.cause.rawMessage, `${venueLabel} Error: ${e.cause.code}`)
+                        : safeDetail(e.message, e.code);
+                logger.debug("api", `[${venueLabel}] Order status unknown: ${causeDetail}`);
             }
             throw e;
         }

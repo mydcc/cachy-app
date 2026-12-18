@@ -135,6 +135,10 @@ describe("FEAT-0071: Native Bitunix Bulk & Modify Endpoints (/api/orders)", () =
       } as unknown as Parameters<typeof POST>[0]);
 
       expect(response.status).toBe(200);
+      const { parseVenueResponseEnvelope } = await import("../../../services/trade/venueResponse");
+      await expect(
+        parseVenueResponseEnvelope(response, "Bitunix", { isMutating: true }),
+      ).resolves.toEqual({ success: true });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [forwardedUrl, options] = fetchMock.mock.calls[0];
       expect(forwardedUrl).toBe("https://fapi.bitunix.com/api/v1/futures/trade/close_all_position");
@@ -159,6 +163,7 @@ describe("FEAT-0071: Native Bitunix Bulk & Modify Endpoints (/api/orders)", () =
       } as unknown as Parameters<typeof POST>[0]);
 
       expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ success: true });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [forwardedUrl, options] = fetchMock.mock.calls[0];
       expect(forwardedUrl).toBe("https://fapi.bitunix.com/api/v1/futures/trade/close_all_position");

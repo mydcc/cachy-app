@@ -325,19 +325,20 @@ export function createPositionLifecycleService(
         const envelope = await readApiEnvelopeResponse<{ positions?: unknown }>(
             response,
             venueLabel,
+            { callerSignal: signal },
         );
         if (envelope.data === null || !Array.isArray(envelope.data.positions)) {
-            const errMessage =
+            const rawMsg =
                 typeof envelope.message === "string" && envelope.message.trim().length > 0
                     ? envelope.message.trim()
-                    : TRADE_ERRORS.FETCH_FAILED;
+                    : undefined;
             const errCode =
                 envelope.code !== undefined &&
                 (typeof envelope.code === "number" ||
                     (typeof envelope.code === "string" && envelope.code.trim().length > 0))
                     ? envelope.code
                     : response.status;
-            throw new BitunixApiError(errCode, errMessage);
+            throw new BitunixApiError(errCode, TRADE_ERRORS.FETCH_FAILED, rawMsg);
         }
         const positions = envelope.data.positions as NormalizedPosition[];
         if (ports.mayApplyPositionsRead(ticket)) {

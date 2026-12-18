@@ -34,71 +34,117 @@
  *   status via `BitunixApiError`.
  */
 
+import { containsSensitiveErrorToken, sanitizeErrorText } from "../../utils/errorUtils";
 import { safeJsonParse } from "../../utils/safeJson";
 import { unwrapApiEnvelope, type ApiEnvelope } from "../../utils/utils";
 import {
     BitunixApiError,
     OrderStatusUnknownError,
     invalidVenueResponseError,
+    isMalformedVenueCode,
     venueEnvelopeFailure,
 } from "./tradeErrors";
 
-function parsePlainJsonObject(text: string): Record<string, unknown> | null {
-    if (text.trim().length === 0) return null;
+const UPSTREAM_TEXT_MAX_LENGTH = 200;
+
+function parseJsonValue(text: string): { ok: true; value: unknown } | { ok: false } {
+    if (text.trim().length === 0) return { ok: false };
     try {
-        const parsed: unknown = safeJsonParse(text);
-        if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-            return parsed as Record<string, unknown>;
-        }
-        return null;
+        return { ok: true, value: safeJsonParse(text) };
     } catch {
-        return null;
+        return { ok: false };
     }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function sanitizeUpstreamMessage(raw: unknown): string {
+    if (typeof raw !== "string") return "";
+    const cleaned = sanitizeErrorText(raw, UPSTREAM_TEXT_MAX_LENGTH);
+    if (cleaned.length === 0 || containsSensitiveErrorToken(cleaned)) {
+        return "";
+    }
+    return cleaned;
 }
 
 function extractEnvelopeErrorMessage(
     parsed: Record<string, unknown>,
     unwrappedMessage: string | undefined,
 ): string {
-    if (typeof unwrappedMessage === "string" && unwrappedMessage.trim().length > 0) {
-        return unwrappedMessage.trim();
+    const fromUnwrapped = sanitizeUpstreamMessage(unwrappedMessage);
+    if (fromUnwrapped.length > 0) {
+        return fromUnwrapped;
     }
     const errField = parsed.error;
-    if (errField !== null && typeof errField === "object" && !Array.isArray(errField)) {
-        const nestedMsg = (errField as Record<string, unknown>).message;
-        if (typeof nestedMsg === "string" && nestedMsg.trim().length > 0) {
-            return nestedMsg.trim();
+    if (isPlainObject(errField)) {
+        const nestedMsg = sanitizeUpstreamMessage(errField.message);
+        if (nestedMsg.length > 0) {
+            return nestedMsg;
         }
     }
-    if (typeof errField === "string" && errField.trim().length > 0) {
-        return errField.trim();
+    const directErr = sanitizeUpstreamMessage(errField);
+    if (directErr.length > 0) {
+        return directErr;
     }
-    if (typeof parsed.msg === "string" && parsed.msg.trim().length > 0) {
-        return parsed.msg.trim();
+    const directMsg = sanitizeUpstreamMessage(parsed.msg);
+    if (directMsg.length > 0) {
+        return directMsg;
     }
     return "";
+}
+
+function extractEnvelopeErrorCode(
+    parsed: Record<string, unknown>,
+    unwrappedCode: string | number | undefined,
+): string | number | undefined {
+    if (unwrappedCode !== undefined) return unwrappedCode;
+    const errField = parsed.error;
+    if (isPlainObject(errField)) {
+        const nestedCode = errField.code;
+        if (typeof nestedCode === "string" || typeof nestedCode === "number") {
+            return nestedCode;
+        }
+    }
+    if (typeof parsed.code === "string" || typeof parsed.code === "number") {
+        return parsed.code;
+    }
+    return undefined;
 }
 
 /**
  * Reads and validates a flat venue/proxy response envelope.
  *
- * Fail-closed rules for non-JSON, empty, `null`, array, or primitive bodies:
+ * Fail-closed rules for stream errors, non-JSON, empty, `null`, array
+ * (unless explicitly permitted for documented list-read routes), or primitive
+ * bodies:
+ * - Caller-initiated abort (`options?.callerSignal?.aborted`): rethrows the
+ *   abort error unchanged so multi-step flows can distinguish explicit cancel.
  * - `!response.ok`: throws `invalidVenueResponseError(response.status, venueLabel)`.
  * - `response.ok && options?.isMutating`: throws
- *   `new OrderStatusUnknownError(invalidVenueResponseError(response.status, venueLabel))`
- *   because a dispatched write with an unreadable HTTP 200 has an unknown
- *   exchange outcome and must trigger reconciliation rather than blind retry.
+ *   `new OrderStatusUnknownError(cause)` because a dispatched write with an
+ *   unreadable HTTP 200 or malformed `code` has an unknown exchange outcome
+ *   and must trigger reconciliation rather than blind retry.
  * - `response.ok && !options?.isMutating`: throws
  *   `invalidVenueResponseError(response.status, venueLabel)`.
  */
 export async function parseVenueResponseEnvelope<T = Record<string, unknown>>(
     response: Response,
     venueLabel: string,
-    options?: { isMutating?: boolean },
+    options?: {
+        isMutating?: boolean;
+        allowArray?: boolean;
+        callerSignal?: AbortSignal;
+    },
 ): Promise<T> {
-    const text = await response.text();
-    const data = parsePlainJsonObject(text);
-    if (data === null) {
+    let text: string;
+    try {
+        text = await response.text();
+    } catch (e) {
+        if (options?.callerSignal?.aborted) {
+            throw e;
+        }
         const invalid = invalidVenueResponseError(response.status, venueLabel);
         if (response.ok && options?.isMutating === true) {
             throw new OrderStatusUnknownError(invalid);
@@ -106,6 +152,26 @@ export async function parseVenueResponseEnvelope<T = Record<string, unknown>>(
         throw invalid;
     }
 
+    const parsed = parseJsonValue(text);
+    if (
+        parsed.ok &&
+        Array.isArray(parsed.value) &&
+        options?.allowArray === true &&
+        response.ok &&
+        options?.isMutating !== true
+    ) {
+        return parsed.value as T;
+    }
+
+    if (!parsed.ok || !isPlainObject(parsed.value)) {
+        const invalid = invalidVenueResponseError(response.status, venueLabel);
+        if (response.ok && options?.isMutating === true) {
+            throw new OrderStatusUnknownError(invalid);
+        }
+        throw invalid;
+    }
+
+    const data = parsed.value;
     const failure = venueEnvelopeFailure({
         ok: response.ok,
         status: response.status,
@@ -115,6 +181,9 @@ export async function parseVenueResponseEnvelope<T = Record<string, unknown>>(
         venueLabel,
     });
     if (failure) {
+        if (response.ok && options?.isMutating === true && isMalformedVenueCode(data.code)) {
+            throw new OrderStatusUnknownError(failure);
+        }
         throw failure;
     }
 
@@ -125,30 +194,59 @@ export async function parseVenueResponseEnvelope<T = Record<string, unknown>>(
  * Reads an internal Cachy `ApiEnvelope<T>` response without leaking raw
  * `SyntaxError` on non-JSON proxy pages (e.g. HTTP 502 HTML).
  *
+ * - Stream / body read error: rethrows on caller abort, otherwise throws
+ *   `invalidVenueResponseError(response.status, fallbackLabel)`.
  * - Non-JSON / empty / non-object body: throws
  *   `invalidVenueResponseError(response.status, fallbackLabel)`.
  * - `!response.ok` with valid JSON object: throws a `BitunixApiError`
- *   carrying `response.status` and envelope `error.message` (or
+ *   carrying `response.status` and sanitized envelope `error.message` (or
  *   `${fallbackLabel} Error: ${response.status}`).
- * - `response.ok` with valid JSON object: returns `unwrapApiEnvelope<T>(parsed)`.
+ * - `response.ok` with valid JSON object: returns unwrapped envelope data;
+ *   any explicit non-`true` `success` field (including non-booleans like
+ *   `"false"` or `0`) is treated fail-closed as `{ data: null, ... }`.
  */
 export async function readApiEnvelopeResponse<T>(
     response: Response,
     fallbackLabel: string,
+    options?: { callerSignal?: AbortSignal },
 ): Promise<{ data: T | null; code?: string | number; message?: string }> {
-    const text = await response.text();
-    const parsed = parsePlainJsonObject(text);
-    if (parsed === null) {
+    let text: string;
+    try {
+        text = await response.text();
+    } catch (e) {
+        if (options?.callerSignal?.aborted) {
+            throw e;
+        }
         throw invalidVenueResponseError(response.status, fallbackLabel);
     }
 
+    const parsedResult = parseJsonValue(text);
+    if (!parsedResult.ok || !isPlainObject(parsedResult.value)) {
+        throw invalidVenueResponseError(response.status, fallbackLabel);
+    }
+
+    const parsed = parsedResult.value;
     const envelope = unwrapApiEnvelope<T>(parsed as ApiEnvelope<T>);
+    const sanitizedMsg = extractEnvelopeErrorMessage(parsed, envelope.message);
+
     if (!response.ok) {
-        const envelopeMsg = extractEnvelopeErrorMessage(parsed, envelope.message);
         const rawMsg =
-            envelopeMsg ||
+            sanitizedMsg ||
             (response.status > 0 ? `${fallbackLabel} Error: ${response.status}` : "Unknown API Error");
         throw new BitunixApiError(response.status, "apiErrors.generic", rawMsg);
+    }
+
+    if ("success" in parsed && parsed.success !== undefined && parsed.success !== true) {
+        const errCode = extractEnvelopeErrorCode(parsed, envelope.code);
+        return {
+            data: null,
+            ...(errCode !== undefined ? { code: errCode } : {}),
+            ...(sanitizedMsg ? { message: sanitizedMsg } : {}),
+        };
+    }
+
+    if (envelope.data === null && sanitizedMsg) {
+        return { ...envelope, message: sanitizedMsg };
     }
 
     return envelope;
