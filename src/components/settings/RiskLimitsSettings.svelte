@@ -24,7 +24,9 @@
 -->
 
 <script lang="ts">
-  import { _ } from "../../locales/i18n";
+  import { _, locale } from "../../locales/i18n";
+  import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { Decimal } from "decimal.js";
   import { riskState, type RiskLimitInputs } from "../../stores/riskLimits.svelte";
   import { rmsService, utcDayStart } from "../../services/rmsService";
@@ -112,14 +114,14 @@
     if (realizedLoss.gte(autoEngageThreshold)) {
       return $_("settings.risk.killSwitch.autoEngage.reached", {
         values: {
-          threshold: autoEngageThreshold.toFixed(2),
+          threshold: fmt(autoEngageThreshold),
           loss: fmt(realizedLoss),
         },
       });
     }
     return $_("settings.risk.killSwitch.autoEngage.armed", {
       values: {
-        threshold: autoEngageThreshold.toFixed(2),
+        threshold: fmt(autoEngageThreshold),
         loss: fmt(realizedLoss),
       },
     });
@@ -137,8 +139,11 @@
       : new Date(riskState.killSwitchEngagedAt).toLocaleString(),
   );
 
+  // FEAT-0998 — the loss and the threshold are written in the app's language.
+  const intlTag = $derived(intlTagFor($locale));
+
   function fmt(value: Decimal): string {
-    return value.toFixed(2);
+    return formatDecimalFixed(value, 2, intlTag);
   }
 
   type DecimalLimitKey = Exclude<keyof RiskLimitInputs, "maxOpenPositions">;

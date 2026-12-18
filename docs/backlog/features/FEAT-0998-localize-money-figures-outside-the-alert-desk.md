@@ -71,7 +71,12 @@ formatting, and the tests pin both locales.
       figures through `formatDecimalFixed` in the app's language
 - [x] German and English output asserted, grouping included
 - [x] SVG sparkline points and durations unchanged
-- [ ] Slice 2
+- [x] Slice 2: journal table, trade detail drawer, take-profit rows and risk
+      limits write their figures in the app's language. The journal figures
+      come from `formatDynamicDecimal`, so `formatDecimalDynamic` keeps its
+      digits and only swaps the separators; a `-0` loses its sign, as in slice
+      1. Integer efficiency percentages are unchanged (no separator to
+      localize). Branch: `refactor/localize-money-figures-slice2`.
 - [ ] Slice 3
 
 ## Out of scope

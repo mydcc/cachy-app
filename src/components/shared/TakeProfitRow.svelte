@@ -19,7 +19,9 @@
   import Tooltip from "./Tooltip.svelte";
   import { numberInput } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
-  import { _ } from "../../locales/i18n";
+  import { _, locale } from "../../locales/i18n";
+  import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { trackClick } from "../../actions/tracking";
   import { tradeState } from "../../stores/trade.svelte";
   import { bracketPricePrecision } from "../../services/calculatorService";
@@ -99,12 +101,17 @@
   // so a coarse step would write prices the mask itself refuses.
   let priceStep = $derived(10 ** -pricePrecision);
 
+  // FEAT-0998 — figures are written in the app's language, not the browser's
+  // (the old `toLocaleString(undefined)` followed the browser and went through
+  // a binary float).
+  let intlTag = $derived(intlTagFor($locale));
+
   function formatProfit(val: Decimal): string {
     if (!val || val.isZero()) return "0";
     const abs = val.abs();
-    if (abs.lt(0.1)) return val.toFixed(4);
-    if (abs.lt(1000)) return val.toFixed(2);
-    return val.toNumber().toLocaleString(undefined, { maximumFractionDigits: 0 });
+    if (abs.lt(0.1)) return formatDecimalFixed(val, 4, intlTag);
+    if (abs.lt(1000)) return formatDecimalFixed(val, 2, intlTag);
+    return formatDecimalFixed(val, 0, intlTag);
   }
 </script>
 
@@ -139,7 +146,7 @@
     <div class="flex items-center gap-2">
       {#if tpDetail}
         <span class="font-mono text-xs text-[var(--success-ink)] font-medium">
-          +${formatProfit(tpDetail.netProfit)}
+          {tpDetail.netProfit.gte(0) ? "+" : ""}${formatProfit(tpDetail.netProfit)}
         </span>
         <span
           class="font-mono text-xs font-medium {tpDetail.riskRewardRatio.gte(2)
@@ -148,7 +155,7 @@
               ? 'text-[var(--warning-ink)]'
               : 'text-[var(--danger-ink)]'}"
         >
-          R/R: {tpDetail.riskRewardRatio.toFixed(2)}
+          R/R: {formatDecimalFixed(tpDetail.riskRewardRatio, 2, intlTag)}
         </span>
       {/if}
 

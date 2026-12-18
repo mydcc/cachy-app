@@ -23,10 +23,18 @@ vi.mock("../../../services/dataRepairService", () => ({
   dataRepairService: repairMocks,
 }));
 
+const uiLocale = vi.hoisted(() => ({ current: "en" }));
+
 vi.mock("../../../locales/i18n", () => ({
   _: {
     subscribe: (fn: (t: (key: string) => string) => void) => {
       fn((key: string) => key);
+      return () => {};
+    },
+  },
+  locale: {
+    subscribe: (fn: (value: string) => void) => {
+      fn(uiLocale.current);
       return () => {};
     },
   },
@@ -66,6 +74,7 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
   let mounted: ReturnType<typeof mount> | null = null;
 
   beforeEach(() => {
+    uiLocale.current = "en";
     vi.clearAllMocks();
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -97,6 +106,26 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
 
     expect(host.textContent).toContain("journal.drawer.repairDiagnostics.missingTimeframe");
     expect(host.textContent).toContain("journal.drawer.repairDiagnostics.missingExitDate");
+  });
+
+  // FEAT-0998 slice 2 — a German trader must not read 61.500,5 as 61.5005.
+  it("writes the net P/L and the entry price with German separators", () => {
+    uiLocale.current = "de";
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: {
+        trade: makeTrade({
+          entryPrice: new Decimal("61500.5"),
+          totalNetProfit: new Decimal("1234.5"),
+        }),
+        isOpen: true,
+        onClose: vi.fn(),
+      },
+    });
+    flushSync();
+
+    expect(host.textContent).toContain("+1.234,5");
+    expect(host.textContent).toContain("61.500,5");
   });
 
   it("calls repairTradeAtr(id) instead of repairMissingAtr when timeframe changes, and shows loading text", async () => {

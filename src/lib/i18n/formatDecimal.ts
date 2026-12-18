@@ -15,7 +15,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { Decimal } from "decimal.js";
+import { Decimal } from "decimal.js";
+import { formatDynamicDecimal } from "../../utils/utils";
 
 const separatorCache = new Map<string, { group: string; decimal: string }>();
 
@@ -67,4 +68,27 @@ export function formatDecimalFixed(
   if (rounded.isZero()) return body;
   if (rounded.isNegative()) return `-${body}`;
   return options.signed ? `+${body}` : body;
+}
+
+/**
+ * `formatDynamicDecimal` written the way the app's language writes numbers:
+ * the same digits, rounded at `maxPlaces` with trailing zeros dropped, but
+ * `1.234,5` in German and `1,234.5` in English.
+ *
+ * The digits are taken from `formatDynamicDecimal` and only the separators
+ * change, so the journal shows the same figures it always did. A value that
+ * cannot be read stays `"-"`, and a value that rounds to zero loses its sign
+ * (`-0` becomes `0`), as in `formatDecimalFixed`.
+ *
+ * Display only. Never parse the result back into a number.
+ */
+export function formatDecimalDynamic(
+  value: Decimal | string | number | null | undefined,
+  maxPlaces: number,
+  tag: string,
+): string {
+  const plain = formatDynamicDecimal(value, maxPlaces);
+  if (plain === "-") return plain;
+  const places = plain.includes(".") ? plain.split(".")[1].length : 0;
+  return formatDecimalFixed(new Decimal(plain), places, tag);
 }

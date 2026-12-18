@@ -34,6 +34,8 @@ function getNestedTranslation(path: string): string {
     return typeof current === "string" ? current : path;
 }
 
+const uiLocale = vi.hoisted(() => ({ current: "en" }));
+
 vi.mock("../../../locales/i18n", () => {
     const translate = (key: string) => getNestedTranslation(key);
     return {
@@ -45,7 +47,7 @@ vi.mock("../../../locales/i18n", () => {
         },
         locale: {
             subscribe: (fn: (val: string) => void) => {
-                fn("en");
+                fn(uiLocale.current);
                 return () => {};
             },
         },
@@ -62,6 +64,7 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
     });
 
     afterEach(() => {
+        uiLocale.current = "en";
         if (component) {
             unmount(component);
             component = null;
@@ -121,6 +124,21 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         expect(pnlHeader?.classList.contains("sticky-col-right")).toBe(false);
     });
 
+    // FEAT-0998 slice 2 — a German trader must not read 61.500 as 61.5.
+    it("writes prices and the P/L with German separators", () => {
+        uiLocale.current = "de";
+        component = mount(JournalTable, {
+            target,
+            props: { trades: [mockTrade], currency: "USDT" },
+        });
+        flushSync();
+
+        const text = target.textContent || "";
+        expect(text).toContain("60.000");
+        expect(text).toContain("61.500");
+        expect(text).toContain("+98,45 USDT");
+    });
+
     it("renders Maker and Taker fee badges in the table row", () => {
         component = mount(JournalTable, {
             target,
@@ -133,8 +151,8 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
 
         const text = target.textContent || "";
         expect(text).toContain("BTCUSDT");
-        expect(text).toContain("60000");
-        expect(text).toContain("61500");
+        expect(text).toContain("60,000");
+        expect(text).toContain("61,500");
         expect(text).toContain("+98.45 USDT");
     });
 
