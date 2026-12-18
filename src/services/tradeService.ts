@@ -311,6 +311,7 @@ class TradeService {
         ensurePositionFreshness: (symbol, side) =>
             this.ensurePositionFreshness(symbol, side),
         bitgetUtaCloseFields: (positionSide) => this.bitgetUtaCloseFields(positionSide),
+        accountPositionMode: () => accountState.positionMode,
         cancelAllOrders: (symbol, throwOnError, onBehalfOf) =>
             this.cancelAllOrders(symbol, throwOnError, onBehalfOf),
         refreshPositionsForProvider: () => this.refreshPositionsForProvider(),
@@ -384,6 +385,7 @@ class TradeService {
             this.ensurePositionFreshness(symbol, side),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         bitgetUtaCloseFields: (positionSide) => this.bitgetUtaCloseFields(positionSide),
+        accountPositionMode: () => accountState.positionMode,
         activeVenue: () => settingsState.apiProvider || "bitunix",
         lookupSymbolMeta: (symbol) => this.lookupSymbolMeta(symbol),
         notifyTradeResult: (kind, pnl) => this.notifyTradeResult(kind, pnl),
@@ -437,6 +439,7 @@ class TradeService {
         effectFor: (effect) => this.effectFor(effect),
         bitgetUtaOpenFields: (direction) => this.bitgetUtaOpenFields(direction),
         bitgetUtaCloseFields: (positionSide) => this.bitgetUtaCloseFields(positionSide),
+        accountPositionMode: () => accountState.positionMode,
         activeVenue: () => settingsState.apiProvider || "bitunix",
         lookupSymbolMeta: (symbol) => this.lookupSymbolMeta(symbol),
         usdtBalance: () => this.usdtBalance(),

@@ -128,7 +128,7 @@ describe("buildVenueBody dispatches to the module that owns the body", () => {
     expect(err.status).toBe(400);
   });
 
-  it("refuses Bitunix place-order tradeSide=CLOSE with reduceOnly=true or missing positionId (BUG-0979)", () => {
+  it("refuses Bitunix place-order tradeSide=CLOSE with a mode-contradicting reduceOnly or missing positionId (BUG-0979, BUG-1001)", () => {
     expect(() =>
       buildVenueBody(
         "bitunix",
@@ -142,6 +142,25 @@ describe("buildVenueBody dispatches to the module that owns the body", () => {
           reduceOnly: true,
           tradeSide: "CLOSE",
           positionId: "pos-1",
+          positionMode: "HEDGE",
+        }),
+      ),
+    ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+    expect(() =>
+      buildVenueBody(
+        "bitunix",
+        PlaceOrderSchema.parse({
+          exchange: "bitunix",
+          type: "place-order",
+          symbol: "BTCUSDT",
+          side: "sell",
+          orderType: "MARKET",
+          qty: "0.5",
+          reduceOnly: false,
+          tradeSide: "CLOSE",
+          positionId: "pos-1",
+          positionMode: "ONE_WAY",
         }),
       ),
     ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
@@ -172,6 +191,7 @@ describe("buildVenueBody dispatches to the module that owns the body", () => {
       reduceOnly: false,
       tradeSide: "CLOSE",
       positionId: "pos-1",
+      positionMode: "HEDGE",
     });
     expect(buildVenueBody("bitunix", validClose)).toBe(
       '{"symbol":"BTCUSDT","side":"BUY","orderType":"MARKET","qty":"0.5","reduceOnly":false,"tradeSide":"CLOSE","positionId":"pos-1"}',
@@ -414,6 +434,23 @@ describe("the client and the server sign the bytes the builder produced", () => 
         reduceOnly: false,
         tradeSide: "CLOSE",
         positionId: "pos-1",
+        positionMode: "HEDGE",
+      }),
+    ],
+    [
+      "bitunix",
+      "/api/v1/futures/trade/place_order",
+      PlaceOrderSchema.parse({
+        exchange: "bitunix",
+        type: "place-order",
+        symbol: "BTCUSDT",
+        side: "sell",
+        orderType: "MARKET",
+        qty: "0.5",
+        reduceOnly: true,
+        tradeSide: "CLOSE",
+        positionId: "pos-1",
+        positionMode: "ONE_WAY",
       }),
     ],
     ["bitunix", "/api/v1/futures/trade/modify_order", modifyOrder()],

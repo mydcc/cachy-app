@@ -94,6 +94,7 @@ function position(): OMSPosition {
         marginMode: "isolated",
         positionId: "pos-1",
         markPrice: new Decimal(51000),
+        positionMode: "hedge",
     } as OMSPosition;
 }
 
@@ -127,6 +128,7 @@ function ports(overrides: Partial<FlashClosePorts> = {}): FlashClosePorts {
             throw new Error("unexpected refreshPositionsForProvider");
         },
         activeVenue: () => "bitunix",
+        accountPositionMode: () => undefined,
         lastPrice: () => new Decimal(51000),
         triggerDuckEvent: () => {},
         t: (key) => key,
@@ -417,6 +419,7 @@ describe("flashClose lane", () => {
         expect(intent.payload["qty"]).toBe("12.345");
         expect(intent.payload["tradeSide"]).toBe("CLOSE");
         expect(intent.payload["reduceOnly"]).toBe(false);
+        expect(intent.payload["positionMode"]).toBe("HEDGE");
         expect(intent.payload).not.toHaveProperty("posSide");
         // One decision, one read: the envelope branch and the UTA spread
         // must agree, so the venue is read exactly once per close.
@@ -469,6 +472,12 @@ describe("flashClose lane", () => {
                 gatedRequest,
                 cancelAllOrders: async () => ({}),
                 activeVenue: () => "bitget",
+                displayedAccount: () => ({
+                    provider: "bitget",
+                    accountFingerprint: "fp",
+                    accountId: "a1",
+                    paperMode: false,
+                }),
                 bitgetUtaCloseFields: () => ({
                     side: "SELL" as const,
                     posSide: "LONG" as const,
@@ -490,3 +499,100 @@ describe("flashClose lane", () => {
         expect(intent.payload["posSide"]).toBe("LONG");
     });
 });
+
+describe("flashClose lane — Bitunix place-order fallback by position mode (BUG-1001)", () => {
+    function paperPorts(overrides: Partial<FlashClosePorts>) {
+        return ports({
+            cancelAllOrders: async () => ({}),
+            displayedAccount: () => ({
+                provider: "bitunix",
+                accountFingerprint: "fp",
+                accountId: "a1",
+                paperMode: true,
+            }),
+            ...overrides,
+        });
+    }
+
+    it("inverts the side and sends reduceOnly=true for a one-way position", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+        const svc = createFlashCloseService(
+            paperPorts({
+                gatedRequest,
+                ensurePositionFreshness: async () => ({
+                    ...position(),
+                    positionId: undefined,
+                    positionMode: "one_way",
+                }),
+            }),
+        );
+
+        await svc.flashClosePosition("BTCUSDT", "long");
+
+        expect(seen).toHaveLength(1);
+        const intent = seen[0] as {
+            payload: Record<string, unknown>;
+            displayed: Record<string, unknown>;
+        };
+        expect(intent.payload).toMatchObject({
+            type: "place-order",
+            side: "SELL",
+            tradeSide: "CLOSE",
+            reduceOnly: true,
+            positionMode: "ONE_WAY",
+        });
+        expect(intent.displayed["side"]).toBe("BUY");
+    });
+
+    it("falls back to the account mode when the position names none", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+        const svc = createFlashCloseService(
+            paperPorts({
+                gatedRequest,
+                accountPositionMode: () => "ONE_WAY",
+                ensurePositionFreshness: async () => ({
+                    ...position(),
+                    positionId: undefined,
+                    positionMode: undefined,
+                }),
+            }),
+        );
+
+        await svc.flashClosePosition("BTCUSDT", "short");
+
+        const intent = seen[0] as { payload: Record<string, unknown> };
+        expect(intent.payload).toMatchObject({ side: "BUY", reduceOnly: true });
+    });
+
+    it("refuses before any side effect when the position mode is unknown", async () => {
+        const gatedRequest = vi.fn();
+        const cancelAllOrders = vi.fn();
+        const svc = createFlashCloseService(
+            paperPorts({
+                gatedRequest,
+                cancelAllOrders,
+                ensurePositionFreshness: async () => ({
+                    ...position(),
+                    positionId: undefined,
+                    positionMode: undefined,
+                }),
+            }),
+        );
+
+        const result = await svc.flashClosePosition("BTCUSDT", "long");
+
+        expect(result).toEqual({ success: false, error: "tradeErrors.positionModeUnknown" });
+        expect(gatedRequest).not.toHaveBeenCalled();
+        expect(cancelAllOrders).not.toHaveBeenCalled();
+        expect(omsState.orders.size).toBe(0);
+    });
+});
+

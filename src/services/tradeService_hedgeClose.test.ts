@@ -31,8 +31,10 @@ import { Decimal } from "decimal.js";
 // BUG-0062 trusted that text and only sent tradeSide/positionId when
 // positionMode === "hedge", so ONE_WAY accounts (confirmed live, BUG-0063)
 // kept 500ing exactly as before. The fix sends tradeSide="CLOSE" and
-// positionId unconditionally, with `side` matching the position's own side
-// (not inverted) per the documented request example.
+// positionId unconditionally. BUG-1001: one-way ignores tradeSide, so a
+// same-side close bought onto the position live; one-way now inverts the side
+// with reduceOnly=true, hedge keeps the documented same-side shape with
+// reduceOnly=false, and an unknown mode is refused.
 
 vi.mock("./omsService", () => ({
   omsService: {
@@ -128,7 +130,7 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
       expect(body.reduceOnly).toBe(false);
     });
 
-    it("sends tradeSide=CLOSE and positionId, with side matching the position (not inverted), in ONE_WAY mode too", async () => {
+    it("inverts the side and sends reduceOnly=true with tradeSide=CLOSE and positionId in ONE_WAY mode (BUG-1001)", async () => {
       vi.mocked(omsService.getPositions).mockReturnValue([
         {
           symbol: "XRPUSDT",
@@ -147,13 +149,16 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
       });
 
       const body = lastBody();
-      expect(body.side).toBe("BUY");
+      expect(body.side).toBe("SELL");
       expect(body.tradeSide).toBe("CLOSE");
       expect(body.positionId).toBe("662491704776252252");
-      expect(body.reduceOnly).toBe(false);
+      expect(body.reduceOnly).toBe(true);
+      // The Cachy request names the mode so the route can check the pair;
+      // the venue body never carries it (orders_place_order_hedge.test.ts).
+      expect(body.positionMode).toBe("ONE_WAY");
     });
 
-    it("still sends tradeSide=CLOSE and reduceOnly=false when positionMode is unknown", async () => {
+    it("refuses before sending when the position mode is unknown (BUG-1001)", async () => {
       vi.mocked(omsService.getPositions).mockReturnValue([
         {
           symbol: "XRPUSDT",
@@ -164,17 +169,14 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
         },
       ]);
 
-      await tradeService.closePosition({
-        symbol: "XRPUSDT",
-        positionSide: "long",
-        forceFullClose: true,
-      });
-
-      const body = lastBody();
-      expect(body.side).toBe("BUY");
-      expect(body.tradeSide).toBe("CLOSE");
-      expect(body.positionId).toBe("662491704776252252");
-      expect(body.reduceOnly).toBe(false);
+      await expect(
+        tradeService.closePosition({
+          symbol: "XRPUSDT",
+          positionSide: "long",
+          forceFullClose: true,
+        }),
+      ).rejects.toThrow("tradeErrors.positionModeUnknown");
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it("refuses live Bitunix closePosition when positionId is missing (BUG-0971)", async () => {
@@ -184,6 +186,7 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
           side: "long",
           amount: new Decimal(9.1),
           lastUpdated: Date.now(),
+          positionMode: "hedge",
         },
       ]);
 
@@ -279,6 +282,7 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
         leverage: new Decimal(10),
         marginMode: "isolated" as const,
         positionId: "pos-1",
+        positionMode: "hedge" as const,
         lastUpdated: Date.now(),
       };
     }

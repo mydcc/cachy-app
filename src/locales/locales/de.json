@@ -5025,6 +5025,7 @@
   },
   "tradeErrors": {
     "positionNotFound": "Position nicht gefunden: {symbol} {side}",
+    "positionModeUnknown": "Schließen nicht gesendet: Der Positionsmodus (One-way oder Hedge) ist unbekannt oder widersprüchlich. Lade die Positionen neu und versuche es erneut.",
     "positionMismatch": "Position Seite stimmt nicht überein (erwartet {expected}, erhalten {actual})",
     "dataError": "Dateninkonsistenz erkannt",
     "orderNotFound": "Order nicht gefunden"

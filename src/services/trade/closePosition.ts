@@ -28,7 +28,7 @@
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 import { TRADE_ERRORS } from "./tradeErrors";
-import { buildCloseOrderFields } from "./flashClose";
+import { buildCloseOrderFields, resolveClosePositionMode } from "./closeOrderFields";
 import type { PartialIntent } from "./payloadCodec";
 import type { BotAttribution } from "../orderGate";
 import type { TradingPairInfo } from "../../stores/market/types";
@@ -71,6 +71,11 @@ export interface ClosePositionPorts {
     };
     /** The venue the UI is configured for; decides the intent envelope. */
     activeVenue(): TpSlVenue;
+    /**
+     * The account's position mode as last read (`ONE_WAY`/`HEDGE`, any case),
+     * or undefined. BUG-1001: a Bitunix close is shaped by it.
+     */
+    accountPositionMode(): string | undefined;
     /** Instrument metadata for the size guards, best-effort (owner-side). */
     lookupSymbolMeta(symbol: string): TradingPairInfo | undefined;
     /** Duck-event fan-out for a closed trade (owner-side effects). */
@@ -88,10 +93,10 @@ export function createClosePositionService(ports: ClosePositionPorts) {
             throw new Error(TRADE_ERRORS.POSITION_NOT_FOUND);
         }
 
-        const { side, tradeSide, positionId } = buildCloseOrderFields(
-            positionSide,
-            position.positionId,
-        );
+        // The gate's `displayed.side` names the position (BUY = long); the
+        // payload's own side depends on venue and mode (BUG-1001).
+        const positionDirection = positionSide === "long" ? "BUY" : "SELL";
+        const positionId = position.positionId;
 
         // Use explicit amount or full position amount
         // If explicit amount is provided, use it.
@@ -125,6 +130,27 @@ export function createClosePositionService(ports: ClosePositionPorts) {
 
         logger.log("market", `[ClosePosition] Closing ${symbol} ${positionSide} (${qty})`);
 
+        // Resolved before the request is built: an unknown or contradictory
+        // mode refuses the close here, with nothing sent (BUG-1001).
+        const venue = ports.activeVenue();
+        const closeFields =
+            venue === "bitget"
+                ? {
+                      tradeSide: "CLOSE" as const,
+                      positionId,
+                      // BUG-0597: UTA names the side it closes (transactional
+                      // direction + posSide, or reduce-only in one-way).
+                      ...ports.bitgetUtaCloseFields(positionSide),
+                  }
+                : buildCloseOrderFields(
+                      positionSide,
+                      positionId,
+                      resolveClosePositionMode(
+                          position.positionMode,
+                          ports.accountPositionMode(),
+                      ),
+                  );
+
         const pnlVal = position.unrealizedPnl ?? new Decimal(0);
         ports.notifyTradeResult(pnlVal.isNegative() ? "trade_loss" : "trade_win", pnlVal);
 
@@ -136,26 +162,14 @@ export function createClosePositionService(ports: ClosePositionPorts) {
             payload: {
                 type: "place-order",
                 symbol,
-                side,
                 orderType: "MARKET",
                 qty,
-                // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` rejects
-                // `reduceOnly: true` with 30019 ("Reduce-Only order must be in the
-                // opposite direction"); docs/bitunix-api/07_trade.md uses `false`.
-                // Bitget UTA overrides `side`/`reduceOnly` via `bitgetUtaCloseFields` below.
-                reduceOnly: false,
-                tradeSide,
-                positionId,
                 ...(params.clientId !== undefined ? { clientId: params.clientId } : {}),
-                // BUG-0597: UTA names the side it closes (transactional
-                // direction + posSide). Bitunix keeps its convention untouched.
-                ...(ports.activeVenue() === "bitget"
-                  ? ports.bitgetUtaCloseFields(positionSide)
-                  : {}),
+                ...closeFields,
             },
             displayed: {
                 symbol,
-                side,
+                side: positionDirection,
                 // The ceiling comes from the position re-read above, not from
                 // the caller's `amount` — comparing the caller's number
                 // against itself would prove nothing.

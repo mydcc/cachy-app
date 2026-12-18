@@ -379,7 +379,7 @@ describe("Bitunix wire body builders properties", () => {
     );
   });
 
-  it("enforces Bitunix place-order CLOSE contract across arbitrary valid inputs (BUG-0979)", () => {
+  it("enforces Bitunix place-order CLOSE contract across arbitrary valid inputs (BUG-0979, BUG-1001)", () => {
     fc.assert(
       fc.property(
         symbolArb,
@@ -387,7 +387,60 @@ describe("Bitunix wire body builders properties", () => {
         positiveNumStrArb,
         orderIdArb,
         (symbol, side, qty, positionId) => {
-          // reduceOnly=true with tradeSide=CLOSE is always refused
+          const close = (overrides: Partial<PlaceOrderPayload>) =>
+            buildBitunixPlaceOrderBody(
+              buildBitunixOrderPayload(
+                makePlaceOrderPayload({
+                  exchange: "bitunix",
+                  symbol,
+                  side,
+                  qty,
+                  orderType: "MARKET",
+                  tradeSide: "CLOSE",
+                  positionId,
+                  ...overrides,
+                }),
+              ),
+            );
+
+          // The Cachy payload must name the mode, and reduceOnly must match it.
+          expect(() => close({ reduceOnly: true, positionMode: "HEDGE" })).toThrow(
+            ORDER_ERRORS.VALIDATION_ERROR,
+          );
+          expect(() => close({ reduceOnly: false, positionMode: "ONE_WAY" })).toThrow(
+            ORDER_ERRORS.VALIDATION_ERROR,
+          );
+          expect(() => close({ reduceOnly: false })).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+          // missing positionId with tradeSide=CLOSE is always refused
+          expect(() =>
+            close({ reduceOnly: true, positionMode: "ONE_WAY", positionId: undefined }),
+          ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+          // Each mode's own shape builds, and the wire never carries the mode.
+          for (const [positionMode, reduceOnly] of [
+            ["ONE_WAY", true],
+            ["HEDGE", false],
+          ] as const) {
+            const body = close({ reduceOnly, positionMode });
+            expect(body.tradeSide).toBe("CLOSE");
+            expect(body.positionId).toBe(positionId);
+            expect(body.reduceOnly).toBe(reduceOnly);
+            expect(body).not.toHaveProperty("positionMode");
+            assertNoUndefinedValues(body);
+            assertNoScientificNotation(body.qty, "close.qty");
+          }
+
+          // The wire body alone: positionId required, positionMode never.
+          expect(() =>
+            buildBitunixPlaceOrderBody({
+              symbol,
+              side,
+              orderType: "MARKET",
+              qty,
+              reduceOnly: true,
+              tradeSide: "CLOSE",
+            }),
+          ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
           expect(() =>
             buildBitunixPlaceOrderBody({
               symbol,
@@ -397,36 +450,9 @@ describe("Bitunix wire body builders properties", () => {
               reduceOnly: true,
               tradeSide: "CLOSE",
               positionId,
-            }),
+              positionMode: "ONE_WAY",
+            } as Parameters<typeof buildBitunixPlaceOrderBody>[0]),
           ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
-
-          // missing positionId with tradeSide=CLOSE is always refused
-          expect(() =>
-            buildBitunixPlaceOrderBody({
-              symbol,
-              side,
-              orderType: "MARKET",
-              qty,
-              reduceOnly: false,
-              tradeSide: "CLOSE",
-            }),
-          ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
-
-          // reduceOnly=false + non-empty positionId succeeds
-          const body = buildBitunixPlaceOrderBody({
-            symbol,
-            side,
-            orderType: "MARKET",
-            qty,
-            reduceOnly: false,
-            tradeSide: "CLOSE",
-            positionId,
-          });
-          expect(body.tradeSide).toBe("CLOSE");
-          expect(body.positionId).toBe(positionId);
-          expect(body.reduceOnly).toBe(false);
-          assertNoUndefinedValues(body);
-          assertNoScientificNotation(body.qty, "close.qty");
         },
       ),
       { numRuns: 100 },

@@ -81,6 +81,10 @@ export const PlaceOrderSchema = BaseRequestSchema.extend({
   // say which one. Omitted entirely for ONE_WAY accounts — see BUG-0062.
   tradeSide: z.enum(["OPEN", "CLOSE"]).optional(),
   positionId: z.string().optional(),
+  // BUG-1001: the Bitunix position mode a `tradeSide: "CLOSE"` was built for.
+  // Cachy-only — the route checks reduceOnly against it, and the venue body
+  // never carries it (buildBitunixOrderPayload lists its fields explicitly).
+  positionMode: z.enum(["ONE_WAY", "HEDGE"]).optional(),
   // UTA hedge position side (BUG-0597): long|short, carried to `posSide`.
   // Optional at the schema because one-way accounts must not send it; the
   // body builder enforces the per-branch rules.

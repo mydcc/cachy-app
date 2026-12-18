@@ -803,6 +803,9 @@ class PaperExchange {
             );
             if (pos) return pos.side === "long" ? "BUY" : "SELL";
         }
+        // A Bitunix one-way close runs against the position it reduces
+        // (BUG-1001); every other close names the position's own side.
+        if (payload.positionMode === "ONE_WAY") return fallbackSide === "BUY" ? "SELL" : "BUY";
         return fallbackSide;
     }
 

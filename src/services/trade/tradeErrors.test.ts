@@ -120,6 +120,7 @@ describe("tradeErrors", () => {
   it("keeps the TRADE_ERRORS keys the app matches on", () => {
     expect(TRADE_ERRORS).toEqual({
       POSITION_NOT_FOUND: "tradeErrors.positionNotFound",
+      POSITION_MODE_UNKNOWN: "tradeErrors.positionModeUnknown",
       ORDER_NOT_FOUND: "tradeErrors.orderNotFound",
       FETCH_FAILED: "trade.fetchFailed",
       CLOSE_ALL_FAILED: "trade.closeAllFailed",

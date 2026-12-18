@@ -305,7 +305,7 @@ describe("Bitunix place-order CLOSE contract (BUG-0979)", () => {
     expect(err.status).toBe(400);
   };
 
-  it("accepts tradeSide=CLOSE with reduceOnly=false and non-empty positionId", () => {
+  it("accepts the hedge close (same side, reduceOnly=false) and keeps positionMode off the wire", () => {
     const payload = buildBitunixOrderPayload(
       asRequest({
         type: "place-order",
@@ -316,6 +316,7 @@ describe("Bitunix place-order CLOSE contract (BUG-0979)", () => {
         reduceOnly: false,
         tradeSide: "CLOSE",
         positionId: "662491704776252252",
+        positionMode: "HEDGE",
       }),
     );
     const body = buildBitunixPlaceOrderBody(payload);
@@ -325,64 +326,80 @@ describe("Bitunix place-order CLOSE contract (BUG-0979)", () => {
     );
   });
 
-  it("rejects tradeSide=CLOSE paired with reduceOnly=true in both payload and body builders", () => {
-    expectValidation400(() =>
-      buildBitunixOrderPayload(
-        asRequest({
-          type: "place-order",
-          symbol: "BTCUSDT",
-          side: "BUY",
-          orderType: "MARKET",
-          qty: "0.25",
-          reduceOnly: true,
-          tradeSide: "CLOSE",
-          positionId: "662491704776252252",
-        }),
-      ),
-    );
-
-    expectValidation400(() =>
-      buildBitunixPlaceOrderBody({
+  it("accepts the one-way close (inverted side, reduceOnly=true) and keeps positionMode off the wire (BUG-1001)", () => {
+    const payload = buildBitunixOrderPayload(
+      asRequest({
+        type: "place-order",
         symbol: "BTCUSDT",
-        side: "BUY",
+        side: "SELL",
         orderType: "MARKET",
         qty: "0.25",
         reduceOnly: true,
         tradeSide: "CLOSE",
         positionId: "662491704776252252",
+        positionMode: "ONE_WAY",
       }),
     );
+    const body = buildBitunixPlaceOrderBody(payload);
 
+    expect(JSON.stringify(body)).toBe(
+      '{"symbol":"BTCUSDT","side":"SELL","orderType":"MARKET","qty":"0.25","reduceOnly":true,"tradeSide":"CLOSE","positionId":"662491704776252252"}',
+    );
+  });
+
+  it("rejects a close whose reduceOnly contradicts its position mode, or that names no mode (BUG-1001)", () => {
+    const base = {
+      type: "place-order",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      orderType: "MARKET",
+      qty: "0.25",
+      tradeSide: "CLOSE",
+      positionId: "662491704776252252",
+    };
+    // One-way ignores tradeSide: reduceOnly=false is an add (live 2026-12-18).
+    for (const reduceOnly of [false, undefined]) {
+      expectValidation400(() =>
+        buildBitunixOrderPayload(asRequest({ ...base, reduceOnly, positionMode: "ONE_WAY" })),
+      );
+    }
+    // Hedge same-direction reduceOnly=true is venue error 30019 (BUG-0971).
     expectValidation400(() =>
-      assertBitunixPlaceOrderCloseContract({
-        tradeSide: "close",
-        reduceOnly: "true",
-        positionId: "662491704776252252",
-      }),
+      buildBitunixOrderPayload(asRequest({ ...base, reduceOnly: true, positionMode: "HEDGE" })),
     );
+    // No mode: the close cannot be shaped, so it is refused either way.
+    for (const reduceOnly of [true, false]) {
+      expectValidation400(() =>
+        assertBitunixPlaceOrderCloseContract({ ...base, reduceOnly }, "payload"),
+      );
+    }
+    expectValidation400(() =>
+      assertBitunixPlaceOrderCloseContract(
+        { tradeSide: "close", reduceOnly: "true", positionId: "662491704776252252", positionMode: "ONE_WAY" },
+        "payload",
+      ),
+    );
+  });
 
-    // Non-canonical reduceOnly values that would coerce via Boolean(...) must also be refused.
+  it("rejects a wire body that carries positionMode or a non-boolean reduceOnly", () => {
+    expectValidation400(() =>
+      buildBitunixPlaceOrderBody({
+        symbol: "BTCUSDT",
+        side: "SELL",
+        orderType: "MARKET",
+        qty: "0.25",
+        reduceOnly: true,
+        tradeSide: "CLOSE",
+        positionId: "662491704776252252",
+        positionMode: "ONE_WAY",
+      } as never),
+    );
     for (const badReduceOnly of ["false", "yes", 1, 2, 0, null]) {
       expectValidation400(() =>
-        buildBitunixOrderPayload(
-          asRequest({
-            type: "place-order",
-            symbol: "BTCUSDT",
-            side: "BUY",
-            orderType: "MARKET",
-            qty: "0.25",
-            reduceOnly: badReduceOnly,
-            tradeSide: "CLOSE",
-            positionId: "662491704776252252",
-          }),
+        assertBitunixPlaceOrderCloseContract(
+          { tradeSide: "CLOSE", reduceOnly: badReduceOnly, positionId: "662491704776252252" },
+          "wire",
         ),
-      );
-      expectValidation400(() =>
-        assertBitunixPlaceOrderCloseContract({
-          tradeSide: "CLOSE",
-          reduceOnly: badReduceOnly,
-          positionId: "662491704776252252",
-        }),
       );
     }
   });

@@ -98,6 +98,7 @@ export function invalidVenueResponseError(status: number, venueLabel: string): B
 
 export const TRADE_ERRORS = {
     POSITION_NOT_FOUND: "tradeErrors.positionNotFound",
+    POSITION_MODE_UNKNOWN: "tradeErrors.positionModeUnknown",
     ORDER_NOT_FOUND: "tradeErrors.orderNotFound",
     FETCH_FAILED: "trade.fetchFailed",
     CLOSE_ALL_FAILED: "trade.closeAllFailed",

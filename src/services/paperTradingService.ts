@@ -85,6 +85,10 @@ function toOMSPosition(position: PaperPosition, markPrice: Decimal | null): OMSP
         markPrice: mark,
         realizedPnl: new Decimal(position.realizedPnl),
         positionId: position.positionId,
+        // The simulator holds one position per symbol and side — hedge mode's
+        // shape, as `accountInfo().positionMode` says. A close is shaped by it
+        // (BUG-1001), so the mirror names it rather than leaving it unknown.
+        positionMode: "hedge",
         lastUpdated: Date.now(),
     };
 }

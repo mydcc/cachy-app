@@ -169,6 +169,8 @@ function hydrateOms(): void {
             leverage: new Decimal(p.leverage ?? 1),
             marginMode: (p.marginMode ?? "isolated") as "isolated" | "cross",
             positionId: p.positionId,
+            // As paperTradingService's mirror: the simulator is hedge-shaped.
+            positionMode: "hedge",
             lastUpdated: Date.now(),
         });
     }

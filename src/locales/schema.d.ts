@@ -4257,6 +4257,7 @@ export type TranslationKey =
   | "candlestickPatterns.title"
   | "candlestickPatterns.shortTitle"
   | "tradeErrors.positionNotFound"
+  | "tradeErrors.positionModeUnknown"
   | "tradeErrors.positionMismatch"
   | "tradeErrors.dataError"
   | "tradeErrors.orderNotFound"

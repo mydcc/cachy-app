@@ -97,6 +97,7 @@ function position(symbol = "BTCUSDT") {
         leverage: new Decimal(10),
         marginMode: "cross" as const,
         positionId: "pos-1",
+        positionMode: "hedge" as const,
         lastUpdated: Date.now(),
     };
 }

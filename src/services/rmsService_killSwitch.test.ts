@@ -175,6 +175,7 @@ function closeIntent(): OrderIntent {
             reduceOnly: false,
             tradeSide: "CLOSE",
             positionId: "pos-1",
+            positionMode: "HEDGE",
         },
         displayed: {
             ...ACCOUNT,

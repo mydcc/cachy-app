@@ -309,10 +309,10 @@ function placedMessage(params: PlaceGridOrderParams, orderId: string, at: number
     symbol: params.symbol,
     side: params.gridSide === "long" ? "BUY" : "SELL",
     tradeSide: params.leg === "open" ? "OPEN" : "CLOSE",
-    // BUG-0971: Bitunix same-side tradeSide=CLOSE orders are sent with
-    // reduceOnly=false; liveGridBook.isClosing classifies via tradeSide === "CLOSE".
-    // (Bitget one-way closes still send reduceOnly=true on the wire, but
-    // liveGridBook classifies via tradeSide === "CLOSE" regardless.)
+    // Local mirror in the position convention: the wire side and reduceOnly
+    // depend on venue and position mode (BUG-1001 — one-way closes go out
+    // inverted with reduceOnly=true). liveGridBook.isClosing classifies via
+    // tradeSide === "CLOSE", so the mirror does not need to repeat either.
     reduceOnly: false,
     qty: params.qty.toString(),
     price: params.price.toString(),

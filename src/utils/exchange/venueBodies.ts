@@ -92,7 +92,7 @@ function venueBody(
     case "close-position": {
       if (venue === "bitunix") {
         // BUG-0979: Bitunix `close-position` is retired — active close lanes use
-        // `place-order` (`tradeSide: "CLOSE"`, `positionId`, `reduceOnly: false`)
+        // `place-order` (`tradeSide: "CLOSE"`, `positionId`, `reduceOnly` by mode)
         // or `flash-close-position`. Fail closed before signing so the dead
         // action can never emit `reduceOnly: true` without `tradeSide`.
         const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
