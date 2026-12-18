@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const appFetch = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/appAuth", () => ({ appFetch }));
 
-import { createSessionDispatch, type DispatchContext } from "./dispatchSession";
+import { createSessionDispatch, createSessionPin, type DispatchContext } from "./dispatchSession";
 
 const LIVE_BITUNIX: DispatchContext = {
     provider: "bitunix",
@@ -46,6 +46,43 @@ const refusal = (run: () => Promise<unknown>) =>
         },
         (e: unknown) => e,
     );
+
+describe("createSessionPin (BUG-1007)", () => {
+    it("stays silent while neither the session nor the context moved", () => {
+        const pin = createSessionPin(() => LIVE_BITUNIX, () => SESSION, () => true)();
+
+        expect(pin).not.toThrow();
+    });
+
+    it.each([
+        ["account", { accountId: "acc-2" }],
+        ["account", { accountFingerprint: "fp-2" }],
+        ["exchange", { provider: "bitget" }],
+        ["mode", { paperMode: true }],
+    ])("names the %s when %o moved since the pin", (field, moved) => {
+        let current = LIVE_BITUNIX;
+        const pin = createSessionPin(() => current, () => SESSION, () => true)();
+        current = { ...LIVE_BITUNIX, ...moved } as DispatchContext;
+
+        expect(pin).toThrow(
+            expect.objectContaining({
+                refusal: expect.objectContaining({ field, messageKey: "orderGate.sessionChanged" }),
+            }),
+        );
+    });
+
+    it("refuses a session that rotated and came back to the same fields", () => {
+        let rotated = false;
+        const pin = createSessionPin(() => LIVE_BITUNIX, () => SESSION, () => !rotated)();
+        rotated = true;
+
+        expect(pin).toThrow(
+            expect.objectContaining({
+                refusal: expect.objectContaining({ messageKey: "orderGate.sessionRotated" }),
+            }),
+        );
+    });
+});
 
 describe("createSessionDispatch", () => {
     beforeEach(() => {

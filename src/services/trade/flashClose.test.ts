@@ -108,6 +108,7 @@ function position(): OMSPosition {
  */
 function ports(overrides: Partial<FlashClosePorts> = {}): FlashClosePorts {
     return {
+        pinSession: () => () => {},
         gatedRequest: () => {
             throw new Error("unexpected gatedRequest");
         },
@@ -498,6 +499,115 @@ describe("flashClose lane", () => {
         expect(intent.payload["side"]).toBe("SELL");
         expect(intent.payload["qty"]).toBe("0.5");
         expect(intent.payload["posSide"]).toBe("LONG");
+    });
+});
+
+describe("flashClose lane — account switch while preparing (BUG-1007)", () => {
+    function switching() {
+        let account = "a1";
+        return {
+            switchAccount: () => {
+                account = "a2";
+            },
+            pinSession: () => {
+                const pinned = account;
+                return () => {
+                    if (account === pinned) return;
+                    throw new OrderRefusedError({
+                        field: "account",
+                        reason: "mismatch",
+                        messageKey: "orderGate.sessionChanged",
+                        values: {},
+                    });
+                };
+            },
+        };
+    }
+
+    it("refuses before any side effect when the account switches during the position read", async () => {
+        const { switchAccount, pinSession } = switching();
+        const gatedRequest = vi.fn().mockResolvedValue({ code: "0" });
+        const cancelAllOrders = vi.fn().mockResolvedValue({});
+        const svc = createFlashCloseService(
+            ports({
+                pinSession,
+                gatedRequest,
+                cancelAllOrders,
+                ensurePositionFreshness: async () => {
+                    switchAccount();
+                    return position();
+                },
+            }),
+        );
+
+        const result = await svc.flashClosePosition("BTCUSDT", "long");
+
+        expect(result).toEqual({ success: false, error: "orderGate.sessionChanged" });
+        expect(gatedRequest).not.toHaveBeenCalled();
+        expect(cancelAllOrders).not.toHaveBeenCalled();
+        expect(omsState.orders.size).toBe(0);
+    });
+
+    it("refuses before any side effect when the account switches during the fresh mode read", async () => {
+        const { switchAccount, pinSession } = switching();
+        let mode: string | undefined;
+        const gatedRequest = vi.fn().mockResolvedValue({ code: "0" });
+        const svc = createFlashCloseService(
+            ports({
+                pinSession,
+                gatedRequest,
+                cancelAllOrders: async () => ({}),
+                // Paper: the place-order fallback runs for a position without an id.
+                displayedAccount: () => ({
+                    provider: "bitunix",
+                    accountFingerprint: "fp",
+                    accountId: "a1",
+                    paperMode: true,
+                }),
+                ensurePositionFreshness: async () => ({
+                    ...position(),
+                    positionId: undefined,
+                    positionMode: undefined,
+                }),
+                accountPositionMode: () => mode,
+                refreshAccountPositionMode: async () => {
+                    switchAccount();
+                    mode = "HEDGE";
+                },
+            }),
+        );
+
+        const result = await svc.flashClosePosition("BTCUSDT", "long");
+
+        expect(result).toEqual({ success: false, error: "orderGate.sessionChanged" });
+        expect(gatedRequest).not.toHaveBeenCalled();
+        expect(omsState.orders.size).toBe(0);
+    });
+
+    it("leaves the new account's orders alone when the switch lands while the close is in flight", async () => {
+        const { switchAccount, pinSession } = switching();
+        const cancelAllOrders = vi.fn().mockResolvedValue({});
+        const svc = createFlashCloseService(
+            ports({
+                pinSession,
+                gatedRequest: vi.fn().mockImplementation(async () => {
+                    switchAccount();
+                    return { code: "0" };
+                }),
+                cancelAllOrders,
+            }),
+        );
+
+        const result = await svc.flashClosePosition("BTCUSDT", "long");
+
+        // The close itself went out and was answered; only the cleanup is skipped.
+        expect(result.success).toBe(true);
+        expect(cancelAllOrders).not.toHaveBeenCalled();
+        expect(loggerMock.error).toHaveBeenCalledWith(
+            "market",
+            expect.stringContaining("Resting stops may still be live"),
+            expect.anything(),
+        );
     });
 });
 

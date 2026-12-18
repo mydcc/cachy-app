@@ -92,6 +92,10 @@ vi.mock("./toastService.svelte", () => ({
 // per-attempt hook, so a mocked `appFetch` would mock away the thing under
 // test. The network boundary asserted on is `globalThis.fetch` instead.
 import { tradeService } from "./tradeService";
+import { omsService } from "./omsService";
+import { createLiveGridAdmission } from "./alertEngine/liveGrid";
+import type { GridDocument } from "../lib/rules/types";
+import type { OMSPosition } from "./omsTypes";
 import { setAppAuthSettingsProvider } from "../lib/appAuthSettings";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { paperTradingService } from "./paperTradingService";
@@ -103,6 +107,7 @@ import {
     registerKillSwitch,
     registerRiskLimitCheck,
     registerAuditRecorder,
+    registerLiveGridAdmission,
     BOT_PAPER_ONLY_MESSAGE_KEY,
     type OrderAttempt,
 } from "./orderGate";
@@ -301,6 +306,148 @@ function staleTokenThenRetry(onFirstAttempt: () => void) {
     });
     return () => signedAttempts;
 }
+
+/** Network calls that carried an order, as opposed to a read. */
+function orderCalls() {
+    return networkFetch.mock.calls.filter(([input]) => String(input).includes("/api/orders"));
+}
+
+describe("BUG-1007 — a close prepared across an account switch is refused", () => {
+    const held = (lastUpdated: number): OMSPosition =>
+        ({
+            symbol: "BTCUSDT",
+            side: "long",
+            amount: new Decimal("0.5"),
+            entryPrice: new Decimal(50000),
+            unrealizedPnl: new Decimal(0),
+            leverage: new Decimal(10),
+            marginMode: "isolated",
+            positionId: "pos-one",
+            positionMode: "hedge",
+            lastUpdated,
+        }) as OMSPosition;
+
+    /** The switch lands while the first account's position read is in flight. */
+    function switchDuringPositionRead(switchContext: () => void) {
+        omsService.updatePosition(held(Date.now() - 60_000));
+        networkFetch.mockImplementation(async (input: RequestInfo | URL) => {
+            if (String(input).includes("/api/sync/positions-pending")) {
+                switchContext();
+                omsService.updatePosition(held(Date.now()));
+            }
+            return new Response(JSON.stringify({ code: "0", data: [] }), { status: 200 });
+        });
+    }
+
+    const toSecondAccount = () => {
+        settings.activeAccountId = "bx-two";
+        accountEpoch.rotate("account-switch");
+    };
+
+    afterEach(() => {
+        omsService.reset();
+        registerLiveGridAdmission(null);
+    });
+
+    it("sends the dialog close nowhere", async () => {
+        switchDuringPositionRead(toSecondAccount);
+
+        await expect(
+            tradeService.closePosition({
+                symbol: "BTCUSDT",
+                positionSide: "long",
+                forceFullClose: true,
+            }),
+        ).rejects.toMatchObject({
+            refusal: { field: "account", messageKey: "orderGate.sessionChanged" },
+        });
+        expect(orderCalls()).toHaveLength(0);
+    });
+
+    it("sends the flash close nowhere", async () => {
+        switchDuringPositionRead(toSecondAccount);
+
+        const result = await tradeService.flashClosePosition("BTCUSDT", "long", Date.now());
+
+        expect(result.success).toBe(false);
+        expect(orderCalls()).toHaveLength(0);
+    });
+
+    it("still sends the dialog close when nothing switched", async () => {
+        switchDuringPositionRead(() => {});
+
+        await tradeService.closePosition({
+            symbol: "BTCUSDT",
+            positionSide: "long",
+            forceFullClose: true,
+        });
+
+        expect(orderCalls()).toHaveLength(1);
+    });
+
+    describe("grid close leg — already refused by the live grid admission", () => {
+        const closeLeg = () =>
+            tradeService.placeGridOrder({
+                symbol: "BTCUSDT",
+                gridSide: "long",
+                leg: "close",
+                price: new Decimal(51000),
+                qty: new Decimal("0.5"),
+                clientId: "grid:live-1:s0:close",
+                attribution: { botId: "live-1", ruleId: "live-1", strategyHash: "ab".repeat(32) },
+                positionId: "pos-one",
+                positionAmount: new Decimal("0.5"),
+            });
+
+        beforeEach(() => {
+            omsService.updatePosition(held(Date.now()));
+            // The real admission, for a running grid bound to the first account.
+            registerLiveGridAdmission(
+                createLiveGridAdmission({
+                    grid: () =>
+                        ({ id: "live-1", kind: "grid", consequence_level: "send" }) as GridDocument,
+                    record: () => ({ status: "active", liveAccountId: "bx-one" }),
+                    limits: () => {
+                        throw new Error("a close does not read the limits");
+                    },
+                    otherLiveBudgets: () => null,
+                    executingAccount: () => ({
+                        id: settings.activeAccountId,
+                        venue: settings.apiProvider,
+                    }),
+                }),
+            );
+        });
+
+        it("refuses the leg once another account executes", async () => {
+            toSecondAccount();
+
+            await expect(closeLeg()).rejects.toMatchObject({
+                refusal: { messageKey: BOT_PAPER_ONLY_MESSAGE_KEY },
+            });
+            expect(orderCalls()).toHaveLength(0);
+        });
+
+        it("refuses the leg when the switch lands while it is being signed", async () => {
+            const reached = holdSigning();
+            const placed = closeLeg().catch((error: unknown) => error);
+            await waitForSigning(reached);
+            toSecondAccount();
+            releaseSigning();
+
+            expect(await placed).toMatchObject({
+                refusal: { messageKey: "orderGate.sessionChanged" },
+            });
+            expect(orderCalls()).toHaveLength(0);
+        });
+
+        it("sends the leg on the grid's own account", async () => {
+            await closeLeg();
+
+            expect(orderCalls()).toHaveLength(1);
+        });
+    });
+});
 
 describe("BUG-0551 — a write signed under a switched context is refused", () => {
     it("refuses the retried attempt when the context moved during the token refresh", async () => {
