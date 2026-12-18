@@ -60,8 +60,6 @@ function liveOrderSide(raw: unknown): "BUY" | "SELL" {
   if (typeof raw !== "string") throw new Error("order-side-unknown");
   const upper = raw.trim().toUpperCase();
   if (upper === "BUY" || upper === "SELL") return upper;
-  if (upper.includes("SELL") && !upper.includes("BUY")) return "SELL";
-  if (upper.includes("BUY") && !upper.includes("SELL")) return "BUY";
   throw new Error("order-side-unknown");
 }
 

@@ -51,16 +51,16 @@ provenance and redaction discipline as `bitget/rest/README.md`:
   2. **Synthetic Cachy proxy edge-case fixture** (explicitly labeled as
      Cachy/proxy behavior, not a Bitunix vendor sample):
      - `proxy-502-code-zero.json` (HTTP 502 carrying `{ code: "0" }` envelope)
-- Extract a pure exported helper `normalizeBitunixPendingOrders(res: unknown): NormalizedOrder[]`
+- Extract a pure exported helper `normalizeBitunixPendingOrders(res: unknown, httpStatus?: number): NormalizedOrder[]`
   from `fetchBitunixPendingOrders` in `src/utils/server/venues/bitunix.ts`
   absorbing both the `res.data.orderList` envelope unwrap and the `.map(...)`
-  normalization with fail-closed validation (throwing `TypeError` on malformed
-  envelopes, primitive `data`, or non-object rows; rejecting non-zero venue
-  `code`; rejecting missing/empty `side` with `bitunix-pending-order-side-missing`;
-  and aligning `NormalizedOrder.leverage?: string | number` with Bitunix's
-  documented integer `leverage`), while hardening `liveBookOrderOf` to reject
-  missing/unknown `side` with `order-side-unknown` instead of silently
-  defaulting to `BUY`.
+  normalization with fail-closed validation (throwing a 502-tagged `ExchangeError`
+  on malformed envelopes, missing/non-zero `code`, `data: null`/primitive,
+  missing `orderList` array, non-object rows, or missing/non-`BUY`/`SELL` `side`;
+  validating `leverage` to string or finite number; and aligning
+  `NormalizedOrder.leverage?: string | number` with Bitunix's documented integer
+  `leverage`), while hardening `liveBookOrderOf` to reject missing/non-exact
+  `side` with `order-side-unknown` instead of silently defaulting to `BUY`.
 - Add a dedicated contract test suite (`src/services/exchange/bitunixRestContracts.test.ts`)
   exercising every fixture against its real consumer:
   - `venueEnvelopeFailure` against `error-30019.json`, `error-10002.json`, and

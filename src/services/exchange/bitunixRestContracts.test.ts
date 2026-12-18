@@ -31,10 +31,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { deriveFeeRatesFromFills, type RawFill } from "../../lib/fees/deriveFeeRates";
 import * as clientToken from "../../lib/server/clientToken";
+import { POST as ordersPost } from "../../routes/api/orders/+server";
 import { POST as syncPost } from "../../routes/api/sync/+server";
 import { signedEnvelopeRequest } from "../../tests/helpers/signedEnvelopeRequest";
 import { containsSensitiveErrorToken } from "../../utils/errorUtils";
-import { buildSyncQueryParams } from "../../utils/exchange/venueQueries";
+import {
+  buildPendingOrdersQueryParams,
+  buildSyncQueryParams,
+} from "../../utils/exchange/venueQueries";
 import {
   bitunixVenue,
   normalizeBitunixPendingOrders,
@@ -206,38 +210,42 @@ describe("FEAT-0989 — Bitunix REST fixture inventory and hygiene", () => {
     expect(readmeTableMatches).toEqual(diskJsonFiles);
   });
 
-  it("contains zero credential-like keys (normalized) or sensitive token values in any committed fixture", () => {
-    const forbiddenNormalizedKeys = new Set([
+  it("contains zero credential-like keys (fragment + exact denylist) or sensitive token values in raw text or strings", () => {
+    const forbiddenKeyFragments = [
       "apikey",
-      "apisecret",
       "secret",
-      "secretkey",
       "signature",
-      "sign",
       "passphrase",
       "nonce",
       "userid",
-      "uid",
-      "subaccountid",
+      "subaccount",
       "token",
-      "accesstoken",
-      "refreshtoken",
-      "authorization",
       "auth",
       "cookie",
       "password",
       "bearer",
       "privatekey",
+      "credential",
       "sessionid",
-    ]);
+    ];
+    const forbiddenExactNormalizedKeys = new Set(["sign", "uid"]);
 
     for (const filename of EXPECTED_FIXTURES) {
+      const rawText = fs.readFileSync(path.join(REST_FIXTURES_DIR, filename), "utf8");
+      expect(
+        containsSensitiveErrorToken(rawText),
+        `${filename} raw text must not contain sensitive token pattern`,
+      ).toBe(false);
+
       const fixture = loadFixture(filename);
       const keys = collectObjectKeys(fixture);
       for (const key of keys) {
         const normalized = normalizeKeyForCredentialCheck(key);
+        const matchesFragment = forbiddenKeyFragments.some((fragment) =>
+          normalized.includes(fragment),
+        );
         expect(
-          forbiddenNormalizedKeys.has(normalized),
+          matchesFragment || forbiddenExactNormalizedKeys.has(normalized),
           `${filename} must not contain credential-like key "${key}"`,
         ).toBe(false);
       }
@@ -249,6 +257,58 @@ describe("FEAT-0989 — Bitunix REST fixture inventory and hygiene", () => {
         ).toBe(false);
       }
     }
+  });
+
+  it("pins identifier, price, quantity, PnL, and timestamp fields to documented placeholders (no live account captures)", () => {
+    const DOC_PLACEHOLDER_TS = 1597026383085; // 2020-08-10 vendor example timestamp
+
+    const pendingOrders = loadFixture<{ data: { orderList: Record<string, unknown>[] } }>(
+      "pending-orders.json",
+    );
+    expect(pendingOrders.data.orderList).toHaveLength(1);
+    expect(pendingOrders.data.orderList[0]).toMatchObject({
+      orderId: "11111",
+      clientId: "22222",
+      price: "60000",
+      qty: "1",
+      tradeQty: "0.5",
+      fee: "0.01",
+      realizedPNL: "1.78",
+      tpPrice: "61000",
+      tpOrderPrice: "61000.1",
+      slPrice: "59000",
+      slOrderPrice: "59000.1",
+      ctime: DOC_PLACEHOLDER_TS,
+      mtime: DOC_PLACEHOLDER_TS,
+    });
+
+    const historyTrades = loadFixture<{ data: { tradeList: Record<string, unknown>[] } }>(
+      "history-trades.json",
+    );
+    expect(historyTrades.data.tradeList).toHaveLength(1);
+    expect(historyTrades.data.tradeList[0]).toMatchObject({
+      tradeId: "123",
+      orderId: "11111",
+      clientId: "22222",
+      price: "60000",
+      qty: "1",
+      fee: "0.01",
+      realizedPNL: "1.78",
+      ctime: DOC_PLACEHOLDER_TS,
+    });
+
+    const pendingTpSl = loadFixture<{ data: Record<string, unknown>[] }>("pending-tpsl-orders.json");
+    expect(pendingTpSl.data).toHaveLength(1);
+    expect(pendingTpSl.data[0]).toMatchObject({
+      id: "123",
+      positionId: "12345678",
+      tpPrice: "50000",
+      tpOrderPrice: "50000",
+      slPrice: "70000",
+      slOrderPrice: "70000",
+      tpQty: "0.01",
+      slQty: "0.01",
+    });
   });
 
   it("enforces exact per-fixture documented key allowlists with zero invented fields", () => {
@@ -548,19 +608,55 @@ describe("FEAT-0989 — normalizeBitunixPendingOrders -> liveBookOrderOf against
       "",
     )) as { orders: unknown[] };
 
-    expect(result.orders).toEqual(normalizeBitunixPendingOrders(validEnvelope));
+    expect(result.orders).toEqual([
+      {
+        id: "11111",
+        orderId: "11111",
+        clientId: "22222",
+        symbol: "BTCUSDT",
+        type: "LIMIT",
+        side: "BUY",
+        price: "60000",
+        amount: "1",
+        filled: "0.5",
+        status: "NEW",
+        time: 1597026383085,
+        mtime: 1597026383085,
+        fee: "0.01",
+        realizedPNL: "1.78",
+        leverage: 15,
+        marginMode: "ISOLATION",
+        positionMode: "HEDGE",
+        tpPrice: "61000",
+        tpStopType: "MARK_PRICE",
+        tpOrderType: "LIMIT",
+        slPrice: "59000",
+        slStopType: "MARK_PRICE",
+        slOrderType: "LIMIT",
+      },
+    ]);
   });
 
-  it("fails closed on executeOrder(pending) when upstream returns HTTP 200 with null or primitive data", async () => {
-    for (const malformedBody of ["null", JSON.stringify({ code: 0, msg: "Success", data: "x" })]) {
+  it("fails closed with 502 UNREADABLE on executeOrder(pending) and POST /api/orders?action=pending for malformed HTTP 200 bodies", async () => {
+    const malformedCases = [
+      { body: "null", expectedMessage: "bitunix-pending-orders-unreadable: expected JSON object envelope" },
+      { body: "<html>bad gateway</html>", expectedMessage: "bitunix-pending-orders-unreadable: invalid JSON response" },
+      { body: JSON.stringify({ code: 0, msg: "Success", data: null }), expectedMessage: "bitunix-pending-orders-unreadable: expected data object or array" },
+      { body: JSON.stringify({ code: 0, msg: "Success", data: "x" }), expectedMessage: "bitunix-pending-orders-unreadable: expected data object or array" },
+      { body: JSON.stringify({ code: 0, msg: "Success", data: {} }), expectedMessage: "bitunix-pending-orders-unreadable: expected data.orderList array" },
+      { body: JSON.stringify({ msg: "Success", data: { orderList: [] } }), expectedMessage: "bitunix-pending-orders-unreadable: missing envelope code" },
+    ];
+
+    for (const { body, expectedMessage } of malformedCases) {
       vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => malformedBody,
+        text: async () => body,
       } as Response);
 
-      await expect(
-        bitunixVenue.executeOrder(
+      let caught: unknown;
+      try {
+        await bitunixVenue.executeOrder(
           {
             apiKey: "test-key",
             signature: "test-signature",
@@ -570,12 +666,47 @@ describe("FEAT-0989 — normalizeBitunixPendingOrders -> liveBookOrderOf against
           },
           { exchange: "bitunix", type: "pending" },
           "",
-        ),
-      ).rejects.toThrow(TypeError);
+        );
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(TypeError);
+      expect((caught as Error).message).toBe(expectedMessage);
+      expect((caught as { status?: number }).status).toBe(502);
+      expect((caught as { venueCode?: string }).venueCode).toBe("UNREADABLE");
+      expect((caught as { venueHttpStatus?: number }).venueHttpStatus).toBe(200);
     }
+
+    // Verify route-level HTTP 502 classification (never 500 UNKNOWN) on POST /api/orders?action=pending.
+    vi.spyOn(clientToken, "checkClientToken").mockReturnValue(null);
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ code: 0, msg: "Success", data: null }),
+    } as Response);
+
+    const { request, url } = await signedEnvelopeRequest(
+      "/api/orders?action=pending",
+      { exchange: "bitunix", type: "pending" },
+      buildPendingOrdersQueryParams("bitunix"),
+      "bitunix",
+    );
+    const routeRes = await ordersPost({
+      request,
+      url,
+      getClientAddress: () => "127.0.0.1",
+    } as unknown as Parameters<typeof ordersPost>[0]);
+
+    expect(routeRes.status).toBe(502);
+    const routeBody = (await routeRes.json()) as { error?: string; code?: string };
+    expect(routeBody.code).toBe("UNREADABLE");
+    expect(routeBody.error).toBe(
+      "bitunix-pending-orders-unreadable: expected data object or array",
+    );
   });
 
-  it("handles bare data arrays and null data, and fails closed on malformed envelopes, error codes, and non-object rows", () => {
+  it("accepts documented empty arrays and fails closed on malformed envelopes, missing/non-zero codes, bad sides, and invalid leverage", () => {
     const validEnvelope = fixtureWithTableSide("BUY");
 
     const fromBareArray = normalizeBitunixPendingOrders({
@@ -586,21 +717,47 @@ describe("FEAT-0989 — normalizeBitunixPendingOrders -> liveBookOrderOf against
     expect(fromBareArray).toHaveLength(1);
     expect(fromBareArray[0].orderId).toBe("11111");
 
-    expect(normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: null })).toEqual([]);
-    expect(normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: {} })).toEqual([]);
+    // Documented empty-account envelopes stay valid.
+    expect(
+      normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: { orderList: [] } }),
+    ).toEqual([]);
+    expect(normalizeBitunixPendingOrders({ code: "0", msg: "Success", data: [] })).toEqual([]);
 
-    // Malformed outer envelopes and primitive `data` must throw rather than
-    // silently returning `[]` (which looks like "no resting orders").
-    expect(() => normalizeBitunixPendingOrders(null)).toThrow(TypeError);
-    expect(() => normalizeBitunixPendingOrders(undefined)).toThrow(TypeError);
-    expect(() => normalizeBitunixPendingOrders("malformed")).toThrow(TypeError);
-    expect(() => normalizeBitunixPendingOrders([])).toThrow(TypeError);
+    // Malformed outer envelopes, missing code, null/missing data, missing orderList,
+    // and primitive data must all fail closed rather than returning `[]`.
+    expect(() => normalizeBitunixPendingOrders(null)).toThrow(
+      "bitunix-pending-orders-unreadable: expected JSON object envelope",
+    );
+    expect(() => normalizeBitunixPendingOrders(undefined)).toThrow(
+      "bitunix-pending-orders-unreadable: expected JSON object envelope",
+    );
+    expect(() => normalizeBitunixPendingOrders("malformed")).toThrow(
+      "bitunix-pending-orders-unreadable: expected JSON object envelope",
+    );
+    expect(() => normalizeBitunixPendingOrders([])).toThrow(
+      "bitunix-pending-orders-unreadable: expected JSON object envelope",
+    );
+    expect(() =>
+      normalizeBitunixPendingOrders({ msg: "Success", data: { orderList: [] } }),
+    ).toThrow("bitunix-pending-orders-unreadable: missing envelope code");
+    expect(() =>
+      normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: null }),
+    ).toThrow("bitunix-pending-orders-unreadable: expected data object or array");
+    expect(() =>
+      normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: undefined }),
+    ).toThrow("bitunix-pending-orders-unreadable: expected data object or array");
     expect(() =>
       normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: "x" }),
-    ).toThrow(TypeError);
+    ).toThrow("bitunix-pending-orders-unreadable: expected data object or array");
+    expect(() =>
+      normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: {} }),
+    ).toThrow("bitunix-pending-orders-unreadable: expected data.orderList array");
+    expect(() =>
+      normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: { orderList: null } }),
+    ).toThrow("bitunix-pending-orders-unreadable: expected data.orderList array");
     expect(() =>
       normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: { orderList: "bad" } }),
-    ).toThrow(TypeError);
+    ).toThrow("bitunix-pending-orders-unreadable: expected data.orderList array");
 
     // Non-zero / malformed envelope error codes must be rejected directly even
     // if a caller invokes `normalizeBitunixPendingOrders` without `assertBitunixOk`.
@@ -618,24 +775,74 @@ describe("FEAT-0989 — normalizeBitunixPendingOrders -> liveBookOrderOf against
       normalizeBitunixPendingOrders({ code: null, msg: "error", data: [] }),
     ).toThrow("bitunix-pending-orders-error-code:null");
 
-    // Non-object order list elements must fail closed with TypeError rather
-    // than returning undefined-filled orders.
+    // Non-object order list elements must fail closed with named unreadable error.
     expect(() =>
       normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: [null] }),
-    ).toThrow(TypeError);
+    ).toThrow("bitunix-pending-orders-unreadable: expected order object element");
     expect(() =>
       normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: ["x"] }),
-    ).toThrow(TypeError);
+    ).toThrow("bitunix-pending-orders-unreadable: expected order object element");
     expect(() =>
       normalizeBitunixPendingOrders({ code: 0, msg: "Success", data: { orderList: [123] } }),
-    ).toThrow(TypeError);
+    ).toThrow("bitunix-pending-orders-unreadable: expected order object element");
+
+    // Side validation: trim/uppercase exact BUY/SELL; refuse unknown values like HOLD/long.
+    const row = validEnvelope.data.orderList[0];
+    expect(
+      normalizeBitunixPendingOrders({
+        code: 0,
+        msg: "Success",
+        data: { orderList: [{ ...row, side: " BUY " }] },
+      })[0].side,
+    ).toBe("BUY");
+    expect(
+      normalizeBitunixPendingOrders({
+        code: 0,
+        msg: "Success",
+        data: { orderList: [{ ...row, side: "sell" }] },
+      })[0].side,
+    ).toBe("SELL");
+    expect(() =>
+      normalizeBitunixPendingOrders({
+        code: 0,
+        msg: "Success",
+        data: { orderList: [{ ...row, side: "HOLD" }] },
+      }),
+    ).toThrow("bitunix-pending-order-side-unknown");
+    expect(() =>
+      normalizeBitunixPendingOrders({
+        code: 0,
+        msg: "Success",
+        data: { orderList: [{ ...row, side: "long" }] },
+      }),
+    ).toThrow("bitunix-pending-order-side-unknown");
+
+    // Leverage validation: drop null, non-scalar, boolean, empty string, and non-finite values.
+    for (const badLeverage of [null, {}, true, "", "   ", Number.NaN, Number.POSITIVE_INFINITY]) {
+      const [order] = normalizeBitunixPendingOrders({
+        code: 0,
+        msg: "Success",
+        data: { orderList: [{ ...row, leverage: badLeverage }] },
+      });
+      expect(order.leverage).toBeUndefined();
+    }
+    const [stringLevOrder] = normalizeBitunixPendingOrders({
+      code: 0,
+      msg: "Success",
+      data: { orderList: [{ ...row, leverage: " 20 " }] },
+    });
+    expect(stringLevOrder.leverage).toBe("20");
   });
 
-  it("liveBookOrderOf fails closed with order-side-unknown instead of defaulting to BUY", () => {
+  it("liveBookOrderOf fails closed with order-side-unknown on missing, empty, or non-exact sides", () => {
     const [normalized] = normalizeBitunixPendingOrders(fixtureWithTableSide("BUY"));
 
     expect(() => liveBookOrderOf({ ...normalized, side: "" })).toThrow("order-side-unknown");
     expect(() => liveBookOrderOf({ ...normalized, side: "UNKNOWN" })).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf({ ...normalized, side: "BUYER" })).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf({ ...normalized, side: "RESELL" })).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf({ ...normalized, side: "NOTBUY" })).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf({ ...normalized, side: "long" })).toThrow("order-side-unknown");
     expect(() =>
       liveBookOrderOf({ ...normalized, side: undefined as unknown as string }),
     ).toThrow("order-side-unknown");

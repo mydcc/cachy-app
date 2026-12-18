@@ -105,6 +105,10 @@ describe("FEAT-0879 — a venue order as the live book reads it", () => {
     expect(() => liveBookOrderOf(rest({ side: "" }))).toThrow("order-side-unknown");
     expect(() => liveBookOrderOf(rest({ side: "   " }))).toThrow("order-side-unknown");
     expect(() => liveBookOrderOf(rest({ side: "UNKNOWN" }))).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf(rest({ side: "BUYER" }))).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf(rest({ side: "RESELL" }))).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf(rest({ side: "NOTBUY" }))).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf(rest({ side: "long" }))).toThrow("order-side-unknown");
     expect(() => liveBookOrderOf(rest({ side: undefined as unknown as string }))).toThrow(
       "order-side-unknown",
     );
