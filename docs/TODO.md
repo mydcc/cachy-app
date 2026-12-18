@@ -1391,7 +1391,16 @@ FEAT-0809 lands. No performance claims anywhere in the library.
 describes (FEAT-0809 is done), chapter citations, proper names with localized
 descriptions. Details in FEAT-0818.
 
-## 38. Live Bitunix verification for BUG-0971 (close-position dialog + partial close)
+## 38. ✅ Live Bitunix verification for BUG-0971 (close-position dialog + partial close)
+
+**RESOLVED 2026-12-18.** Verified live on a one-way account and closed out
+under [`BUG-1001`](backlog/bugs/BUG-1001-bitunix-one-way-close-adds-to-position.md)
+(PR #5080): both a partial close and a 100 % close through the dialog were
+accepted, using the mode-aware one-way shape (opposite side,
+`reduceOnly: true`). Details in
+[`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md)
+`## Resolution`. The hedge-mode shape from the original action text below is
+superseded for one-way accounts by BUG-1001.
 
 **From:** [`BUG-0971`](backlog/bugs/BUG-0971-close-position-modal-bitunix-30019-same-side-reduce-only.md) (PR #5010) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
 
@@ -1408,7 +1417,14 @@ needs a tracked place until verified on Bitunix live.
   reduce-only exemption from `tradeSide`/grid `clientId` in a follow-up).
 - Once verified, mark this entry resolved (`✅`).
 
-## 39. Live Bitunix verification for BUG-0970 (account-wide Close All without symbol)
+## 39. ✅ Live Bitunix verification for BUG-0970 (account-wide Close All without symbol)
+
+**RESOLVED 2026-12-18** for the close itself: account-wide Close All closed
+the test position cleanly and the account verified flat on Bitunix, no
+`10002`. The verbatim confirmation-dialog text and cache-hydration
+sub-checks were not recorded and remain noted as skipped in
+[`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md)
+`## Resolution`.
 
 **From:** [`BUG-0970`](backlog/bugs/BUG-0970-bitunix-close-all-without-symbol-fails.md) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
 
@@ -1425,7 +1441,12 @@ account-holder check still needs a tracked place until verified on Bitunix live.
   instead of only `"Close-All fehlgeschlagen für: all"`.
 - Once verified, mark this entry resolved (`✅`).
 
-## 40. Live Bitunix verification for BUG-0953 (bracket market order + rejection surfacing)
+## 40. ✅ Live Bitunix verification for BUG-0953 (bracket market order + rejection surfacing)
+
+**RESOLVED 2026-12-18.** Bitunix accepted the small precision-2 bracket
+market entry with attached TP/SL cleanly. Details in
+[`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md)
+`## Resolution`.
 
 **From:** [`BUG-0953`](backlog/bugs/BUG-0953-bitunix-bracket-order-10002-502.md) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
 
@@ -1456,6 +1477,14 @@ tracked place until verified on Bitunix live.
 **Why it is here:** Agents never place or modify live orders, while the fix PR
 flips `BUG-0969` to `status: done` on merge (required by CI). The live
 account-holder check still needs a tracked place until verified on Bitunix live.
+
+**Update 2026-12-18:** re-tested live — dragging the TP/SL lines in the chart
+window still fails with an error toast, and the audit log records the
+`modify` attempts as failed with the literal `apiErrors.generic`. Tracked as
+[`BUG-1003`](backlog/bugs/BUG-1003-chart-tpsl-drag-modify-still-fails-generic.md)
+(chart drag) and
+[`BUG-1002`](backlog/bugs/BUG-1002-tpsl-edit-modal-prefill-overwrites-both-legs.md)
+(modal). This entry stays open until the drag updates cleanly live.
 
 **Action needed (account holder):**
 - Open a small Bitunix live position with an attached SL (or TP), drag the SL

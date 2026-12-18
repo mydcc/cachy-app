@@ -69,7 +69,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       account; test sizing strictly <= $25 notional at 1–2x leverage; full
       40-char commit SHA, UTC date, and actual symbol/notional/leverage
       recorded in `## Resolution`
-- [ ] **Step 1 — BUG-0953 (`TODO.md` #40, Bracket market entry):** Place a
+- [x] **Step 1 — BUG-0953 (`TODO.md` #40, Bracket market entry):** Place a
       small live Bitunix MARKET bracket order on a precision-2 symbol
       (`SOLUSDT` with attached SL and TP). Confirm Bitunix accepts the rounded
       order cleanly. **Failure branch:** if rejected, capture the redacted
@@ -91,7 +91,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       disabled), and confirm Bitunix updates it cleanly (or surfaces concrete
       formatted errors on rejection; an unresolvable-ID local refusal counts as
       a failure)
-- [ ] **Step 3 — BUG-0971 (`TODO.md` #38, Close-position dialog):** On the open
+- [x] **Step 3 — BUG-0971 (`TODO.md` #38, Close-position dialog):** On the open
       position from Step 1, execute **both** a partial close **and** a 100 %
       close via the Positions tab close dialog and confirm Bitunix accepts
       `tradeSide: "CLOSE"` + `positionId` + `reduceOnly: false` without error
@@ -117,7 +117,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       errors. **Failure branch:** if any failure occurs, verify the toast
       surfaces the concrete venue/gate reason instead of only
       `"Close-All fehlgeschlagen für: all"`, then proceed directly to Step 5
-- [ ] **Step 5 — Active flatten & end-state safety check (mandatory, even on
+- [x] **Step 5 — Active flatten & end-state safety check (mandatory, even on
       failure/abort):** If any test position, resting order, or TP/SL plan
       remains open after failure or abort, actively close/cancel it directly on
       Bitunix; then confirm directly on Bitunix that the account is 100 % flat
@@ -152,3 +152,47 @@ None — ready for the account holder once `FEAT-0985`, `BUG-0983`, `FEAT-0986`,
 - `BUG-0953` — Bitunix bracket market order 10002/502 error surfacing
 - `BUG-0969` — Chart TP/SL drag modify error surfacing and synthetic leg id refusal
 - `FEAT-0985`, `BUG-0983`, `FEAT-0986`, `BUG-0979`, `FEAT-0987`, `FEAT-0988`, `FEAT-0989`
+
+## Resolution
+
+Live run by the account holder on 2026-12-18 (agent observed only),
+`dev.cachy.app` build `1797619424022`, full commit
+`ac241a7f03bf1f941b59f5c3f3a6f205cdb2435a` (`1.6.0-beta.723`).
+Symbol SOLUSDT, short, one-way, isolated, 2x, notional well under $25.
+No venue identifiers, balances or prices are recorded here (redaction
+rules above). Per-step outcome:
+
+- **Step 1 (bracket entry, TODO #40): passed.** Bitunix accepted the
+  small MARKET bracket entry with attached TP/SL.
+- **Step 2 (chart drag + modal edit, TODO #41): failed.** Attempts to
+  move the TP/SL lines in the chart window produced an error toast; the
+  Cachy audit log records `modify` attempts ending in
+  `BitunixApiError` with the literal `apiErrors.generic` message. The
+  dialog-close sub-checks below were unaffected. Tracked as BUG-1002
+  (modal prefill/save) and BUG-1003 (chart drag modify). TODO #41 stays
+  open.
+- **Step 3 (close dialog, TODO #38): passed, with the BUG-1001 shape.**
+  Both a partial close and a 100 % close through the dialog were
+  accepted on the one-way account. The payload was the mode-aware shape
+  from BUG-1001 (opposite side, `reduceOnly: true`, `tradeSide: "CLOSE"`,
+  `positionId`) — not the `reduceOnly: false` hedge shape named in the
+  Step 3 text above, which BUG-1001 superseded for one-way accounts.
+  Bitunix Trade History shows the opening fill and the two closing
+  fills; the Order History tab showed "No Data" for filled orders.
+- **Step 4 (account-wide Close All, TODO #39): close passed, sub-checks
+  skipped.** In an earlier run the same day, account-wide Close All
+  closed the test position cleanly and the account verified flat. The
+  verbatim confirmation-dialog text and the cache-hydration sub-check
+  were not recorded, so those sub-checks are `skipped`, not `passed`.
+- **Step 5 (flat end state): passed.** Bitunix showed 0 positions,
+  0 open orders and 0 used margin after the run.
+- **Step 6 (wire observations): not observed.** (a) No `modifyOrder`
+  margin refusal was observed as such; the Step 2 modify failures
+  surfaced only the generic message (BUG-1003). (b) No REST payload was
+  inspected for a `tradeSide` field; the venue UI shows fills without
+  that field. Recorded in
+  `src/services/exchange/__fixtures__/bitunix/rest/README.md`.
+
+This item stays `ready`: Step 2 failed and two Step 4 sub-checks were
+skipped. It flips to `done` only after BUG-1002/BUG-1003 land and the
+account holder re-runs Step 2 (plus the skipped Step 4 readings).
