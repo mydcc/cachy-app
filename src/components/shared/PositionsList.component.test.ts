@@ -43,8 +43,12 @@ function lookup(key: string): string {
         .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], en) as string;
 }
 
+const uiLocale = vi.hoisted(() => ({ store: null as unknown as { set(value: string): void } }));
+
 vi.mock("../../locales/i18n", async () => {
-    const { readable: r } = await import("svelte/store");
+    const { readable: r, writable: w } = await import("svelte/store");
+    const locale = w("en");
+    uiLocale.store = locale;
     return {
         _: r((key: string, options?: { values?: Record<string, unknown> }) => {
             const template = lookup(key) ?? key;
@@ -54,7 +58,7 @@ vi.mock("../../locales/i18n", async () => {
                 template,
             );
         }),
-        locale: r("en"),
+        locale,
         setLocale: vi.fn(),
     };
 });
@@ -66,6 +70,7 @@ let host: HTMLElement;
 let component: Record<string, unknown> | null = null;
 
 beforeEach(() => {
+    uiLocale.store.set("en");
     vi.clearAllMocks();
     settings.positionViewMode = "detailed";
     settings.pnlViewMode = "value";
@@ -235,12 +240,29 @@ describe("BUG-0211 — Position details rendered inline without hover delay", ()
 
         // Financial details visible inline without hovering
         expect(text).toContain("0.5"); // size
-        expect(text).toContain("64000"); // entry
-        expect(text).toContain("65000"); // mark
-        expect(text).toContain("3200"); // margin
-        expect(text).toContain("58000"); // liquidation price
+        expect(text).toContain("64,000"); // entry
+        expect(text).toContain("65,000"); // mark
+        expect(text).toContain("3,200"); // margin
+        expect(text).toContain("58,000"); // liquidation price
         expect(text).toContain("2.5%"); // margin rate
         expect(text).toContain("+25"); // realized pnl
+    });
+
+    // FEAT-0998 slice 4 - a German trader must not read 64.000 as 64.
+    it("writes the card's figures with German separators", async () => {
+        uiLocale.store.set("de");
+        component = mount(PositionsList, {
+            target: host,
+            props: { positions: [{ ...SAMPLE_POSITION, markPrice: new Decimal("65000.5") }] },
+        }) as never;
+        await settle();
+
+        const text = host.textContent || "";
+        expect(text).toContain("64.000"); // entry
+        expect(text).toContain("65.000,5"); // mark
+        expect(text).toContain("3.200"); // margin
+        expect(text).toContain("58.000"); // liquidation price
+        expect(text).toContain("2,5%"); // margin rate
     });
 
     it("displays '-' when liquidation price is missing or zero", async () => {
