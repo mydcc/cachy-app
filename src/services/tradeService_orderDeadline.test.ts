@@ -386,4 +386,216 @@ describe("BUG-0953 — signedRequest preserves venue error code when message is 
             rawMessage: "Bitget Error: 502",
         });
     });
+
+    it.each([
+        ["HTML non-JSON", "<html>CDN OK</html>"],
+        ["empty string", ""],
+        ["JSON null", "null"],
+        ["JSON array", "[]"],
+        ["JSON primitive", "123"],
+    ])(
+        "FEAT-0988: throws OrderStatusUnknownError on mutating HTTP 200 %s instead of failing open",
+        async (_label, body) => {
+            useVenue(async () =>
+                ({
+                    ok: true,
+                    status: 200,
+                    text: async () => body,
+                }) as unknown as Response,
+            );
+
+            const err = await close().catch((e) => e);
+            expect(err).toBeInstanceOf(OrderStatusUnknownError);
+            expect((err as OrderStatusUnknownError).cause).toBeInstanceOf(BitunixApiError);
+            expect((err as OrderStatusUnknownError).cause).toMatchObject({
+                code: 200,
+                message: "apiErrors.invalidResponse",
+                rawMessage: "Bitget Error: 200",
+            });
+        },
+    );
+
+    it.each([
+        ["HTML non-JSON", "<html>CDN OK</html>"],
+        ["empty string", ""],
+        ["JSON null", "null"],
+        ["JSON array", "[]"],
+        ["JSON primitive", '"ok"'],
+    ])(
+        "FEAT-0988: throws invalidVenueResponseError on non-mutating HTTP 200 %s",
+        async (_label, body) => {
+            useVenue(async () =>
+                ({
+                    ok: true,
+                    status: 200,
+                    text: async () => body,
+                }) as unknown as Response,
+            );
+
+            const err = await tradeService
+                .signedRequest("/api/orders", { type: "pending", symbol: "SOLUSDT" })
+                .catch((e) => e);
+            expect(err).toBeInstanceOf(BitunixApiError);
+            expect(err).not.toBeInstanceOf(OrderStatusUnknownError);
+            expect(err).toMatchObject({
+                code: 200,
+                message: "apiErrors.invalidResponse",
+                rawMessage: "Bitget Error: 200",
+            });
+        },
+    );
+
+    it("FEAT-0988: accepts documented array and { rows } shapes on /api/tpsl reads through signedRequest", async () => {
+        const { settingsState } = await import("../stores/settings.svelte");
+        const prev = settingsState.apiProvider;
+        settingsState.apiProvider = "bitunix";
+        try {
+            const rows = [{ id: "123", symbol: "BTCUSDT", slPrice: "50000" }];
+            useVenue(async () =>
+                ({
+                    ok: true,
+                    status: 200,
+                    text: async () => JSON.stringify(rows),
+                }) as unknown as Response,
+            );
+            const fromArray = await tradeService.signedRequest("/api/tpsl", {
+                exchange: "bitunix",
+                action: "pending",
+                params: {},
+            });
+            expect(fromArray).toEqual(rows);
+
+            useVenue(async () =>
+                ({
+                    ok: true,
+                    status: 200,
+                    text: async () => JSON.stringify({ rows }),
+                }) as unknown as Response,
+            );
+            const fromWrapped = await tradeService.signedRequest("/api/tpsl", {
+                exchange: "bitunix",
+                action: "pending",
+                params: {},
+            });
+            expect(fromWrapped).toEqual({ rows });
+        } finally {
+            settingsState.apiProvider = prev;
+        }
+    });
+
+    it("FEAT-0988: maps malformed code on mutating HTTP 200 to OrderStatusUnknownError and logs debug detail", async () => {
+        const { logger } = await import("./logger");
+        const debugSpy = vi.spyOn(logger, "debug").mockImplementation(() => {});
+        try {
+            for (const code of [null, "", "   ", true, {}]) {
+                useVenue(async () =>
+                    ({
+                        ok: true,
+                        status: 200,
+                        text: async () => JSON.stringify({ code, msg: "success" }),
+                    }) as unknown as Response,
+                );
+                const err = await close().catch((e) => e);
+                expect(err).toBeInstanceOf(OrderStatusUnknownError);
+                expect((err as OrderStatusUnknownError).cause).toBeInstanceOf(BitunixApiError);
+                expect(((err as OrderStatusUnknownError).cause as BitunixApiError).code).toBe(-1);
+            }
+            expect(debugSpy).toHaveBeenCalledWith(
+                "api",
+                expect.stringContaining("Order status unknown:"),
+            );
+        } finally {
+            debugSpy.mockRestore();
+        }
+    });
+
+    it("FEAT-0988: maps response.text() AbortError to OrderStatusUnknownError on mutating HTTP 200 while preserving caller abort", async () => {
+        useVenue(async () =>
+            ({
+                ok: true,
+                status: 200,
+                text: async () => {
+                    throw new DOMException("aborted", "AbortError");
+                },
+            }) as unknown as Response,
+        );
+
+        const err = await close().catch((e) => e);
+        expect(err).toBeInstanceOf(OrderStatusUnknownError);
+        expect((err as OrderStatusUnknownError).cause).toBeInstanceOf(BitunixApiError);
+
+        const controller = new AbortController();
+        controller.abort("caller-cancelled");
+        const callerAbortErr = new DOMException("aborted", "AbortError");
+        useVenue(async () =>
+            ({
+                ok: true,
+                status: 200,
+                text: async () => {
+                    throw callerAbortErr;
+                },
+            }) as unknown as Response,
+        );
+        const aborted = await tradeService
+            .signedRequest(
+                "/api/orders",
+                { type: "pending", symbol: "SOLUSDT" },
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                controller.signal,
+            )
+            .catch((e) => e);
+        expect(aborted).toBe(callerAbortErr);
+    });
+
+    it("FEAT-0988: falls back to the sanitized venue error label in debug logs when signedRequest venue msg contains sensitive tokens", async () => {
+        const { logger } = await import("./logger");
+        const debugSpy = vi.spyOn(logger, "debug").mockImplementation(() => {});
+        debugSpy.mockClear();
+        const straddlingHex = `${"P".repeat(185)}0123456789abcdef0123456789abcdef`;
+        try {
+            useVenue(async () =>
+                new Response(
+                    JSON.stringify({
+                        code: "10002",
+                        msg: `apiKey=sk_live_secret_xyz ${straddlingHex}`,
+                    }),
+                    { status: 200 },
+                ),
+            );
+            const rejected = await close().catch((e) => e);
+            expect(rejected).toBeInstanceOf(BitunixApiError);
+            expect(debugSpy).toHaveBeenCalledWith(
+                "api",
+                "[Bitget] API Exception: Bitget Error: 10002",
+            );
+
+            debugSpy.mockClear();
+            useVenue(async () =>
+                new Response(
+                    JSON.stringify({
+                        code: null,
+                        msg: `SIGNING_PRIVATE_FAIL ${straddlingHex}`,
+                    }),
+                    { status: 200 },
+                ),
+            );
+            const unknown = await close().catch((e) => e);
+            expect(unknown).toBeInstanceOf(OrderStatusUnknownError);
+            expect(debugSpy).toHaveBeenCalledWith(
+                "api",
+                "[Bitget] Order status unknown: Bitget Error: -1",
+            );
+            for (const call of debugSpy.mock.calls) {
+                const line = String(call[1] ?? "");
+                expect(line).not.toContain("sk_live_secret_xyz");
+                expect(line).not.toContain("SIGNING_PRIVATE_FAIL");
+                expect(line).not.toContain("0123456789");
+            }
+        } finally {
+            debugSpy.mockRestore();
+        }
+    });
 });

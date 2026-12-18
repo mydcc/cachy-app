@@ -50,11 +50,12 @@ import { appFetch } from "../../lib/appAuth";
 import { safeJsonParse } from "../../utils/safeJson";
 import { exchangeSignedFetch } from "../../utils/exchange/browserSigning";
 import { buildPositionsQueryParams } from "../../utils/exchange/venueQueries";
-import { parseDecimal, unwrapApiEnvelope } from "../../utils/utils";
+import { parseDecimal } from "../../utils/utils";
 import { logger } from "../logger";
 import { mapToOMSPosition } from "../mappers";
 import { PositionRawSchema } from "../../types/apiSchemas";
-import { TradeError, TRADE_ERRORS } from "./tradeErrors";
+import { BitunixApiError, TradeError, TRADE_ERRORS } from "./tradeErrors";
+import { readApiEnvelopeResponse } from "./venueResponse";
 import type { NormalizedPosition } from "../../types/exchange";
 import type { OMSPosition } from "../omsTypes";
 import type { ExchangeProvider } from "../../stores/settings/accounts";
@@ -310,6 +311,7 @@ export function createPositionLifecycleService(
         if (paper) return paper.positions();
         const keys = ports.activeKeys(provider);
         if (!keys?.key || !keys?.secret) return null;
+        const readSignal = readTimeoutSignal(signal);
         const response = await exchangeSignedFetch({
             cachyPath: "/api/positions",
             keys: { apiKey: keys.key, apiSecret: keys.secret, passphrase: keys.passphrase },
@@ -318,16 +320,33 @@ export function createPositionLifecycleService(
             queryParams: buildPositionsQueryParams(provider),
             headers: { "X-Provider": provider },
             fetchFn: appFetch,
-            signal: readTimeoutSignal(signal),
+            signal: readSignal,
         });
-        const json = await response.json();
-        const { data } = unwrapApiEnvelope<{ positions: NormalizedPosition[] }>(json);
-        if (data === null || !data.positions) throw new Error(TRADE_ERRORS.FETCH_FAILED);
-        if (ports.mayApplyPositionsRead(ticket)) {
-            ports.hydratePositions(data.positions, "live");
-            if (provider !== "bitunix") mirrorPositionsToOms(data.positions);
+        const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
+        const envelope = await readApiEnvelopeResponse<{ positions?: unknown }>(
+            response,
+            venueLabel,
+            { callerSignal: readSignal },
+        );
+        if (envelope.data === null || !Array.isArray(envelope.data.positions)) {
+            const rawMsg =
+                typeof envelope.message === "string" && envelope.message.trim().length > 0
+                    ? envelope.message.trim()
+                    : undefined;
+            const errCode =
+                envelope.code !== undefined &&
+                (typeof envelope.code === "number" ||
+                    (typeof envelope.code === "string" && envelope.code.trim().length > 0))
+                    ? envelope.code
+                    : response.status;
+            throw new BitunixApiError(errCode, TRADE_ERRORS.FETCH_FAILED, rawMsg);
         }
-        return data.positions;
+        const positions = envelope.data.positions as NormalizedPosition[];
+        if (ports.mayApplyPositionsRead(ticket)) {
+            ports.hydratePositions(positions, "live");
+            if (provider !== "bitunix") mirrorPositionsToOms(positions);
+        }
+        return positions;
     }
 
     /**

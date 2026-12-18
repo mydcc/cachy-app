@@ -29,8 +29,6 @@ import { logger } from "../logger";
 import { accountEpoch } from "../accountEpoch.svelte";
 import { accountReadOrder, leverageReadOrder } from "../accountReadOrder";
 import { paperAccountFeed } from "../paperAccountFeed";
-import { safeJsonParse } from "../../utils/safeJson";
-import { unwrapApiEnvelope } from "../../utils/utils";
 import { normalizeMarginMode } from "../../utils/marginMode";
 import { exchangeSignedFetch } from "../../utils/exchange/browserSigning";
 import {
@@ -43,7 +41,13 @@ import { BitunixLeverageMarginModeSchema } from "../../types/apiSchemas";
 // allows it (`allowTypeImports: true`) precisely because this carries no
 // coupling. Re-declaring the union here would be a second place to change.
 import type { ExchangeProvider } from "../../stores/settings/accounts";
-import { BitunixApiError, invalidVenueResponseError, venueEnvelopeFailure } from "./tradeErrors";
+import {
+    containsSensitiveErrorToken,
+    sanitizeErrorCode,
+    sanitizeErrorText,
+} from "../../utils/errorUtils";
+import { BitunixApiError, OrderStatusUnknownError } from "./tradeErrors";
+import { parseVenueResponseEnvelope, readApiEnvelopeResponse } from "./venueResponse";
 
 /**
  * Attempts for a post-write read-back, the immediate one included
@@ -61,6 +65,20 @@ const READ_BACK_ATTEMPTS = 3;
  * per endpoint and every other account read is event-driven.
  */
 const READ_BACK_DELAYS_MS = [700, 2000];
+
+/**
+ * Bounded client-side timeout (ms) for best-effort read-back reconciliation
+ * triggered after an unreadable HTTP 200 write (`OrderStatusUnknownError`).
+ * Prevents a hung reconcile read from delaying the "do not blindly retry"
+ * warning shown to the trader.
+ */
+const RECONCILE_READ_TIMEOUT_MS = 5_000;
+
+function reconcileReadSignal(): AbortSignal | undefined {
+    return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? AbortSignal.timeout(RECONCILE_READ_TIMEOUT_MS)
+        : undefined;
+}
 
 /** `appFetch`'s call shape, minus the guard hook the session wrapper consumes. */
 type ExchangeFetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -247,28 +265,36 @@ async function accountSettingRequest(
     });
 
     const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
-    const text = await response.text();
-    let data: Record<string, unknown> = {};
+    let data: Record<string, unknown>;
     try {
-        data = safeJsonParse(text);
-    } catch {
-        if (!response.ok) throw invalidVenueResponseError(response.status, venueLabel);
-    }
-
-    // The same envelope reading as signedRequest (tradeErrors.venueEnvelopeFailure),
-    // so a missing/whitespace message or a `code: "0"` on a failed HTTP layer
-    // still surfaces the HTTP status instead of a generic label (BUG-0953 review).
-    const failure = venueEnvelopeFailure({
-        ok: response.ok,
-        status: response.status,
-        code: data.code,
-        msg: data.msg,
-        error: data.error,
-        venueLabel,
-    });
-    if (failure) {
-        logger.debug("api", `[TradeService] Account setting rejected: ${failure.rawMessage}`);
-        throw failure;
+        data = await parseVenueResponseEnvelope<Record<string, unknown>>(response, venueLabel, {
+            isMutating: true,
+        });
+    } catch (e) {
+        const safeDetail = (raw: string, fallback: string): string => {
+            if (containsSensitiveErrorToken(raw)) {
+                return fallback;
+            }
+            const cleaned = sanitizeErrorText(raw, 200);
+            return cleaned.length > 0 && !containsSensitiveErrorToken(cleaned)
+                ? cleaned
+                : fallback;
+        };
+        const safeCodeLabel = (code: unknown): string =>
+            `${venueLabel} Error: ${sanitizeErrorCode(code) ?? "UNKNOWN"}`;
+        if (e instanceof BitunixApiError) {
+            logger.debug(
+                "api",
+                `[TradeService] Account setting rejected: ${safeDetail(e.rawMessage, safeCodeLabel(e.code))}`,
+            );
+        } else if (e instanceof OrderStatusUnknownError) {
+            const causeDetail =
+                e.cause instanceof BitunixApiError
+                    ? safeDetail(e.cause.rawMessage, safeCodeLabel(e.cause.code))
+                    : safeDetail(e.message, String(sanitizeErrorCode(e.code) ?? "UNKNOWN"));
+            logger.debug("api", `[TradeService] Account setting status unknown: ${causeDetail}`);
+        }
+        throw e;
     }
 
     return data.data ?? null;
@@ -282,7 +308,10 @@ export function createAccountSettingsService(
      * tradeState.remoteLeverage/remoteMarginMode, which GeneralInputs.svelte
      * already reads for its "synced with API" indicator but which nothing
      * has ever set until now. */
-    async function fetchLeverageMarginMode(symbol: string): Promise<void> {
+    async function fetchLeverageMarginMode(
+        symbol: string,
+        signal?: AbortSignal,
+    ): Promise<void> {
         const provider = ports.activeVenue();
         if (provider !== "bitunix") return; // Bitget equivalent: follow the M2 adapter shape
         const keys = ports.activeKeys(provider);
@@ -307,9 +336,13 @@ export function createAccountSettingsService(
                 fetchFn: appFetch,
                 payload: { exchange: provider, symbol },
                 queryParams: buildLeverageMarginModeQueryParams({ symbol }),
+                ...(signal ? { signal } : {}),
             });
-            const json = await response.json();
-            const { data } = unwrapApiEnvelope<Record<string, unknown>>(json);
+            const { data } = await readApiEnvelopeResponse<Record<string, unknown>>(
+                response,
+                "Bitunix",
+                signal ? { callerSignal: signal } : undefined,
+            );
             if (!data) return;
 
             const validation = BitunixLeverageMarginModeSchema.safeParse(data);
@@ -337,7 +370,7 @@ export function createAccountSettingsService(
      * `fetchLeverageMarginMode`: no keys, stale session or failed request
      * leaves the previous value alone.
      */
-    async function fetchPositionMode(): Promise<void> {
+    async function fetchPositionMode(signal?: AbortSignal): Promise<void> {
         const provider = ports.activeVenue() || "bitunix";
         const keys = ports.activeKeys(provider);
         if (!keys?.key || !keys?.secret) return;
@@ -371,9 +404,14 @@ export function createAccountSettingsService(
                 queryParams: buildAccountQueryParams(provider),
                 headers: { "X-Provider": provider },
                 fetchFn: appFetch,
+                ...(signal ? { signal } : {}),
             });
-            const json = await response.json();
-            const { data } = unwrapApiEnvelope<{ positionMode?: unknown }>(json);
+            const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
+            const { data } = await readApiEnvelopeResponse<{ positionMode?: unknown }>(
+                response,
+                venueLabel,
+                signal ? { callerSignal: signal } : undefined,
+            );
             if (!data) return;
             // Leaves the "a failed read changes nothing" contract above
             // intact: only a read that actually produced a snapshot claims
@@ -407,11 +445,21 @@ export function createAccountSettingsService(
         }
         // Leverage is already validated as finite, integer, and positive.
         // Converting to native number for the wire protocol.
-        await accountSettingRequest(ports, {
-            type: "change-leverage",
-            symbol,
-            leverage: +leverage,
-        });
+        try {
+            await accountSettingRequest(ports, {
+                type: "change-leverage",
+                symbol,
+                leverage: +leverage,
+            });
+        } catch (e) {
+            if (e instanceof OrderStatusUnknownError) {
+                // Single bounded best-effort reconcile read (5s cap): refreshes
+                // displayed venue state without delaying the status-unknown
+                // error or firing a redundant `warnUnconfirmed` toast.
+                await fetchLeverageMarginMode(symbol, reconcileReadSignal());
+            }
+            throw e;
+        }
         await fetchLeverageMarginMode(symbol);
     }
 
@@ -425,7 +473,17 @@ export function createAccountSettingsService(
         symbol: string,
         marginMode: "ISOLATION" | "CROSS",
     ): Promise<void> {
-        await accountSettingRequest(ports, { type: "change-margin-mode", symbol, marginMode });
+        try {
+            await accountSettingRequest(ports, { type: "change-margin-mode", symbol, marginMode });
+        } catch (e) {
+            if (e instanceof OrderStatusUnknownError) {
+                // Single bounded best-effort reconcile read (5s cap): refreshes
+                // displayed venue state without delaying the status-unknown
+                // error or firing a redundant `warnUnconfirmed` toast.
+                await fetchLeverageMarginMode(symbol, reconcileReadSignal());
+            }
+            throw e;
+        }
 
         ports.setMarginModeVerifying(true);
         try {
@@ -464,7 +522,15 @@ export function createAccountSettingsService(
      * cannot be an older answer than the one already applied.
      */
     async function changePositionMode(positionMode: "ONE_WAY" | "HEDGE"): Promise<void> {
-        await accountSettingRequest(ports, { type: "change-position-mode", positionMode });
+        try {
+            await accountSettingRequest(ports, { type: "change-position-mode", positionMode });
+        } catch (e) {
+            if (e instanceof OrderStatusUnknownError) {
+                await fetchPositionMode(reconcileReadSignal());
+                ports.requestSync();
+            }
+            throw e;
+        }
 
         ports.setPositionModeVerifying(true);
         try {
@@ -508,19 +574,26 @@ export function createAccountSettingsService(
         // emits the value's own precision in normal notation, which is what
         // the venue expects — no rounding, no exponential form.
         const amountStr = amount.toFixed();
-        await accountSettingRequest(ports, {
-            type: "adjust-position-margin",
-            symbol,
-            amount: amountStr,
-            ...(side ? { side } : {}),
-            ...(positionId ? { positionId } : {}),
-        });
+        try {
+            await accountSettingRequest(ports, {
+                type: "adjust-position-margin",
+                symbol,
+                amount: amountStr,
+                ...(side ? { side } : {}),
+                ...(positionId ? { positionId } : {}),
+            });
+        } catch (e) {
+            if (e instanceof OrderStatusUnknownError) {
+                ports.requestSync();
+            }
+            throw e;
+        }
         ports.requestSync();
     }
 
     return {
-        fetchLeverageMarginMode,
-        fetchPositionMode,
+        fetchLeverageMarginMode: (symbol: string) => fetchLeverageMarginMode(symbol),
+        fetchPositionMode: () => fetchPositionMode(),
         changeLeverage,
         changeMarginMode,
         changePositionMode,

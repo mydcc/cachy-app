@@ -45,6 +45,13 @@ export interface VenueEnvelopeInput {
     venueLabel: string;
 }
 
+export function isMalformedVenueCode(code: unknown): boolean {
+    if (code === undefined) return false;
+    if (typeof code === "number") return !Number.isFinite(code);
+    if (typeof code === "string") return code.trim().length === 0;
+    return true;
+}
+
 export function venueEnvelopeFailure(input: VenueEnvelopeInput): BitunixApiError | null {
     const codeStr =
         typeof input.code === "string" ||
@@ -52,7 +59,7 @@ export function venueEnvelopeFailure(input: VenueEnvelopeInput): BitunixApiError
             ? String(input.code).trim()
             : "";
     const hasVenueCode = codeStr.length > 0 && codeStr !== "0";
-    const malformedCode = input.code !== undefined && codeStr.length === 0;
+    const malformedCode = isMalformedVenueCode(input.code);
     if (input.ok && !hasVenueCode && !malformedCode) return null;
 
     const msgText =

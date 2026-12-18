@@ -93,4 +93,42 @@ describe("Bitget UTA modify dispatch (BUG-0597 Phase E)", () => {
 
     expect(error?.venueCode).toBe("40001");
   });
+
+  it.each(["place-order", "close-position", "cancel-order", "modify-order"] as const)(
+    "normalizes empty/null Bitget data to { success: true } on %s (FEAT-0988)",
+    async (action) => {
+      for (const emptyData of ["", null]) {
+        fetchMock.mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ code: "00000", msg: "success", data: emptyData }),
+        });
+
+        await expect(
+          bitgetVenue.executeOrder(
+            envelope,
+            { exchange: "bitget", type: action } as never,
+            "{}",
+          ),
+        ).resolves.toEqual({ success: true });
+      }
+    },
+  );
+
+  it.each(["close-all-positions", "flash-close-position", "cancel-all", "order-detail"] as const)(
+    "refuses unimplemented Bitget executeOrder action %s with HTTP 400 VALIDATION_ERROR (FEAT-0988)",
+    async (action) => {
+      await expect(
+        bitgetVenue.executeOrder(
+          envelope,
+          { exchange: "bitget", type: action } as never,
+          "{}",
+        ),
+      ).rejects.toMatchObject({
+        code: "VALIDATION_ERROR",
+        status: 400,
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });

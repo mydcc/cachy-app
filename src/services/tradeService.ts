@@ -33,7 +33,6 @@ import { settingsState, type ApiKeys } from "../stores/settings.svelte";
 import { marketState } from "../stores/market.svelte";
 import { tradeState } from "../stores/trade.svelte";
 import { effectsState } from "../stores/effects.svelte";
-import { safeJsonParse } from "../utils/safeJson";
 import {
     containsSensitiveErrorToken,
     formatVenueActionError,
@@ -88,11 +87,11 @@ import {
 export { BitunixApiError, TradeError, TRADE_ERRORS, OrderStatusUnknownError } from "./trade/tradeErrors";
 export type { TpSlOrder, PlaceOrderParams, ModifyOrderParams } from "./trade/tradeParams";
 import {
+    BitunixApiError,
     TRADE_ERRORS,
     OrderStatusUnknownError,
-    invalidVenueResponseError,
-    venueEnvelopeFailure,
 } from "./trade/tradeErrors";
+import { parseVenueResponseEnvelope } from "./trade/venueResponse";
 
 /** Client-side deadline (ms) for mutating order requests (PA-01). */
 const ORDER_DEADLINE_MS = 15_000;
@@ -747,35 +746,38 @@ class TradeService {
 
         if (response === undefined) throw new OrderStatusUnknownError();
         const venueLabel = provider === "bitget" ? "Bitget" : "Bitunix";
-        const text = await response.text();
-        let data: Record<string, unknown> = {};
         try {
-            data = safeJsonParse(text);
-        } catch {
-            // If response is not JSON (e.g. 502 Bad Gateway HTML, or 429 plain text)
-            // use the status code as the error code. Do NOT expose raw text or statusText.
-            if (!response.ok) {
-                throw invalidVenueResponseError(response.status, venueLabel);
+            return await parseVenueResponseEnvelope<T>(response, venueLabel, {
+                isMutating,
+                allowArray: endpoint === "/api/tpsl" && !isMutating,
+                callerSignal: signal,
+            });
+        } catch (e) {
+            const safeDetail = (raw: string, fallback: string): string => {
+                if (containsSensitiveErrorToken(raw)) {
+                    return fallback;
+                }
+                const cleaned = sanitizeErrorText(raw, 200);
+                return cleaned.length > 0 && !containsSensitiveErrorToken(cleaned)
+                    ? cleaned
+                    : fallback;
+            };
+            const safeCodeLabel = (code: unknown): string =>
+                `${venueLabel} Error: ${sanitizeErrorCode(code) ?? "UNKNOWN"}`;
+            if (e instanceof BitunixApiError) {
+                logger.debug(
+                    "api",
+                    `[${venueLabel}] API Exception: ${safeDetail(e.rawMessage, safeCodeLabel(e.code))}`,
+                );
+            } else if (e instanceof OrderStatusUnknownError) {
+                const causeDetail =
+                    e.cause instanceof BitunixApiError
+                        ? safeDetail(e.cause.rawMessage, safeCodeLabel(e.cause.code))
+                        : safeDetail(e.message, String(sanitizeErrorCode(e.code) ?? "UNKNOWN"));
+                logger.debug("api", `[${venueLabel}] Order status unknown: ${causeDetail}`);
             }
+            throw e;
         }
-
-        // The one envelope reading, shared with accountSettingRequest
-        // (tradeErrors.venueEnvelopeFailure): a malformed `code` on an
-        // HTTP 200 fails closed instead of returning `data` as success.
-        const failure = venueEnvelopeFailure({
-            ok: response.ok,
-            status: response.status,
-            code: data.code,
-            msg: data.msg,
-            error: data.error,
-            venueLabel,
-        });
-        if (failure) {
-            logger.debug("api", `[Bitunix] API Exception: ${failure.rawMessage}`);
-            throw failure;
-        }
-
-        return data as T;
     }
 
     /** Read-only: current leverage + margin mode for a symbol. Rationale and

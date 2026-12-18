@@ -39,6 +39,7 @@ import {
     createAccountSettingsService,
     type AccountSettingsPorts,
 } from "./accountSettings";
+import { BitunixApiError, OrderStatusUnknownError } from "./tradeErrors";
 
 const exchangeSignedFetchMock = vi.hoisted(() => vi.fn());
 vi.mock("../../utils/exchange/browserSigning", () => ({
@@ -251,11 +252,13 @@ describe("accountSettings envelope failures (BUG-0953 review)", () => {
         });
     });
 
-    it("fails closed on a malformed code on HTTP 200", async () => {
+    it("fails closed with OrderStatusUnknownError on a malformed code on HTTP 200", async () => {
         exchangeSignedFetchMock.mockResolvedValue(respond({ code: null, msg: "success" }, true, 200));
         const service = createAccountSettingsService(makePorts({ sessionFetch: workingSessionFetch() }));
 
-        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toMatchObject({
+        const err = await service.changeLeverage("BTCUSDT", new Decimal(10)).catch((e) => e);
+        expect(err).toBeInstanceOf(OrderStatusUnknownError);
+        expect((err as OrderStatusUnknownError).cause).toMatchObject({
             name: "BitunixApiError",
             code: -1,
         });
@@ -271,6 +274,198 @@ describe("accountSettings envelope failures (BUG-0953 review)", () => {
             rawMessage: "Bitunix Error: 502",
         });
     });
+
+    it.each([
+        ["HTML non-JSON", "<html>OK</html>"],
+        ["empty string", ""],
+        ["JSON null", "null"],
+        ["JSON array", "[]"],
+        ["JSON primitive", "42"],
+    ])(
+        "throws OrderStatusUnknownError on mutating HTTP 200 %s (FEAT-0988)",
+        async (_label, rawBody) => {
+            exchangeSignedFetchMock.mockResolvedValue(respond(rawBody, true, 200));
+            const service = createAccountSettingsService(
+                makePorts({ sessionFetch: workingSessionFetch() }),
+            );
+
+            const err = await service.changeLeverage("BTCUSDT", new Decimal(10)).catch((e) => e);
+            expect(err).toBeInstanceOf(OrderStatusUnknownError);
+            expect((err as OrderStatusUnknownError).cause).toBeInstanceOf(BitunixApiError);
+            expect((err as OrderStatusUnknownError).cause).toMatchObject({
+                code: 200,
+                message: "apiErrors.invalidResponse",
+                rawMessage: "Bitunix Error: 200",
+            });
+            expect(loggerMock.debug).toHaveBeenCalledWith(
+                "api",
+                expect.stringContaining("[TradeService] Account setting status unknown:"),
+            );
+        },
+    );
+
+    it("reconciles via read-back before rethrowing OrderStatusUnknownError on unreadable HTTP 200 account-setting writes (FEAT-0988)", async () => {
+        const leverageReadBody = {
+            success: true,
+            data: {
+                symbol: "BTCUSDT",
+                marginCoin: "USDT",
+                leverage: "10",
+                marginMode: "CROSS",
+            },
+        };
+        const accountReadBody = {
+            success: true,
+            data: { positionMode: "HEDGE" },
+        };
+
+        const seenSignals = new Map<string, AbortSignal | undefined>();
+        exchangeSignedFetchMock.mockImplementation(
+            async (req: { cachyPath: string; signal?: AbortSignal }) => {
+                if (req.cachyPath === "/api/leverage-margin-mode") {
+                    seenSignals.set(req.cachyPath, req.signal);
+                    return respond(leverageReadBody, true, 200);
+                }
+                if (req.cachyPath === "/api/account") {
+                    seenSignals.set(req.cachyPath, req.signal);
+                    return respond(accountReadBody, true, 200);
+                }
+                return respond("<html>CDN OK</html>", true, 200);
+            },
+        );
+
+        const ports = makePorts({ sessionFetch: workingSessionFetch() });
+        const service = createAccountSettingsService(ports);
+
+        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toBeInstanceOf(
+            OrderStatusUnknownError,
+        );
+        expect(ports.applyRemoteLeverageMargin).toHaveBeenCalledWith(new Decimal(10), "CROSS");
+        expect(seenSignals.get("/api/leverage-margin-mode")).toBeInstanceOf(AbortSignal);
+
+        vi.mocked(ports.applyRemoteLeverageMargin).mockClear();
+        await expect(service.changeMarginMode("BTCUSDT", "CROSS")).rejects.toBeInstanceOf(
+            OrderStatusUnknownError,
+        );
+        expect(ports.applyRemoteLeverageMargin).toHaveBeenCalledWith(new Decimal(10), "CROSS");
+
+        await expect(service.changePositionMode("HEDGE")).rejects.toBeInstanceOf(
+            OrderStatusUnknownError,
+        );
+        expect(ports.setPositionMode).toHaveBeenCalledWith("HEDGE");
+        expect(seenSignals.get("/api/account")).toBeInstanceOf(AbortSignal);
+        expect(ports.requestSync).toHaveBeenCalledTimes(1);
+
+        await expect(
+            service.adjustPositionMargin({
+                symbol: "BTCUSDT",
+                amount: new Decimal(25),
+                side: "LONG",
+            }),
+        ).rejects.toBeInstanceOf(OrderStatusUnknownError);
+        expect(ports.requestSync).toHaveBeenCalledTimes(2);
+    });
+
+    it("falls back to the sanitized venue error label in debug logs when venue msg contains sensitive tokens (FEAT-0988)", async () => {
+        const ports = makePorts({ sessionFetch: workingSessionFetch() });
+        const service = createAccountSettingsService(ports);
+
+        const straddlingHex = `${"X".repeat(185)}0123456789abcdef0123456789abcdef`;
+        exchangeSignedFetchMock.mockResolvedValueOnce(
+            respond({ code: "10002", msg: `rejected apiKey=sk_live_secret_999 ${straddlingHex}` }, true, 200),
+        );
+        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toBeInstanceOf(
+            BitunixApiError,
+        );
+        expect(loggerMock.debug).toHaveBeenCalledWith(
+            "api",
+            "[TradeService] Account setting rejected: Bitunix Error: 10002",
+        );
+
+        loggerMock.debug.mockClear();
+        exchangeSignedFetchMock.mockImplementation(async (req: { cachyPath: string }) => {
+            if (req.cachyPath === "/api/leverage-margin-mode") {
+                return respond({ success: true, data: { symbol: "BTCUSDT", marginCoin: "USDT", leverage: "10", marginMode: "CROSS" } }, true, 200);
+            }
+            return respond({ code: null, msg: `Bearer topsecretjwt123 ${straddlingHex}` }, true, 200);
+        });
+        await expect(service.changeLeverage("BTCUSDT", new Decimal(10))).rejects.toBeInstanceOf(
+            OrderStatusUnknownError,
+        );
+        expect(loggerMock.debug).toHaveBeenCalledWith(
+            "api",
+            "[TradeService] Account setting status unknown: Bitunix Error: -1",
+        );
+        for (const call of loggerMock.debug.mock.calls) {
+            const line = String(call[1] ?? "");
+            expect(line).not.toContain("topsecretjwt123");
+            expect(line).not.toContain("0123456789");
+        }
+    });
+
+    it.each([
+        ["non-JSON 502 HTML", "<html>502 Bad Gateway</html>", false, 502],
+        ["empty body 200", "", true, 200],
+        ["JSON null 200", "null", true, 200],
+        ["JSON array 200", "[]", true, 200],
+        ["HTTP 200 { success: false }", { success: false, error: { message: "denied" } }, true, 200],
+        ["HTTP 200 bare {}", {}, true, 200],
+    ])(
+        "fetchLeverageMarginMode silently preserves previous state on %s without leaking SyntaxError (FEAT-0988)",
+        async (_label, body, ok, status) => {
+            exchangeSignedFetchMock.mockResolvedValue(respond(body, ok, status));
+            const ports = makePorts();
+            const service = createAccountSettingsService(ports);
+
+            await expect(service.fetchLeverageMarginMode("BTCUSDT")).resolves.toBeUndefined();
+            expect(ports.applyRemoteLeverageMargin).not.toHaveBeenCalled();
+            for (const call of loggerMock.debug.mock.calls) {
+                expect(call[2]).not.toBeInstanceOf(SyntaxError);
+            }
+            if (!ok) {
+                expect(loggerMock.debug).toHaveBeenCalledWith(
+                    "api",
+                    "[TradeService] fetchLeverageMarginMode failed",
+                    expect.objectContaining({
+                        name: "BitunixApiError",
+                        code: status,
+                    }),
+                );
+            }
+        },
+    );
+
+    it.each([
+        ["non-JSON 502 HTML", "<html>502 Bad Gateway</html>", false, 502],
+        ["empty body 200", "", true, 200],
+        ["JSON null 200", "null", true, 200],
+        ["JSON array 200", "[]", true, 200],
+        ["HTTP 200 { success: false }", { success: false, error: { message: "denied" } }, true, 200],
+        ["HTTP 200 bare {}", {}, true, 200],
+    ])(
+        "fetchPositionMode silently preserves previous state on %s without leaking SyntaxError (FEAT-0988)",
+        async (_label, body, ok, status) => {
+            exchangeSignedFetchMock.mockResolvedValue(respond(body, ok, status));
+            const ports = makePorts();
+            const service = createAccountSettingsService(ports);
+
+            await expect(service.fetchPositionMode()).resolves.toBeUndefined();
+            expect(ports.setPositionMode).not.toHaveBeenCalled();
+            for (const call of loggerMock.debug.mock.calls) {
+                expect(call[2]).not.toBeInstanceOf(SyntaxError);
+            }
+            if (!ok) {
+                expect(loggerMock.debug).toHaveBeenCalledWith(
+                    "api",
+                    "[TradeService] fetchPositionMode failed",
+                    expect.objectContaining({
+                        name: "BitunixApiError",
+                        code: status,
+                    }),
+                );
+            }
+        },
+    );
 });
 
 describe("accountSettings unconfirmed-write warning (BUG-0409)", () => {

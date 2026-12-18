@@ -165,4 +165,28 @@ describe("POST /api/orders cancel-order uses the real Bitunix endpoint", () => {
       logSpy.mockRestore();
     }
   });
+
+  it.each([400, 404])(
+    "returns a plain { success: true } sentinel on idempotent %d cancel so the client reader resolves cleanly (FEAT-0988)",
+    async (status) => {
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status,
+        text: async () => "Order already filled or cancelled",
+      });
+
+      const { request, url } = await cancelOrderRequest("42");
+      const response = await POST({
+        request,
+        url,
+        getClientAddress,
+      } as unknown as Parameters<typeof POST>[0]);
+
+      expect(response.status).toBe(200);
+      const { parseVenueResponseEnvelope } = await import("../../../services/trade/venueResponse");
+      await expect(
+        parseVenueResponseEnvelope(response, "Bitunix", { isMutating: true }),
+      ).resolves.toEqual({ success: true });
+    },
+  );
 });

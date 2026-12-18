@@ -212,7 +212,13 @@ async function getBitunixTpSl(envelope: PresignedEnvelope, path: string) {
     );
   }
 
-  return res.data;
+  // Always return a plain object so the client's fail-closed
+  // `parseVenueResponseEnvelope` reader never mistakes a documented array or
+  // empty `data` payload for a malformed non-object body (FEAT-0988).
+  if (Array.isArray(res.data)) {
+    return { rows: res.data };
+  }
+  return res.data !== null && typeof res.data === "object" ? res.data : { rows: [] };
 }
 
 /** The write actions: the signed body goes out unchanged. */
@@ -239,5 +245,7 @@ async function postBitunixTpSl(
     );
   }
 
-  return res.data;
+  return res.data !== null && typeof res.data === "object" && !Array.isArray(res.data)
+    ? res.data
+    : { success: true };
 }

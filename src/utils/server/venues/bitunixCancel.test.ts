@@ -103,11 +103,11 @@ describe("bitunixVenue.executeOrder cancel-order", () => {
     expect(result).toEqual({ successList: [{ orderId: "42" }], failureList: [] });
   });
 
-  it("resolves quietly on 400/404 — the order is already filled or cancelled", async () => {
+  it("resolves quietly on 400/404 with a plain-object sentinel — the order is already filled or cancelled", async () => {
     for (const status of [400, 404]) {
       fetchMock.mockResolvedValue({ ok: false, status, text: async () => "gone" });
 
-      await expect(executeAsRoute(cancelOrder())).resolves.toBeUndefined();
+      await expect(executeAsRoute(cancelOrder())).resolves.toEqual({ success: true });
     }
   });
 
@@ -155,4 +155,42 @@ describe("bitunixVenue.executeOrder cancel-all", () => {
 
     await expect(executeAsRoute(cancelAll())).rejects.toThrow("busy");
   });
+});
+
+describe("bitunixVenue.executeOrder plain-object result sentinel (FEAT-0988)", () => {
+  it.each<{ label: string; payload: OrderRequestPayload }>([
+    {
+      label: "cancel-all",
+      payload: { exchange: "bitunix", type: "cancel-all", symbol: "BTCUSDT" },
+    },
+    {
+      label: "flash-close-position",
+      payload: {
+        exchange: "bitunix",
+        type: "flash-close-position",
+        positionId: "pos-123",
+      },
+    },
+    {
+      label: "modify-order",
+      payload: {
+        exchange: "bitunix",
+        type: "modify-order",
+        orderId: "ord-123",
+        symbol: "BTCUSDT",
+        price: "90000",
+        qty: "0.01",
+      },
+    },
+  ])(
+    "$label normalizes empty/null upstream data to { success: true }",
+    async ({ payload }) => {
+      for (const emptyData of ["", null]) {
+        fetchMock.mockResolvedValueOnce(
+          okResponse({ code: 0, data: emptyData, msg: "Success" }),
+        );
+        await expect(executeAsRoute(payload)).resolves.toEqual({ success: true });
+      }
+    },
+  );
 });

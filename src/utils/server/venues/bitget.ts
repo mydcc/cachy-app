@@ -190,6 +190,19 @@ function withHedgeModeHint(e: unknown): unknown {
 }
 
 /**
+ * Ensures unwrapped Bitget mutation results always serialize as a plain JSON
+ * object (`{ ... }`) so the client's fail-closed `parseVenueResponseEnvelope`
+ * never misclassifies an empty/primitive `res.data` on a confirmed HTTP 200
+ * write as `OrderStatusUnknownError` (FEAT-0988).
+ */
+function ensurePlainObjectResult(value: unknown): Record<string, unknown> {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+        return value as Record<string, unknown>;
+    }
+    return { success: true };
+}
+
+/**
  * Posts an already-built body.
  *
  * The body arrives as a string from `buildVenueBody` and the signer takes it
@@ -221,7 +234,7 @@ async function placeBitgetOrder(
 
     const res = safeJsonParse(text);
 
-    return res.data;
+    return ensurePlainObjectResult(res?.data);
 }
 
 async function fetchBitgetPendingOrders(
@@ -345,7 +358,7 @@ async function cancelBitgetOrder(
 
     const res = safeJsonParse(text);
 
-    return res.data;
+    return ensurePlainObjectResult(res?.data);
 }
 
 // --- Account ---
@@ -722,9 +735,10 @@ function bitgetIsSymbolNotFoundBody(): boolean {
 /**
  * Runs one order-route action against Bitget.
  *
- * Resolves to `null` for an action Bitget does not implement — Bitget covers
- * fewer of them than Bitunix, and the route answered `null` with 200 for the
- * rest before this module existed.
+ * Refuses actions Bitget does not implement with HTTP 400 `VALIDATION_ERROR`
+ * rather than resolving to `200 null` (FEAT-0988), so an unimplemented action
+ * fails closed as a clear validation error instead of looking like an
+ * unreadable HTTP 200 status-unknown response.
  */
 async function executeOrder(
   envelope: PresignedEnvelope,
@@ -759,14 +773,18 @@ async function executeOrder(
     return await cancelBitgetOrder(envelope, venueBody);
   }
 
-  return null;
+  const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+  error.code = "VALIDATION_ERROR";
+  error.status = 400;
+  error.details = `Bitget ${payload.type} action is unsupported`;
+  throw error;
 }
 
 /**
  * Sends an order modification. The response shape is not pinned beyond
- * passing `data` through — the modify response was not transcribed, and
- * per BUG-0001 the venue boundary does not invent fields to normalize.
- * Callers confirm via `order-info`, not via this return value.
+ * passing `data` through as a plain object — the modify response was not
+ * transcribed, and per BUG-0001 the venue boundary does not invent fields to
+ * normalize. Callers confirm via `order-info`, not via this return value.
  */
 async function modifyBitgetOrder(
     envelope: PresignedEnvelope,
@@ -786,7 +804,7 @@ async function modifyBitgetOrder(
 
     const res = safeJsonParse(text);
 
-    return res.data;
+    return ensurePlainObjectResult(res?.data);
 }
 
 /*

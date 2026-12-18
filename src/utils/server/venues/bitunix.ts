@@ -118,6 +118,19 @@ function bitunixVenueError(
   return error;
 }
 
+/**
+ * Keeps unwrapped Bitunix success payloads in plain-object shape for the
+ * browser's fail-closed `parseVenueResponseEnvelope` reader (FEAT-0988):
+ * endpoints like `close_all_position` document `{"code":0,"data":"","msg":"Success"}`,
+ * and returning bare `""` or `undefined` to `json(...)` would serialize a JSON
+ * primitive or empty body that the mutating reader rightly flags as unknown.
+ */
+function ensurePlainObjectResult(data: unknown): Record<string, unknown> {
+    return data !== null && typeof data === "object" && !Array.isArray(data)
+        ? (data as Record<string, unknown>)
+        : { success: true };
+}
+
 async function cancelBitunixOrder(envelope: PresignedEnvelope, venueBody: string) {
     const baseUrl = "https://fapi.bitunix.com";
     const path = "/api/v1/futures/trade/cancel_orders";
@@ -133,8 +146,10 @@ async function cancelBitunixOrder(envelope: PresignedEnvelope, venueBody: string
         // Unchanged by the BUG-0604 follow-up: this is a status-based
         // idempotency swallow, not an envelope reading, and narrowing it to
         // specific venue codes would change cancel semantics.
+        // Return an explicit object sentinel so `json(result)` never emits an
+        // empty body that the client's fail-closed reader treats as unknown.
         const text = await response.text();
-        if (response.status === 400 || response.status === 404) return;
+        if (response.status === 400 || response.status === 404) return { success: true };
         assertBitunixOk(response, text);
     }
 
@@ -158,7 +173,7 @@ async function cancelBitunixOrder(envelope: PresignedEnvelope, venueBody: string
       throw error;
     }
 
-    return res.data;
+    return ensurePlainObjectResult(res.data);
 }
 
 async function cancelAllBitunixOrders(envelope: PresignedEnvelope, venueBody: string) {
@@ -181,7 +196,7 @@ async function cancelAllBitunixOrders(envelope: PresignedEnvelope, venueBody: st
         throw new Error(failure.errorMsg || `Cancel failed: ${failure.errorCode}`);
     }
 
-    return res.data;
+    return ensurePlainObjectResult(res.data);
 }
 
 async function closeAllBitunixPositions(envelope: PresignedEnvelope, venueBody: string) {
@@ -198,7 +213,7 @@ async function closeAllBitunixPositions(envelope: PresignedEnvelope, venueBody: 
     assertBitunixOk(response, text);
     const res = safeJsonParse(text);
 
-    return res.data ?? { success: true };
+    return ensurePlainObjectResult(res.data);
 }
 
 async function flashCloseBitunixPosition(envelope: PresignedEnvelope, venueBody: string) {
@@ -215,7 +230,7 @@ async function flashCloseBitunixPosition(envelope: PresignedEnvelope, venueBody:
     assertBitunixOk(response, text);
     const res = safeJsonParse(text);
 
-    return res.data;
+    return ensurePlainObjectResult(res.data);
 }
 
 async function fetchBitunixOrderDetail(
@@ -290,7 +305,7 @@ async function modifyBitunixOrder(
     assertBitunixOk(response, text);
     const res = safeJsonParse(text);
 
-    return res.data;
+    return ensurePlainObjectResult(res.data);
 }
 
 /**

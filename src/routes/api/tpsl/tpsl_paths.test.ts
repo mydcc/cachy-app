@@ -291,6 +291,33 @@ describe("POST /api/tpsl uses the real Bitunix endpoints", () => {
     expect(JSON.stringify(await response.json())).not.toContain("LEAKED-SECRET-12345");
   });
 
+  it("wraps documented Bitunix array pending data into a plain { rows } object and empty write data into { success: true } (FEAT-0988)", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          code: 0,
+          data: [{ id: "123", symbol: "BTCUSDT", slPrice: "50000" }],
+          msg: "Success",
+        }),
+    });
+
+    const pendingRes = await callAction("pending", {});
+    expect(pendingRes.status).toBe(200);
+    expect(await pendingRes.json()).toEqual({
+      rows: [{ id: "123", symbol: "BTCUSDT", slPrice: "50000" }],
+    });
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      text: async () => JSON.stringify({ code: 0, data: "", msg: "Success" }),
+    });
+
+    const cancelRes = await callAction("cancel", { orderId: "1", symbol: "BTCUSDT" });
+    expect(cancelRes.status).toBe(200);
+    expect(await cancelRes.json()).toEqual({ success: true });
+  });
+
   it("rejects a write with no envelope", async () => {
     const url = new URL("http://localhost/api/tpsl?action=cancel");
     const request = new Request(url, {
