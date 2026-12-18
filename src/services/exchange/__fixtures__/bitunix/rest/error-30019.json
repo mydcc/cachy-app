@@ -1,0 +1,5 @@
+{
+  "code": 30019,
+  "data": null,
+  "msg": "Order failed. A [Reduce-only] order can not be in the same direction as the open position"
+}

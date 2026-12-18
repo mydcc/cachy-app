@@ -19,7 +19,6 @@ import { Decimal } from "decimal.js";
 import type {
   BitunixResponse,
   BitunixOrder,
-  BitunixOrderListWrapper,
 } from "../../../types/bitunix";
 import type { NormalizedOrder, NormalizedPosition } from "../../../types/exchange";
 import type { OrderRequestPayload } from "../../../types/orderSchemas";
@@ -336,6 +335,171 @@ async function placeBitunixOrder(
   return res.data;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Builds a `TypeError` carrying `ExchangeError` metadata (`status: 502`,
+ * `venueCode`, `venueMessage`, optional `venueHttpStatus`) so `/api/orders`
+ * classifies malformed or rejected Bitunix pending-orders responses as HTTP
+ * 502 upstream failures instead of HTTP 500 `UNKNOWN`.
+ */
+function bitunixPendingOrdersError(
+  venueCode: string,
+  message: string,
+  httpStatus?: number,
+): ExchangeError {
+  const error = new TypeError(message) as ExchangeError;
+  error.venueCode = venueCode;
+  error.venueMessage = message;
+  if (httpStatus !== undefined) error.venueHttpStatus = httpStatus;
+  error.status = VENUE_REJECTED_STATUS;
+  return error;
+}
+
+function normalizeLeverage(raw: unknown): string | number | undefined {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : undefined;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    return trimmed === "" ? undefined : trimmed;
+  }
+  return undefined;
+}
+
+/**
+ * Pure normalizer for Bitunix `GET /api/v1/futures/trade/get_pending_orders`
+ * responses (`docs/bitunix-api/07_trade.md` § Get Pending Orders).
+ *
+ * Accepts the raw REST envelope (both `{ code: 0, data: { orderList } }` and
+ * bare `{ code: 0, data: [...] }`) so contract tests can drive the real unwrap
+ * and mapping directly against documented fixtures without mocking `fetch`
+ * (FEAT-0989).
+ *
+ * Fails closed with a 502-tagged `ExchangeError` (`TypeError`) on:
+ * - non-object envelopes, missing `code`, `data: null`/`undefined`/primitive,
+ *   or a `data` record without an `orderList` array (never turns a malformed
+ *   response into `[]`, which would look like "no open orders"; an empty
+ *   account carries `orderList: []` or `data: []`),
+ * - non-zero or malformed venue `code` (does not rely solely on callers
+ *   running `assertBitunixOk` first),
+ * - non-object order elements in `orderList`/`data`,
+ * - missing/empty `side` (`bitunix-pending-order-side-missing`) or any `side`
+ *   outside Bitunix's documented `BUY`/`SELL` values
+ *   (`bitunix-pending-order-side-unknown`).
+ */
+export function normalizeBitunixPendingOrders(
+  res: unknown,
+  httpStatus?: number,
+): NormalizedOrder[] {
+  if (!isPlainRecord(res)) {
+    throw bitunixPendingOrdersError(
+      "UNREADABLE",
+      "bitunix-pending-orders-unreadable: expected JSON object envelope",
+      httpStatus,
+    );
+  }
+
+  if (!("code" in res) || res.code === undefined) {
+    throw bitunixPendingOrdersError(
+      "UNREADABLE",
+      "bitunix-pending-orders-unreadable: missing envelope code",
+      httpStatus,
+    );
+  }
+
+  if (
+    (typeof res.code !== "number" && typeof res.code !== "string") ||
+    String(res.code).trim() !== "0"
+  ) {
+    const codeText = String(res.code);
+    throw bitunixPendingOrdersError(
+      codeText,
+      `bitunix-pending-orders-error-code:${codeText}`,
+      httpStatus,
+    );
+  }
+
+  const data = res.data;
+  let listData: unknown[];
+  if (Array.isArray(data)) {
+    listData = data;
+  } else if (isPlainRecord(data)) {
+    if (Array.isArray(data.orderList)) {
+      listData = data.orderList;
+    } else {
+      throw bitunixPendingOrdersError(
+        "UNREADABLE",
+        "bitunix-pending-orders-unreadable: expected data.orderList array",
+        httpStatus,
+      );
+    }
+  } else {
+    throw bitunixPendingOrdersError(
+      "UNREADABLE",
+      "bitunix-pending-orders-unreadable: expected data object or array",
+      httpStatus,
+    );
+  }
+
+  return listData.map((raw) => {
+    if (!isPlainRecord(raw)) {
+      throw bitunixPendingOrdersError(
+        "UNREADABLE",
+        "bitunix-pending-orders-unreadable: expected order object element",
+        httpStatus,
+      );
+    }
+    const o = raw as unknown as BitunixOrder;
+    if (typeof o.side !== "string" || o.side.trim() === "") {
+      throw bitunixPendingOrdersError(
+        "UNREADABLE",
+        "bitunix-pending-order-side-missing",
+        httpStatus,
+      );
+    }
+    const side = o.side.trim().toUpperCase();
+    if (side !== "BUY" && side !== "SELL") {
+      throw bitunixPendingOrdersError(
+        "UNREADABLE",
+        "bitunix-pending-order-side-unknown",
+        httpStatus,
+      );
+    }
+    return {
+      id: o.orderId,
+      orderId: o.orderId,
+      clientId: o.clientId,
+      symbol: o.symbol,
+      type: o.type ?? o.orderType ?? "",
+      side,
+      price: formatApiNum(o.price) || null,
+      amount: formatApiNum(o.qty) || "0",
+      filled: formatApiNum(o.tradeQty) || "0",
+      status: o.status || "UNKNOWN",
+      time: o.ctime || 0,
+      mtime: o.mtime,
+      fee: formatApiNum(o.fee) || "0",
+      realizedPNL: formatApiNum(o.realizedPNL) || "0",
+      // Bitunix documents these on Get Pending Orders too ("Analog zu Get
+      // History Orders", docs/bitunix-api/07_trade.md:500) but they were
+      // never mapped through — the order tooltip's Leverage/Margin Mode/TP-SL
+      // rows always rendered empty regardless of what the exchange sent.
+      leverage: normalizeLeverage(o.leverage),
+      marginMode: o.marginMode,
+      positionMode: o.positionMode,
+      tpPrice: o.tpPrice,
+      tpStopType: o.tpStopType,
+      tpOrderType: o.tpOrderType,
+      slPrice: o.slPrice,
+      slStopType: o.slStopType,
+      slOrderType: o.slOrderType,
+    };
+  });
+}
+
 async function fetchBitunixPendingOrders(envelope: PresignedEnvelope): Promise<NormalizedOrder[]> {
   const baseUrl = "https://fapi.bitunix.com";
   const path = "/api/v1/futures/trade/get_pending_orders";
@@ -354,45 +518,17 @@ async function fetchBitunixPendingOrders(envelope: PresignedEnvelope): Promise<N
 
   const text = await response.text();
   assertBitunixOk(response, text);
-  const res = safeJsonParse(text) as BitunixResponse<BitunixOrder[] | BitunixOrderListWrapper>;
-
-  let listData: BitunixOrder[] = [];
-  if (res.data) {
-    if (Array.isArray(res.data)) listData = res.data;
-    else if ("orderList" in res.data && Array.isArray((res.data as BitunixOrderListWrapper).orderList)) {
-      listData = (res.data as BitunixOrderListWrapper).orderList;
-    }
+  let parsed: unknown;
+  try {
+    parsed = safeJsonParse(text);
+  } catch {
+    throw bitunixPendingOrdersError(
+      "UNREADABLE",
+      "bitunix-pending-orders-unreadable: invalid JSON response",
+      response.status,
+    );
   }
-
-  return listData.map((o) => ({
-    id: o.orderId,
-    orderId: o.orderId,
-    clientId: o.clientId,
-    symbol: o.symbol,
-    type: o.type ?? o.orderType ?? "",
-    side: o.side,
-    price: formatApiNum(o.price) || null,
-    amount: formatApiNum(o.qty) || "0",
-    filled: formatApiNum(o.tradeQty) || "0",
-    status: o.status || "UNKNOWN",
-    time: o.ctime || 0,
-    mtime: o.mtime,
-    fee: formatApiNum(o.fee) || "0",
-    realizedPNL: formatApiNum(o.realizedPNL) || "0",
-    // Bitunix documents these on Get Pending Orders too ("Analog zu Get
-    // History Orders", docs/bitunix-api/07_trade.md:500) but they were
-    // never mapped through — the order tooltip's Leverage/Margin Mode/TP-SL
-    // rows always rendered empty regardless of what the exchange sent.
-    leverage: o.leverage,
-    marginMode: o.marginMode,
-    positionMode: o.positionMode,
-    tpPrice: o.tpPrice,
-    tpStopType: o.tpStopType,
-    tpOrderType: o.tpOrderType,
-    slPrice: o.slPrice,
-    slStopType: o.slStopType,
-    slOrderType: o.slOrderType,
-  }));
+  return normalizeBitunixPendingOrders(parsed, response.status);
 }
 
 async function fetchBitunixHistoryOrders(

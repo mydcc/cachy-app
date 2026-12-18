@@ -41,7 +41,7 @@ export interface NormalizedOrder {
   status: string;
   time: number;
   mtime?: number;
-  leverage?: string;
+  leverage?: string | number;
   marginMode?: string;
   positionMode?: string;
   reduceOnly?: boolean;

@@ -343,6 +343,42 @@ describe('AccountManager', () => {
             expect(order.tpPrice).toBe('3100');
             expect(order.slPrice).toBe('2900');
         });
+
+        it('stringifies numeric leverage and drops null/non-finite/non-scalar leverage values', () => {
+            accountState.hydrateOpenOrders([
+                {
+                    id: '1', orderId: '1', symbol: 'BTCUSDT', type: 'LIMIT', side: 'BUY',
+                    price: '60000', amount: '1', filled: '0', status: 'NEW', time: 1700000000000,
+                    fee: '0', realizedPNL: '0', leverage: 15,
+                },
+                {
+                    id: '2', orderId: '2', symbol: 'BTCUSDT', type: 'LIMIT', side: 'SELL',
+                    price: '61000', amount: '1', filled: '0', status: 'NEW', time: 1700000000000,
+                    fee: '0', realizedPNL: '0', leverage: null as unknown as string,
+                },
+                {
+                    id: '3', orderId: '3', symbol: 'BTCUSDT', type: 'LIMIT', side: 'SELL',
+                    price: '62000', amount: '1', filled: '0', status: 'NEW', time: 1700000000000,
+                    fee: '0', realizedPNL: '0', leverage: {} as unknown as string,
+                },
+                {
+                    id: '4', orderId: '4', symbol: 'BTCUSDT', type: 'LIMIT', side: 'SELL',
+                    price: '63000', amount: '1', filled: '0', status: 'NEW', time: 1700000000000,
+                    fee: '0', realizedPNL: '0', leverage: true as unknown as string,
+                },
+                {
+                    id: '5', orderId: '5', symbol: 'BTCUSDT', type: 'LIMIT', side: 'SELL',
+                    price: '64000', amount: '1', filled: '0', status: 'NEW', time: 1700000000000,
+                    fee: '0', realizedPNL: '0', leverage: Number.NaN,
+                },
+            ], 'live');
+
+            expect(accountState.openOrders[0].leverage).toBe('15');
+            expect(accountState.openOrders[1].leverage).toBeUndefined();
+            expect(accountState.openOrders[2].leverage).toBeUndefined();
+            expect(accountState.openOrders[3].leverage).toBeUndefined();
+            expect(accountState.openOrders[4].leverage).toBeUndefined();
+        });
     });
 
     describe('updateOrderFromWs — descriptive metadata (order tooltip)', () => {

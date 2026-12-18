@@ -56,9 +56,16 @@ const positive = (value: string | undefined): string | undefined => {
   }
 };
 
+function liveOrderSide(raw: unknown): "BUY" | "SELL" {
+  if (typeof raw !== "string") throw new Error("order-side-unknown");
+  const upper = raw.trim().toUpperCase();
+  if (upper === "BUY" || upper === "SELL") return upper;
+  throw new Error("order-side-unknown");
+}
+
 export function liveBookOrderOf(order: NormalizedOrder): LiveBookOrder {
   const slot = order.clientId === undefined ? null : gridClientIdOf(order.clientId);
-  const side = order.side.toUpperCase().includes("SELL") ? "SELL" : "BUY";
+  const side = liveOrderSide(order.side);
   const avgPrice = positive(order.avgPrice);
   return {
     orderId: order.orderId,
