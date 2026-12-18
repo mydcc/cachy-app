@@ -57,7 +57,7 @@ describe("POST /api/orders place-order forwards tradeSide/positionId", () => {
       side: "BUY",
       orderType: "MARKET",
       qty: "9.1",
-      reduceOnly: true,
+      reduceOnly: false,
       tradeSide: "CLOSE",
       positionId: "662491704776252252",
     });
@@ -69,6 +69,7 @@ describe("POST /api/orders place-order forwards tradeSide/positionId", () => {
 
     const [, options] = fetchMock.mock.calls[0];
     const sentBody = JSON.parse(options.body as string);
+    expect(sentBody.reduceOnly).toBe(false);
     expect(sentBody.tradeSide).toBe("CLOSE");
     expect(sentBody.positionId).toBe("662491704776252252");
   });

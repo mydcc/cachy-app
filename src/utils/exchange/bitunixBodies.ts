@@ -60,6 +60,52 @@ export interface BitunixModifyData {
   slOrderPrice?: string;
 }
 
+function isValidBitunixPositionId(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed !== value) return false;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
+/**
+ * Enforces the Bitunix `place_order` CLOSE contract (BUG-0971, BUG-0979).
+ *
+ * On Bitunix, same-side `tradeSide: "CLOSE"` requires canonical `reduceOnly: false`
+ * (or omitted) and a clean, non-empty `positionId` (`docs/bitunix-api/07_trade.md:585-609`).
+ * Pairing `tradeSide: "CLOSE"` with `reduceOnly: true` (or any non-canonical value
+ * that coerces via `Boolean(...)`) triggers venue error `30019`, and omitting or
+ * corrupting `positionId` leaves a hedge-mode close unaddressed. Refuses fail-closed
+ * with HTTP 400 `VALIDATION_ERROR` before signing or dispatch.
+ */
+export function assertBitunixPlaceOrderCloseContract(orderData: {
+  tradeSide?: unknown;
+  reduceOnly?: unknown;
+  positionId?: unknown;
+}): void {
+  const isClose =
+    typeof orderData.tradeSide === "string" &&
+    orderData.tradeSide.trim().toUpperCase() === "CLOSE";
+  if (!isClose) return;
+
+  const hasValidReduceOnly =
+    orderData.reduceOnly === undefined || orderData.reduceOnly === false;
+  const hasValidPositionId = isValidBitunixPositionId(orderData.positionId);
+
+  if (!hasValidReduceOnly || !hasValidPositionId) {
+    const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+    error.code = "VALIDATION_ERROR";
+    error.status = 400;
+    error.details = !hasValidReduceOnly
+      ? "Bitunix place-order with tradeSide=CLOSE must set reduceOnly=false"
+      : "Bitunix place-order with tradeSide=CLOSE requires a non-empty positionId";
+    throw error;
+  }
+}
+
 /**
  * Maps a validated `place-order` request onto the venue payload.
  *
@@ -75,6 +121,7 @@ export interface BitunixModifyData {
  * exchange rejects.
  */
 export function buildBitunixOrderPayload(payload: PlaceOrderPayload): BitunixOrderPayload {
+  assertBitunixPlaceOrderCloseContract(payload);
   return {
     symbol: payload.symbol,
     side: payload.side,
@@ -99,29 +146,6 @@ export function buildBitunixOrderPayload(payload: PlaceOrderPayload): BitunixOrd
 }
 
 /**
- * The close-position request, expressed as the same intermediate payload a
- * place-order produces.
- *
- * Key order matters for the same reason as `buildBitunixOrderPayload`: the
- * place-order body is built by spreading this object, so reordering here
- * reorders the bytes the exchange signs. `reduceOnly` is always `true` — a
- * close that could open is not a close.
- */
-export function buildBitunixClosePositionPayload(order: {
-  symbol: string;
-  side: string;
-  qty: string;
-}): BitunixOrderPayload {
-  return {
-    symbol: order.symbol,
-    side: order.side,
-    orderType: "MARKET",
-    qty: order.qty,
-    reduceOnly: true,
-  };
-}
-
-/**
  * Validates and formats a place-order payload into the exact object the
  * exchange signs.
  *
@@ -131,6 +155,7 @@ export function buildBitunixClosePositionPayload(order: {
  * messages, because the caller maps them to a locale.
  */
 export function buildBitunixPlaceOrderBody(orderData: BitunixOrderPayload): Record<string, unknown> {
+  assertBitunixPlaceOrderCloseContract(orderData);
   const safeQty = requirePositiveApiNum(orderData.qty, ORDER_ERRORS.INVALID_QTY);
 
   const payload: BitunixOrderPayload = {

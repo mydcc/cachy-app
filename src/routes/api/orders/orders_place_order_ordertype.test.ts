@@ -18,7 +18,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { POST } from "./+server";
 import * as clientToken from "../../../lib/server/clientToken";
-import { signedEnvelopeRequest } from "../../../tests/helpers/signedEnvelopeRequest";
+import { signedEnvelopeRequest, TEST_SIGNING_KEYS } from "../../../tests/helpers/signedEnvelopeRequest";
+import { ORDER_ERRORS, type ExchangeError } from "../../../utils/exchange/orderErrors";
+import { bitunixVenue } from "../../../utils/server/venues/bitunix";
+import { signBitunixRequest } from "../../../utils/crypto/exchangeSigning";
+import type { PresignedEnvelope } from "../../../utils/server/presignedEnvelope";
 
 /*
  * Regression (BUG-0219): the route built its outbound payload with `type`,
@@ -101,19 +105,335 @@ describe("POST /api/orders sends the order type under the name Bitunix documents
         expect(body.type).toBeUndefined();
     });
 
-    it("sends orderType on a close-position order", async () => {
-        // This is the path that masked the bug, so it gets its own assertion.
-        await post("close-position", {
-            type: "close-position",
+    it("refuses Bitunix close-position pre-signing, on direct POST /api/orders, and in bitunixVenue.executeOrder (BUG-0979)", async () => {
+        // 1. Pre-signing refusal via buildVenueBody
+        await expect(
+            post("close-position", {
+                type: "close-position",
+                symbol: "BTCUSDT",
+                side: "SELL",
+                amount: "0.02",
+            }),
+        ).rejects.toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        // 2. Forged direct HTTP POST to /api/orders?action=close-position
+        const rawVenueBody = JSON.stringify({
             symbol: "BTCUSDT",
             side: "SELL",
-            amount: "0.02",
+            orderType: "MARKET",
+            qty: "0.02",
+            reduceOnly: true,
+        });
+        const signed = await signBitunixRequest(
+            TEST_SIGNING_KEYS.apiKey,
+            TEST_SIGNING_KEYS.apiSecret,
+            {},
+            rawVenueBody,
+            { timestamp: String(Date.now()) },
+        );
+        const url = new URL("http://localhost/api/orders?action=close-position");
+        const directRes = await POST({
+            request: new Request(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-api-key": TEST_SIGNING_KEYS.apiKey,
+                    "x-api-sign": signed.signature,
+                    "x-api-timestamp": signed.timestamp,
+                    "x-api-nonce": signed.nonce,
+                },
+                body: JSON.stringify({
+                    exchange: "bitunix",
+                    type: "close-position",
+                    symbol: "BTCUSDT",
+                    side: "SELL",
+                    amount: "0.02",
+                    venueBody: rawVenueBody,
+                }),
+            }),
+            url,
+            getClientAddress,
+        } as unknown as Parameters<typeof POST>[0]);
+        expect(directRes.status).toBe(400);
+        const directJson = await directRes.json();
+        expect(directJson.code).toBe("VALIDATION_ERROR");
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        // 3. Direct venue dispatch refusal (defense-in-depth)
+        const envelope: PresignedEnvelope = {
+            apiKey: TEST_SIGNING_KEYS.apiKey,
+            signature: signed.signature,
+            timestamp: signed.timestamp,
+            nonce: signed.nonce,
+        };
+        let caught: unknown;
+        try {
+            await bitunixVenue.executeOrder(
+                envelope,
+                {
+                    exchange: "bitunix",
+                    type: "close-position",
+                    symbol: "BTCUSDT",
+                    side: "SELL",
+                    amount: "0.02",
+                    marginCoin: "USDT",
+                },
+                rawVenueBody,
+            );
+        } catch (e) {
+            caught = e;
+        }
+        expect(caught).toBeInstanceOf(Error);
+        const err = caught as ExchangeError;
+        expect(err.message).toBe(ORDER_ERRORS.VALIDATION_ERROR);
+        expect(err.code).toBe("VALIDATION_ERROR");
+        expect(err.status).toBe(400);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("rejects Bitunix place-order tradeSide=CLOSE with reduceOnly=true or missing positionId before dispatch (BUG-0979)", async () => {
+        // Pre-signing refusals
+        await expect(
+            post("place-order", {
+                type: "place-order",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                orderType: "MARKET",
+                qty: "0.02",
+                reduceOnly: true,
+                tradeSide: "CLOSE",
+                positionId: "pos-1",
+            }),
+        ).rejects.toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+        await expect(
+            post("place-order", {
+                type: "place-order",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                orderType: "MARKET",
+                qty: "0.02",
+                reduceOnly: false,
+                tradeSide: "CLOSE",
+            }),
+        ).rejects.toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        // Direct HTTP POST bypass attempt (reduceOnly=true + tradeSide=CLOSE)
+        const forgedBody = JSON.stringify({
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "0.02",
+            reduceOnly: true,
+            tradeSide: "CLOSE",
+            positionId: "pos-1",
+        });
+        const signed = await signBitunixRequest(
+            TEST_SIGNING_KEYS.apiKey,
+            TEST_SIGNING_KEYS.apiSecret,
+            {},
+            forgedBody,
+            { timestamp: String(Date.now()) },
+        );
+        const url = new URL("http://localhost/api/orders?action=place-order");
+        const directRes = await POST({
+            request: new Request(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-api-key": TEST_SIGNING_KEYS.apiKey,
+                    "x-api-sign": signed.signature,
+                    "x-api-timestamp": signed.timestamp,
+                    "x-api-nonce": signed.nonce,
+                },
+                body: JSON.stringify({
+                    exchange: "bitunix",
+                    type: "place-order",
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: true,
+                    tradeSide: "CLOSE",
+                    positionId: "pos-1",
+                    venueBody: forgedBody,
+                }),
+            }),
+            url,
+            getClientAddress,
+        } as unknown as Parameters<typeof POST>[0]);
+        expect(directRes.status).toBe(400);
+        const directJson = await directRes.json();
+        expect(directJson.code).toBe("VALIDATION_ERROR");
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        // Direct venue executeOrder defense-in-depth:
+        const envelope: PresignedEnvelope = {
+            apiKey: TEST_SIGNING_KEYS.apiKey,
+            signature: signed.signature,
+            timestamp: signed.timestamp,
+            nonce: signed.nonce,
+        };
+
+        // 1) Payload-side CLOSE contract violation isolated against a valid OPEN wire body
+        await expect(
+            bitunixVenue.executeOrder(
+                envelope,
+                {
+                    exchange: "bitunix",
+                    type: "place-order",
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: true,
+                    tradeSide: "CLOSE",
+                    positionId: "pos-1",
+                    marginCoin: "USDT",
+                },
+                JSON.stringify({
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    tradeSide: "OPEN",
+                }),
+            ),
+        ).rejects.toMatchObject({
+            message: ORDER_ERRORS.VALIDATION_ERROR,
+            code: "VALIDATION_ERROR",
+            status: 400,
+            details: expect.stringContaining("must set reduceOnly=false"),
         });
 
-        const body = sentBody();
-        expect(body.orderType).toBe("MARKET");
-        expect(body.reduceOnly).toBe(true);
-        expect(body.type).toBeUndefined();
+        // 2) Wire-side CLOSE contract violation (missing positionId)
+        await expect(
+            bitunixVenue.executeOrder(
+                envelope,
+                {
+                    exchange: "bitunix",
+                    type: "place-order",
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    marginCoin: "USDT",
+                },
+                JSON.stringify({
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    tradeSide: "CLOSE",
+                }),
+            ),
+        ).rejects.toMatchObject({
+            message: ORDER_ERRORS.VALIDATION_ERROR,
+            code: "VALIDATION_ERROR",
+            status: 400,
+            details: expect.stringContaining("requires a non-empty positionId"),
+        });
+
+        // 3) Empty venueBody refused fail-closed
+        await expect(
+            bitunixVenue.executeOrder(
+                envelope,
+                {
+                    exchange: "bitunix",
+                    type: "place-order",
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    tradeSide: "OPEN",
+                    marginCoin: "USDT",
+                },
+                "",
+            ),
+        ).rejects.toMatchObject({
+            message: ORDER_ERRORS.VALIDATION_ERROR,
+            code: "VALIDATION_ERROR",
+            status: 400,
+            details: expect.stringContaining("Missing"),
+        });
+
+        // 4) Payload/wire mismatch (valid OPEN payload paired with valid CLOSE wire body)
+        await expect(
+            bitunixVenue.executeOrder(
+                envelope,
+                {
+                    exchange: "bitunix",
+                    type: "place-order",
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    tradeSide: "OPEN",
+                    marginCoin: "USDT",
+                },
+                JSON.stringify({
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    tradeSide: "CLOSE",
+                    positionId: "pos-1",
+                }),
+            ),
+        ).rejects.toMatchObject({
+            message: ORDER_ERRORS.VALIDATION_ERROR,
+            code: "VALIDATION_ERROR",
+            status: 400,
+            details: expect.stringContaining("does not match payload"),
+        });
+
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("still routes Bitget UTA close-position through POST /api/orders untouched (BUG-0979)", async () => {
+        fetchMock.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ code: "00000", msg: "success", data: { orderId: "bg-1" } }),
+        });
+
+        const { request, url } = await signedEnvelopeRequest(
+            "/api/orders?action=close-position",
+            {
+                exchange: "bitget",
+                type: "close-position",
+                symbol: "BTCUSDT",
+                side: "SELL",
+                amount: "0.02",
+                posSide: "LONG",
+                marginMode: "cross",
+            },
+            {},
+            "bitget",
+        );
+
+        const res = await POST({
+            request,
+            url,
+            getClientAddress,
+        } as unknown as Parameters<typeof POST>[0]);
+
+        expect(res.status).toBe(200);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const [upstreamUrl, options] = fetchMock.mock.calls[0];
+        expect(String(upstreamUrl)).toContain("/api/v3/trade/place-order");
+        const forwarded = JSON.parse((options as { body: string }).body);
+        expect(forwarded.posSide).toBe("long");
+        expect(forwarded.orderType).toBe("market");
+        expect(forwarded.reduceOnly).toBeUndefined();
     });
 
     it("still requires a price for a LIMIT order", async () => {

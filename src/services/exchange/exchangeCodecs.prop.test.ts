@@ -35,7 +35,6 @@ import type { PlaceOrderPayload } from "../../types/orderSchemas";
 import type { BitgetOrderPayload } from "../../types/bitget";
 import {
   buildBitunixOrderPayload,
-  buildBitunixClosePositionPayload,
   buildBitunixPlaceOrderBody,
   buildBitunixModifyOrderBody,
   buildBitunixCancelOrderBody,
@@ -44,6 +43,7 @@ import {
   buildBitunixFlashCloseBody,
   buildBitunixAccountSettingBody,
 } from "../../utils/exchange/bitunixBodies";
+import { buildVenueBody } from "../../utils/exchange/venueBodies";
 import {
   buildBitgetOrderPayload,
   buildBitgetPlaceOrderBody,
@@ -336,16 +336,99 @@ describe("Bitunix wire body builders properties", () => {
     );
   });
 
-  it("buildBitunixClosePositionPayload always emits MARKET and reduceOnly=true", () => {
+  it("refuses Bitunix close-position fail-closed while Bitget UTA close-position still builds (BUG-0979)", () => {
     fc.assert(
-      fc.property(symbolArb, fc.constantFrom("BUY", "SELL"), positiveNumStrArb, (symbol, side, qty) => {
-        const closePayload = buildBitunixClosePositionPayload({ symbol, side, qty });
-        expect(closePayload.orderType).toBe("MARKET");
-        expect(closePayload.reduceOnly).toBe(true);
-        const body = buildBitunixPlaceOrderBody(closePayload);
-        assertNoUndefinedValues(body);
-        assertNoScientificNotation(body.qty, "close.qty");
-      }),
+      fc.property(
+        symbolArb,
+        fc.constantFrom("BUY", "SELL"),
+        positiveNumStrArb,
+        fc.constantFrom("LONG", "SHORT"),
+        fc.constantFrom("cross", "isolated"),
+        (symbol, side, amount, posSide, marginMode) => {
+          expect(() =>
+            buildVenueBody("bitunix", {
+              exchange: "bitunix",
+              type: "close-position",
+              symbol,
+              side,
+              amount,
+              marginCoin: "USDT",
+            }),
+          ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+          const bitgetBody = JSON.parse(
+            buildVenueBody("bitget", {
+              exchange: "bitget",
+              type: "close-position",
+              symbol,
+              side,
+              amount,
+              marginCoin: "USDT",
+              posSide,
+              marginMode,
+            }),
+          ) as Record<string, unknown>;
+          expect(bitgetBody.symbol).toBe(symbol);
+          expect(bitgetBody.orderType).toBe("market");
+          expect(bitgetBody.posSide).toBe(posSide.toLowerCase());
+          expect(bitgetBody.reduceOnly).toBeUndefined();
+          assertNoScientificNotation(bitgetBody.qty, "bitget.close.qty");
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it("enforces Bitunix place-order CLOSE contract across arbitrary valid inputs (BUG-0979)", () => {
+    fc.assert(
+      fc.property(
+        symbolArb,
+        fc.constantFrom("BUY", "SELL"),
+        positiveNumStrArb,
+        orderIdArb,
+        (symbol, side, qty, positionId) => {
+          // reduceOnly=true with tradeSide=CLOSE is always refused
+          expect(() =>
+            buildBitunixPlaceOrderBody({
+              symbol,
+              side,
+              orderType: "MARKET",
+              qty,
+              reduceOnly: true,
+              tradeSide: "CLOSE",
+              positionId,
+            }),
+          ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+          // missing positionId with tradeSide=CLOSE is always refused
+          expect(() =>
+            buildBitunixPlaceOrderBody({
+              symbol,
+              side,
+              orderType: "MARKET",
+              qty,
+              reduceOnly: false,
+              tradeSide: "CLOSE",
+            }),
+          ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+          // reduceOnly=false + non-empty positionId succeeds
+          const body = buildBitunixPlaceOrderBody({
+            symbol,
+            side,
+            orderType: "MARKET",
+            qty,
+            reduceOnly: false,
+            tradeSide: "CLOSE",
+            positionId,
+          });
+          expect(body.tradeSide).toBe("CLOSE");
+          expect(body.positionId).toBe(positionId);
+          expect(body.reduceOnly).toBe(false);
+          assertNoUndefinedValues(body);
+          assertNoScientificNotation(body.qty, "close.qty");
+        },
+      ),
       { numRuns: 100 },
     );
   });

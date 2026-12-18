@@ -2,7 +2,7 @@
 id: BUG-0979
 title: Bitunix close-position API action emits reduceOnly=true without tradeSide or positionId
 type: bug
-status: ready
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: execution
 data_class: none
 adr: none
 depends_on: []
+assignee: antigravity
+branch: fix/bug-0979-bitunix-close-position-dead-path
 ---
 
 # BUG-0979 — Bitunix close-position API action emits reduceOnly=true without tradeSide or positionId
@@ -85,15 +87,15 @@ that can drift again, while leaving Bitget UTA `close-position` untouched:
 
 ## Acceptance criteria
 
-- [ ] `buildBitunixClosePositionPayload` is removed and `type: "close-position"`
+- [x] `buildBitunixClosePositionPayload` is removed and `type: "close-position"`
       on `venue === "bitunix"` is refused fail-closed in `venueBodies.ts` and
       `venues/bitunix.ts` (Bitget UTA `close-position` and UI confirmation
       policy `"close-position"` remain untouched)
-- [ ] Both the shared Bitunix `place-order` codec (`bitunixBodies.ts` /
+- [x] Both the shared Bitunix `place-order` codec (`bitunixBodies.ts` /
       `venueBodies.ts`) **and** the `/api/orders` server dispatch path
       (`venues/bitunix.ts`) reject `tradeSide: "CLOSE"` when paired with
       `reduceOnly: true` or missing `positionId` before upstream dispatch
-- [ ] Codec and route tests (`bitunixBodies.test.ts`, `venueBodies.test.ts`,
+- [x] Codec and route tests (`bitunixBodies.test.ts`, `venueBodies.test.ts`,
       `exchangeCodecs.prop.test.ts`, `orders_place_order_ordertype.test.ts`)
       pin: (a) fail-closed Bitunix `close-position` refusal, (b) positive
       Bitget UTA `close-position` body construction still succeeding, and (c)
