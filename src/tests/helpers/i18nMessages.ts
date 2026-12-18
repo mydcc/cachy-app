@@ -71,9 +71,9 @@ export function message(key: string): string {
  * `en.json` copy with simple `{name}` placeholders substituted. A missing
  * value throws rather than rendering `{name}`: the real store ignores a flat
  * object, and a test that reproduces that silence is the failure mode this
- * harness exists to catch. ICU messages (`, plural,`) are returned untouched —
- * assert those through the real store instead
- * (`src/locales/i18n.plural.component.test.ts`).
+ * harness exists to catch. The plural shape `resolvePlurals` knows is resolved
+ * first (FEAT-0995); the real store pins both locales in
+ * `src/locales/i18n.plural.component.test.ts`.
  */
 export function translate(
     key: string,
@@ -87,7 +87,7 @@ export function translateFrom(
     dictionary: Dictionary = en,
     values?: Record<string, unknown>,
 ): string {
-    const template = messageFrom(key, dictionary);
+    const template = resolvePlurals(messageFrom(key, dictionary), values);
     if (!values) return template;
     return template.replace(/\{([A-Za-z0-9_]+)\}/g, (whole, name: string) => {
         if (!(name in values)) {

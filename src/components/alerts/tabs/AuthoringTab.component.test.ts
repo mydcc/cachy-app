@@ -65,11 +65,12 @@ function lookup(key: string): string {
 
 vi.mock("../../../locales/i18n", async () => {
     const { readable, writable } = await import("svelte/store");
+    const { resolvePlurals } = await import("../../../tests/helpers/i18nMessages");
     const translate = (
         key: string,
         vars?: { values?: Record<string, unknown> },
     ) => {
-        const template = lookup(key) ?? key;
+        const template = resolvePlurals(lookup(key) ?? key, vars?.values);
         if (!vars?.values) return template;
         return template.replace(/\{(\w+)\}/g, (_, name: string) =>
             String(vars.values?.[name] ?? ""),

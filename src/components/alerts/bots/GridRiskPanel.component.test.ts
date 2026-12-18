@@ -25,6 +25,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { Decimal } from "decimal.js";
 import en from "../../../locales/locales/en.json";
 import GridRiskPanel from "./GridRiskPanel.svelte";
+import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
 import { settingsState } from "../../../stores/settings.svelte";
 import { computeGridPreview, type GridPreviewSuccess } from "../../../lib/calculators/gridEditorPreview";
 import type { Condition } from "../../../lib/rules/types";
@@ -38,7 +39,7 @@ function lookup(key: string): string {
 function t(key: string, values?: Record<string, unknown>): string {
     return Object.entries(values ?? {}).reduce(
         (text, [name, val]) => text.replaceAll(`{${name}}`, String(val)),
-        lookup(key) ?? key,
+        resolvePlurals(lookup(key) ?? key, values),
     );
 }
 
