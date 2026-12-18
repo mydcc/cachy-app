@@ -1,5 +1,5 @@
 ---
-id: FEAT-0999
+id: FEAT-1000
 title: Offer each create action once on the automation desk
 type: feature
 status: done
@@ -12,7 +12,7 @@ adr: none
 depends_on: []
 ---
 
-# FEAT-0999 — Offer each create action once on the automation desk
+# FEAT-1000 — Offer each create action once on the automation desk
 
 Found by looking at the desk after FEAT-0991: on an empty desk the same button
 is on screen twice.

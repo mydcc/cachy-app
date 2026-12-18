@@ -1592,7 +1592,7 @@ describe("FEAT-0841 — compact automation desk", () => {
     expect(host.querySelector('[data-testid="grid-bot-editor"]')).toBeNull();
   });
 
-  it("offers the grid start once on an empty grid list, in the section header — FEAT-0853, FEAT-0999", () => {
+  it("offers the grid start once on an empty grid list, in the section header — FEAT-0853, FEAT-1000", () => {
     localStorage.clear();
     tradeState.symbol = "BTCUSDT";
     render();
@@ -2067,7 +2067,7 @@ describe("FEAT-0842 — a new bot starts in the inspector", () => {
     expect(mocks.createBotDraft).not.toHaveBeenCalled();
   });
 
-  it("offers the bot start once on an empty list, in the section header — FEAT-0999", () => {
+  it("offers the bot start once on an empty list, in the section header — FEAT-1000", () => {
     tradeState.symbol = "BTCUSDT";
     render();
 

@@ -622,7 +622,7 @@ describe("FEAT-0749: ControlCenterView", () => {
         });
     });
 
-    it("FEAT-0999: offers New alert once on an empty desk, in the header", () => {
+    it("FEAT-1000: offers New alert once on an empty desk, in the header", () => {
         localStorage.removeItem("cachy_rules_v1");
         render();
 

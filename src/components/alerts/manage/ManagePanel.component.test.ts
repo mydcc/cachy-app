@@ -309,7 +309,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     );
   });
 
-  it("FEAT-0999: the empty list is text only — the desk header owns New alert", () => {
+  it("FEAT-1000: the empty list is text only — the desk header owns New alert", () => {
     const el = render();
 
     expect(el.querySelector(".empty-state")).not.toBeNull();
