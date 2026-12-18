@@ -86,6 +86,16 @@ describe('AccountManager', () => {
             marginMode: 'CROSS',
         });
         expect(accountState.positions[0].marginMode).toBe('cross');
+
+        // A push that omits marginMode preserves the stored value, but a
+        // position stored by an earlier build may still carry "isolation".
+        accountState.positions[0].marginMode = 'isolation';
+        accountState.updatePositionFromWs({
+            positionId: '124',
+            symbol: 'BTCUSDT',
+            qty: '0.125',
+        });
+        expect(accountState.positions[0].marginMode).toBe('isolated');
     });
 
     // Regression (BUG-0058): a WS push that omits `qty` entirely (e.g. an

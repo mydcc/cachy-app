@@ -178,10 +178,11 @@ const safeDecimal = (val: Decimal.Value | null | undefined, fallback: Decimal) =
  * position channel sends the raw spelling just like the REST docs, so
  * lowercasing alone stored `isolation` and every push on an isolated position
  * disagreed with the REST snapshot the shadow reconciliation compares against.
+ * The fallback goes through the same mapping: a position stored by an earlier
+ * build may still carry `isolation` when a push omits the field.
  */
 function storeMarginMode(value: string | undefined, fallback: string): string {
-  if (!value) return fallback;
-  return value.toLowerCase().startsWith("isolat") ? "isolated" : "cross";
+  return (value || fallback).toLowerCase().startsWith("isolat") ? "isolated" : "cross";
 }
 
 class AccountManager {
