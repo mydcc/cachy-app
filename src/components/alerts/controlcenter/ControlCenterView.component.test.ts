@@ -29,6 +29,7 @@ import { setPaperLeverageFeed } from "../../../services/paperExchange";
 import { Decimal } from "decimal.js";
 import { flushSync, mount, tick, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
+import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
 import ControlCenterView from "./ControlCenterView.svelte";
 import { ControlCenterWindow } from "../../../lib/windows/implementations/ControlCenterWindow.svelte";
 import { modalState } from "../../../stores/modal.svelte";
@@ -49,9 +50,10 @@ function translate(key: string, options?: { values?: Record<string, unknown> }):
         current = (current as Record<string, unknown>)[part];
     }
     if (typeof current !== "string") return key;
+    const resolved = resolvePlurals(current, options?.values);
     return Object.entries(options?.values ?? {}).reduce(
         (out, [name, value]) => out.replace(`{${name}}`, String(value)),
-        current,
+        resolved,
     );
 }
 

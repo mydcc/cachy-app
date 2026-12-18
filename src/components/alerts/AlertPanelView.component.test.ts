@@ -28,6 +28,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { resolvePlurals } from "../../tests/helpers/i18nMessages";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -136,10 +137,11 @@ function getNestedTranslation(
     current = (current as Record<string, unknown>)[part];
   }
   if (typeof current !== "string") return path;
-  if (!options?.values) return current;
+  const resolved = resolvePlurals(current, options?.values);
+  if (!options?.values) return resolved;
   return Object.entries(options.values).reduce(
     (acc, [k, v]) => acc.replace(new RegExp(`\\{${k}\\}`, "g"), String(v)),
-    current,
+    resolved,
   );
 }
 

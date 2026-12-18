@@ -55,11 +55,24 @@ export function messageFrom(
  * store in `src/locales/i18n.alertPlurals.component.test.ts`.
  */
 export function resolvePlurals(template: string, values?: Record<string, unknown>): string {
-    return template.replace(
+    const resolved = template.replace(
         /\{(\w+), plural, one \{([^}]*)\} other \{([^}]*)\}\}/g,
-        (_match, name: string, one: string, other: string) =>
-            (Number(values?.[name]) === 1 ? one : other).replace("#", String(values?.[name])),
+        (_match, name: string, one: string, other: string) => {
+            if (!values || !(name in values)) {
+                throw new Error(`resolvePlurals: no value for {${name}, plural, …}`);
+            }
+            return (Number(values[name]) === 1 ? one : other).replaceAll(
+                "#",
+                String(values[name]),
+            );
+        },
     );
+    if (/\{(\w+), (?:plural|select),/.test(resolved)) {
+        throw new Error(
+            `resolvePlurals: unsupported ICU shape (only {name, plural, one {…} other {…}} is resolved): ${template.slice(0, 80)}…`,
+        );
+    }
+    return resolved;
 }
 
 /** `en.json` copy for a dotted key — the default of these tests. */

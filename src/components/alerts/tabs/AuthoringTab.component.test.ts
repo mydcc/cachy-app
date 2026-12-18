@@ -461,6 +461,27 @@ describe("AuthoringTab (FEAT-0817)", () => {
         unmount(component as never);
     });
 
+    it("resolves the staged-exits plural in the banner", async () => {
+        mocks.transport.mockResolvedValue(
+            JSON.stringify({
+                ok: true,
+                draft: {
+                    name: "Hourly cross",
+                    conditions: GROUP_CONDITION,
+                    exits: [{ when: GROUP_CONDITION, close: "all" }],
+                },
+            }),
+        );
+        const { host, component } = mountTab();
+
+        await ask(host);
+
+        const banner = host.querySelector(".banner[role='note']");
+        expect(banner?.textContent).toContain("1 exit proposed");
+        expect(banner?.textContent).not.toContain("plural");
+        unmount(component as never);
+    });
+
     it("names the relay instead of quietly falling back to it", () => {
         mocks.resolveChatTarget.mockReturnValue({
             kind: "relay",

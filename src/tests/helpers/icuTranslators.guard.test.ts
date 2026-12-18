@@ -30,11 +30,12 @@ import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import en from "../../locales/locales/en.json";
-import { translate } from "./i18nMessages";
+import de from "../../locales/locales/de.json";
+import { resolvePlurals, translate } from "./i18nMessages";
 
 const SRC = join(__dirname, "..", "..");
 
-function icuKeys(): string[] {
+function icuKeys(dictionary: Record<string, unknown>): string[] {
     const keys: string[] = [];
     const walk = (node: Record<string, unknown>, prefix: string): void => {
         for (const [name, value] of Object.entries(node)) {
@@ -46,7 +47,7 @@ function icuKeys(): string[] {
             }
         }
     };
-    walk(en as Record<string, unknown>, "");
+    walk(dictionary, "");
     return keys;
 }
 
@@ -62,10 +63,28 @@ function componentTests(dir: string, out: string[] = []): string[] {
     return out;
 }
 
-/** A translator that replaces `{name}` and nothing else. */
-const SUBSTITUTES_PLACEHOLDERS = /replaceAll\(`\{\$\{|replace\(\/\\\{\(\\w\+\)\\\}\/g/;
-/** One that can resolve a plural: the shared helpers. */
-const RESOLVES_PLURALS = /resolvePlurals|i18nMessages/;
+/**
+ * A translator that replaces `{name}` and nothing else, in the shapes this
+ * tree actually uses: `replaceAll(\`{${…}\`)`, `.replace(\`{${…}\`)`,
+ * `.replace(/\{…/g`, `new RegExp(\`\\{…\`)`, `.split(\`{…\`)` and the
+ * `\{([A-Za-z0-9_]+)\}` regex-literal form.
+ */
+const SUBSTITUTES_PLACEHOLDERS =
+    /replaceAll\(`\{\$\{|replace\(\/\\\{|new RegExp\(`\\{1,2}\{|\.replace\(`\{\$\{|\.split\(`\{|\{\(\[A-Za-z0-9_\]\+\)\}/;
+/**
+ * One that can resolve a plural: a resolving helper actually used for
+ * translation — `resolvePlurals` itself, the shared `translateFrom` /
+ * `translate` (via `i18nModule` or a direct import), not a bare mention of
+ * the helpers module (its `message`/`messageFrom` do not resolve plurals).
+ */
+const RESOLVES_PLURALS =
+    /resolvePlurals|translateFrom|i18nModule|import\s*\{[^}]*\btranslate\b[^}]*\}\s*from\s*["'][^"']*i18nMessages["']/;
+
+/** The component names the key itself, not a longer key it merely prefixes. */
+function rendersKey(component: string, key: string): boolean {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`${escaped}(?![A-Za-z0-9_])`).test(component);
+}
 
 describe("test translators resolve ICU plurals (FEAT-0995)", () => {
     it("resolves a plural through the shared translator", () => {
@@ -74,12 +93,31 @@ describe("test translators resolve ICU plurals (FEAT-0995)", () => {
         expect(translate("settings.automation.stopAllDone", { count: 2 })).not.toContain("plural");
     });
 
-    it("finds the ICU messages it guards", () => {
-        expect(icuKeys().length).toBeGreaterThan(0);
+    it("finds the ICU messages it guards, in both locales", () => {
+        // Floors at the FEAT-0995 review counts (22 en / 19 de): new ICU copy
+        // raises them, losing a locale's ICU set trips the guard.
+        expect(icuKeys(en).length).toBeGreaterThanOrEqual(22);
+        expect(icuKeys(de).length).toBeGreaterThanOrEqual(19);
+    });
+
+    it("throws instead of rendering undefined when the plural value is missing", () => {
+        expect(() => translate("settings.automation.stopAllDone")).toThrow(/no value/);
+        expect(() => resolvePlurals("{count, plural, one {# bot} other {# bots}}")).toThrow(
+            /no value/,
+        );
+    });
+
+    it("throws on ICU shapes it does not resolve instead of leaving them raw", () => {
+        expect(() => resolvePlurals("{kind, select, a {A} other {B}}", { kind: "a" })).toThrow(
+            /unsupported ICU/,
+        );
+        expect(() =>
+            resolvePlurals("{count, plural, =0 {none} one {one} other {other}}", { count: 0 }),
+        ).toThrow(/unsupported ICU/);
     });
 
     it("leaves no component test rendering ICU copy through a translator that cannot resolve it", () => {
-        const keys = icuKeys();
+        const keys = Array.from(new Set([...icuKeys(en), ...icuKeys(de)]));
         const offenders: string[] = [];
         for (const test of componentTests(SRC)) {
             const source = readFileSync(test, "utf8");
@@ -87,7 +125,7 @@ describe("test translators resolve ICU plurals (FEAT-0995)", () => {
             const sibling = join(dirname(test), `${basename(test).replace(/\..*$/, "")}.svelte`);
             if (!existsSync(sibling)) continue;
             const component = readFileSync(sibling, "utf8");
-            const hit = keys.filter((key) => component.includes(key));
+            const hit = keys.filter((key) => rendersKey(component, key));
             if (hit.length > 0) offenders.push(`${test.slice(SRC.length + 1)} renders ${hit.join(", ")}`);
         }
         expect(offenders).toEqual([]);

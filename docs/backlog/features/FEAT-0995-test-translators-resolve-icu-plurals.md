@@ -39,6 +39,14 @@ any other component would repeat the gap unnoticed.
 - A guard test lists every component test that has a naive translator and
   whose sibling `.svelte` file renders an ICU message, and fails on a new one
 
+Review (2026-12-18) widened the guard: the substitution shapes in this tree
+(`.replace(\`{${…}\`)`, `new RegExp`, `.split(\`{`, the `\{([A-Za-z0-9_]+)\}`
+literal form) are recognised, both locales are walked, and a key match
+requires a non-word character after the key. Two further translators
+(`AlertPanelView`, `ControlCenterView`) now resolve plurals, and
+`resolvePlurals` throws on a missing value or an ICU shape it does not
+support instead of rendering `undefined` or raw ICU.
+
 Not changed: the other ~40 naive translators. They sit beside components that
 render no ICU message; the guard catches the day that changes.
 

@@ -444,6 +444,12 @@ describe("GridBacktestPanel — funding estimate (FEAT-0904)", () => {
     }
   });
 
+  it("renders the singular settlement line, resolved", () => {
+    const text = line({ paid: D("1.234"), settlements: 1 });
+    expect(text).toContain("1 settlement");
+    expect(text).not.toContain("plural");
+  });
+
   it("does not claim on the fees line that funding is not charged", () => {
     for (const bundle of [en, de]) {
       expect(bundle.settings.automation.grid.backtestFees).not.toMatch(/funding/i);

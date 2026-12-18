@@ -51,12 +51,12 @@ const stopOut: Condition = {
     timeframe: "1h",
 };
 
-function preview(): GridPreviewSuccess {
+function preview(levelCount = 5, referencePrice?: Decimal): GridPreviewSuccess {
     const result = computeGridPreview({
         side: "long",
         lowerPrice: "90000",
         upperPrice: "100000",
-        levelCount: 5,
+        levelCount,
         spacing: "arithmetic",
         budgetAmount: "1000",
         stopOut: [stopOut],
@@ -64,6 +64,7 @@ function preview(): GridPreviewSuccess {
         accountEquity: new Decimal("10000"),
         // A leverage gives the panel a liquidation tile to explain as well.
         leverage: new Decimal("10"),
+        referencePrice,
     });
     if (!result.ok) throw new Error("the sample grid has no preview");
     return result;
@@ -87,11 +88,11 @@ describe("GridRiskPanel (FEAT-0980)", () => {
         settingsState.showTooltips = previousTooltips;
     });
 
-    function render(): GridPreviewSuccess {
-        const shown = preview();
+    function render(levelCount = 5, openOnStart = false, referencePrice?: Decimal): GridPreviewSuccess {
+        const shown = preview(levelCount, referencePrice);
         component = mount(GridRiskPanel, {
             target: host,
-            props: { preview: shown, side: "long", price: null, openOnStart: false, relative: false, live: false, t },
+            props: { preview: shown, side: "long", price: null, openOnStart, relative: false, live: false, t },
         });
         flushSync();
         return shown;
@@ -110,6 +111,15 @@ describe("GridRiskPanel (FEAT-0980)", () => {
         render();
         const notes = [...host.querySelectorAll('[data-testid="grid-risk-notes"] li')].map((li) => li.textContent);
         expect(notes, "with tooltips off an explanation went missing").toEqual(tips);
+    });
+
+    it("resolves the worst-case plural in the rendered line", () => {
+        // levelCount 1 has no valid preview; the other branch proves the
+        // rendered resolution (the singular is pinned through `translate`).
+        render(2, true, new Decimal("90000"));
+        const text = host.textContent ?? "";
+        expect(text).toContain("2 levels");
+        expect(text).not.toContain("plural");
     });
 
     it("FEAT-0991: writes the money figures the way the app's language writes numbers", async () => {
