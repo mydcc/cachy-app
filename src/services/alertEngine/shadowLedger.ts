@@ -149,9 +149,22 @@ function isRecord(value: unknown): value is ShadowFiringRecord {
  */
 let lastRead: { raw: string; records: readonly ShadowFiringRecord[] } | null = null;
 
+/**
+ * Deep-freezes a freshly parsed value. Cached records are handed to every
+ * later reader as-is; freezing turns a caller mutating a record (or its
+ * nested veto/feeds) from silent cache poisoning into a loud error.
+ * Parsed JSON is acyclic, so plain recursion terminates.
+ */
+function freezeParsed(value: unknown): void {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  for (const nested of Object.values(value)) freezeParsed(nested);
+}
+
 function ledgerOf(records: readonly ShadowFiringRecord[]): ShadowLedger {
-  // A copy, so a caller that sorts or pushes cannot change what the next
-  // reader sees; the records themselves are shared and not to be mutated.
+  // A copy of the list, so a caller that sorts or pushes cannot change what
+  // the next reader sees. The records themselves are shared with the cache
+  // and deep-frozen at parse time (see freezeParsed).
   return { schema_version: SHADOW_LEDGER_SCHEMA_VERSION, records: [...records] };
 }
 
@@ -165,8 +178,9 @@ function ledgerOf(records: readonly ShadowFiringRecord[]): ShadowLedger {
 export function readShadowLedger(): ShadowLedger {
   if (!browser) return emptyShadowLedger();
 
+  let raw: string | null = null;
   try {
-    const raw = safeLocalStorage.getItem(SHADOW_LEDGER_STORAGE_KEY);
+    raw = safeLocalStorage.getItem(SHADOW_LEDGER_STORAGE_KEY);
     if (raw === null) {
       lastRead = null;
       return emptyShadowLedger();
@@ -174,16 +188,26 @@ export function readShadowLedger(): ShadowLedger {
     if (lastRead !== null && lastRead.raw === raw) return ledgerOf(lastRead.records);
 
     const parsed: unknown = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== "object") return emptyShadowLedger();
+    if (parsed === null || typeof parsed !== "object") {
+      lastRead = { raw, records: [] };
+      return emptyShadowLedger();
+    }
 
     const records = (parsed as Partial<ShadowLedger>).records;
-    if (!Array.isArray(records)) return emptyShadowLedger();
+    if (!Array.isArray(records)) {
+      lastRead = { raw, records: [] };
+      return emptyShadowLedger();
+    }
 
     const valid = records.filter(isRecord);
+    valid.forEach(freezeParsed);
     lastRead = { raw, records: valid };
     return ledgerOf(valid);
   } catch (e) {
-    lastRead = null;
+    // Cache the unreadable text as empty too: re-reading the same corrupt
+    // bytes must not reparse (and re-warn) on every read. A later write
+    // changes the raw text and misses the cache.
+    lastRead = raw !== null ? { raw, records: [] } : null;
     logger.warn("alerts", "[Shadow] Ledger unreadable — starting a fresh one", e);
     return emptyShadowLedger();
   }
