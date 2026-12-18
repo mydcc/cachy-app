@@ -39,17 +39,29 @@ async function placeRequest(payload: Record<string, unknown>) {
   return signedEnvelopeRequest("/api/orders?action=place-order", payload, {}, "bitunix");
 }
 
+// BUG-1009: a reducing order carries an account read, which the route runs
+// before the order. The mock answers it with the mode a test sets.
+let accountMode = "ONE_WAY";
+
+/** The calls that reached the order endpoint, without the account read. */
+const orderCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).includes("/trade/place_order"));
+
 beforeEach(() => {
   vi.clearAllMocks();
+  accountMode = "ONE_WAY";
   vi.spyOn(clientToken, "checkClientToken").mockReturnValue(null);
-  fetchMock.mockResolvedValue({
+  fetchMock.mockImplementation(async (url: string) => ({
     ok: true,
-    text: async () => JSON.stringify({ code: 0, data: { orderId: "1" }, msg: "Success" }),
-  });
+    text: async () =>
+      String(url).includes("/futures/account")
+        ? JSON.stringify({ code: 0, data: [{ positionMode: accountMode }], msg: "Success" })
+        : JSON.stringify({ code: 0, data: { orderId: "1" }, msg: "Success" }),
+  }));
 });
 
 describe("POST /api/orders place-order forwards tradeSide/positionId", () => {
   it("includes tradeSide and positionId in the outbound Bitunix request when provided", async () => {
+    accountMode = "HEDGE";
     const { request, url } = await placeRequest({
       exchange: "bitunix",
       type: "place-order",
@@ -68,7 +80,7 @@ describe("POST /api/orders place-order forwards tradeSide/positionId", () => {
       getClientAddress,
     } as unknown as Parameters<typeof POST>[0]);
 
-    const [, options] = fetchMock.mock.calls[0];
+    const [, options] = orderCalls()[0];
     const sentBody = JSON.parse(options.body as string);
     expect(sentBody.reduceOnly).toBe(false);
     expect(sentBody.tradeSide).toBe("CLOSE");
@@ -94,8 +106,8 @@ describe("POST /api/orders place-order forwards tradeSide/positionId", () => {
       getClientAddress,
     } as unknown as Parameters<typeof POST>[0]);
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [, options] = fetchMock.mock.calls[0];
+    expect(orderCalls()).toHaveLength(1);
+    const [, options] = orderCalls()[0];
     const sentBody = JSON.parse(options.body as string);
     expect(sentBody.side).toBe("SELL");
     expect(sentBody.reduceOnly).toBe(true);
@@ -120,7 +132,7 @@ describe("POST /api/orders place-order forwards tradeSide/positionId", () => {
       getClientAddress,
     } as unknown as Parameters<typeof POST>[0]);
 
-    const [, options] = fetchMock.mock.calls[0];
+    const [, options] = orderCalls()[0];
     const sentBody = JSON.parse(options.body as string);
     expect(sentBody.tradeSide).toBeUndefined();
     expect(sentBody.positionId).toBeUndefined();

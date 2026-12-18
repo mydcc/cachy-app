@@ -4487,6 +4487,8 @@
     "PRICE_REQUIRED": "Price required for limit order",
     "INVALID_PRICE": "Invalid price formatting",
     "INVALID_TRIGGER": "Invalid triggerPrice formatting",
+    "POSITION_MODE_MISMATCH": "Order abgelehnt: Sie wurde für einen anderen Positionsmodus gebaut, als die Börse für dieses Konto meldet. Es wurde nichts gesendet. Konto neu laden und erneut versuchen, oder die Position an der Börse schließen.",
+    "POSITION_MODE_UNVERIFIED": "Order abgelehnt: Die Börse konnte den Positionsmodus des Kontos nicht rechtzeitig bestätigen. Es wurde nichts gesendet, die Position ist noch offen. Erneut versuchen oder an der Börse schließen.",
     "BITUNIX_API_ERROR": "Bitunix API error",
     "BITGET_API_ERROR": "Bitget API error"
   },

@@ -28,6 +28,10 @@ export const ORDER_ERRORS = {
   PRICE_REQUIRED: "bitunixErrors.PRICE_REQUIRED",
   INVALID_PRICE: "bitunixErrors.INVALID_PRICE",
   INVALID_TRIGGER: "bitunixErrors.INVALID_TRIGGER",
+  /** BUG-1009: a reducing order's mode differs from the one the venue reports. */
+  POSITION_MODE_MISMATCH: "bitunixErrors.POSITION_MODE_MISMATCH",
+  /** BUG-1009: the venue's own answer about the mode could not be had. */
+  POSITION_MODE_UNVERIFIED: "bitunixErrors.POSITION_MODE_UNVERIFIED",
   BITUNIX_API_ERROR: "bitunixErrors.BITUNIX_API_ERROR",
   BITGET_API_ERROR: "bitunixErrors.BITGET_API_ERROR",
 };

@@ -49,6 +49,8 @@ import {
   signatureShapeFor,
   type Venue,
 } from "./restSigningPlan";
+import { isReducingPlaceOrder } from "./bitunixBodies";
+import { buildAccountQueryParams } from "./venueQueries";
 import { buildVenueBody } from "./venueBodies";
 import { ORDER_ERRORS } from "./orderErrors";
 import type { AccountSettingsPayload } from "../../types/accountSettingsSchemas";
@@ -153,9 +155,38 @@ function venueBytesFor(venue: Venue, payload: unknown): string {
  * A string payload needs no wrapper: it is already the transport body, which is
  * the `/api/tpsl` case.
  */
-function cachyBodyFor(payload: unknown, venueBody: string): string {
+function cachyBodyFor(
+  payload: unknown,
+  venueBody: string,
+  accountProbe?: AccountProbe,
+): string {
   if (typeof payload === "string") return payload;
-  return JSON.stringify({ ...(payload as Record<string, unknown>), venueBody });
+  return JSON.stringify({
+    ...(payload as Record<string, unknown>),
+    venueBody,
+    ...(accountProbe ? { accountProbe } : {}),
+  });
+}
+
+/** The parts of the account read a reducing Bitunix order carries (BUG-1009). */
+interface AccountProbe {
+  signature: string;
+  timestamp: string;
+  nonce: string;
+  query: string;
+}
+
+/**
+ * Whether this request is a Bitunix `place-order` that reduces exposure, and so
+ * must carry a signed account read for the route to check the position mode
+ * against (BUG-1009). Decided here, in the one signing funnel, so that no lane
+ * can send a reducing order without it.
+ */
+function needsAccountProbe(venue: Venue, payload: unknown): boolean {
+  if (venue !== "bitunix") return false;
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return false;
+  const p = payload as Record<string, unknown>;
+  return p.type === "place-order" && isReducingPlaceOrder(p);
 }
 
 /**
@@ -249,13 +280,30 @@ export async function signCachyRequest(
   // Narrowed off `venueBody` rather than re-testing `shape`: two ternaries on
   // the same condition are independent expressions, so the type checker reads
   // `venueBody` here as `string | undefined` and refuses the call.
-  const transmitBody =
-    venueBody === undefined ? undefined : cachyBodyFor(input.payload, venueBody);
-
   const timestamp = (input.now ?? correctedNow)().toString();
   const headers: Record<string, string> = { "x-api-key": input.keys.apiKey };
 
   if (venue === "bitunix") {
+    // BUG-1009: a reducing order carries a second signature, over the account
+    // read. If it cannot be signed the order is not sent.
+    let accountProbe: AccountProbe | undefined;
+    if (venueBody !== undefined && needsAccountProbe(venue, input.payload)) {
+      const read = await signBitunixRequest(
+        input.keys.apiKey,
+        input.keys.apiSecret,
+        buildAccountQueryParams("bitunix"),
+        null,
+        { timestamp },
+      );
+      accountProbe = {
+        signature: read.signature,
+        timestamp: read.timestamp,
+        nonce: read.nonce,
+        query: read.queryString,
+      };
+    }
+    const transmitBody =
+      venueBody === undefined ? undefined : cachyBodyFor(input.payload, venueBody, accountProbe);
     const result = await signBitunixRequest(
       input.keys.apiKey,
       input.keys.apiSecret,
@@ -272,6 +320,8 @@ export async function signCachyRequest(
     return { headers, body: transmitBody };
   }
 
+  const transmitBody =
+    venueBody === undefined ? undefined : cachyBodyFor(input.payload, venueBody);
   const method = input.method ?? (shape === "body" ? "POST" : "GET");
   // Bitget's prehash covers `method + requestPath + query + body`, so the path
   // it signs has to be the one Bitget will reconstruct — the *upstream* one,

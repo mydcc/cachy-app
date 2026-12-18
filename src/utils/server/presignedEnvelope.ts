@@ -34,9 +34,11 @@
  * bytes Cachy forwards, and that no credential rides where it may not.
  */
 
+import { buildAccountQueryParams } from "../exchange/venueQueries";
 import {
   cachyAction,
   planForRoute,
+  queryStringForVenue,
   routeTakesNonce,
   routeTakesPassphrase,
   signatureShapeFor,
@@ -293,6 +295,50 @@ export function checkPresignedRequest(
   }
 
   return { ok: true, envelope };
+}
+
+/**
+ * The account read a reducing Bitunix order carries (BUG-1009).
+ *
+ * The client signs a second request, `GET /account?marginCoin=USDT`, and sends
+ * its parts next to `venueBody` as `accountProbe`. The route executes it and
+ * judges the venue's answer, so the position mode comes from the venue and not
+ * from anything the client says.
+ *
+ * It takes the order envelope's `apiKey`, so the read is the same account's; a
+ * probe signed with another key fails at the venue and the order is refused.
+ * Its `query` must equal the server's own rebuild, and its timestamp must be
+ * fresh. Replay is harmless: the probe only authorises a read whose answer is
+ * the venue's *current* mode.
+ *
+ * Returns `null` for a missing or malformed probe. The caller decides what
+ * that means; for a reducing order it means refusal.
+ */
+export function readAccountProbe(
+  body: unknown,
+  orderEnvelope: PresignedEnvelope,
+  nowMs?: number,
+): PresignedEnvelope | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  const raw = (body as Record<string, unknown>).accountProbe;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const probe = raw as Record<string, unknown>;
+  const { signature, timestamp, nonce, query } = probe;
+  if (
+    typeof signature !== "string" || signature === "" ||
+    typeof timestamp !== "string" ||
+    typeof nonce !== "string" || nonce === "" ||
+    typeof query !== "string"
+  ) {
+    return null;
+  }
+  if (query !== queryStringForVenue("bitunix", buildAccountQueryParams("bitunix"))) return null;
+  try {
+    assertFreshTimestamp({ timestamp }, nowMs);
+  } catch {
+    return null;
+  }
+  return { apiKey: orderEnvelope.apiKey, signature, timestamp, nonce, query };
 }
 
 /**
