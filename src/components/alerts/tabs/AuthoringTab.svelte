@@ -691,16 +691,17 @@
                 </button>
             </div>
             {#if confirmingAdopt}
-                <RowConfirm oncancel={cancelAdopt} testid="authoring-adopt-confirm">
+                <RowConfirm
+                    oncancel={cancelAdopt}
+                    testid="authoring-adopt-confirm"
+                    cancelLabel={$_("common.cancel")}
+                    cancelTestid="authoring-adopt-cancel"
+                    actionLabel={$_("dashboard.alerts.panel.authoring.adoptReplace")}
+                    actionTestid="authoring-adopt-replace"
+                    actionTone="accent"
+                    onaction={adopt}
+                >
                     <span>{$_("dashboard.alerts.panel.authoring.adoptReplaceHint")}</span>
-                    <div class="actions">
-                        <button class="ghost-btn" type="button" data-testid="authoring-adopt-cancel" onclick={cancelAdopt}>
-                            {$_("common.cancel")}
-                        </button>
-                        <button class="send-btn" type="button" data-testid="authoring-adopt-replace" onclick={adopt}>
-                            {$_("dashboard.alerts.panel.authoring.adoptReplace")}
-                        </button>
-                    </div>
                 </RowConfirm>
             {/if}
             <p class="payload-note">

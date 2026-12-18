@@ -43,6 +43,81 @@ function add<K extends keyof HTMLElementTagNameMap>(tag: K, parent: HTMLElement 
     return node;
 }
 
+const answer = (overrides: Record<string, unknown> = {}) => ({
+    cancelLabel: "Keep",
+    actionLabel: "Delete",
+    onaction: () => {},
+    cancelTestid: "q-cancel",
+    actionTestid: "q-action",
+    ...overrides,
+});
+
+describe("RowConfirm — owns the answer buttons (FEAT-0994)", () => {
+    it("puts cancel before the action", () => {
+        const home = add("section");
+        mount(RowConfirm, { target: home, props: { oncancel: () => {}, children, ...answer() } });
+        flushSync();
+
+        const buttons = [...home.querySelectorAll("button")];
+        expect(buttons.map((b) => b.textContent?.trim())).toEqual(["Keep", "Delete"]);
+        expect(buttons.map((b) => b.getAttribute("data-testid"))).toEqual(["q-cancel", "q-action"]);
+    });
+
+    it("calls oncancel from the cancel button and onaction from the action", () => {
+        const home = add("section");
+        const calls: string[] = [];
+        mount(RowConfirm, {
+            target: home,
+            props: {
+                oncancel: () => calls.push("cancel"),
+                children,
+                ...answer({ onaction: () => calls.push("action") }),
+            },
+        });
+        flushSync();
+
+        home.querySelector<HTMLButtonElement>('[data-testid="q-cancel"]')!.click();
+        home.querySelector<HTMLButtonElement>('[data-testid="q-action"]')!.click();
+
+        expect(calls).toEqual(["cancel", "action"]);
+    });
+
+    it("answers no on Escape", () => {
+        const home = add("section");
+        let cancelled = 0;
+        mount(RowConfirm, { target: home, props: { oncancel: () => cancelled++, children, ...answer() } });
+        flushSync();
+
+        home.querySelector("div")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+        expect(cancelled).toBe(1);
+    });
+
+    it("keeps a disabled action from firing", () => {
+        const home = add("section");
+        let acted = 0;
+        mount(RowConfirm, {
+            target: home,
+            props: { oncancel: () => {}, children, ...answer({ onaction: () => acted++, actionDisabled: true }) },
+        });
+        flushSync();
+
+        const action = home.querySelector<HTMLButtonElement>('[data-testid="q-action"]')!;
+        action.click();
+
+        expect(action.disabled).toBe(true);
+        expect(acted).toBe(0);
+    });
+
+    it("renders no buttons of its own for a question with its own layout", () => {
+        const home = add("section");
+        mount(RowConfirm, { target: home, props: { oncancel: () => {}, children } });
+        flushSync();
+
+        expect(home.querySelectorAll("button")).toHaveLength(0);
+    });
+});
+
 describe("RowConfirm — focus after a yes (FEAT-0982)", () => {
     it("hands focus to the region around it and gives the borrowed tab stop back", async () => {
         const home = add("section");

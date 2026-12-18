@@ -25,6 +25,24 @@
 
 <script lang="ts">
     import type { Snippet } from "svelte";
+    import Button from "./Button.svelte";
+
+    /**
+     * FEAT-0994 — the answer to the question, owned here so its order cannot
+     * drift between call sites: cancel first, the action second. The action is
+     * the one that does something, so it is never the first tab stop.
+     */
+    type Answer = {
+        cancelLabel: string;
+        actionLabel: string;
+        onaction: () => void;
+        actionDisabled?: boolean;
+        /** `danger` for what destroys or places something, `accent` for the rest. */
+        actionTone?: "danger" | "accent";
+        cancelTestid?: string;
+        actionTestid?: string;
+    };
+    type NoAnswer = { [K in keyof Answer]?: never };
 
     let {
         oncancel,
@@ -32,6 +50,13 @@
         role = "alert",
         tone = "warning",
         children,
+        cancelLabel,
+        actionLabel,
+        onaction,
+        actionDisabled = false,
+        actionTone = "danger",
+        cancelTestid,
+        actionTestid,
     }: {
         oncancel: () => void;
         testid?: string;
@@ -39,7 +64,7 @@
         /** `bare` leaves the look to the content. */
         tone?: "warning" | "bare";
         children: Snippet;
-    } = $props();
+    } & (Answer | NoAnswer) = $props();
 
     let element: HTMLElement | null = $state(null);
 
@@ -120,6 +145,16 @@
     data-testid={testid}
 >
     {@render children()}
+    {#if onaction}
+        <Button variant="ghost" size="xs" testid={cancelTestid} onClick={oncancel}>{cancelLabel}</Button>
+        <Button
+            variant={actionTone}
+            size="xs"
+            testid={actionTestid}
+            disabled={actionDisabled}
+            onClick={onaction}>{actionLabel}</Button
+        >
+    {/if}
 </div>
 
 <style>
