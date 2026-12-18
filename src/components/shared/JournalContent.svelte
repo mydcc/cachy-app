@@ -46,7 +46,11 @@
         isJournalDateInRange,
         journalDateRange,
     } from "../../lib/journalDateRange";
-    import { _ } from "../../locales/i18n";
+    import { _, locale } from "../../locales/i18n";
+    import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
+    import { intlTagFor } from "../../lib/i18n/intlTag";
+    // FEAT-0998 - figures are written in the app's language.
+    const intlTag = $derived(intlTagFor($locale));
     import type { TranslationKey } from "../../locales/schema";
     import { CONSTANTS, icons } from "../../lib/constants";
     import { browser } from "$app/env";
@@ -1747,7 +1751,7 @@
             },
             {
                 label: $_("journal.table.pnl"),
-                value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${pendingDeleteTrade.totalNetProfit.toFixed(2)} USDT`,
+                value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${formatDecimalFixed(pendingDeleteTrade.totalNetProfit, 2, intlTag)} USDT`,
                 tone: pendingDeleteTrade.totalNetProfit.gte(0) ? ("success" as const) : ("danger" as const),
             },
             {

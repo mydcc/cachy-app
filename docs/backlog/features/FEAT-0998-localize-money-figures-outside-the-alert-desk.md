@@ -77,7 +77,15 @@ formatting, and the tests pin both locales.
       digits and only swaps the separators; a `-0` loses its sign, as in slice
       1. Integer efficiency percentages are unchanged (no separator to
       localize). Branch: `refactor/localize-money-figures-slice2`.
-- [ ] Slice 3
+- [x] Slice 3: market dashboard modal (funding, 24 h volume, quotes, 24 h
+      change; formatters in `src/lib/i18n/marketFigures.ts`), symbol picker,
+      calendar heatmap, partial-close readout, TP/SL price readouts, visual
+      bar R/R and the journal delete dialog. RSI, scores and breadth
+      percentages are indicator readouts, not money, and stay as they are.
+      Branch: `refactor/localize-money-figures-slice3`.
+- [ ] Slice 4: `PositionsList` and `AccountTooltip`. Each mixes `toFixed` with
+      about fifteen `formatDynamicDecimal` figures; a half-localized panel
+      reads worse than an unlocalized one, so they move together.
 
 ## Out of scope
 

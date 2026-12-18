@@ -34,11 +34,15 @@ function lookup(key: string): string {
         .split(".")
         .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], en) as string;
 }
+const uiLocale = vi.hoisted(() => ({ store: null as unknown as { set(value: string): void } }));
+
 vi.mock("../../locales/i18n", async () => {
-    const { readable: r } = await import("svelte/store");
+    const { readable: r, writable: w } = await import("svelte/store");
+    const locale = w("en");
+    uiLocale.store = locale;
     return {
         _: r((key: string) => lookup(key) ?? key),
-        locale: r("en"),
+        locale,
         setLocale: vi.fn(),
     };
 });
@@ -64,6 +68,7 @@ let component: Record<string, unknown> | null = null;
 
 beforeEach(() => {
     vi.clearAllMocks();
+    uiLocale.store.set("en");
     host = document.createElement("div");
     document.body.appendChild(host);
 });
@@ -294,6 +299,14 @@ describe("FEAT-0256 — the readout", () => {
         // 1 contract × (110 − 100) = +10.
         render({ quantity: new Decimal(1), onChange: vi.fn() });
         expect(host.textContent).toContain("+10.00");
+    });
+
+    // FEAT-0998 slice 3 - a German trader must not read +1.010,00 as +1.01.
+    it("writes the gain with German separators and grouping", () => {
+        uiLocale.store.set("de");
+        const rich = { ...LONG, markPrice: new Decimal(1110) };
+        render({ ctx: rich, quantity: new Decimal(1), onChange: vi.fn() });
+        expect(host.textContent).toContain("+1.010,00");
     });
 
     it("states a loss as a loss", () => {

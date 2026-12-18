@@ -24,6 +24,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { Decimal } from "decimal.js";
 import { mount, unmount, flushSync } from "svelte";
 import en from "../../locales/locales/en.json";
 
@@ -52,7 +53,7 @@ function baseProps(overrides: Record<string, unknown> = {}) {
         entryPrice: "100",
         stopLossPrice: "90",
         targets: [{ price: "120", percent: "50", isLocked: false }],
-        calculatedTpDetails: [{ index: 0, riskRewardRatio: { toFixed: () => "3.0" } }],
+        calculatedTpDetails: [{ index: 0, riskRewardRatio: new Decimal("3") }],
         ...overrides,
     };
 }

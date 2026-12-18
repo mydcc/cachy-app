@@ -37,7 +37,11 @@
 
 <script lang="ts">
   import { Decimal } from "decimal.js";
-  import { _ } from "../../locales/i18n";
+  import { _, locale } from "../../locales/i18n";
+  import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../lib/i18n/intlTag";
+  // FEAT-0998 - figures are written in the app's language.
+  const intlTag = $derived(intlTagFor($locale));
   import type { TranslationKey } from "../../locales/schema";
   import RangeSlider from "./RangeSlider.svelte";
   import {
@@ -89,7 +93,7 @@
    * recomputes on every drag frame.
    */
   const remainingText = $derived(remaining.toString());
-  const pnlText = $derived(`${pnl.gt(0) ? "+" : ""}${pnl.toFixed(2)}`);
+  const pnlText = $derived(`${pnl.gt(0) ? "+" : ""}${formatDecimalFixed(pnl, 2, intlTag)}`);
   const pnlTone = $derived(
     pnl.gt(0)
       ? "text-[var(--success-ink)]"

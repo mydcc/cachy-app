@@ -36,7 +36,11 @@
 
 <script lang="ts">
   import { Decimal } from "decimal.js";
-  import { _ } from "../../locales/i18n";
+  import { _, locale } from "../../locales/i18n";
+  import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../lib/i18n/intlTag";
+  // FEAT-0998 - figures are written in the app's language.
+  const intlTag = $derived(intlTagFor($locale));
   import type { TranslationKey } from "../../locales/schema";
   import RangeSlider from "./RangeSlider.svelte";
   import {
@@ -174,7 +178,7 @@
    * keep the unpadded form — padding a value someone is about to type over is
    * a different mistake.
    */
-  const money = (v: Decimal) => v.toFixed(2);
+  const money = (v: Decimal) => formatDecimalFixed(v, 2, intlTag);
 
   const grossRoi = $derived(money(roiPercentFromPrice(ctx, price)));
   const grossChange = $derived(money(changePercentFromPrice(ctx, price)));
