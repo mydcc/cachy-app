@@ -128,6 +128,101 @@ describe("shadowLedger", () => {
     });
   });
 
+  describe("reading once per change — FEAT-0992", () => {
+    const ledgerParses = (parse: { mock: { calls: unknown[][] } }) =>
+      parse.mock.calls.filter(([text]) => typeof text === "string" && text.includes('"records"')).length;
+
+    it("parses the stored ledger once for any number of readers", () => {
+      recordFiring(legacy("a1", 1_000));
+      const parse = vi.spyOn(JSON, "parse");
+
+      readShadowLedger();
+      readShadowLedger();
+      readShadowLedger();
+
+      expect(ledgerParses(parse)).toBe(1);
+    });
+
+    it("shows a record written after a read", () => {
+      recordFiring(legacy("a1", 1_000));
+      expect(readShadowLedger().records).toHaveLength(1);
+
+      recordFiring(shadow("a1", 2_000));
+
+      expect(readShadowLedger().records.map((r) => r.source)).toEqual(["legacy", "shadow"]);
+    });
+
+    it("shows a write from another tab, which changes the stored text behind our back", () => {
+      recordFiring(legacy("a1", 1_000));
+      expect(readShadowLedger().records).toHaveLength(1);
+
+      localStorage.setItem(
+        SHADOW_LEDGER_STORAGE_KEY,
+        JSON.stringify({ schema_version: 1, records: [legacy("a1", 1_000), legacy("a2", 2_000), legacy("a3", 3_000)] }),
+      );
+
+      expect(readShadowLedger().records).toHaveLength(3);
+    });
+
+    it("shows an empty ledger after a clear", () => {
+      recordFiring(legacy("a1", 1_000));
+      expect(readShadowLedger().records).toHaveLength(1);
+
+      clearShadowLedger();
+
+      expect(readShadowLedger().records).toEqual([]);
+    });
+
+    it("keeps what one reader does to its copy from the next reader", () => {
+      recordFiring(legacy("a1", 1_000));
+
+      readShadowLedger().records.push(legacy("intruder", 9_000));
+
+      expect(readShadowLedger().records.map((r) => r.id)).toEqual(["a1"]);
+    });
+
+    it("keeps a field mutation by one reader from the next reader", () => {
+      recordFiring(legacy("a1", 1_000));
+
+      const [record] = readShadowLedger().records;
+      try {
+        record!.id = "mutated";
+      } catch {
+        // Cached records are frozen at parse time; the refusal is the point.
+        // Either way the next reader must still see the stored id.
+      }
+
+      expect(readShadowLedger().records[0].id).toBe("a1");
+    });
+
+    it("parses an unreadable stored text once, not once per reader", () => {
+      localStorage.setItem(SHADOW_LEDGER_STORAGE_KEY, "not json");
+      const parse = vi.spyOn(JSON, "parse");
+
+      readShadowLedger();
+      readShadowLedger();
+
+      expect(parse.mock.calls.filter(([t]) => t === "not json")).toHaveLength(1);
+    });
+
+    it("parses a structurally unusable ledger once, not once per reader", () => {
+      localStorage.setItem(
+        SHADOW_LEDGER_STORAGE_KEY,
+        JSON.stringify({ schema_version: 1 }),
+      );
+      const parse = vi.spyOn(JSON, "parse");
+
+      readShadowLedger();
+      readShadowLedger();
+
+      expect(
+        parse.mock.calls.filter(
+          ([t]) => typeof t === "string" && t.includes('"schema_version"'),
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
   describe("reading", () => {
     it("returns an empty ledger when nothing was written", () => {
       expect(readShadowLedger().records).toEqual([]);
