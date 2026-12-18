@@ -65,15 +65,9 @@ FEAT-0990 (layout).
 
 ## Glossary
 
-| Term (DE / EN) | Means | Used for |
-|---|---|---|
-| Alarm / alert | Only notifies; never places an order | Every list, button and message about an alarm. "Alert" is not used in German. |
-| Bot / bot | An alarm's signal plus a paper order | Bot rows, bot editor |
-| Grid / grid | A grid bot | Grid rows, grid editor |
-| Regel / rule | The stored document behind an alarm or bot | Only where the kind is open: name field, "This rule means", refusals |
-| Neuer Alarm / New alert | Starts a fresh alarm draft | Desk button, composer reset button, empty list |
-| scharf schalten / arm | Switches a rule on | New alarms, and saving a paused or spent alarm |
-| Änderungen speichern / Save changes | Stores an edit of an armed alarm | Composer main button while editing |
+The glossary now lives in [`docs/alert-glossary.md`](../../alert-glossary.md)
+(FEAT-0996): seven terms, in both locales, applied across the composer and the
+desk.
 
 ## Acceptance criteria
 
