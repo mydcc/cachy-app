@@ -322,6 +322,41 @@ describe("BUG-1004: what a repair asks for and what it stores", () => {
         expect(fetchKlines).not.toHaveBeenCalled();
     });
 
+    it("keeps the first request of a repair inside the page budget too", async () => {
+        // 150 missing 6m candles are 900 one-minute candles, 5 pages; a live
+        // repair may spend 3, which pay for 100 candles of 6m.
+        const six = 6 * MINUTE;
+        const at = Math.floor(NOW / six) * six;
+        seed("6m", candles(at - 400 * six, at - 250 * six, six), candles(at - 100 * six, at, six));
+        expect(holes("6m")).toHaveLength(1);
+
+        await fetcher.repairLiveSeries(SYMBOL, "6m");
+
+        expect(fetchKlines).toHaveBeenCalledTimes(1);
+        expect(fetchKlines.mock.calls[0][2]).toBeLessThanOrEqual(100);
+    });
+
+    it("does not repair the same holes twice when a chart opens during a live repair", async () => {
+        settingsState.chartHistoryLimit = 100;
+        seed("1m", candles(NOW - 10 * HOUR, NOW - 5 * HOUR, MINUTE), [candle(NOW)]);
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        const serve = fetchKlines.getMockImplementation()!;
+        fetchKlines.mockImplementationOnce(async (...args) => {
+            await held;
+            return serve(...args);
+        });
+
+        const live = fetcher.repairLiveSeries(SYMBOL, "1m");
+        await vi.waitFor(() => expect(fetcher.isRepairing(SYMBOL, "1m")).toBe(true));
+        await marketWatcher.ensureHistory(SYMBOL, "1m");
+
+        expect(fetchKlines).toHaveBeenCalledTimes(1);
+        release();
+        await live;
+        expect(holes("1m")).toEqual([]);
+    });
+
     it("counts a synthetic timeframe by the base candles it costs", async () => {
         // 100 missing 6m candles are 600 one-minute candles: three pages, the
         // whole budget of a live repair. A second hole waits for the next one.

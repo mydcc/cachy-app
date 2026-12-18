@@ -95,7 +95,10 @@ first, both when history is loaded and every 10 s for a live series.
   or 6m costs one page per 200 base candles. Only one live repair runs at a
   time across all series, so waking from standby does not fire them all at
   once, and it holds its own lock, so loading history is not told it is
-  already loading. Only the window the chart uses is checked.
+  already loading. The first request is held to the budget too: it asks for
+  no more candles than the remaining pages pay for, newest first. A chart
+  load leaves a series alone while a live repair of it runs. Only the window
+  the chart uses is checked.
 - **Failure.** A failed or empty answer starts a wait that doubles from 10 s
   up to 5 min. Warnings are limited to one per 30 s.
 - **Honesty.** Only candles the venue returned are stored; nothing is filled

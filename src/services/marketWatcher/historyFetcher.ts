@@ -124,6 +124,16 @@ export class HistoryFetcher {
         }
     }
 
+    /**
+     * The repair a chart load makes. It leaves the series alone while a live
+     * repair of it runs: two repairs of the same holes would send the same
+     * requests twice, and the live one reports its candles when it ends.
+     */
+    private async closeHolesOnOpen(symbol: string, tf: string): Promise<boolean> {
+        if (this.isRepairing(symbol, tf)) return false;
+        return this.closeHoles(symbol, tf, OPEN_REPAIR_PAGES);
+    }
+
     /** Whether a live series is being repaired right now (BUG-1004). */
     public isRepairing(symbol: string, tf: string): boolean {
         return this.historyLocks.has(`${symbol}:${tf}:repair`);
@@ -155,9 +165,13 @@ export class HistoryFetcher {
 
     /** HTTP pages a request for `candles` candles of `tf` costs. */
     private httpPages(tf: string, candles: number): number {
+        return Math.max(1, Math.ceil((candles * this.baseMultiplier(tf)) / VENUE_PAGE));
+    }
+
+    /** Base candles the venue is asked for per candle of `tf`. */
+    private baseMultiplier(tf: string): number {
         const natives = BROKER_CAPABILITIES["bitunix"]?.nativeTimeframes || ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M"];
-        const { multiplier } = getOptimalTimeframe(tf, natives);
-        return Math.max(1, Math.ceil((candles * multiplier) / VENUE_PAGE));
+        return Math.max(1, getOptimalTimeframe(tf, natives).multiplier);
     }
 
     /**
@@ -211,10 +225,14 @@ export class HistoryFetcher {
                 previous = hole;
 
                 // Ask for what is missing, not for a full page.
-                const wanted = Math.min(VENUE_PAGE, Math.max(1, Math.round((hole.to - hole.from) / step) - 1));
-                const cost = this.httpPages(tf, wanted);
-                if (spent > 0 && spent + cost > maxPages) break;
-                spent += cost;
+                // ...and no more than the rest of the budget pays for, so the
+                // first request is bounded too. The newest candles of the hole
+                // come first; what is left of it is the next repair's.
+                const missingCount = Math.max(1, Math.round((hole.to - hole.from) / step) - 1);
+                const affordable = Math.floor(((maxPages - spent) * VENUE_PAGE) / this.baseMultiplier(tf));
+                if (affordable < 1) break;
+                const wanted = Math.min(VENUE_PAGE, missingCount, affordable);
+                spent += this.httpPages(tf, wanted);
 
                 const batch = await apiService.fetchBitunixKlines(symbol, tf, wanted, undefined, hole.to - 1);
                 if (!batch || batch.length === 0) {
@@ -320,7 +338,7 @@ export class HistoryFetcher {
                 this.exhaustedHistory.has(exhaustKey);
 
             if (isDeepEnough() && isCurrent) {
-                const repaired = await this.closeHoles(symbol, tf, OPEN_REPAIR_PAGES);
+                const repaired = await this.closeHolesOnOpen(symbol, tf);
                 if (repaired) this.onHistoryUpdated?.(symbol, tf);
                 return repaired;
             }
@@ -336,7 +354,7 @@ export class HistoryFetcher {
                 marketState.updateSymbolKlines(symbol, tf, filled1, "rest");
                 storageService.saveKlines(provider, symbol, tf, filled1); // Async save
                 // Before counting depth: candles behind a hole are not usable depth.
-                const repaired = await this.closeHoles(symbol, tf, OPEN_REPAIR_PAGES);
+                const repaired = await this.closeHolesOnOpen(symbol, tf);
 
                 // Check if we have enough history now
                 const currentLen = klines1.length;
