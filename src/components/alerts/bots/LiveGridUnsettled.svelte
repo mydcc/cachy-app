@@ -87,16 +87,15 @@
             })}
         </span>
         {#if confirmId === order.orderId}
-            <RowConfirm role="presentation" tone="bare" oncancel={() => cancel(order.orderId)}>
+            <RowConfirm
+                role="presentation"
+                tone="bare"
+                oncancel={() => cancel(order.orderId)}
+                cancelLabel={$_("common.cancel")}
+                actionLabel={$_("botsList.grid.unsettled.execute")}
+                onaction={() => void settle(order.orderId)}
+            >
                 <span>{$_("botsList.grid.unsettled.confirm")}</span>
-                <div class="flex gap-2">
-                    <Button variant="ghost" size="xs" onClick={() => cancel(order.orderId)}>
-                        {$_("common.cancel")}
-                    </Button>
-                    <Button variant="danger" size="xs" onClick={() => void settle(order.orderId)}>
-                        {$_("botsList.grid.unsettled.execute")}
-                    </Button>
-                </div>
             </RowConfirm>
         {:else}
             <div>
