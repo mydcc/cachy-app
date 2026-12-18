@@ -131,6 +131,7 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
                 unrealizedPnl: new Decimal('0'),
                 marginMode: 'cross',
                 positionId: 'pos-1',
+                positionMode: 'hedge',
                 lastUpdated: Date.now()
             }
         ]);
@@ -223,7 +224,7 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
         expect(body.reduceOnly).toBe(false);
     });
 
-    it('should close via tradeSide CLOSE without conflicting same-direction reduceOnly (BUG-0971)', async () => {
+    it('should close a hedge position via tradeSide CLOSE without conflicting same-direction reduceOnly (BUG-0971)', async () => {
         await tradeService.closePosition({
             symbol: 'BTCUSDT',
             positionSide: 'long',
@@ -240,6 +241,27 @@ describe('Flash Close Position Binding (CRITICAL)', () => {
         expect(body.positionId).toBe('pos-1');
         // BUG-0971: Bitunix rejects same-direction reduceOnly=true with 30019.
         expect(body.reduceOnly).toBe(false);
+    });
+
+    it('should close a one-way position with the opposite side and reduceOnly (BUG-1001)', async () => {
+        const [hedge] = vi.mocked(omsService.getPositions)();
+        vi.mocked(omsService.getPositions).mockReturnValue([
+            { ...hedge, positionMode: 'one_way' },
+        ]);
+
+        await tradeService.closePosition({
+            symbol: 'BTCUSDT',
+            positionSide: 'long',
+            forceFullClose: true
+        });
+
+        const body = signedRequestSpy.mock.calls[0][1];
+
+        // One-way ignores tradeSide: a same-side BUY bought onto the long live.
+        expect(body.side).toBe('SELL');
+        expect(body.tradeSide).toBe('CLOSE');
+        expect(body.positionId).toBe('pos-1');
+        expect(body.reduceOnly).toBe(true);
     });
 
     it('should close the position before cancelling resting orders (BUG-0586 close-then-cancel)', async () => {

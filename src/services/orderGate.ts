@@ -1321,15 +1321,17 @@ class OrderGate {
             }
         } else if (
             kind === "reduce" &&
-            displayed.provider === "bitget" &&
-            payload.reduceOnly === true &&
             typeof displayed.side === "string" &&
-            typeof payload.side === "string"
+            typeof payload.side === "string" &&
+            ((displayed.provider === "bitget" && payload.reduceOnly === true) ||
+                (displayed.provider === "bitunix" && payload.positionMode === "ONE_WAY"))
         ) {
             // One-way close: there is no posSide to check against, so the
             // direction must be the inversion of the displayed position.
             // Same-side is never a close — and on one-way, where no posSide
-            // disambiguates, it would be an open.
+            // disambiguates, it would be an open. Bitunix one-way ignores
+            // `tradeSide: "CLOSE"` too: a same-side close bought onto the
+            // position live (BUG-1001).
             checked.push("side");
             const displayedSide = displayed.side.toUpperCase();
             const expected =
@@ -1376,13 +1378,18 @@ class OrderGate {
             if (!isReduceOnly && !closesByTradeSide) {
                 return mismatch("reduceOnly", "true", String(payload.reduceOnly ?? "—"));
             }
-            // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` closes must send
-            // `reduceOnly: false` (Bitunix rejects same-direction `reduceOnly: true`
-            // with 30019). Bitunix's place_order contract also requires `positionId`
-            // whenever `tradeSide = CLOSE`; without both payload and displayed
-            // position identity plus a positive finite `displayed.positionAmount`,
-            // a live order cannot be verified to close rather than open/increase,
-            // so fail closed.
+            // BUG-1001: a Bitunix `tradeSide: "CLOSE"` close is shaped by the
+            // position mode, and the payload must name it. One-way ignores
+            // `tradeSide`, so only an inverted side with `reduceOnly: true`
+            // cannot increase the position (the side is checked above);
+            // hedge uses the documented same-side shape with
+            // `reduceOnly: false` (same-direction `true` is 30019, BUG-0971).
+            // A close that names no mode cannot be verified to reduce, so it
+            // is refused. Bitunix's place_order contract also requires
+            // `positionId` whenever `tradeSide = CLOSE`; without both payload
+            // and displayed position identity plus a positive finite
+            // `displayed.positionAmount`, a live order cannot be verified to
+            // close rather than open/increase, so fail closed.
             // Paper mode (paperExchange closes by tradeSide locally) and Bitget
             // (UTA closes via posSide or inverted reduceOnly) are unaffected.
             if (
@@ -1390,8 +1397,14 @@ class OrderGate {
                 displayed.paperMode !== true &&
                 closesByTradeSide
             ) {
-                if (isReduceOnly) {
-                    return mismatch("reduceOnly", "false", "true");
+                checked.push("positionMode");
+                const mode = payload.positionMode;
+                if (mode !== "ONE_WAY" && mode !== "HEDGE") {
+                    return missing("positionMode");
+                }
+                const expectedReduceOnly = mode === "ONE_WAY";
+                if (isReduceOnly !== expectedReduceOnly) {
+                    return mismatch("reduceOnly", String(expectedReduceOnly), String(isReduceOnly));
                 }
                 checked.push("positionId");
                 if (asId(payload.positionId) === undefined || asId(displayed.positionId) === undefined) {

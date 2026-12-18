@@ -106,6 +106,8 @@ function reduceIntent(): OrderIntent {
             reduceOnly: false,
             tradeSide: "CLOSE",
             positionId: "pos-1",
+            // BUG-1001: the hedge close shape; one-way is pinned below.
+            positionMode: "HEDGE",
         },
         displayed: {
             ...ACCOUNT,
@@ -2467,8 +2469,68 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
     });
 });
 
+describe("orderGate — BUG-1001 Bitunix close by position mode", () => {
+    function oneWayCloseIntent(): OrderIntent {
+        const intent = reduceIntent();
+        intent.payload.side = "SELL";
+        intent.payload.reduceOnly = true;
+        intent.payload.positionMode = "ONE_WAY";
+        return intent;
+    }
+
+    it("approves a live one-way close that sells reduce-only against the displayed long", () => {
+        const verdict = orderGate.verify(oneWayCloseIntent());
+
+        expect(verdict.refusal).toBeNull();
+        expect(verdict.approved).toBe(true);
+    });
+
+    it("refuses a live one-way close on the position's own side, which buys onto it", () => {
+        // The live 2026-12-18 shape: BUY + tradeSide CLOSE on a one-way long.
+        const intent = oneWayCloseIntent();
+        intent.payload.side = "BUY";
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "side",
+            reason: "mismatch",
+            values: { expected: "SELL", actual: "BUY" },
+        });
+    });
+
+    it("refuses a live one-way close without reduceOnly", () => {
+        const intent = oneWayCloseIntent();
+        intent.payload.reduceOnly = false;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "reduceOnly",
+            reason: "mismatch",
+            values: { expected: "true", actual: "false" },
+        });
+    });
+
+    it("refuses a live Bitunix tradeSide=CLOSE that names no position mode", () => {
+        const intent = reduceIntent();
+        delete intent.payload.positionMode;
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionMode",
+            reason: "missing",
+            messageKey: "orderGate.missing",
+        });
+    });
+});
+
 describe("orderGate — BUG-0971 Bitunix close guards", () => {
-    it("refuses live Bitunix tradeSide=CLOSE with reduceOnly=true (BUG-0971 30019 guard)", () => {
+    it("refuses live Bitunix hedge tradeSide=CLOSE with reduceOnly=true (BUG-0971 30019 guard)", () => {
         const intent = reduceIntent();
         intent.payload.reduceOnly = true;
 

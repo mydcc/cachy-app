@@ -94,6 +94,7 @@ describe("BUG-0249 — post-action account reconciliation", () => {
                 side: "long",
                 amount: new Decimal("0.02"),
                 positionId: "p-1",
+                positionMode: "hedge",
                 lastUpdated: Date.now(),
             } as never,
         ]);
@@ -131,6 +132,7 @@ describe("BUG-0249 — post-action account reconciliation", () => {
                 side: "long",
                 amount: new Decimal("0.02"),
                 positionId: "p-1",
+                positionMode: "hedge",
                 lastUpdated: Date.now(),
             } as never,
         ]);

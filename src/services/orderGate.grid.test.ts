@@ -205,6 +205,7 @@ describe("orderGate — a live grid intent (FEAT-0879, ADR-0031 decision 4)", ()
           reduceOnly: false,
           tradeSide: "CLOSE",
           positionId: "pos-1",
+          positionMode: "HEDGE",
           clientId: "grid:grid-1:s0:close",
         },
         displayed: {

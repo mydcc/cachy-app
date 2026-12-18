@@ -204,6 +204,36 @@ describe("POST /api/orders sends the order type under the name Bitunix documents
                 reduceOnly: true,
                 tradeSide: "CLOSE",
                 positionId: "pos-1",
+                positionMode: "HEDGE",
+            }),
+        ).rejects.toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+        // BUG-1001: a one-way close without reduceOnly would buy onto a long.
+        await expect(
+            post("place-order", {
+                type: "place-order",
+                symbol: "BTCUSDT",
+                side: "SELL",
+                orderType: "MARKET",
+                qty: "0.02",
+                reduceOnly: false,
+                tradeSide: "CLOSE",
+                positionId: "pos-1",
+                positionMode: "ONE_WAY",
+            }),
+        ).rejects.toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+
+        // BUG-1001: a close that names no position mode cannot be checked.
+        await expect(
+            post("place-order", {
+                type: "place-order",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                orderType: "MARKET",
+                qty: "0.02",
+                reduceOnly: false,
+                tradeSide: "CLOSE",
+                positionId: "pos-1",
             }),
         ).rejects.toThrow(ORDER_ERRORS.VALIDATION_ERROR);
 
@@ -291,6 +321,7 @@ describe("POST /api/orders sends the order type under the name Bitunix documents
                     reduceOnly: true,
                     tradeSide: "CLOSE",
                     positionId: "pos-1",
+                    positionMode: "HEDGE",
                     marginCoin: "USDT",
                 },
                 JSON.stringify({

@@ -36,6 +36,7 @@ import { logger } from "../logger";
 import { RetryPolicy } from "../../utils/retryPolicy";
 import { orderGate, translateRefusal, OrderRefusedError } from "../orderGate";
 import { BitunixApiError, TRADE_ERRORS } from "./tradeErrors";
+import { buildCloseOrderFields, resolveClosePositionModeFresh } from "./closeOrderFields";
 import type { OMSOrderSide } from "../omsTypes";
 import type { OMSPosition } from "../omsTypes";
 import type { DuckTriggerEvent } from "../../lib/pets/types";
@@ -56,6 +57,16 @@ export interface FlashClosePorts {
         symbol: string,
         positionSide: "long" | "short",
     ): Promise<OMSPosition | undefined>;
+    /**
+     * The account's position mode as last read (`ONE_WAY`/`HEDGE`, any case),
+     * or undefined. BUG-1001: a Bitunix close is shaped by it.
+     */
+    accountPositionMode(): string | undefined;
+    /**
+     * One read of the account's position mode, run once before a close is
+     * refused for an unknown or contradictory mode (BUG-1001). Never throws.
+     */
+    refreshAccountPositionMode(): Promise<void>;
     /** UTA close fields; reads the remote margin mode and position mode. */
     bitgetUtaCloseFields(positionSide: "long" | "short"): {
         side: "BUY" | "SELL";
@@ -91,38 +102,11 @@ export interface FlashCloseService {
     ): Promise<{ success: true; data: unknown } | { success: false; error: string }>;
 }
 
-/**
- * Bitunix close-payload fields. Pure — moved here with the flash-close lane
- * and shared with `closePosition`, which imports it rather than duplicating
- * the BUG-0062/0063 contract documented below.
- */
-/**
- * Bitunix's place_order/batch_order docs (docs/bitunix-api/07_trade.md:
- * 32/583) list `tradeSide` as unconditionally `Required: true` — the
- * "nur im Hedge-Modus erforderlich" wording only describes when the
- * value matters for disambiguation, not when the field may be omitted.
- * BUG-0062 trusted the wording and only sent `tradeSide`/`positionId`
- * when `positionMode === "hedge"`, falling back to the old
- * inverted-`side`-only shape otherwise — confirmed live (BUG-0063) that
- * this fallback still 500s with "must not be null" on a ONE_WAY
- * account, so it was never a working shape to begin with. `positionId`
- * is documented as required whenever `tradeSide = CLOSE`, again with no
- * Hedge-only qualifier, so it's sent unconditionally too. `side`
- * matches the position's own side (BUY closes a long, SELL closes a
- * short) per the documented request example — not inverted — since
- * `tradeSide`/`positionId` now carry the open/close and which-position
- * disambiguation in all modes.
- */
-export function buildCloseOrderFields(
-    positionSide: "long" | "short",
-    positionId: string | undefined,
-): { side: "BUY" | "SELL"; tradeSide: "CLOSE"; positionId?: string } {
-    return {
-        side: positionSide === "long" ? "BUY" : "SELL",
-        tradeSide: "CLOSE",
-        positionId,
-    };
-}
+export {
+    buildCloseOrderFields,
+    resolveClosePositionMode,
+    type BitunixPositionMode,
+} from "./closeOrderFields";
 
 export function createFlashCloseService(ports: FlashClosePorts): FlashCloseService {
 /**
@@ -147,13 +131,12 @@ async function flashClosePosition(
 
         // 2. Execute Close
         // True execution direction, for local optimistic-order bookkeeping
-        // only — the API payload's own `side` matches the position side
-        // instead (not inverted); see buildCloseOrderFields.
+        // only. The gate's `displayed.side` names the position (BUY = long);
+        // the payload's own `side` depends on venue and mode, see
+        // buildCloseOrderFields.
         const side: OMSOrderSide = positionSide === "long" ? "sell" : "buy";
-        const { side: apiSide, tradeSide, positionId } = buildCloseOrderFields(
-            positionSide,
-            position.positionId,
-        );
+        const positionDirection = positionSide === "long" ? "BUY" : "SELL";
+        const positionId = position.positionId;
 
         // CRITICAL: Use exact amount from OMS
         if (!position.amount || position.amount.isZero() || position.amount.isNegative()) {
@@ -200,28 +183,35 @@ async function flashClosePosition(
                       payload: {
                           type: "place-order",
                           symbol,
-                          side: apiSide,
                           orderType: "MARKET",
                           qty,
-                          // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` rejects
-                          // `reduceOnly: true` with 30019; Bitget UTA overrides below.
-                          reduceOnly: false,
                           clientOrderId: candidateOrderId,
-                          tradeSide,
-                          positionId,
-                          // BUG-0597: UTA names the side it closes. Bitunix
-                          // keeps the position-side convention untouched.
+                          // BUG-0597: UTA names the side it closes.
+                          // BUG-1001: Bitunix builds side/reduceOnly from the
+                          // position mode and refuses when it is unknown.
                           // Single read: `provider` above is the venue this
                           // intent is built for — a second port read here
                           // could disagree with it if the setting changed
                           // mid-flight and mix the envelopes.
                           ...(provider === "bitget"
-                            ? ports.bitgetUtaCloseFields(positionSide)
-                            : {}),
+                            ? {
+                                  tradeSide: "CLOSE",
+                                  positionId,
+                                  ...ports.bitgetUtaCloseFields(positionSide),
+                              }
+                            : buildCloseOrderFields(
+                                  positionSide,
+                                  positionId,
+                                  await resolveClosePositionModeFresh(
+                                      position.positionMode,
+                                      () => ports.accountPositionMode(),
+                                      () => ports.refreshAccountPositionMode(),
+                                  ),
+                              )),
                       },
                       displayed: {
                           symbol,
-                          side: apiSide,
+                          side: positionDirection,
                           positionAmount: position.amount,
                           fullClose: true,
                           positionId,

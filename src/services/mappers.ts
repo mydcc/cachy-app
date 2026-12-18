@@ -104,10 +104,22 @@ export function mapToOMSPosition(data: any): OMSPosition {
         size: amount,
         lastUpdated: Date.now(),
         positionId: data.positionId !== undefined ? String(data.positionId) : undefined,
-        positionMode: data.positionMode
-            ? (String(data.positionMode).toUpperCase() === "HEDGE" ? "hedge" : "one_way")
-            : undefined,
+        positionMode: omsPositionMode(data.positionMode),
     };
+}
+
+/**
+ * The venue's position mode in the OMS's spelling. Exact match only (after
+ * trim and case): a close is shaped by this value (BUG-1001), so a spelling
+ * the venue never documented stays unknown instead of becoming a confident
+ * "one_way" — the close then refuses rather than guessing.
+ */
+export function omsPositionMode(raw: unknown): "hedge" | "one_way" | undefined {
+    if (typeof raw !== "string") return undefined;
+    const upper = raw.trim().toUpperCase();
+    if (upper === "HEDGE") return "hedge";
+    if (upper === "ONE_WAY") return "one_way";
+    return undefined;
 }
 
 /**

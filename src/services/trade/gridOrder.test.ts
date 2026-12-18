@@ -32,6 +32,8 @@ function ports(overrides: Partial<GridOrderPorts> = {}): GridOrderPorts {
             throw new Error("unexpected bitgetUtaCloseFields");
         },
         activeVenue: () => "bitunix",
+        accountPositionMode: () => "HEDGE",
+        positionModeOf: () => undefined,
         lookupSymbolMeta: () => undefined,
         usdtBalance: () => undefined,
         remoteAccountStateAt: () => undefined,
@@ -44,7 +46,7 @@ function ports(overrides: Partial<GridOrderPorts> = {}): GridOrderPorts {
 const ATTRIBUTION = { botId: "grid-1", ruleId: "grid-1", strategyHash: "hash-1" };
 
 describe("gridOrder lane", () => {
-    it("sends reduceOnly=false alongside tradeSide=CLOSE on a Bitunix long close leg (BUG-0971)", async () => {
+    it("sends the same-side hedge shape with reduceOnly=false on a Bitunix long close leg (BUG-0971)", async () => {
         const seen: unknown[] = [];
         const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
             seen.push(intent);
@@ -84,7 +86,7 @@ describe("gridOrder lane", () => {
         expect(intent.displayed.positionAmount?.toString()).toBe("1");
     });
 
-    it("sends SELL with reduceOnly=false on a Bitunix short close leg (BUG-0971)", async () => {
+    it("sends SELL with reduceOnly=false on a Bitunix hedge short close leg (BUG-0971)", async () => {
         const seen: unknown[] = [];
         const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
             seen.push(intent);
@@ -193,5 +195,106 @@ describe("gridOrder lane", () => {
             marginMode: "isolated",
         });
         expect(oneWayPayload).not.toHaveProperty("posSide");
+    });
+});
+
+describe("gridOrder lane — Bitunix close leg by position mode (BUG-1001)", () => {
+    function closeLeg(gridSide: "long" | "short") {
+        return {
+            symbol: "BTCUSDT",
+            gridSide,
+            leg: "close" as const,
+            price: new Decimal("50000"),
+            qty: new Decimal("0.5"),
+            clientId: "grid:grid-1:s0:close",
+            attribution: ATTRIBUTION,
+            positionId: "pos-1",
+            positionAmount: new Decimal("1"),
+        };
+    }
+
+    it.each([
+        ["long", "SELL", "BUY"],
+        ["short", "BUY", "SELL"],
+    ] as const)(
+        "inverts the side and sends reduceOnly=true on a one-way %s close leg",
+        async (gridSide, payloadSide, displayedSide) => {
+            const seen: unknown[] = [];
+            const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+                seen.push(intent);
+                return { code: "0" };
+            });
+            const svc = createGridOrderService(
+                ports({ gatedRequest, accountPositionMode: () => "ONE_WAY" }),
+            );
+
+            await svc.placeGridOrder(closeLeg(gridSide));
+
+            expect(seen).toHaveLength(1);
+            const intent = seen[0] as {
+                payload: Record<string, unknown>;
+                displayed: Record<string, unknown>;
+            };
+            // One-way ignores tradeSide: a same-side leg would add to the
+            // position, so only the inverted side with reduceOnly closes.
+            expect(intent.payload).toMatchObject({
+                side: payloadSide,
+                tradeSide: "CLOSE",
+                positionId: "pos-1",
+                reduceOnly: true,
+                positionMode: "ONE_WAY",
+            });
+            expect(intent.displayed["side"]).toBe(displayedSide);
+        },
+    );
+
+    it("refuses the close leg before sending when the position mode is unknown", async () => {
+        const gatedRequest = vi.fn();
+        const svc = createGridOrderService(
+            ports({ gatedRequest, accountPositionMode: () => undefined }),
+        );
+
+        await expect(svc.placeGridOrder(closeLeg("long"))).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: { field: "positionMode", messageKey: "tradeErrors.positionModeUnknown" },
+        });
+        expect(gatedRequest).not.toHaveBeenCalled();
+    });
+
+    it("prefers the mode the venue stamped on the position over the account snapshot", async () => {
+        const seen: unknown[] = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+        const positionModeOf = vi.fn((id: string | undefined) => (id === "pos-1" ? "one_way" : undefined));
+        const svc = createGridOrderService(
+            ports({ gatedRequest, positionModeOf, accountPositionMode: () => undefined }),
+        );
+
+        await svc.placeGridOrder(closeLeg("long"));
+
+        expect(positionModeOf).toHaveBeenCalledWith("pos-1");
+        expect((seen[0] as { payload: Record<string, unknown> }).payload).toMatchObject({
+            side: "SELL",
+            reduceOnly: true,
+            positionMode: "ONE_WAY",
+        });
+    });
+
+    it("refuses when the position's mode contradicts the account's", async () => {
+        const gatedRequest = vi.fn();
+        const svc = createGridOrderService(
+            ports({
+                gatedRequest,
+                positionModeOf: () => "one_way",
+                accountPositionMode: () => "HEDGE",
+            }),
+        );
+
+        await expect(svc.placeGridOrder(closeLeg("long"))).rejects.toMatchObject({
+            refusal: { field: "positionMode", reason: "mismatch" },
+        });
+        expect(gatedRequest).not.toHaveBeenCalled();
     });
 });

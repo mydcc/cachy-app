@@ -72,36 +72,65 @@ function isValidBitunixPositionId(value: unknown): boolean {
 }
 
 /**
- * Enforces the Bitunix `place_order` CLOSE contract (BUG-0971, BUG-0979).
+ * Enforces the Bitunix `place_order` CLOSE contract (BUG-0971, BUG-0979,
+ * BUG-1001). Refuses fail-closed with HTTP 400 `VALIDATION_ERROR` before
+ * signing or dispatch.
  *
- * On Bitunix, same-side `tradeSide: "CLOSE"` requires canonical `reduceOnly: false`
- * (or omitted) and a clean, non-empty `positionId` (`docs/bitunix-api/07_trade.md:585-609`).
- * Pairing `tradeSide: "CLOSE"` with `reduceOnly: true` (or any non-canonical value
- * that coerces via `Boolean(...)`) triggers venue error `30019`, and omitting or
- * corrupting `positionId` leaves a hedge-mode close unaddressed. Refuses fail-closed
- * with HTTP 400 `VALIDATION_ERROR` before signing or dispatch.
+ * Every `tradeSide: "CLOSE"` needs a clean, non-empty `positionId`
+ * (`docs/bitunix-api/07_trade.md:33`); omitting or corrupting it leaves the
+ * close unaddressed.
+ *
+ * - `scope: "payload"` — the Cachy request, which names the position mode the
+ *   close was built for. One-way ignores `tradeSide`, so a one-way close must
+ *   be `reduceOnly: true` (the side runs against the position; the gate checks
+ *   that): with `reduceOnly: false` the documented same-side shape bought onto
+ *   a long live (BUG-1001). Hedge uses the documented shape with `reduceOnly`
+ *   false or absent (same-direction `true` is 30019, BUG-0971). No mode, no
+ *   close.
+ * - `scope: "wire"` — the venue body, which never carries `positionMode`;
+ *   `reduceOnly` must be canonical (boolean or absent), and the route checks
+ *   that it equals the payload's.
  */
-export function assertBitunixPlaceOrderCloseContract(orderData: {
-  tradeSide?: unknown;
-  reduceOnly?: unknown;
-  positionId?: unknown;
-}): void {
+export function assertBitunixPlaceOrderCloseContract(
+  orderData: {
+    tradeSide?: unknown;
+    reduceOnly?: unknown;
+    positionId?: unknown;
+    positionMode?: unknown;
+  },
+  scope: "payload" | "wire",
+): void {
   const isClose =
     typeof orderData.tradeSide === "string" &&
     orderData.tradeSide.trim().toUpperCase() === "CLOSE";
   if (!isClose) return;
 
-  const hasValidReduceOnly =
-    orderData.reduceOnly === undefined || orderData.reduceOnly === false;
-  const hasValidPositionId = isValidBitunixPositionId(orderData.positionId);
+  let details: string | undefined;
+  if (!isValidBitunixPositionId(orderData.positionId)) {
+    details = "Bitunix place-order with tradeSide=CLOSE requires a non-empty positionId";
+  } else if (scope === "wire") {
+    if (orderData.positionMode !== undefined) {
+      details = "Bitunix place-order venue body must not carry positionMode";
+    } else if (orderData.reduceOnly !== undefined && typeof orderData.reduceOnly !== "boolean") {
+      details = "Bitunix place-order with tradeSide=CLOSE must send a boolean reduceOnly";
+    }
+  } else if (orderData.positionMode === "ONE_WAY") {
+    if (orderData.reduceOnly !== true) {
+      details = "Bitunix one-way place-order with tradeSide=CLOSE must set reduceOnly=true";
+    }
+  } else if (orderData.positionMode === "HEDGE") {
+    if (orderData.reduceOnly !== undefined && orderData.reduceOnly !== false) {
+      details = "Bitunix hedge place-order with tradeSide=CLOSE must set reduceOnly=false";
+    }
+  } else {
+    details = "Bitunix place-order with tradeSide=CLOSE requires positionMode ONE_WAY or HEDGE";
+  }
 
-  if (!hasValidReduceOnly || !hasValidPositionId) {
+  if (details !== undefined) {
     const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
     error.code = "VALIDATION_ERROR";
     error.status = 400;
-    error.details = !hasValidReduceOnly
-      ? "Bitunix place-order with tradeSide=CLOSE must set reduceOnly=false"
-      : "Bitunix place-order with tradeSide=CLOSE requires a non-empty positionId";
+    error.details = details;
     throw error;
   }
 }
@@ -121,7 +150,7 @@ export function assertBitunixPlaceOrderCloseContract(orderData: {
  * exchange rejects.
  */
 export function buildBitunixOrderPayload(payload: PlaceOrderPayload): BitunixOrderPayload {
-  assertBitunixPlaceOrderCloseContract(payload);
+  assertBitunixPlaceOrderCloseContract(payload, "payload");
   return {
     symbol: payload.symbol,
     side: payload.side,
@@ -155,7 +184,7 @@ export function buildBitunixOrderPayload(payload: PlaceOrderPayload): BitunixOrd
  * messages, because the caller maps them to a locale.
  */
 export function buildBitunixPlaceOrderBody(orderData: BitunixOrderPayload): Record<string, unknown> {
-  assertBitunixPlaceOrderCloseContract(orderData);
+  assertBitunixPlaceOrderCloseContract(orderData, "wire");
   const safeQty = requirePositiveApiNum(orderData.qty, ORDER_ERRORS.INVALID_QTY);
 
   const payload: BitunixOrderPayload = {

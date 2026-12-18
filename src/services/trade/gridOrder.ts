@@ -32,6 +32,7 @@ import type { PartialIntent } from "./payloadCodec";
 import type { PlaceOrderParams } from "./tradeParams";
 import type { TradingPairInfo } from "../../stores/market/types";
 import type { TpSlVenue } from "./tpSlService";
+import { buildCloseOrderFields, resolveClosePositionMode } from "./closeOrderFields";
 
 export interface PlaceGridOrderParams {
   symbol: string;
@@ -67,6 +68,16 @@ export interface GridOrderPorts {
     reduceOnly: boolean;
     marginMode?: string;
   };
+  /**
+   * The account's position mode as last read (`ONE_WAY`/`HEDGE`, any case),
+   * or undefined. BUG-1001: a Bitunix close leg is shaped by it.
+   */
+  accountPositionMode(): string | undefined;
+  /**
+   * The mode the venue stamped on one position, looked up by its id in the
+   * OMS (BUG-1001) — preferred over the account's snapshot, which can lag.
+   */
+  positionModeOf(positionId: string | undefined): string | undefined;
   activeVenue(): TpSlVenue;
   lookupSymbolMeta(symbol: string): TradingPairInfo | undefined;
   usdtBalance: () => { available: Decimal; at: number } | undefined;
@@ -118,21 +129,33 @@ export function createGridOrderService(ports: GridOrderPorts) {
         throw new Error("apiErrors.invalidAmount");
       }
 
+      // BUG-1001: Bitunix shapes side/reduceOnly by the account's position
+      // mode and refuses the leg when it is unknown; Bitget UTA names the
+      // side it closes (BUG-0597).
+      const closeFields =
+        venue === "bitget"
+          ? {
+              tradeSide: "CLOSE" as const,
+              positionId: params.positionId,
+              ...ports.bitgetUtaCloseFields(positionSide),
+            }
+          : buildCloseOrderFields(
+              positionSide,
+              params.positionId,
+              resolveClosePositionMode(
+                ports.positionModeOf(params.positionId),
+                ports.accountPositionMode(),
+              ),
+            );
       const payload: Record<string, unknown> = {
         type: "place-order",
         symbol: params.symbol,
-        side: displayedSide,
         orderType: "LIMIT",
         qty: formatApiNum(roundedQty),
         price: formatApiNum(params.price),
-        // BUG-0971: Bitunix same-side `tradeSide: "CLOSE"` rejects `reduceOnly: true`
-        // with 30019. Bitget UTA overrides `side`/`posSide`/`reduceOnly` below.
-        reduceOnly: false,
         clientId: params.clientId,
         effect,
-        tradeSide: "CLOSE",
-        positionId: params.positionId,
-        ...(venue === "bitget" ? ports.bitgetUtaCloseFields(positionSide) : {}),
+        ...closeFields,
       };
 
       const result = await ports.gatedRequest({

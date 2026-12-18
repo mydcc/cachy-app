@@ -60,6 +60,7 @@ describe("POST /api/orders place-order forwards tradeSide/positionId", () => {
       reduceOnly: false,
       tradeSide: "CLOSE",
       positionId: "662491704776252252",
+      positionMode: "HEDGE",
     });
     await POST({
       request,
@@ -72,6 +73,35 @@ describe("POST /api/orders place-order forwards tradeSide/positionId", () => {
     expect(sentBody.reduceOnly).toBe(false);
     expect(sentBody.tradeSide).toBe("CLOSE");
     expect(sentBody.positionId).toBe("662491704776252252");
+  });
+
+  it("sends a one-way close inverted and reduce-only, without the Cachy-only positionMode (BUG-1001)", async () => {
+    const { request, url } = await placeRequest({
+      exchange: "bitunix",
+      type: "place-order",
+      symbol: "SOLUSDT",
+      side: "SELL",
+      orderType: "MARKET",
+      qty: "1.5",
+      reduceOnly: true,
+      tradeSide: "CLOSE",
+      positionId: "662491704776252252",
+      positionMode: "ONE_WAY",
+    });
+    await POST({
+      request,
+      url,
+      getClientAddress,
+    } as unknown as Parameters<typeof POST>[0]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, options] = fetchMock.mock.calls[0];
+    const sentBody = JSON.parse(options.body as string);
+    expect(sentBody.side).toBe("SELL");
+    expect(sentBody.reduceOnly).toBe(true);
+    expect(sentBody.tradeSide).toBe("CLOSE");
+    expect(sentBody.positionId).toBe("662491704776252252");
+    expect(sentBody).not.toHaveProperty("positionMode");
   });
 
   it("omits tradeSide/positionId entirely when not provided (ONE_WAY mode)", async () => {

@@ -5097,6 +5097,7 @@
   },
   "tradeErrors": {
     "positionNotFound": "Position not found: {symbol} {side}",
+    "positionModeUnknown": "Close not sent: the position mode (one-way or hedge) is unknown or contradictory. The account was re-read once and could not settle it. Try again in a moment; to exit now, use Flash Close.",
     "positionMismatch": "Position side mismatch (expected {expected}, got {actual})",
     "dataError": "Data Inconsistency Detected",
     "orderNotFound": "Order not found"

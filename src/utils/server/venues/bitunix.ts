@@ -1044,8 +1044,9 @@ function bitunixIsSymbolNotFoundBody(data: unknown): boolean {
  *
  * BUG-0979 — `close-position` is retired on Bitunix and refused fail-closed
  * with HTTP 400 `VALIDATION_ERROR`, and `place-order` re-verifies the
- * `tradeSide: "CLOSE"` contract (`reduceOnly: false` + non-empty `positionId`)
- * on both the Cachy payload and the wire body before forwarding upstream.
+ * `tradeSide: "CLOSE"` contract (BUG-1001: `reduceOnly` by position mode +
+ * non-empty `positionId`) on both the Cachy payload and the wire body before
+ * forwarding upstream.
  */
 async function executeOrder(
   envelope: PresignedEnvelope,
@@ -1061,7 +1062,7 @@ async function executeOrder(
     return { orders };
   }
   if (payload.type === "place-order") {
-    assertBitunixPlaceOrderCloseContract(payload);
+    assertBitunixPlaceOrderCloseContract(payload, "payload");
     if (typeof venueBody !== "string" || venueBody.trim().length === 0) {
       const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
       error.code = "VALIDATION_ERROR";
@@ -1087,7 +1088,7 @@ async function executeOrder(
       throw error;
     }
     const wire = parsedBody as Record<string, unknown>;
-    assertBitunixPlaceOrderCloseContract(wire);
+    assertBitunixPlaceOrderCloseContract(wire, "wire");
     const normTradeSide = (v: unknown): string | undefined =>
       typeof v === "string" ? v.trim().toUpperCase() : undefined;
     const normPositionId = (v: unknown): string | undefined =>
