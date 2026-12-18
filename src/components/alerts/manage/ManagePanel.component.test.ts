@@ -179,7 +179,7 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
   /** The filter bar sits on the desk; here its values arrive as props. */
   function render(
     view: "alerts" | "log" = "alerts",
-    bar: { query?: string; filters?: ManageFilters; sort?: ManageSort; onnew?: () => void } = {},
+    bar: { query?: string; filters?: ManageFilters; sort?: ManageSort } = {},
   ) {
     if (component) unmount(component);
     component = mount(ManagePanel, {
@@ -309,20 +309,11 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     );
   });
 
-  it("FEAT-0991: offers a new alarm from the empty list when the host handles it", () => {
-    const onnew = vi.fn();
-    const el = render("alerts", { onnew });
-
-    const button = el.querySelector<HTMLButtonElement>('[data-testid="manage-empty-new"]');
-    expect(button?.textContent?.trim()).toBe(en.dashboard.controlCenter.newAlert);
-    button!.click();
-    expect(onnew).toHaveBeenCalledTimes(1);
-  });
-
-  it("FEAT-0991: offers no button in the empty list when nothing handles it", () => {
+  it("FEAT-0999: the empty list is text only — the desk header owns New alert", () => {
     const el = render();
 
-    expect(el.querySelector('[data-testid="manage-empty-new"]')).toBeNull();
+    expect(el.querySelector(".empty-state")).not.toBeNull();
+    expect(el.querySelector(".empty-state button")).toBeNull();
   });
 
   it("keeps an open delete question when the search would hide its row", () => {

@@ -620,6 +620,16 @@ describe("FEAT-0749: ControlCenterView", () => {
         });
     });
 
+    it("FEAT-0999: offers New alert once on an empty desk, in the header", () => {
+        render();
+
+        const offers = [...target.querySelectorAll("button")].filter(
+            (element) => element.textContent?.trim() === "New alert",
+        );
+        expect(offers).toHaveLength(1);
+        expect(offers[0].classList.contains("cc-new")).toBe(true);
+    });
+
     it("opens the Super-Alert builder for a new alert on the current market", () => {
         const toggle = vi.spyOn(uiState, "toggleAlertsModal").mockImplementation(() => {});
         tradeState.symbol = "ETHUSDT";

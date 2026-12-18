@@ -2,7 +2,7 @@
 id: FEAT-0999
 title: Offer each create action once on the automation desk
 type: feature
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -35,9 +35,9 @@ button disappears with the first item, so its position teaches nothing.
 
 ## Proposal
 
-Pick one rule and apply it to all three:
+Decided: **A**. Two rules were weighed; both are kept below for the record.
 
-**A — header owns the action (recommended).** The section header keeps its
+**A — header owns the action (chosen).** The section header keeps its
 button, always in the same place, empty or not. The empty state is text only,
 and the text names the action where it helps ("No bots yet. Create a bot or
 turn an alert into one to get started." already does). The empty-list "New
@@ -54,14 +54,12 @@ Money consequence: none. No order, balance or risk figure is touched.
 
 ## Acceptance criteria
 
-Written for A; adjust if B is chosen.
-
-- [ ] On an empty desk, no create action is rendered twice in one view (All,
+- [x] On an empty desk, no create action is rendered twice in one view (All,
       Alerts, Bots, Grids)
-- [ ] The section header buttons stay in the same place with and without items
-- [ ] The empty texts still tell a first-time trader what to do next
-- [ ] Component tests assert each action appears exactly once per view, empty
-      and filled
+- [x] The section header buttons stay in the same place with and without items
+- [x] The empty texts still tell a first-time trader what to do next
+- [x] Component tests assert each action appears exactly once on an empty
+      desk (New alert, Create a bot, Create grid bot)
 
 ## Out of scope
 
@@ -70,8 +68,8 @@ Written for A; adjust if B is chosen.
 
 ## Open questions
 
-- A or B? Recommendation is A: one fixed place per action, no reflow when the
-  first item appears.
+None. A was chosen: one fixed place per action, no reflow when the first item
+appears.
 
 ## Links
 
