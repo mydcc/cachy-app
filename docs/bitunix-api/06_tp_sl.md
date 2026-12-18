@@ -120,7 +120,7 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/get_histo
 
 One venue row carries both legs; the app splits it into `${id}-tp` / `${id}-sl` legs (`tpslNormalize.ts`). Cancel/modify must use `sourceOrderId`; scope (position-wide vs partial) is a guess from the presence of qty, not a venue field.
 
-Before a modify, Cachy re-reads the pending rows and repeats the untouched leg at its resting value (`tpSlRestingPlan.ts`, BUG-1003): the vendor does not say what happens to a leg a modify omits.
+Before a modify, Cachy re-reads the pending rows and repeats the untouched leg at its resting value (`tpSlRestingPlan.ts`, BUG-1003): the vendor does not say what happens to a leg a modify omits. The edited leg changes its trigger price only; trigger type and order type stay the resting ones. A resting `LIMIT` leg is refused, because its `OrderPrice` would not follow the trigger.
 
 ---
 

@@ -42,6 +42,7 @@ import {
 } from "./tpSlRestingPlan";
 import type { TpSlOrder } from "./tradeParams";
 import type { PartialIntent } from "./payloadCodec";
+import type { SessionPin } from "./dispatchSession";
 
 /** The venue the UI is configured for; decides the envelope below. */
 export type TpSlVenue = "bitunix" | "bitget";
@@ -145,6 +146,12 @@ export interface TpSlPorts {
     hasActiveKeys(): boolean;
     isPaperMode(): boolean;
     activeSymbol(): string | undefined;
+    /**
+     * Pins the account, venue and mode a modify starts under (BUG-1003). The
+     * resting plan is read behind an await; the request built from it must
+     * not be sent under another account.
+     */
+    pinSession(): SessionPin;
 }
 
 export interface TpSlService {
@@ -370,9 +377,41 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
      * unchanged is correct under both readings; omitting it could cost the
      * trader a stop.
      *
-     * A failed read throws and nothing is sent: the resting plan stays.
+     * The edited leg changes its trigger price and nothing else: trigger type,
+     * order type and quantity are the resting ones unless the caller names
+     * them. A stop never changes how it executes because it was moved.
+     *
+     * Nothing is sent, and the resting plan stays, when:
+     *
+     * - the read fails or the plan cannot be told apart from another,
+     * - the edited leg rests as a limit order, whose limit price would stay
+     *   behind the trigger and could leave the stop unfilled, or
+     * - a partial plan would send a leg without a quantity.
+     *
+     * Two modifies of one symbol run one after the other: the second reads
+     * the plan only after the first has landed, so it cannot put back the leg
+     * the first moved.
      */
-    async function modifyTpSlOrder(params: ModifyTpSlParams) {
+    function modifyTpSlOrder(params: ModifyTpSlParams) {
+        return serialized(params.symbol, () => modifyRestingTpSlOrder(params));
+    }
+
+    const modifyQueue = new Map<string, Promise<unknown>>();
+    function serialized<T>(key: string, task: () => Promise<T>): Promise<T> {
+        const run = (modifyQueue.get(key) ?? Promise.resolve()).then(task, task);
+        const tail = run.then(
+            () => undefined,
+            () => undefined,
+        );
+        modifyQueue.set(key, tail);
+        void tail.then(() => {
+            if (modifyQueue.get(key) === tail) modifyQueue.delete(key);
+        });
+        return run;
+    }
+
+    async function modifyRestingTpSlOrder(params: ModifyTpSlParams) {
+        const assertSameSession = ports.pinSession();
         const isProfit = params.planType === "PROFIT";
         const resting = resolveRestingTpSlPlan(
             await readRestingRows(params.symbol),
@@ -384,17 +423,29 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_ON_POSITION_PLAN);
         }
 
+        const restingEdited = isProfit ? resting.takeProfit : resting.stopLoss;
+        if (!restingEdited) {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.PLAN_GONE);
+        }
+        if (restingEdited.orderType === "LIMIT") {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.LIMIT_LEG);
+        }
         const editedQty =
-            params.qty !== undefined
-                ? new Decimal(params.qty)
-                : (isProfit ? resting.takeProfit : resting.stopLoss)?.qty;
+            params.qty !== undefined ? new Decimal(params.qty) : restingEdited.qty;
+        const stopType = params.stopType ?? restingEdited.stopType;
         const edited: RestingTpSlLeg = {
             price: new Decimal(params.triggerPrice),
-            stopType: params.stopType ?? "MARK_PRICE",
+            ...(stopType !== undefined ? { stopType } : {}),
+            ...(restingEdited.orderType !== undefined
+                ? { orderType: restingEdited.orderType }
+                : {}),
             ...(editedQty !== undefined ? { qty: editedQty } : {}),
         };
         const takeProfit = isProfit ? edited : resting.takeProfit;
         const stopLoss = isProfit ? resting.stopLoss : edited;
+        if (!positionWide && [takeProfit, stopLoss].some((leg) => leg && !leg.qty)) {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_MISSING);
+        }
 
         const wire: Record<string, unknown> = positionWide
             ? { symbol: params.symbol, positionId: resting.positionId }
@@ -413,6 +464,10 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         };
         writeLeg("tp", takeProfit);
         writeLeg("sl", stopLoss);
+
+        // BUG-1003: no await follows before the gate reads the account, so a
+        // switch during the read above is refused here.
+        assertSameSession();
 
         return ports.gatedRequest({
             kind: "modify",

@@ -5102,6 +5102,8 @@
     "tpSlPlanGone": "TP/SL not changed: this plan or level no longer rests on the exchange. Nothing was sent. Reload the orders and check your protection.",
     "tpSlPlanAmbiguous": "TP/SL not changed: the exchange's answer does not say clearly which plan belongs to this position. Nothing was sent; change it on the exchange.",
     "tpSlQtyOnPositionPlan": "TP/SL not changed: this plan always covers the whole position and takes no amount. Nothing was sent. Clear the amount, or create a partial TP/SL.",
+    "tpSlQtyMissing": "TP/SL not changed: one level of this plan has no amount on the exchange. Nothing was sent; change it on the exchange.",
+    "tpSlLimitLeg": "TP/SL not changed: this level is a limit order and its limit price would not move with it. Nothing was sent; change it on the exchange.",
     "dataError": "Data Inconsistency Detected",
     "orderNotFound": "Order not found"
   },

@@ -51,6 +51,10 @@ export const TPSL_MODIFY_REFUSALS = {
     PLAN_AMBIGUOUS: "tradeErrors.tpSlPlanAmbiguous",
     /** A quantity was typed for a plan that always covers the whole position. */
     QTY_ON_POSITION_PLAN: "tradeErrors.tpSlQtyOnPositionPlan",
+    /** A leg would travel without the quantity the venue needs to read it. */
+    QTY_MISSING: "tradeErrors.tpSlQtyMissing",
+    /** The edited leg rests as a limit order; its limit price cannot follow the trigger. */
+    LIMIT_LEG: "tradeErrors.tpSlLimitLeg",
 } as const satisfies Record<string, TranslationKey>;
 
 /** A modify refused before anything was sent. Names its own reason. */

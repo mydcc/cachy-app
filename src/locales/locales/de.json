@@ -5030,6 +5030,8 @@
     "tpSlPlanGone": "TP/SL nicht geändert: Dieser Plan oder dieses Level liegt nicht mehr an der Börse. Es wurde nichts gesendet. Lade die Orders neu und prüfe deine Absicherung.",
     "tpSlPlanAmbiguous": "TP/SL nicht geändert: Aus der Antwort der Börse geht nicht eindeutig hervor, welcher Plan zu dieser Position gehört. Es wurde nichts gesendet; ändere ihn direkt an der Börse.",
     "tpSlQtyOnPositionPlan": "TP/SL nicht geändert: Dieser Plan gilt immer für die ganze Position und hat keine Menge. Es wurde nichts gesendet. Leere das Mengenfeld oder lege einen Teil-TP/SL an.",
+    "tpSlQtyMissing": "TP/SL nicht geändert: Ein Level dieses Plans hat an der Börse keine Menge. Es wurde nichts gesendet; ändere ihn direkt an der Börse.",
+    "tpSlLimitLeg": "TP/SL nicht geändert: Dieses Level ist eine Limit-Order, ihr Limitpreis würde nicht mitwandern. Es wurde nichts gesendet; ändere es direkt an der Börse.",
     "dataError": "Dateninkonsistenz erkannt",
     "orderNotFound": "Order nicht gefunden"
   },

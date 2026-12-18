@@ -152,7 +152,7 @@ describe("modifyTpSlOrder — wire shape", () => {
         expect("symbol" in sentParams(spy)).toBe(false);
     });
 
-    it("defaults the trigger type to mark price", async () => {
+    it("keeps the resting trigger type when none is named", async () => {
         const spy = spyRequest([TP_ROW]);
 
         await tradeService.modifyTpSlOrder({
@@ -399,6 +399,8 @@ describe("BUG-1003 — a drag builds its request from the resting plan", () => {
         slOrderType: "MARKET",
         slQty: "0.2",
     };
+    /** The same plan with a market target, which a drag can move. */
+    const MARKET_TARGET = { ...BRACKET, tpOrderType: "MARKET", tpOrderPrice: undefined };
     const POSITION_PLAN = {
         id: "1",
         positionId: "p1",
@@ -422,7 +424,7 @@ describe("BUG-1003 — a drag builds its request from the resting plan", () => {
 
     it("sends a body the documented modify_order contract accepts", async () => {
         const spy = spyRequest([BRACKET]);
-        await drag("PROFIT", "70000");
+        await drag("LOSS", "56000");
 
         const [body] = writes(spy);
         expect(body.action).toBe("modify");
@@ -441,17 +443,20 @@ describe("BUG-1003 — a drag builds its request from the resting plan", () => {
             tpOrderPrice: "65010",
             tpQty: "0.3",
             slPrice: "56000",
-            slStopType: "MARK_PRICE",
+            slStopType: "LAST_PRICE",
+            slOrderType: "MARKET",
             slQty: "0.2",
         });
     });
 
     it("moves the target and repeats the resting stop unchanged", async () => {
-        const spy = spyRequest([BRACKET]);
+        const spy = spyRequest([MARKET_TARGET]);
         await drag("PROFIT", "70000");
 
         expect(sentParams(spy)).toMatchObject({
             tpPrice: "70000",
+            tpStopType: "LAST_PRICE",
+            tpOrderType: "MARKET",
             tpQty: "0.3",
             slPrice: "55000",
             slStopType: "LAST_PRICE",
@@ -461,8 +466,8 @@ describe("BUG-1003 — a drag builds its request from the resting plan", () => {
     });
 
     it.each([
-        ["LOSS", "56000", { tpPrice: "65000", tpStopType: "LAST_PRICE", slPrice: "56000", slStopType: "MARK_PRICE" }],
-        ["PROFIT", "70000", { tpPrice: "70000", tpStopType: "MARK_PRICE", slPrice: "55000", slStopType: "LAST_PRICE" }],
+        ["LOSS", "56000", { tpPrice: "65000", tpStopType: "LAST_PRICE", slPrice: "56000", slStopType: "LAST_PRICE" }],
+        ["PROFIT", "70000", { tpPrice: "70000", tpStopType: "LAST_PRICE", slPrice: "55000", slStopType: "LAST_PRICE" }],
     ] as const)("addresses a position-wide plan by position (%s)", async (planType, price, legs) => {
         const spy = spyRequest([POSITION_PLAN]);
         await drag(planType, price);
@@ -494,6 +499,90 @@ describe("BUG-1003 — a drag builds its request from the resting plan", () => {
         const spy = spyRequest(rows);
         await expect(drag("LOSS", "56000")).rejects.toThrow(message);
         expect(writes(spy)).toEqual([]);
+    });
+
+    describe("the edited leg keeps how it executes", () => {
+        it("takes trigger type and order type from the resting leg, not from a default", async () => {
+            const spy = spyRequest([{ ...BRACKET, slStopType: "LAST_PRICE", slOrderType: "MARKET" }]);
+            await drag("LOSS", "56000");
+            expect(sentParams(spy)).toMatchObject({
+                slPrice: "56000",
+                slStopType: "LAST_PRICE",
+                slOrderType: "MARKET",
+            });
+        });
+
+        it("names no trigger type the venue did not report, instead of guessing one", async () => {
+            const { slStopType: _gone, ...noStopType } = BRACKET;
+            const spy = spyRequest([noStopType]);
+            await drag("LOSS", "56000");
+            expect("slStopType" in sentParams(spy)).toBe(false);
+        });
+
+        it("changes the trigger type only when the caller names one", async () => {
+            const spy = spyRequest([BRACKET]);
+            await tradeService.modifyTpSlOrder({
+                orderId: asVenueOrderId("1"),
+                symbol: "BTCUSDT",
+                planType: "LOSS",
+                triggerPrice: "56000",
+                context: CONTEXT,
+                stopType: "MARK_PRICE",
+            });
+            expect(sentParams(spy).slStopType).toBe("MARK_PRICE");
+        });
+
+        it.each([
+            ["PROFIT", BRACKET],
+            ["LOSS", { ...BRACKET, slOrderType: "LIMIT", slOrderPrice: "54990" }],
+        ] as const)(
+            "refuses to move a resting limit leg (%s): its limit price would stay behind",
+            async (planType, row) => {
+                const spy = spyRequest([row]);
+                await expect(drag(planType, planType === "PROFIT" ? "70000" : "54000")).rejects.toThrow(
+                    "tradeErrors.tpSlLimitLeg",
+                );
+                expect(writes(spy)).toEqual([]);
+            },
+        );
+
+        it("still repeats a resting limit leg that was not edited", async () => {
+            const spy = spyRequest([BRACKET]);
+            await drag("LOSS", "56000");
+            expect(sentParams(spy)).toMatchObject({
+                tpOrderType: "LIMIT",
+                tpOrderPrice: "65010",
+            });
+        });
+    });
+
+    describe("a partial plan never sends a leg without its quantity", () => {
+        const MIXED = { ...BRACKET, slOrderType: "MARKET", tpOrderType: "MARKET", slQty: "0" };
+
+        it.each(["PROFIT", "LOSS"] as const)(
+            "refuses a mixed plan whichever leg is dragged (%s)",
+            async (planType) => {
+                const spy = spyRequest([MIXED]);
+                await expect(drag(planType, planType === "PROFIT" ? "70000" : "54000")).rejects.toThrow(
+                    "tradeErrors.tpSlQtyMissing",
+                );
+                expect(writes(spy)).toEqual([]);
+            },
+        );
+
+        it("lets a typed quantity complete the edited leg when the other one has its own", async () => {
+            const spy = spyRequest([MIXED]);
+            await drag("LOSS", "54000", { qty: "0.2" });
+            expect(sentParams(spy)).toMatchObject({ slQty: "0.2", tpQty: "0.3" });
+        });
+
+        it("does not let it complete the other leg", async () => {
+            const spy = spyRequest([{ ...MIXED, tpQty: "0", slQty: "0.2" }]);
+            await expect(drag("LOSS", "54000", { qty: "0.2" })).rejects.toThrow(
+                "tradeErrors.tpSlQtyMissing",
+            );
+            expect(writes(spy)).toEqual([]);
+        });
     });
 
     it("does not count another position's plan as ambiguous", async () => {

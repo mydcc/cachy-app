@@ -46,8 +46,8 @@ const ORDER = { sourceOrderId: "row-7", orderId: "row-7-tp", symbol: "BTCUSDT", 
 function restingAt(planType: "PROFIT" | "LOSS") {
     const row =
         planType === "PROFIT"
-            ? { id: "1", positionId: "p1", tpPrice: "51000", tpQty: "1" }
-            : { id: "1", positionId: "p1", slPrice: "48000", slQty: "1" };
+            ? { id: "1", positionId: "p1", tpPrice: "51000", tpStopType: "MARK_PRICE", tpQty: "1" }
+            : { id: "1", positionId: "p1", slPrice: "48000", slStopType: "MARK_PRICE", slQty: "1" };
     return async () => ({ rows: [row] });
 }
 
@@ -61,6 +61,7 @@ function makePorts(overrides: Partial<TpSlPorts> = {}) {
         hasActiveKeys: () => true,
         isPaperMode: () => false,
         activeSymbol: () => "BTCUSDT",
+        pinSession: () => () => undefined,
         ...overrides,
     };
     return { ports, gatedRequest, signedRequest };
@@ -413,5 +414,130 @@ describe("createTpSlService — a symbol that could not be read (BUG-0941)", () 
         const thrown = await readWithVenueError("upstream gateway code: 2 - weird");
         expect(thrown).toBeInstanceOf(TpSlPartialReadError);
         expect((thrown as TpSlPartialReadError).failedSymbols).toEqual(["BTCUSDT"]);
+    });
+});
+
+/*
+ * BUG-1003 review follow-ups: the resting plan is read behind an await, and
+ * two drags of one symbol must not read the same plan.
+ */
+describe("modifyTpSlOrder — session and ordering", () => {
+    const MARKET_PLAN = {
+        id: "1",
+        positionId: "p1",
+        tpPrice: "51000",
+        tpStopType: "MARK_PRICE",
+        tpQty: "1",
+        slPrice: "48000",
+        slStopType: "MARK_PRICE",
+        slQty: "1",
+    };
+    const drag = (svc: TpSlService, planType: "PROFIT" | "LOSS", triggerPrice: string) =>
+        svc.modifyTpSlOrder({
+            orderId: asVenueOrderId("1"),
+            symbol: "BTCUSDT",
+            planType,
+            triggerPrice,
+        });
+
+    it("refuses and sends nothing when the account changed during the read", async () => {
+        let moved = false;
+        const made = makePorts({
+            pinSession: () => () => {
+                if (moved) throw new Error("orderGate.sessionChanged");
+            },
+        });
+        made.signedRequest.mockImplementation((async () => {
+            moved = true; // the account is switched while the plan is being read
+            return { rows: [MARKET_PLAN] };
+        }) as never);
+
+        await expect(drag(createTpSlService(made.ports), "LOSS", "47000")).rejects.toThrow(
+            "orderGate.sessionChanged",
+        );
+        expect(made.gatedRequest).not.toHaveBeenCalled();
+    });
+
+    it("pins the session before the plan is read", async () => {
+        const order: string[] = [];
+        const made = makePorts({
+            pinSession: () => {
+                order.push("pin");
+                return () => order.push("assert");
+            },
+        });
+        made.signedRequest.mockImplementation((async () => {
+            order.push("read");
+            return { rows: [MARKET_PLAN] };
+        }) as never);
+        made.gatedRequest.mockImplementation((async () => {
+            order.push("send");
+            return {};
+        }) as never);
+
+        await drag(createTpSlService(made.ports), "LOSS", "47000");
+        expect(order).toEqual(["pin", "read", "assert", "send"]);
+    });
+
+    it("lets the second drag read the plan only after the first has landed", async () => {
+        const events: string[] = [];
+        let release: () => void = () => undefined;
+        const firstSent = new Promise<void>((resolve) => (release = resolve));
+        const made = makePorts();
+        made.signedRequest.mockImplementation((async () => {
+            events.push("read");
+            return { rows: [MARKET_PLAN] };
+        }) as never);
+        let sends = 0;
+        made.gatedRequest.mockImplementation((async () => {
+            events.push(`send${++sends}`);
+            if (sends === 1) await firstSent;
+            events.push(`landed${sends}`);
+            return {};
+        }) as never);
+        const svc = createTpSlService(made.ports);
+
+        const first = drag(svc, "PROFIT", "52000");
+        const second = drag(svc, "LOSS", "47000");
+        await vi.waitFor(() => expect(events).toContain("send1"));
+        expect(events).toEqual(["read", "send1"]);
+
+        release();
+        await Promise.all([first, second]);
+        expect(events).toEqual(["read", "send1", "landed1", "read", "send2", "landed2"]);
+    });
+
+    it("keeps working after a modify failed", async () => {
+        const made = makePorts();
+        made.signedRequest
+            .mockRejectedValueOnce(new Error("network down") as never)
+            .mockImplementation((async () => ({ rows: [MARKET_PLAN] })) as never);
+        const svc = createTpSlService(made.ports);
+
+        await expect(drag(svc, "LOSS", "47000")).rejects.toThrow("network down");
+        await expect(drag(svc, "LOSS", "47000")).resolves.toBeDefined();
+    });
+
+    it("does not make drags of different symbols wait for each other", async () => {
+        const made = makePorts();
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        made.signedRequest.mockImplementation((async () => ({ rows: [MARKET_PLAN] })) as never);
+        made.gatedRequest.mockImplementation((async (intent: { payload: { symbol: string } }) => {
+            if (intent.payload.symbol === "BTCUSDT") await held;
+            return {};
+        }) as never);
+        const svc = createTpSlService(made.ports);
+
+        const btc = drag(svc, "LOSS", "47000");
+        const eth = svc.modifyTpSlOrder({
+            orderId: asVenueOrderId("1"),
+            symbol: "ETHUSDT",
+            planType: "LOSS",
+            triggerPrice: "47000",
+        });
+        await expect(eth).resolves.toBeDefined();
+        release();
+        await btc;
     });
 });

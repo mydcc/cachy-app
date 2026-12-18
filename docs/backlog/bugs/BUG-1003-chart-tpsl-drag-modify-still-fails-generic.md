@@ -139,16 +139,27 @@ from it, for the chart and the edit modal alike:
 |---|---|
 | Partial (names a quantity) | `modify_order` with the resting quantity, or the one the trader typed |
 | Position-wide (no quantity) | `position/modify_order`, addressed by `positionId` |
-| Row or edited leg gone, plan not attributable to one position, quantity typed for a position-wide plan, read failed | refused, nothing sent, reason shown |
+| Row or edited leg gone, plan not attributable to one position, quantity typed for a position-wide plan, a partial plan with a leg that has no quantity, the edited leg rests as a limit order, the account changed during the read, read failed | refused, nothing sent, reason shown |
 
 **Payload decision shared with BUG-1002:** the leg that was not edited is
 sent at its resting value. The venue does not document what it does to an
 omitted leg, and its create endpoint cancels one (BUG-0687). Repeating the
 resting value is right either way; omitting it could cost the trader a stop.
 
-Unchanged: the edited leg's trigger type still goes out as `MARK_PRICE`, and
-its order type is still not named, so the venue's documented default
-(market) applies.
+**The edited leg keeps how it executes.** Only its trigger price changes. Its
+trigger type and order type are the resting ones unless the caller names a
+trigger type, and a field the venue did not report is left out rather than
+filled with a default (an earlier revision sent `MARK_PRICE` and let the
+order type fall to the documented market default). A resting limit leg is
+refused: its limit price would stay where it was while the trigger moves, so
+the stop might not fill.
+
+**Ordering and session.** The plan is read behind an await, so the account is
+pinned before the read and checked before the request goes to the gate
+(`createSessionPin` from BUG-1007; this branch is stacked on that one). Modifies
+of one symbol run one after the other, so a second drag reads the plan the
+first one left and cannot put its leg back. Plans past the first 100 pending
+rows are refused as gone rather than guessed.
 
 ## Out of scope
 

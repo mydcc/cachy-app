@@ -242,6 +242,7 @@ class TradeService {
      * route to a state-mutating request.
      */
     private readonly tpSl = createTpSlService({
+        pinSession: () => this.pinSession(),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         signedRequest: <T,>(
             endpoint: string,

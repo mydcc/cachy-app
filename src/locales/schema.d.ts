@@ -4262,6 +4262,8 @@ export type TranslationKey =
   | "tradeErrors.tpSlPlanGone"
   | "tradeErrors.tpSlPlanAmbiguous"
   | "tradeErrors.tpSlQtyOnPositionPlan"
+  | "tradeErrors.tpSlQtyMissing"
+  | "tradeErrors.tpSlLimitLeg"
   | "tradeErrors.dataError"
   | "tradeErrors.orderNotFound"
   | "orderGate.title"
