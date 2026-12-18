@@ -911,25 +911,51 @@ async function executeOrder(
   }
   if (payload.type === "place-order") {
     assertBitunixPlaceOrderCloseContract(payload);
-    if (venueBody) {
-      let parsedBody: unknown;
-      try {
-        parsedBody = safeJsonParse(venueBody);
-      } catch {
-        const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
-        error.code = "VALIDATION_ERROR";
-        error.status = 400;
-        error.details = "Invalid JSON in Bitunix place-order venueBody";
-        throw error;
-      }
-      if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
-        const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
-        error.code = "VALIDATION_ERROR";
-        error.status = 400;
-        error.details = "Invalid object in Bitunix place-order venueBody";
-        throw error;
-      }
-      assertBitunixPlaceOrderCloseContract(parsedBody as Record<string, unknown>);
+    if (typeof venueBody !== "string" || venueBody.trim().length === 0) {
+      const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+      error.code = "VALIDATION_ERROR";
+      error.status = 400;
+      error.details = "Missing Bitunix place-order venueBody";
+      throw error;
+    }
+    let parsedBody: unknown;
+    try {
+      parsedBody = safeJsonParse(venueBody);
+    } catch {
+      const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+      error.code = "VALIDATION_ERROR";
+      error.status = 400;
+      error.details = "Invalid JSON in Bitunix place-order venueBody";
+      throw error;
+    }
+    if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+      const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+      error.code = "VALIDATION_ERROR";
+      error.status = 400;
+      error.details = "Invalid object in Bitunix place-order venueBody";
+      throw error;
+    }
+    const wire = parsedBody as Record<string, unknown>;
+    assertBitunixPlaceOrderCloseContract(wire);
+    const normTradeSide = (v: unknown): string | undefined =>
+      typeof v === "string" ? v.trim().toUpperCase() : undefined;
+    const normPositionId = (v: unknown): string | undefined =>
+      typeof v === "string" ? v : undefined;
+    const payloadReduceOnly = Boolean(payload.reduceOnly);
+    const wireReduceOnly =
+      wire.reduceOnly === undefined ? false : wire.reduceOnly;
+    if (
+      normTradeSide(payload.tradeSide) !== normTradeSide(wire.tradeSide) ||
+      normPositionId(payload.positionId) !== normPositionId(wire.positionId) ||
+      typeof wireReduceOnly !== "boolean" ||
+      payloadReduceOnly !== wireReduceOnly
+    ) {
+      const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+      error.code = "VALIDATION_ERROR";
+      error.status = 400;
+      error.details =
+        "Bitunix place-order venueBody does not match payload tradeSide/reduceOnly/positionId";
+      throw error;
     }
     return await placeBitunixOrder(envelope, venueBody);
   }

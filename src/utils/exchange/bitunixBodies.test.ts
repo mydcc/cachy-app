@@ -360,10 +360,35 @@ describe("Bitunix place-order CLOSE contract (BUG-0979)", () => {
         positionId: "662491704776252252",
       }),
     );
+
+    // Non-canonical reduceOnly values that would coerce via Boolean(...) must also be refused.
+    for (const badReduceOnly of ["false", "yes", 1, 2, 0, null]) {
+      expectValidation400(() =>
+        buildBitunixOrderPayload(
+          asRequest({
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "0.25",
+            reduceOnly: badReduceOnly,
+            tradeSide: "CLOSE",
+            positionId: "662491704776252252",
+          }),
+        ),
+      );
+      expectValidation400(() =>
+        assertBitunixPlaceOrderCloseContract({
+          tradeSide: "CLOSE",
+          reduceOnly: badReduceOnly,
+          positionId: "662491704776252252",
+        }),
+      );
+    }
   });
 
-  it("rejects tradeSide=CLOSE when positionId is missing or whitespace", () => {
-    for (const positionId of [undefined, "", "   "]) {
+  it("rejects tradeSide=CLOSE when positionId is missing, padded, whitespace, or contains control chars", () => {
+    for (const positionId of [undefined, "", "   ", " 662491 ", "662491\n", "662491\t", "662491\x00"]) {
       expectValidation400(() =>
         buildBitunixOrderPayload(
           asRequest({

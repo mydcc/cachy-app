@@ -60,14 +60,26 @@ export interface BitunixModifyData {
   slOrderPrice?: string;
 }
 
+function isValidBitunixPositionId(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed !== value) return false;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
 /**
  * Enforces the Bitunix `place_order` CLOSE contract (BUG-0971, BUG-0979).
  *
- * On Bitunix, same-side `tradeSide: "CLOSE"` requires `reduceOnly: false` and
- * a non-empty `positionId` (`docs/bitunix-api/07_trade.md:585-609`). Pairing
- * `tradeSide: "CLOSE"` with `reduceOnly: true` triggers venue error `30019`,
- * and omitting `positionId` leaves a hedge-mode close unaddressed. Refuses
- * fail-closed with HTTP 400 `VALIDATION_ERROR` before signing or dispatch.
+ * On Bitunix, same-side `tradeSide: "CLOSE"` requires canonical `reduceOnly: false`
+ * (or omitted) and a clean, non-empty `positionId` (`docs/bitunix-api/07_trade.md:585-609`).
+ * Pairing `tradeSide: "CLOSE"` with `reduceOnly: true` (or any non-canonical value
+ * that coerces via `Boolean(...)`) triggers venue error `30019`, and omitting or
+ * corrupting `positionId` leaves a hedge-mode close unaddressed. Refuses fail-closed
+ * with HTTP 400 `VALIDATION_ERROR` before signing or dispatch.
  */
 export function assertBitunixPlaceOrderCloseContract(orderData: {
   tradeSide?: unknown;
@@ -79,19 +91,15 @@ export function assertBitunixPlaceOrderCloseContract(orderData: {
     orderData.tradeSide.trim().toUpperCase() === "CLOSE";
   if (!isClose) return;
 
-  const hasReduceOnlyTrue =
-    orderData.reduceOnly === true ||
-    orderData.reduceOnly === 1 ||
-    (typeof orderData.reduceOnly === "string" &&
-      ["true", "1"].includes(orderData.reduceOnly.trim().toLowerCase()));
-  const hasPositionId =
-    typeof orderData.positionId === "string" && orderData.positionId.trim().length > 0;
+  const hasValidReduceOnly =
+    orderData.reduceOnly === undefined || orderData.reduceOnly === false;
+  const hasValidPositionId = isValidBitunixPositionId(orderData.positionId);
 
-  if (hasReduceOnlyTrue || !hasPositionId) {
+  if (!hasValidReduceOnly || !hasValidPositionId) {
     const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
     error.code = "VALIDATION_ERROR";
     error.status = 400;
-    error.details = hasReduceOnlyTrue
+    error.details = !hasValidReduceOnly
       ? "Bitunix place-order with tradeSide=CLOSE must set reduceOnly=false"
       : "Bitunix place-order with tradeSide=CLOSE requires a non-empty positionId";
     throw error;

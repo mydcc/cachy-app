@@ -269,13 +269,47 @@ describe("POST /api/orders sends the order type under the name Bitunix documents
         expect(directJson.code).toBe("VALIDATION_ERROR");
         expect(fetchMock).not.toHaveBeenCalled();
 
-        // Direct venue executeOrder defense-in-depth (forged wire body missing positionId)
+        // Direct venue executeOrder defense-in-depth:
         const envelope: PresignedEnvelope = {
             apiKey: TEST_SIGNING_KEYS.apiKey,
             signature: signed.signature,
             timestamp: signed.timestamp,
             nonce: signed.nonce,
         };
+
+        // 1) Payload-side CLOSE contract violation isolated against a valid OPEN wire body
+        await expect(
+            bitunixVenue.executeOrder(
+                envelope,
+                {
+                    exchange: "bitunix",
+                    type: "place-order",
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: true,
+                    tradeSide: "CLOSE",
+                    positionId: "pos-1",
+                    marginCoin: "USDT",
+                },
+                JSON.stringify({
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    tradeSide: "OPEN",
+                }),
+            ),
+        ).rejects.toMatchObject({
+            message: ORDER_ERRORS.VALIDATION_ERROR,
+            code: "VALIDATION_ERROR",
+            status: 400,
+            details: expect.stringContaining("must set reduceOnly=false"),
+        });
+
+        // 2) Wire-side CLOSE contract violation (missing positionId)
         await expect(
             bitunixVenue.executeOrder(
                 envelope,
@@ -298,7 +332,69 @@ describe("POST /api/orders sends the order type under the name Bitunix documents
                     tradeSide: "CLOSE",
                 }),
             ),
-        ).rejects.toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+        ).rejects.toMatchObject({
+            message: ORDER_ERRORS.VALIDATION_ERROR,
+            code: "VALIDATION_ERROR",
+            status: 400,
+            details: expect.stringContaining("requires a non-empty positionId"),
+        });
+
+        // 3) Empty venueBody refused fail-closed
+        await expect(
+            bitunixVenue.executeOrder(
+                envelope,
+                {
+                    exchange: "bitunix",
+                    type: "place-order",
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    tradeSide: "OPEN",
+                    marginCoin: "USDT",
+                },
+                "",
+            ),
+        ).rejects.toMatchObject({
+            message: ORDER_ERRORS.VALIDATION_ERROR,
+            code: "VALIDATION_ERROR",
+            status: 400,
+            details: expect.stringContaining("Missing"),
+        });
+
+        // 4) Payload/wire mismatch (valid OPEN payload paired with valid CLOSE wire body)
+        await expect(
+            bitunixVenue.executeOrder(
+                envelope,
+                {
+                    exchange: "bitunix",
+                    type: "place-order",
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    tradeSide: "OPEN",
+                    marginCoin: "USDT",
+                },
+                JSON.stringify({
+                    symbol: "BTCUSDT",
+                    side: "BUY",
+                    orderType: "MARKET",
+                    qty: "0.02",
+                    reduceOnly: false,
+                    tradeSide: "CLOSE",
+                    positionId: "pos-1",
+                }),
+            ),
+        ).rejects.toMatchObject({
+            message: ORDER_ERRORS.VALIDATION_ERROR,
+            code: "VALIDATION_ERROR",
+            status: 400,
+            details: expect.stringContaining("does not match payload"),
+        });
+
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
