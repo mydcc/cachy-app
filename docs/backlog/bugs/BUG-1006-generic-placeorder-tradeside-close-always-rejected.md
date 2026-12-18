@@ -16,44 +16,76 @@ depends_on: [BUG-1001]
 
 ## Symptom
 
-A Bitunix close sent through the generic `placeOrder` path with
-`tradeSide: "CLOSE"` (but not built by the mode-aware close lanes) is
-always refused — by the gate today, which requires a `positionMode`
-on live Bitunix `tradeSide: "CLOSE"` payloads. Any future caller of
-the generic path would discover this only at send time.
+A Bitunix close sent through the generic `placeOrder` lane with
+`tradeSide: "CLOSE"` is always refused: the lane builds a payload with
+no `positionMode`, and the BUG-1001 gate check requires a mode whenever
+a live Bitunix `place-order` carries `tradeSide: "CLOSE"`. No caller in
+the codebase reaches this shape today, so the failure is latent rather
+than a live loss path.
 
 ## Evidence
 
-**Derived** — PR #5080 review finding G. No caller in the current code
-reaches the generic path with `tradeSide: "CLOSE"`; the refusal is
-fail-safe (nothing is sent), so this is a dead-end shape, not a live
-loss path.
+**Derived** — from the code at HEAD (PR #5080 review finding G):
+
+- `src/services/trade/placeOrder.ts:138` copies `params.tradeSide`
+  into the generic order payload and never sets `positionMode`;
+  `PlaceOrderParams.tradeSide?: "OPEN" | "CLOSE"` is declared at
+  `src/services/trade/tradeParams.ts:102`.
+- `src/services/orderGate.ts` (`OrderGate.checkCloseAndIdentity`,
+  BUG-1001 branch, around lines 1380–1417) refuses a live Bitunix
+  `place-order` with `tradeSide: "CLOSE"` when `payload.positionMode`
+  is neither `ONE_WAY` nor `HEDGE`; the generic lane can never supply
+  it.
+- `src/utils/exchange/bitunixBodies.ts`
+  (`assertBitunixPlaceOrderCloseContract`) applies the same missing-mode
+  refusal on the server payload scope.
+
+The refusal is safe (nothing is sent) but only discovered at submit
+time by a gate, not at the builder that produced the impossible shape.
 
 ## Cause
 
-The generic order builder never learned the BUG-1001 mode-aware close
-contract, so its CLOSE output cannot satisfy the gate.
+The generic open-order builder never learned the BUG-1001 mode-aware
+close contract, so its CLOSE output cannot satisfy the gate.
 
 ## Fix
 
-Either route generic CLOSE intent through the mode-aware builder
-(`buildCloseOrderFields`) or refuse CLOSE intent in the generic path
-at build time with a named, translated reason — so the next caller
-fails loudly in code review, not silently at runtime.
+Pick one and make it explicit in code/tests:
+
+- **Recommended:** refuse `tradeSide: "CLOSE"` at build time in the
+  generic open lane (`createPlaceOrderService.placeOrder` in
+  `src/services/trade/placeOrder.ts`) for live Bitunix with a translated
+  `OrderRefusedError`, so the next caller fails loudly at the builder
+  and is pointed at the close lanes (`buildCloseOrderFields`). Do not
+  silently drop the field — that would turn it into an open order.
+- If a future caller genuinely needs CLOSE through this lane, route it
+  through `buildCloseOrderFields` with the resolved mode instead, and
+  assert the gate approves the resulting payload.
+
+Choose the recommended refusal unless a concrete caller requires the
+second option.
 
 ## Acceptance criteria
 
-- [ ] A test drives the generic path with CLOSE intent and shows the
-      chosen behaviour (mode-aware shape, or an explicit build-time
-      refusal naming the reason)
-- [ ] No live Bitunix `tradeSide: "CLOSE"` payload can be produced
-      without a resolved `positionMode`
+- [ ] Builder test: calling `placeOrder` with `tradeSide: "CLOSE"` on
+      live Bitunix refuses before `gatedRequest`/transport is invoked
+      (spy called 0 times) with a translated refusal; fails before the
+      fix because the current builder emits the payload and reaches the
+      gate
+- [ ] Test asserts the generic open lane still builds normal OPEN
+      payloads unchanged (no `tradeSide` regression)
+- [ ] No generic-lane path emits a Bitunix `place-order` payload with
+      `tradeSide: "CLOSE"` and no `positionMode`; if the routing option
+      is chosen instead, a test shows resolved mode + matching
+      `reduceOnly` and gate approval
 
 ## Out of scope
 
-- The dialog, flash-close fallback and grid lanes (BUG-1001).
+- The dialog, flash-close and grid close lanes (BUG-1001).
+- Non-Bitunix venues.
 
 ## Links
 
 - BUG-1001 — mode-aware close contracts
-- PR #5080 review finding G
+- PR #5080 review finding G (derived from the code above; no GitHub
+  review comment exists for that PR)

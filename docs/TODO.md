@@ -1412,19 +1412,22 @@ needs a tracked place until verified on Bitunix live.
 - Open a small Bitunix live position and close it via the Positions tab's
   close-position dialog (both partial close and 100 % close) to confirm Bitunix
   accepts `side` (position side) + `tradeSide: "CLOSE"` + `positionId` +
-  `reduceOnly: false` without error 30019.
+  `reduceOnly: false` without error 30019 *(superseded for one-way accounts
+  by BUG-1001: opposite side + `reduceOnly: true` — verified live 2026-12-18)*.
 - Note any live resting-close `modifyOrder` margin refusals (if observed, derive
   reduce-only exemption from `tradeSide`/grid `clientId` in a follow-up).
 - Once verified, mark this entry resolved (`✅`).
 
-## 39. ✅ Live Bitunix verification for BUG-0970 (account-wide Close All without symbol)
+## 39. Live Bitunix verification for BUG-0970 (account-wide Close All without symbol) — close verified, readings open
 
-**RESOLVED 2026-12-18** for the close itself: account-wide Close All closed
-the test position cleanly and the account verified flat on Bitunix, no
-`10002`. The verbatim confirmation-dialog text and cache-hydration
-sub-checks were not recorded and remain noted as skipped in
+**PARTIAL 2026-12-18:** in an earlier same-day run (build not recorded)
+account-wide Close All closed the test position cleanly and the account
+verified flat on Bitunix, no `10002`. The verbatim confirmation-dialog
+text, the cache-hydration / `FEAT-0986` sub-check and the distinct-symbol
+scenario were not recorded and remain `skipped` in
 [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md)
-`## Resolution`.
+`## Resolution`. This entry stays open until those readings are taken.
+The heading no longer carries `✅` on purpose.
 
 **From:** [`BUG-0970`](backlog/bugs/BUG-0970-bitunix-close-all-without-symbol-fails.md) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
 
@@ -1478,13 +1481,17 @@ tracked place until verified on Bitunix live.
 flips `BUG-0969` to `status: done` on merge (required by CI). The live
 account-holder check still needs a tracked place until verified on Bitunix live.
 
-**Update 2026-12-18:** re-tested live — dragging the TP/SL lines in the chart
-window still fails with an error toast, and the audit log records the
-`modify` attempts as failed with the literal `apiErrors.generic`. Tracked as
+**Update 2026-12-18:** re-tested on beta 723 — dragging the TP/SL lines in
+the chart window still fails with an error toast, and the audit log records
+the `modify` attempts as failed with the literal `apiErrors.generic` (toast
+text and warn log not captured). In the earlier same-day session the account
+holder also reported wrong `TpSlEditModal` prefill values (exact values/leg
+not recorded). Tracked as
 [`BUG-1003`](backlog/bugs/BUG-1003-chart-tpsl-drag-modify-still-fails-generic.md)
 (chart drag) and
 [`BUG-1002`](backlog/bugs/BUG-1002-tpsl-edit-modal-prefill-overwrites-both-legs.md)
-(modal). This entry stays open until the drag updates cleanly live.
+(modal). This entry stays open until BOTH the drag and the modal update
+cleanly live and the concrete venue error is shown on rejection.
 
 **Action needed (account holder):**
 - Open a small Bitunix live position with an attached SL (or TP), drag the SL

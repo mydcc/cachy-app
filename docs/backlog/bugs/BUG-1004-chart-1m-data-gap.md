@@ -9,55 +9,69 @@ editions: [community, pro, private]
 area: ui
 data_class: none
 adr: none
-depends_on: [FEAT-0984]
+depends_on: []
 ---
 
 # BUG-1004 — 1m chart shows a data gap while candles resume at the current price
 
 ## Symptom
 
-2026-12-18 on `dev.cachy.app`: on the 1m timeframe the candles stopped
-mid-session and a long empty stretch followed, after which the current
-candles resumed near the live price; indicator lines were drawn
-straight through the gap. The 3m chart looked correct at the same
-time.
+2026-12-18 during the same live session on `dev.cachy.app` (SOLUSDT,
+beta-723 build): on the 1m timeframe the candles stopped mid-session
+(around 13:45 on the chart's time axis), a long empty stretch followed,
+and then live candles resumed near the current market price. Indicator
+lines were drawn straight through the gap. The 3m chart looked correct
+at the same moment.
 
 ## Evidence
 
-**Demonstrated** — observed live by the account holder in the
-FEAT-0984 session (screenshot-level observation, no series dump
-captured). Chart series preparation is in
+**Demonstrated live** (screenshot-level observation, no series dump
+captured). Relevant code:
 `src/components/shared/windows/CandleChartView.svelte` and
-`src/components/shared/CandlestickChart.svelte`
-(`prepareChartData`); kline dispatch timestamps come from
+`src/components/shared/CandlestickChart.svelte` (`prepareChartData`),
+with kline timestamps dispatched by
 `src/services/bitunixWs/channelDispatch.ts` (`withKlineTime`).
 
 ## Cause
 
-Unknown. Candidates: the 1m REST history fetch returned a truncated
-series while the live stream appended current candles, a timestamp
-unit/scale mismatch for one timeframe, or de-duplication dropping the
-middle of the merged series.
+Unknown. Candidates to distinguish with the series capture: the 1m
+REST history returned a truncated interval while live candles appended
+normally; a timestamp unit/scale or ordering mismatch specific to 1m;
+or de-duplication dropped the middle of the merged series. Do not
+assume the venue sent a genuine gap.
 
 ## Fix
 
-Reproduce with a recorded or synthetic kline series first; fix the
-fetch/merge path for the affected timeframe only. A genuine venue gap
-must render as a gap, not be papered over.
+Reproduce from the captured 1m series (or a synthetic series matching
+its timestamp hole) before choosing the fix.
+
+- If the series in memory already has the hole because app-side
+  fetching/merging dropped candles, fix that path so the 1m series is
+  continuous.
+- If the venue genuinely sent no candles for the interval, render the
+  gap honestly: no synthetic candles, and indicators must not silently
+  bridge the missing interval.
+
+Do not change indicator mathematics.
 
 ## Acceptance criteria
 
-- [ ] A test feeds a 1m series with a timestamp hole (and the merge
-      of REST history + live appends) and reproduces the wrong render
-      or series before the fix
-- [ ] After the fix the 1m series is continuous or shows the hole
-      honestly; indicators do not silently bridge missing candles
+- [ ] A test feeds the reproduced 1m series (symbol/time window noted)
+      through the chart series preparation and asserts the observed
+      defect before the fix
+- [ ] Conditioned on the reproduced cause: app-side loss → the series
+      is continuous after the fix; genuine venue gap → the series shows
+      the hole honestly and indicators do not bridge it. The test pins
+      the chosen outcome (not an "either" over both)
+- [ ] The 1m fetch/merge change does not alter the 3m series; the
+      shared merge path has a 3m regression check
 - [ ] Live re-check by the account holder on 1m and 3m
 
 ## Out of scope
 
-- Changing indicator mathematics.
+- Indicator mathematics.
+- Other timeframes unless they share the reproduced defect path.
 
 ## Links
 
-- FEAT-0984 — session where this was observed
+- FEAT-0984 — live session where this was observed
