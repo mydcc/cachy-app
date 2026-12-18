@@ -39,6 +39,8 @@
     /** Three heights, all read from the FEAT-0609 control tokens. */
     size?: ButtonSize;
     id?: string;
+    /** Test hook, rendered as `data-testid`. */
+    testid?: string;
     title?: string;
     ariaLabel?: string;
     /**
@@ -89,6 +91,7 @@
     variant = "default",
     size = "md",
     id,
+    testid,
     title,
     ariaLabel,
     ariaExpanded,
@@ -120,6 +123,7 @@
 <button
   class="btn-base btn-{variant} btn-{size} {extraClasses}"
   {id}
+  data-testid={testid}
   {disabled}
   aria-disabled={ariaDisabled ? "true" : undefined}
   {type}

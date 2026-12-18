@@ -22,6 +22,7 @@ import { Decimal } from "decimal.js";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
 import GridBacktestPanel from "./GridBacktestPanel.svelte";
+import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
 import { makeReactiveProps } from "../../shared/windows/reactiveProps.helper.svelte";
 import GridBotEditor from "./GridBotEditor.svelte";
 import type { GridDocument } from "../../../lib/rules/types";
@@ -41,7 +42,7 @@ function lookup(bundle: Record<string, unknown>, key: string): string {
 
 function makeTranslator(bundle: Record<string, unknown>) {
     return (key: string, values?: Record<string, unknown>) => {
-        const template = lookup(bundle, key) ?? key;
+        const template = resolvePlurals(lookup(bundle, key) ?? key, values);
         return Object.entries(values ?? {}).reduce(
             (text, [name, val]) => text.replaceAll(`{${name}}`, String(val)),
             template,
@@ -441,6 +442,12 @@ describe("GridBacktestPanel — funding estimate (FEAT-0904)", () => {
         expect(g[key]).toContain(plural);
       }
     }
+  });
+
+  it("renders the singular settlement line, resolved", () => {
+    const text = line({ paid: D("1.234"), settlements: 1 });
+    expect(text).toContain("1 settlement");
+    expect(text).not.toContain("plural");
   });
 
   it("does not claim on the fees line that funding is not charged", () => {

@@ -305,18 +305,18 @@
 {#if confirmingDelete}
 <tr class="confirm-row">
     <td colspan="8">
-        <RowConfirm oncancel={cancelDelete} testid={`alert-delete-confirm-${row.id}`}>
+        <RowConfirm
+            oncancel={cancelDelete}
+            testid={`alert-delete-confirm-${row.id}`}
+            cancelLabel={$_("common.cancel")}
+            actionLabel={$_("common.delete")}
+            onaction={confirmDelete}
+        >
             <span>
                 {$_("dashboard.alerts.deleteConfirm", {
                     values: { name: row.rule.name || row.symbol },
                 })}
             </span>
-            <button type="button" class="confirm-btn" onclick={cancelDelete}>
-                {$_("common.cancel")}
-            </button>
-            <button type="button" class="confirm-btn danger" onclick={confirmDelete}>
-                {$_("common.delete")}
-            </button>
         </RowConfirm>
     </td>
 </tr>
@@ -530,21 +530,6 @@
 
     .confirm-row td {
         white-space: normal;
-    }
-
-    .confirm-btn {
-        padding: var(--space-1) var(--space-2);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-sm);
-        background: transparent;
-        color: var(--text-primary);
-        cursor: pointer;
-        font-size: 0.75rem;
-    }
-
-    .confirm-btn.danger {
-        border-color: var(--danger-ink);
-        color: var(--danger-ink);
     }
 
     .details-row summary {
