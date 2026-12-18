@@ -688,7 +688,7 @@ class AccountManager {
       timestamp: Number(o.time) || Date.now(), // audit: safe — epoch-ms timestamp, not a financial value
       reduceOnly: o.reduceOnly,
       mtime: o.mtime,
-      leverage: o.leverage,
+      leverage: o.leverage !== undefined ? String(o.leverage) : undefined,
       marginMode: o.marginMode,
       positionMode: o.positionMode,
       tpPrice: o.tpPrice,

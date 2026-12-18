@@ -54,9 +54,13 @@ provenance and redaction discipline as `bitget/rest/README.md`:
 - Extract a pure exported helper `normalizeBitunixPendingOrders(res: unknown): NormalizedOrder[]`
   from `fetchBitunixPendingOrders` in `src/utils/server/venues/bitunix.ts`
   absorbing both the `res.data.orderList` envelope unwrap and the `.map(...)`
-  normalization (zero runtime behavior change), so `pending-orders.json` feeds
-  directly into `normalizeBitunixPendingOrders(fixture)` without fetch mocking
-  or duplicated unwrap/mapping logic.
+  normalization with fail-closed validation (throwing `TypeError` on malformed
+  envelopes, primitive `data`, or non-object rows; rejecting non-zero venue
+  `code`; rejecting missing/empty `side` with `bitunix-pending-order-side-missing`;
+  and aligning `NormalizedOrder.leverage?: string | number` with Bitunix's
+  documented integer `leverage`), while hardening `liveBookOrderOf` to reject
+  missing/unknown `side` with `order-side-unknown` instead of silently
+  defaulting to `BUY`.
 - Add a dedicated contract test suite (`src/services/exchange/bitunixRestContracts.test.ts`)
   exercising every fixture against its real consumer:
   - `venueEnvelopeFailure` against `error-30019.json`, `error-10002.json`, and
@@ -65,19 +69,18 @@ provenance and redaction discipline as `bitget/rest/README.md`:
     `pending-tpsl-orders.json`,
   - `normalizeBitunixPendingOrders(fixture)` (`src/utils/server/venues/bitunix.ts`)
     -> `NormalizedOrder[]` -> `liveBookOrderOf` (`liveGridVenueReads.ts`)
-    against `pending-orders.json`,
-  - `venueTradesOf` (`liveGridVenueReads.ts`) and `deriveFeeRatesFromFills`
+    against `pending-orders.json` (pinning fail-closed refusal on the verbatim
+    side-less example and full chain conformance with table-documented `side`),
+  - real `POST /api/sync` handler (`src/routes/api/sync/+server.ts`) ->
+    `venueTradesOf` (`liveGridVenueReads.ts`) and `deriveFeeRatesFromFills`
     (`src/lib/fees/deriveFeeRates.ts`) against `history-trades.json` — keeping
     `history-trades.json` in Bitunix's documented `{ code, data: { tradeList, total }, msg }`
-    envelope shape (`docs/bitunix-api/07_trade.md:395`) and mirroring
-    `/api/sync` (`src/routes/api/sync/+server.ts`) by unwrapping
-    `fixture.data.tradeList` before passing `{ data: tradeList }` to
-    `venueTradesOf` and the bare `tradeList` array to `deriveFeeRatesFromFills`
-    — explicitly pinning that the documented `get_history_trades` row (which
-    omits `side` and `tradeSide` with `reduceOnly: false`) fails closed with
-    `trades-side-unknown` under a `positionSide` hint while succeeding under an
-    `orderSide` hint, and that `deriveFeeRatesFromFills` reads `roleType` /
-    `fee` / `price` / `qty` cleanly.
+    envelope shape (`docs/bitunix-api/07_trade.md:395`), pinning that the
+    documented `get_history_trades` row (which omits `side` and `tradeSide`
+    with `reduceOnly: false`) fails closed with `trades-side-unknown` under a
+    `positionSide` hint while succeeding under an `orderSide` hint, and
+    verifying `deriveFeeRatesFromFills` on both the verbatim row and non-zero
+    fixture-shaped fills.
 - Document the redaction rule for any future live captures from `FEAT-0984` in
   `README.md`: follow `bitget/rest/README.md` (zero API keys, signatures,
   `userId`, `orderId`, `positionId`, `clientId`, account balances,
@@ -100,16 +103,17 @@ provenance and redaction discipline as `bitget/rest/README.md`:
       Bitunix fields
 - [x] `src/utils/server/venues/bitunix.ts` exports pure
       `normalizeBitunixPendingOrders(res: unknown): NormalizedOrder[]`
-      (accepting the raw `get_pending_orders` REST envelope including unwrap)
-      called by `fetchBitunixPendingOrders` (behavior-preserving extraction)
+      (accepting the raw `get_pending_orders` REST envelope including unwrap,
+      failing closed on malformed envelopes, non-zero codes, non-object rows,
+      and missing `side`) called by `fetchBitunixPendingOrders`
 - [x] `src/services/exchange/bitunixRestContracts.test.ts` loads every fixture
       from disk and verifies: `venueEnvelopeFailure` (error & proxy fixtures),
       `normalizeTpSlRows` + `resolveTpSlOrderId` (`pending-tpsl-orders.json`),
-      `normalizeBitunixPendingOrders(fixture)` -> `liveBookOrderOf`
-      (`pending-orders.json`), and — unwrapping `fixture.data.tradeList` to
-      mirror `/api/sync` while keeping `history-trades.json` in vendor envelope
-      shape — `venueTradesOf({ data: tradeList }, ...)` +
-      `deriveFeeRatesFromFills(tradeList)` (`history-trades.json`)
+      `normalizeBitunixPendingOrders` -> `liveBookOrderOf`
+      (`pending-orders.json`), and — driving `history-trades.json` through the
+      real `/api/sync` `POST` handler while keeping the fixture in vendor
+      envelope shape — `venueTradesOf` + `deriveFeeRatesFromFills`
+      (`history-trades.json`)
 
 ## Implementation notes
 

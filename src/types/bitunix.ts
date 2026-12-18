@@ -37,7 +37,7 @@ export interface BitunixOrder {
   createTime?: number; // Alias often found in Plan orders
   mtime?: number; // Modify time
   updateTime?: number; // Alias often found in Plan orders
-  leverage?: string;
+  leverage?: string | number;
   marginMode?: string;
   positionMode?: string;
   reduceOnly?: boolean;

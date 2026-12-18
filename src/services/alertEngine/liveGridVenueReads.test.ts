@@ -100,6 +100,15 @@ describe("FEAT-0879 — a venue order as the live book reads it", () => {
     expect(close.reduceOnly).toBe(true);
     expect(close.side).toBe("SELL");
   });
+
+  it("refuses a missing, empty, or unrecognized order side instead of defaulting to BUY", () => {
+    expect(() => liveBookOrderOf(rest({ side: "" }))).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf(rest({ side: "   " }))).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf(rest({ side: "UNKNOWN" }))).toThrow("order-side-unknown");
+    expect(() => liveBookOrderOf(rest({ side: undefined as unknown as string }))).toThrow(
+      "order-side-unknown",
+    );
+  });
 });
 
 describe("FEAT-0879 — every pending order, not the first page", () => {

@@ -38,6 +38,10 @@ Bitunix fields (`BUG-0001`).**
   `docs/bitunix-api/07_trade.md` (`L507`, `L395`). Both vendor examples omit
   `side` (even though their Response Parameters tables at `L308` and `L382`
   document `side: BUY / SELL`) and neither endpoint documents `tradeSide`.
+  `normalizeBitunixPendingOrders` fails closed (`bitunix-pending-order-side-missing`)
+  on the side-less doc example and normalizes cleanly into `liveBookOrderOf`
+  once the table-documented `side` is present; `liveBookOrderOf` independently
+  fails closed (`order-side-unknown`) on missing or unrecognized `side`.
 - `pending-tpsl-orders.json` (`docs/bitunix-api/06_tp_sl.md:179`) carries both
   `tpPrice` and `slPrice` on a single venue row identified by `id: "123"`.
   `normalizeTpSlRows` splits this into synthetic `123-tp` / `123-sl` legs while
