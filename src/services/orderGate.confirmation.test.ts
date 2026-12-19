@@ -28,6 +28,7 @@ import { Decimal } from "decimal.js";
 import {
     orderGate,
     registerConfirmationCheck,
+    registerActualPositionMode,
     translateRefusal,
     type OrderIntent,
 } from "./orderGate";
@@ -77,10 +78,13 @@ const neverConfirm = () => false;
 
 beforeEach(() => {
     registerConfirmationCheck(null);
+    // BUG-1005: the fixtures close a HEDGE position; the gate checks that claim.
+    registerActualPositionMode(() => "HEDGE");
 });
 
 afterEach(() => {
     registerConfirmationCheck(null);
+    registerActualPositionMode(null);
 });
 
 describe("confirmation policy at the gate", () => {

@@ -52,7 +52,7 @@ import { rmsService } from "./rmsService";
 import { closedOpeningRow } from "../stores/liveGridMount";
 import { riskState } from "../stores/riskLimits.svelte";
 import { StorageHelper } from "../utils/storageHelper";
-import { orderGate, type OrderIntent } from "./orderGate";
+import { orderGate, registerActualPositionMode, type OrderIntent } from "./orderGate";
 
 const ACCOUNT = { provider: "bitunix", accountFingerprint: "abcd…wxyz" };
 const NOON = Date.UTC(2026, 9, 28, 12, 0, 0);
@@ -225,9 +225,12 @@ beforeEach(() => {
     positions.list = [];
     journal.entries = [];
     rmsService.installGateHooks();
+    // The account behind the hedge-shaped closes below (BUG-1005).
+    registerActualPositionMode(() => "HEDGE");
 });
 
 afterEach(() => {
+    registerActualPositionMode(null);
     rmsService.uninstallGateHooks();
     riskState.releaseKillSwitch({ confirmed: true });
     riskState.resetLimits();
