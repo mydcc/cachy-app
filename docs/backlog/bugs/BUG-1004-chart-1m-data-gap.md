@@ -2,7 +2,9 @@
 id: BUG-1004
 title: 1m chart shows a data gap while candles resume at the current price
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug1004-history-gap
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -56,16 +58,69 @@ Do not change indicator mathematics.
 
 ## Acceptance criteria
 
-- [ ] A test feeds the reproduced 1m series (symbol/time window noted)
-      through the chart series preparation and asserts the observed
-      defect before the fix
-- [ ] Conditioned on the reproduced cause: app-side loss → the series
+- [x] A test feeds a synthetic 1m series (SOLUSDT, a five hour pause) through
+      history loading into the store and asserts the observed defect before
+      the fix. This is the layer where the hole arises; `prepareChartData`
+      never sees live candles, and no live series was captured
+- [x] Conditioned on the reproduced cause: app-side loss → the series
       is continuous after the fix; genuine venue gap → the series shows
       the hole honestly and indicators do not bridge it. The test pins
       the chosen outcome (not an "either" over both)
-- [ ] The 1m fetch/merge change does not alter the 3m series; the
+- [x] The 1m fetch/merge change does not alter the 3m series; the
       shared merge path has a 3m regression check
 - [ ] Live re-check by the account holder on 1m and 3m
+
+## Resolution
+
+The app lost the candles; the venue was never asked for them. The hole was
+already in the stored series, so the chart drew what it was given.
+
+Every load path added candles at one end only: the newest 200, or ones older
+than the oldest. Nothing looked between two neighbouring candles.
+
+- **Opening a chart.** Cached candles end before a pause and the newest 200
+  are added after it. 200 candles are 3 h 20 min on 1m and 10 h on 3m, so a
+  pause in between tears a hole into 1m only. If the cache alone was deep
+  enough, nothing was loaded at all and the live candles were appended
+  straight to it.
+- **An open chart.** After standby or a dropped socket, the first live candle
+  marks the series as fresh. Polling then skips it and never sees the gap.
+
+`HistoryFetcher` now loads the candles missing inside the series, newest hole
+first, both when history is loaded and every 10 s for a live series.
+
+- **Cost.** A request asks for the candles that are missing, not a full page.
+  A repair spends at most 10 HTTP pages when a chart loads and 3 on a live
+  series, counted as the venue counts them: a synthetic timeframe such as 3m
+  or 6m costs one page per 200 base candles. Only one live repair runs at a
+  time across all series, so waking from standby does not fire them all at
+  once, and it holds its own lock, so loading history is not told it is
+  already loading. The first request is held to the budget too: it asks for
+  no more candles than the remaining pages pay for, newest first. A chart
+  load leaves a series alone while a live repair of it runs. Only the window
+  the chart uses is checked.
+- **Failure.** A failed or empty answer starts a wait that doubles from 10 s
+  up to 5 min. Warnings are limited to one per 30 s.
+- **Honesty.** Only candles the venue returned are stored; nothing is filled
+  in. A hole is called the venue's only when it answered with candles before
+  the hole and none inside it, and is then not asked about again. That
+  memory is bounded.
+- Cached candles with old holes are repaired when a chart loads them.
+
+The test series is synthetic: SOLUSDT, cached candles, a five hour pause, then
+the present (`historyGap.test.ts`). It checks the stored series, not
+`prepareChartData`, which belongs to the pattern charts and never sees live
+candles.
+
+**Inferred, not confirmed:** that a pause caused the hole seen on 2026-12-18.
+It explains why 3m was whole at the same moment, but no series was captured.
+
+**Unchanged:**
+
+- `fillGaps` still writes flat candles on the other load paths when a single
+  venue response skips some, as it did before. The repair itself no longer
+  does.
+- The repair covers Bitunix only, like the history loading it belongs to.
 
 ## Out of scope
 

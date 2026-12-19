@@ -2511,6 +2511,33 @@ describe("orderGate — BUG-1001 Bitunix close by position mode", () => {
         });
     });
 
+    it("approves a live one-way close that buys reduce-only against the displayed short (BUG-1008)", () => {
+        // The shape verified live on 2026-12-18: short SOL closed with BUY.
+        const intent = oneWayCloseIntent();
+        intent.displayed.side = "SELL";
+        intent.payload.side = "BUY";
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.refusal).toBeNull();
+        expect(verdict.approved).toBe(true);
+    });
+
+    it("refuses a live one-way close that sells onto the displayed short (BUG-1008)", () => {
+        const intent = oneWayCloseIntent();
+        intent.displayed.side = "SELL";
+        intent.payload.side = "SELL";
+
+        const verdict = orderGate.verify(intent);
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "side",
+            reason: "mismatch",
+            values: { expected: "BUY", actual: "SELL" },
+        });
+    });
+
     it("refuses a live one-way close without reduceOnly", () => {
         const intent = oneWayCloseIntent();
         intent.payload.reduceOnly = false;

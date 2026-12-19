@@ -1493,6 +1493,11 @@ not recorded). Tracked as
 (modal). This entry stays open until BOTH the drag and the modal update
 cleanly live and the concrete venue error is shown on rejection.
 
+**Update 2026-12-18 (BUG-1003 fix):** a modify now carries the quantity the
+venue requires, uses the position endpoint for position-wide plans, and
+repeats the untouched leg at its resting value. The steps below need a build
+that contains it. Check the *other* leg on Bitunix as well: it must not move.
+
 **Action needed (account holder):**
 - Open a small Bitunix live position with an attached SL (or TP), drag the SL
   line in `CandleChartView`, and also execute one live TP/SL nudge + Save via
@@ -1502,4 +1507,22 @@ cleanly live and the concrete venue error is shown on rejection.
   still rejects it — confirm the chart toast displays the concrete venue error
   reason (never literal `apiErrors.generic`) and the `TP/SL drag update failed`
   warn log carries `rawMessage`, `code`, and `orderIdSource`.
+- Once verified, mark this entry resolved (`✅`).
+
+## 42. Live check for BUG-1004 (1m chart gap after a pause)
+
+**From:** [`BUG-1004`](backlog/bugs/BUG-1004-chart-1m-data-gap.md) · Observed in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
+
+**Why it is here:** Agents cannot reproduce a live pause, and the fix PR flips
+`BUG-1004` to `status: done` on merge (required by CI). The live check still
+needs a tracked place. That a pause caused the 2026-12-18 hole is an
+inference; no series was captured.
+
+**Action needed (account holder), on a deployed build:**
+- Open the 1m chart of a Bitunix symbol, let the machine sleep (or cut the
+  network) for more than 3.5 hours, wake it, and look at the chart: no empty
+  stretch between the old candles and the current price.
+- Check the 3m chart at the same moment: unchanged and whole.
+- If a stretch stays empty, note symbol and time window; the venue may have
+  sent no candles for it, which the chart then shows as it is.
 - Once verified, mark this entry resolved (`✅`).
