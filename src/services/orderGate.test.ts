@@ -34,6 +34,7 @@ import {
     accountFingerprint,
     registerKillSwitch,
     registerBalanceBasis,
+    registerActualPositionMode,
     registerRiskLimitCheck,
     translateRefusal,
     translateRefusalField,
@@ -120,7 +121,13 @@ function reduceIntent(): OrderIntent {
     };
 }
 
+// BUG-1005: the account's actual Bitunix mode the gate reconciles a close's
+// claim against. reduceIntent claims HEDGE, so that is the default.
+let actualMode: "ONE_WAY" | "HEDGE" | undefined = "HEDGE";
+
 beforeEach(() => {
+    actualMode = "HEDGE";
+    registerActualPositionMode(() => actualMode);
     registerBalanceBasis(null);
     registerKillSwitch(null);
     registerRiskLimitCheck(null);
@@ -2470,6 +2477,10 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
 });
 
 describe("orderGate — BUG-1001 Bitunix close by position mode", () => {
+    beforeEach(() => {
+        actualMode = "ONE_WAY";
+    });
+
     function oneWayCloseIntent(): OrderIntent {
         const intent = reduceIntent();
         intent.payload.side = "SELL";
@@ -2553,6 +2564,93 @@ describe("orderGate — BUG-1001 Bitunix close by position mode", () => {
             reason: "missing",
             messageKey: "orderGate.missing",
         });
+    });
+});
+
+describe("orderGate — BUG-1005 claimed position mode vs actual", () => {
+    function oneWayClaim(): OrderIntent {
+        const intent = reduceIntent();
+        intent.payload.side = "SELL";
+        intent.payload.reduceOnly = true;
+        intent.payload.positionMode = "ONE_WAY";
+        return intent;
+    }
+
+    it("refuses a HEDGE claim with the same-side shape on a one-way account", () => {
+        // The BUG-1001 adding shape, passed off as hedge.
+        actualMode = "ONE_WAY";
+
+        const verdict = orderGate.verify(reduceIntent());
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionMode",
+            reason: "mismatch",
+            values: { expected: "ONE_WAY", actual: "HEDGE" },
+        });
+    });
+
+    it("refuses a ONE_WAY claim with the inverted shape on a hedge account", () => {
+        actualMode = "HEDGE";
+
+        const verdict = orderGate.verify(oneWayClaim());
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionMode",
+            reason: "mismatch",
+            values: { expected: "HEDGE", actual: "ONE_WAY" },
+        });
+    });
+
+    it("approves matching ONE_WAY and HEDGE claims", () => {
+        actualMode = "ONE_WAY";
+        expect(orderGate.verify(oneWayClaim()).refusal).toBeNull();
+
+        actualMode = "HEDGE";
+        const hedge = orderGate.verify(reduceIntent());
+        expect(hedge.refusal).toBeNull();
+        expect(hedge.checked).toContain("actualPositionMode");
+    });
+
+    it("refuses when the actual mode is unknown instead of trusting the claim", () => {
+        actualMode = undefined;
+
+        const verdict = orderGate.verify(reduceIntent());
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({
+            field: "positionMode",
+            reason: "missing",
+            messageKey: "orderGate.missing",
+        });
+    });
+
+    it("refuses when no actual-mode source is registered", () => {
+        registerActualPositionMode(null);
+
+        const verdict = orderGate.verify(reduceIntent());
+
+        expect(verdict.approved).toBe(false);
+        expect(verdict.refusal).toMatchObject({ field: "positionMode", reason: "missing" });
+    });
+
+    it("asks the source about the position the close names", () => {
+        const source = vi.fn(() => "HEDGE" as const);
+        registerActualPositionMode(source);
+
+        orderGate.verify(reduceIntent());
+
+        expect(source).toHaveBeenCalledWith("pos-1");
+    });
+
+    it("leaves paper closes alone", () => {
+        registerActualPositionMode(null);
+        const intent = reduceIntent();
+        intent.payload.reduceOnly = true;
+        intent.displayed.paperMode = true;
+
+        expect(orderGate.verify(intent).approved).toBe(true);
     });
 });
 

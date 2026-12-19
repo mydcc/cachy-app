@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   BOT_PAPER_ONLY_MESSAGE_KEY,
   orderGate,
+  registerActualPositionMode,
   registerConfirmationCheck,
   registerKillSwitch,
   registerLiveGridAdmission,
@@ -27,6 +28,10 @@ import {
   registerRiskLimitCheck,
   type OrderIntent,
 } from "./orderGate";
+
+// BUG-1005: the fixtures close a HEDGE position; the gate checks that claim.
+beforeEach(() => registerActualPositionMode(() => "HEDGE"));
+afterEach(() => registerActualPositionMode(null));
 
 function gridIntent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
