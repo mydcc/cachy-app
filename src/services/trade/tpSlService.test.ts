@@ -42,6 +42,15 @@ import {
 
 const ORDER = { sourceOrderId: "row-7", orderId: "row-7-tp", symbol: "BTCUSDT", planType: "PROFIT" };
 
+/** The venue row a modify of order "1" finds: a partial plan with one leg. */
+function restingAt(planType: "PROFIT" | "LOSS") {
+    const row =
+        planType === "PROFIT"
+            ? { id: "1", positionId: "p1", tpPrice: "51000", tpStopType: "MARK_PRICE", tpQty: "1" }
+            : { id: "1", positionId: "p1", slPrice: "48000", slStopType: "MARK_PRICE", slQty: "1" };
+    return async () => ({ rows: [row] });
+}
+
 function makePorts(overrides: Partial<TpSlPorts> = {}) {
     const gatedRequest = vi.fn(async () => ({ ok: true }));
     const signedRequest = vi.fn(async () => ({ rows: [] }));
@@ -52,6 +61,7 @@ function makePorts(overrides: Partial<TpSlPorts> = {}) {
         hasActiveKeys: () => true,
         isPaperMode: () => false,
         activeSymbol: () => "BTCUSDT",
+        pinSession: () => () => undefined,
         ...overrides,
     };
     return { ports, gatedRequest, signedRequest };
@@ -71,6 +81,7 @@ describe("createTpSlService — write ports", () => {
     });
 
     it("routes every write through the gate port, never the transport", async () => {
+        signedRequest.mockImplementation(restingAt("PROFIT"));
         const leg = { price: new Decimal("49000"), qty: new Decimal("1") };
         await svc.cancelTpSlOrder(ORDER as never);
         await svc.modifyTpSlOrder({
@@ -83,15 +94,16 @@ describe("createTpSlService — write ports", () => {
         await svc.placeTpSlOrder({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
 
         expect(gatedRequest).toHaveBeenCalledTimes(4);
-        // The transport answers reads. A write arriving here means one of the
-        // four skipped the gate, which is the one thing this module must not
-        // be able to do.
-        expect(signedRequest).not.toHaveBeenCalled();
+        // The transport answers reads, and the modify makes exactly one: the
+        // resting plan (BUG-1003). A write arriving here means one of the four
+        // skipped the gate, which this module must not be able to do.
+        expect(signedRequest.mock.calls.map((call) => call[1].action)).toEqual(["pending"]);
     });
 
     // Setting a stop reduces exposure and must keep working while the kill
     // switch is engaged — which is why the kind is "modify" and not "open".
     it("declares every place as a modify, never an open", async () => {
+        signedRequest.mockImplementation(restingAt("LOSS"));
         const leg = { price: new Decimal("49000"), qty: new Decimal("1") };
         await svc.placeTpSlOrder({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
         await svc.placePositionTpSl({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
@@ -123,6 +135,7 @@ describe("createTpSlService — write ports", () => {
     // The venue reads tpPrice/slPrice per leg; a planType+triggerPrice switch
     // is a body the endpoint does not document (BUG-0293).
     it("sends per-leg price and quantity fields, not planType+triggerPrice", async () => {
+        signedRequest.mockImplementation(restingAt("LOSS"));
         await svc.modifyTpSlOrder({
             orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
@@ -154,6 +167,7 @@ describe("createTpSlService — write ports", () => {
     ] as const)(
         "serialises a sub-micro price and quantity for %s",
         async (planType, priceField, qtyField, entryPrice) => {
+            signedRequest.mockImplementation(restingAt(planType));
             const chartPrice = new Decimal("0.0000001").toString();
             const chartQty = new Decimal("0.0000001").toString();
             expect(chartPrice).toBe("1e-7");
@@ -179,6 +193,7 @@ describe("createTpSlService — write ports", () => {
     // The serializer also normalises trailing zeros, as the other write paths
     // do; the test pins that this is intentional, not an accident.
     it("normalises trailing zeros on a modify", async () => {
+        signedRequest.mockImplementation(restingAt("LOSS"));
         await svc.modifyTpSlOrder({
             orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
@@ -193,6 +208,7 @@ describe("createTpSlService — write ports", () => {
     // Each leg has to land in the slot the gate checks, or the gate is
     // measuring the wrong field (BUG-0505).
     it("states the take-profit and stop-loss legs in the displayed state", async () => {
+        signedRequest.mockImplementation(restingAt("PROFIT"));
         await svc.modifyTpSlOrder({
             orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
@@ -311,6 +327,7 @@ describe("BUG-0663 — modifyTpSlOrder confirmation intent", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         const made = makePorts();
+        made.signedRequest.mockImplementation(restingAt("LOSS") as never);
         svc = createTpSlService(made.ports);
         gatedRequest = made.gatedRequest;
     });
@@ -397,5 +414,286 @@ describe("createTpSlService — a symbol that could not be read (BUG-0941)", () 
         const thrown = await readWithVenueError("upstream gateway code: 2 - weird");
         expect(thrown).toBeInstanceOf(TpSlPartialReadError);
         expect((thrown as TpSlPartialReadError).failedSymbols).toEqual(["BTCUSDT"]);
+    });
+});
+
+/*
+ * BUG-1003 review follow-ups: the resting plan is read behind an await, and
+ * two drags of one symbol must not read the same plan.
+ */
+describe("modifyTpSlOrder — session and ordering", () => {
+    const MARKET_PLAN = {
+        id: "1",
+        positionId: "p1",
+        tpPrice: "51000",
+        tpStopType: "MARK_PRICE",
+        tpQty: "1",
+        slPrice: "48000",
+        slStopType: "MARK_PRICE",
+        slQty: "1",
+    };
+    const drag = (svc: TpSlService, planType: "PROFIT" | "LOSS", triggerPrice: string) =>
+        svc.modifyTpSlOrder({
+            orderId: asVenueOrderId("1"),
+            symbol: "BTCUSDT",
+            planType,
+            triggerPrice,
+        });
+
+    it("refuses and sends nothing when the account changed during the read", async () => {
+        let moved = false;
+        const made = makePorts({
+            pinSession: () => () => {
+                if (moved) throw new Error("orderGate.sessionChanged");
+            },
+        });
+        made.signedRequest.mockImplementation((async () => {
+            moved = true; // the account is switched while the plan is being read
+            return { rows: [MARKET_PLAN] };
+        }) as never);
+
+        await expect(drag(createTpSlService(made.ports), "LOSS", "47000")).rejects.toThrow(
+            "orderGate.sessionChanged",
+        );
+        expect(made.gatedRequest).not.toHaveBeenCalled();
+    });
+
+    it("pins the session when asked, and checks it before the read and before the send", async () => {
+        const order: string[] = [];
+        const made = makePorts({
+            pinSession: () => {
+                order.push("pin");
+                return () => order.push("assert");
+            },
+        });
+        made.signedRequest.mockImplementation((async () => {
+            order.push("read");
+            return { rows: [MARKET_PLAN] };
+        }) as never);
+        made.gatedRequest.mockImplementation((async () => {
+            order.push("send");
+            return {};
+        }) as never);
+
+        await drag(createTpSlService(made.ports), "LOSS", "47000");
+        expect(order).toEqual(["pin", "assert", "read", "assert", "send"]);
+    });
+
+    it("refuses a modify whose account changed while it waited behind another", async () => {
+        let moved = false;
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        const made = makePorts({
+            pinSession: () => () => {
+                if (moved) throw new Error("orderGate.sessionChanged");
+            },
+        });
+        made.signedRequest.mockImplementation((async () => ({ rows: [MARKET_PLAN] })) as never);
+        let sends = 0;
+        made.gatedRequest.mockImplementation((async () => {
+            if (++sends === 1) await held;
+            return {};
+        }) as never);
+        const svc = createTpSlService(made.ports);
+
+        const first = drag(svc, "PROFIT", "52000");
+        const second = drag(svc, "LOSS", "47000");
+        await vi.waitFor(() => expect(sends).toBe(1));
+        moved = true; // the account is switched while the second drag is queued
+        release();
+
+        await first.catch(() => undefined);
+        await expect(second).rejects.toThrow("orderGate.sessionChanged");
+        // One read and one send, the first drag's: the queued one never read.
+        expect(made.signedRequest).toHaveBeenCalledTimes(1);
+        expect(sends).toBe(1);
+    });
+
+    it("lets the queue go on after a read that never answered", async () => {
+        vi.useFakeTimers();
+        try {
+            const made = makePorts();
+            made.signedRequest
+                .mockImplementationOnce((() => new Promise(() => undefined)) as never)
+                .mockImplementation((async () => ({ rows: [MARKET_PLAN] })) as never);
+            const svc = createTpSlService(made.ports);
+
+            const hung = drag(svc, "LOSS", "47000");
+            const next = drag(svc, "LOSS", "47100");
+            const hungResult = expect(hung).rejects.toThrow("tradeErrors.tpSlReadFailed");
+            await vi.advanceTimersByTimeAsync(10_001);
+            await hungResult;
+            await expect(next).resolves.toBeDefined();
+            expect(made.gatedRequest).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("finds a plan beyond the first hundred rows", async () => {
+        const made = makePorts();
+        const filler = Array.from({ length: 100 }, (_, i) => ({
+            id: `x${i}`,
+            positionId: `q${i}`,
+            slPrice: "1",
+            slQty: "1",
+        }));
+        made.signedRequest.mockImplementation((async (
+            _endpoint: string,
+            _payload: unknown,
+            _pass: unknown,
+            query: Record<string, string>,
+        ) => ({ rows: query.skip === "100" ? [MARKET_PLAN] : filler })) as never);
+
+        await drag(createTpSlService(made.ports), "LOSS", "47000");
+
+        const skips = made.signedRequest.mock.calls.map((call) => (call[3] as Record<string, string>).skip);
+        expect(skips).toEqual([undefined, "100"]);
+        expect(made.gatedRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses when the plans do not end within the pages it reads", async () => {
+        const made = makePorts();
+        const full = Array.from({ length: 100 }, (_, i) => ({
+            id: `x${i}`,
+            positionId: `q${i}`,
+            slPrice: "1",
+            slQty: "1",
+        }));
+        made.signedRequest.mockImplementation((async () => ({ rows: full })) as never);
+
+        await expect(drag(createTpSlService(made.ports), "LOSS", "47000")).rejects.toThrow(
+            "tradeErrors.tpSlReadFailed",
+        );
+        expect(made.gatedRequest).not.toHaveBeenCalled();
+    });
+
+    describe("what a typed quantity may be", () => {
+        const dragWithQty = (qty: string, row: Record<string, unknown> = MARKET_PLAN) => {
+            const made = makePorts();
+            made.signedRequest.mockImplementation((async () => ({ rows: [row] })) as never);
+            const result = createTpSlService(made.ports).modifyTpSlOrder({
+                orderId: asVenueOrderId("1"),
+                symbol: "BTCUSDT",
+                planType: "LOSS",
+                triggerPrice: "47000",
+                qty,
+            });
+            return { made, result };
+        };
+
+        it.each(["NaN", "Infinity", "-1", "abc"])("refuses %s and sends nothing", async (qty) => {
+            const { made, result } = dragWithQty(qty);
+            await expect(result).rejects.toThrow("tradeErrors.tpSlQtyInvalid");
+            expect(made.gatedRequest).not.toHaveBeenCalled();
+        });
+
+        it("reads zero as none typed and sends the resting quantity", async () => {
+            const { made, result } = dragWithQty("0");
+            await result;
+            const params = (made.gatedRequest.mock.calls[0][0] as { payload: { params: Record<string, string> } })
+                .payload.params;
+            expect(params.slQty).toBe("1");
+        });
+
+        it("reads zero as none typed on a position-wide plan instead of refusing it", async () => {
+            const wide = { id: "1", positionId: "p1", slPrice: "48000", slStopType: "MARK_PRICE" };
+            const { made, result } = dragWithQty("0", wide);
+            await result;
+            expect(made.gatedRequest).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe("a leg whose execution the client cannot read", () => {
+        const refused = async (row: Record<string, unknown>, key: string) => {
+            const made = makePorts();
+            made.signedRequest.mockImplementation((async () => ({ rows: [row] })) as never);
+            await expect(drag(createTpSlService(made.ports), "LOSS", "47000")).rejects.toThrow(key);
+            expect(made.gatedRequest).not.toHaveBeenCalled();
+        };
+
+        it("refuses an unknown trigger type on the edited leg", async () => {
+            await refused({ ...MARKET_PLAN, slStopType: "INDEX_PRICE" }, "tradeErrors.tpSlLegUnreadable");
+        });
+
+        it("refuses an unknown order type on the leg it would repeat", async () => {
+            await refused({ ...MARKET_PLAN, tpOrderType: "STOP_LIMIT" }, "tradeErrors.tpSlLegUnreadable");
+        });
+
+        it("reads a limit price without an order type as a limit leg", async () => {
+            await refused({ ...MARKET_PLAN, slOrderPrice: "47900" }, "tradeErrors.tpSlLimitLeg");
+        });
+
+        it("reads the venue's own spelling in any case", async () => {
+            const made = makePorts();
+            made.signedRequest.mockImplementation((async () => ({
+                rows: [{ ...MARKET_PLAN, slOrderType: "limit" }],
+            })) as never);
+            await expect(drag(createTpSlService(made.ports), "LOSS", "47000")).rejects.toThrow(
+                "tradeErrors.tpSlLimitLeg",
+            );
+        });
+    });
+
+    it("lets the second drag read the plan only after the first has landed", async () => {
+        const events: string[] = [];
+        let release: () => void = () => undefined;
+        const firstSent = new Promise<void>((resolve) => (release = resolve));
+        const made = makePorts();
+        made.signedRequest.mockImplementation((async () => {
+            events.push("read");
+            return { rows: [MARKET_PLAN] };
+        }) as never);
+        let sends = 0;
+        made.gatedRequest.mockImplementation((async () => {
+            events.push(`send${++sends}`);
+            if (sends === 1) await firstSent;
+            events.push(`landed${sends}`);
+            return {};
+        }) as never);
+        const svc = createTpSlService(made.ports);
+
+        const first = drag(svc, "PROFIT", "52000");
+        const second = drag(svc, "LOSS", "47000");
+        await vi.waitFor(() => expect(events).toContain("send1"));
+        expect(events).toEqual(["read", "send1"]);
+
+        release();
+        await Promise.all([first, second]);
+        expect(events).toEqual(["read", "send1", "landed1", "read", "send2", "landed2"]);
+    });
+
+    it("keeps working after a modify failed", async () => {
+        const made = makePorts();
+        made.signedRequest
+            .mockRejectedValueOnce(new Error("network down") as never)
+            .mockImplementation((async () => ({ rows: [MARKET_PLAN] })) as never);
+        const svc = createTpSlService(made.ports);
+
+        await expect(drag(svc, "LOSS", "47000")).rejects.toThrow("network down");
+        await expect(drag(svc, "LOSS", "47000")).resolves.toBeDefined();
+    });
+
+    it("does not make drags of different symbols wait for each other", async () => {
+        const made = makePorts();
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        made.signedRequest.mockImplementation((async () => ({ rows: [MARKET_PLAN] })) as never);
+        made.gatedRequest.mockImplementation((async (intent: { payload: { symbol: string } }) => {
+            if (intent.payload.symbol === "BTCUSDT") await held;
+            return {};
+        }) as never);
+        const svc = createTpSlService(made.ports);
+
+        const btc = drag(svc, "LOSS", "47000");
+        const eth = svc.modifyTpSlOrder({
+            orderId: asVenueOrderId("1"),
+            symbol: "ETHUSDT",
+            planType: "LOSS",
+            triggerPrice: "47000",
+        });
+        await expect(eth).resolves.toBeDefined();
+        release();
+        await btc;
     });
 });

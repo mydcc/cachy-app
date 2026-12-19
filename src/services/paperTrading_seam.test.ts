@@ -57,6 +57,7 @@ import { paperState } from "../stores/paperTrading.svelte";
 import { setPaperPriceFeed } from "./paperExchange";
 import { orderGate, OrderRefusedError, type OrderIntent } from "./orderGate";
 import { omsService } from "./omsService";
+import { asVenueOrderId } from "./tpslNormalize";
 import { registerKillSwitch, registerRiskLimitCheck } from "./orderGate";
 
 const PRICE = new Decimal(50000);
@@ -608,5 +609,60 @@ describe("FEAT-0012 — switching modes carries nothing across", () => {
         // Switching modes clears the *shared* view, not the user's practice
         // book — losing that on every toggle would make the feature useless.
         expect(paperState.positions).toHaveLength(1);
+    });
+});
+
+// BUG-1003 — a modify reads the resting plan before it writes. Both halves go
+// through the seam, so a practice trade moves its stop exactly as a live one.
+describe("BUG-1003 — moving one leg of a simulated plan", () => {
+    const context = { side: "long" as const, entryPrice: PRICE, referencePrice: PRICE };
+
+    it.each([
+        ["position-wide", undefined],
+        ["partial", new Decimal("0.4")],
+    ])("moves the stop of a %s plan and leaves its target resting", async (_scope, qty) => {
+        paperState.setEnabled(true);
+        paperState.setPositions([
+            {
+                positionId: "pos-1",
+                symbol: "BTCUSDT",
+                side: "long",
+                amount: "1",
+                entryPrice: "50000",
+                leverage: "10",
+                marginMode: "cross",
+                realizedPnl: "0",
+                openedAt: Date.now(),
+            },
+        ]);
+        const plan = { symbol: "BTCUSDT", positionId: "pos-1", context };
+        const target = { price: new Decimal(60000) };
+        const stop = { price: new Decimal(45000) };
+        if (qty === undefined) {
+            await tradeService.placePositionTpSl({ ...plan, takeProfit: target, stopLoss: stop });
+        } else {
+            await tradeService.placeTpSlOrder({
+                ...plan,
+                takeProfit: { ...target, qty },
+                stopLoss: { ...stop, qty },
+            });
+        }
+        const groupId = paperState.orders[0].planGroupId;
+
+        await tradeService.modifyTpSlOrder({
+            orderId: asVenueOrderId(String(groupId)),
+            symbol: "BTCUSDT",
+            planType: "LOSS",
+            triggerPrice: "46000",
+            context,
+        });
+
+        expect(
+            paperState.orders.map((o) => [o.planType, o.triggerPrice, o.planGroupId]).sort(),
+        ).toEqual([
+            ["SL", "46000", groupId],
+            ["TP", "60000", groupId],
+        ]);
+        expect(appFetchMock).not.toHaveBeenCalled();
     });
 });
