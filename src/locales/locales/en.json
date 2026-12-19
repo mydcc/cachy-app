@@ -4522,6 +4522,8 @@
     "PRICE_REQUIRED": "Price required for limit order",
     "INVALID_PRICE": "Invalid price formatting",
     "INVALID_TRIGGER": "Invalid triggerPrice formatting",
+    "POSITION_MODE_MISMATCH": "Order refused: it was built for a different position mode than the exchange reports for this account. Nothing was sent. Reload the account and try again, or close the position on the exchange.",
+    "POSITION_MODE_UNVERIFIED": "Order refused: the exchange could not confirm the account's position mode in time. Nothing was sent, so the position is still open. Try again, or close it on the exchange.",
     "BITUNIX_API_ERROR": "Bitunix API error",
     "BITGET_API_ERROR": "Bitget API error"
   },

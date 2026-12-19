@@ -140,6 +140,11 @@ export interface VenueModule {
     envelope: PresignedEnvelope,
     payload: OrderRequestPayload,
     venueBody: string,
+    /**
+     * The client-presigned account read a reducing Bitunix order carries
+     * (BUG-1009), or `null` when it sent none. Bitget ignores it.
+     */
+    accountProbe?: PresignedEnvelope | null,
   ): Promise<unknown>;
 
   /**

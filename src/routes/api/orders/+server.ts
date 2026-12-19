@@ -43,6 +43,7 @@ import { upstreamErrorStatus } from "../../../utils/server/fetchWithTimeout";
 import {
   checkPresignedRequest,
   PRESIGNED_ERRORS,
+  readAccountProbe,
 } from "../../../utils/server/presignedEnvelope";
 import { buildVenueBody } from "../../../utils/exchange/venueBodies";
 import {
@@ -188,10 +189,13 @@ export const POST: RequestHandler = async ({ request, getClientAddress, url }) =
     forwardedApiKey = check.envelope.apiKey;
     forwardedPassphrase = check.envelope.passphrase;
 
+    // BUG-1009: a reducing Bitunix order carries a presigned account read;
+    // the venue module executes it and refuses the order without a good one.
     const result = await venue.executeOrder(
       check.envelope,
       payload,
       typeof venueBody === "string" ? venueBody : "",
+      exchange === "bitunix" ? readAccountProbe(body, check.envelope) : null,
     );
     return json(result);
   } catch (e: unknown) {

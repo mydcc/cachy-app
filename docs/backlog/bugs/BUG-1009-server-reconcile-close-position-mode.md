@@ -2,7 +2,9 @@
 id: BUG-1009
 title: Order route cannot check a Bitunix close's claimed position mode against the account
 type: bug
-status: ready
+status: done
+assignee: opencode
+branch: fix/bug1009-route-checks-position-mode
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -74,16 +76,53 @@ Options as first written (kept for the record):
 ## Acceptance criteria
 
 - [x] Decision recorded: B (see Fix; the account holder may overrule it)
-- [ ] The route requires the presigned account read for every live
+- [x] The route requires the presigned account read for every live
       Bitunix `place-order` that reduces (`reduceOnly`), whatever its
       `tradeSide`, and refuses one that arrives without it
-- [ ] Route tests refuse both mismatch directions, a failed or slow
+- [x] Route tests refuse both mismatch directions, a failed or slow
       account read, and a missing read; pass matching claims; and the wire
       body still never carries `positionMode`
-- [ ] Every lane that closes (dialog, flash, panic, grid close, bots)
+- [x] Every lane that closes (dialog, flash, panic, grid close, bots)
       shows the refusal reason when the read fails; none is exempt
-- [ ] The extra read has a deadline shorter than the order's own, so a
+      (met by construction: the read is attached in `signCachyRequest`, the
+      one signing funnel, and the refusal is a locale key; a lane-by-lane
+      live check is open, see Resolution)
+- [x] The extra read has a deadline shorter than the order's own, so a
       hung read cannot hold a close longer than a hung order
+
+## Resolution
+
+The client signs a second request with every reducing Bitunix `place-order`
+(`tradeSide: "CLOSE"` or `reduceOnly`): `GET /account?marginCoin=USDT`, sent as
+`accountProbe` next to `venueBody` (`browserSigning.ts`, the one signing
+funnel, so no lane can leave it out). The route (`readAccountProbe`) takes the
+order's own `apiKey`, requires the server's own rebuild of the query and a
+fresh timestamp, and `executeOrder` runs the read with a 4 s deadline (the
+order's own is 8 s). The venue's `positionMode` is then compared:
+
+- the mode the order was built for must be the account's;
+- on a one-way account the wire must be `reduceOnly: true`, or the close adds
+  (BUG-1001). Hedge needs no such rule: `reduceOnly` cannot add exposure.
+
+Refused with HTTP 400 and a locale text, nothing sent: no or malformed read
+(`POSITION_MODE_UNVERIFIED`), a failed, refused or slow read, an answer that
+holds no valid mode (same code), a mode that does not fit
+(`POSITION_MODE_MISMATCH`). `positionMode` still never reaches the wire.
+
+**Cost, accepted in the decision:** one more venue request per reducing
+order, and a close whose read fails is refused; the exposure stays open until
+a retry or until the trader closes on the exchange.
+
+**Residual:**
+
+- A replayed probe within the 15 min freshness window lets someone read the
+  account mode, nothing more; the answer is always the venue's current mode.
+- Reduce-only orders with no `tradeSide` are covered too, so a lane that sends
+  one now also needs the read.
+- Bitget has no such check; its close shapes carry no mode claim.
+- **Open, live:** one small live close per lane (dialog, flash, panic, grid
+  close) on Bitunix, one-way and hedge if both are at hand, to see the read
+  succeed and nothing refused that should pass.
 
 ## Out of scope
 

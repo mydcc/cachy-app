@@ -136,6 +136,53 @@ export function assertBitunixPlaceOrderCloseContract(
 }
 
 /**
+ * Whether a Bitunix `place-order` reduces exposure, by any of its markers
+ * (BUG-1009): `tradeSide: "CLOSE"` or a truthy `reduceOnly`. Deliberately wide.
+ * It decides which orders must carry an account read, and one that wrongly
+ * needs a read is refused with a reason, while one that wrongly skips it is
+ * the BUG-1001 shape.
+ */
+export function isReducingPlaceOrder(order: { tradeSide?: unknown; reduceOnly?: unknown }): boolean {
+  const isClose =
+    typeof order.tradeSide === "string" && order.tradeSide.trim().toUpperCase() === "CLOSE";
+  const r = order.reduceOnly;
+  const reduceOnly = r === true || r === 1 || r === "true" || r === "1";
+  return isClose || reduceOnly;
+}
+
+/**
+ * Checks a reducing order against the position mode *the venue* reported
+ * (BUG-1009). The client gate checks the same against the client's own caches;
+ * this is the check whose input a client cannot supply.
+ *
+ * - the mode the order was built for must be the account's;
+ * - a one-way account ignores `tradeSide`, so a reducing order there must be
+ *   `reduceOnly: true` on the wire, or the close adds to the position
+ *   (BUG-1001). Hedge needs no such rule: `reduceOnly` cannot add exposure.
+ *
+ * Throws `POSITION_MODE_MISMATCH` (HTTP 400); nothing has been sent upstream.
+ */
+export function assertBitunixOrderMatchesAccountMode(
+  payload: { positionMode?: unknown; tradeSide?: unknown },
+  wire: { reduceOnly?: unknown },
+  actualMode: "ONE_WAY" | "HEDGE",
+): void {
+  let details: string | undefined;
+  if (payload.positionMode !== undefined && payload.positionMode !== actualMode) {
+    details = `Order was built for position mode ${String(payload.positionMode)}, the account is ${actualMode}`;
+  } else if (actualMode === "ONE_WAY" && wire.reduceOnly !== true) {
+    details = "A reducing order on a one-way account must be reduceOnly=true";
+  }
+  if (details !== undefined) {
+    const error: ExchangeError = new Error(ORDER_ERRORS.POSITION_MODE_MISMATCH);
+    error.code = "POSITION_MODE_MISMATCH";
+    error.status = 400;
+    error.details = details;
+    throw error;
+  }
+}
+
+/**
  * Maps a validated `place-order` request onto the venue payload.
  *
  * The key order is the signature input order — do not reorder, do not spread

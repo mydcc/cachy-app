@@ -32,7 +32,11 @@ import {
   type UpstreamApiError,
 } from "../fetchWithTimeout";
 import { ORDER_ERRORS, type ExchangeError } from "../../exchange/orderErrors";
-import { assertBitunixPlaceOrderCloseContract } from "../../exchange/bitunixBodies";
+import {
+  assertBitunixOrderMatchesAccountMode,
+  assertBitunixPlaceOrderCloseContract,
+  isReducingPlaceOrder,
+} from "../../exchange/bitunixBodies";
 import {
   UPSTREAM_RETRY_ATTEMPTS,
   isRetryableUpstreamStatus,
@@ -652,6 +656,52 @@ async function fetchBitunixAccount(
   };
 }
 
+/**
+ * How long a reducing order waits for the account read it carries (BUG-1009).
+ * Shorter than the order's own budget (`DEFAULT_UPSTREAM_TIMEOUT_MS`), so a
+ * hung read cannot hold a close longer than a hung order would.
+ */
+export const POSITION_MODE_READ_TIMEOUT_MS = 4000;
+
+function unverifiedPositionMode(details: string): ExchangeError {
+  const error: ExchangeError = new Error(ORDER_ERRORS.POSITION_MODE_UNVERIFIED);
+  error.code = "POSITION_MODE_UNVERIFIED";
+  error.status = 400;
+  error.details = details;
+  return error;
+}
+
+/**
+ * The account's position mode as the venue states it, through the account
+ * read the client presigned. Fails closed (BUG-1009): a missing probe, a failed
+ * or slow read, a venue error or an answer that is not exactly `ONE_WAY` or
+ * `HEDGE` all refuse the order. Nothing here is guessed or defaulted.
+ */
+async function readBitunixPositionMode(
+  probe: PresignedEnvelope | null,
+): Promise<"ONE_WAY" | "HEDGE"> {
+  if (!probe) throw unverifiedPositionMode("Reducing place-order carries no account read");
+  let mode: unknown;
+  try {
+    const response = await fetchWithTimeout(
+      `https://fapi.bitunix.com/api/v1/futures/account?${probe.query ?? ""}`,
+      { method: "GET", headers: bitunixCallHeaders(probe) },
+      POSITION_MODE_READ_TIMEOUT_MS,
+    );
+    const text = await response.text();
+    assertBitunixOk(response, text);
+    const res = safeJsonParse(text) as BitunixResponse<unknown>;
+    const data = Array.isArray(res.data) ? res.data[0] : res.data;
+    mode = (data as { positionMode?: unknown } | null | undefined)?.positionMode;
+  } catch {
+    throw unverifiedPositionMode("Account read failed or timed out");
+  }
+  if (mode !== "ONE_WAY" && mode !== "HEDGE") {
+    throw unverifiedPositionMode("Account read carries no valid positionMode");
+  }
+  return mode;
+}
+
 // --- Balance ---
 
 async function fetchBitunixBalance(
@@ -1052,6 +1102,7 @@ async function executeOrder(
   envelope: PresignedEnvelope,
   payload: OrderRequestPayload,
   venueBody: string,
+  accountProbe?: PresignedEnvelope | null,
 ): Promise<unknown> {
   if (payload.type === "pending") {
     const orders = await fetchBitunixPendingOrders(envelope);
@@ -1108,6 +1159,12 @@ async function executeOrder(
       error.details =
         "Bitunix place-order venueBody does not match payload tradeSide/reduceOnly/positionId";
       throw error;
+    }
+    // BUG-1009: a reducing order is checked against the mode the venue
+    // reports. No read, no order; the client's own caches are not consulted.
+    if (isReducingPlaceOrder(wire) || isReducingPlaceOrder(payload)) {
+      const actualMode = await readBitunixPositionMode(accountProbe ?? null);
+      assertBitunixOrderMatchesAccountMode(payload, wire, actualMode);
     }
     return await placeBitunixOrder(envelope, venueBody);
   }

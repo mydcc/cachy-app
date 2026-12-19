@@ -3856,6 +3856,8 @@ export type TranslationKey =
   | "bitunixErrors.PRICE_REQUIRED"
   | "bitunixErrors.INVALID_PRICE"
   | "bitunixErrors.INVALID_TRIGGER"
+  | "bitunixErrors.POSITION_MODE_MISMATCH"
+  | "bitunixErrors.POSITION_MODE_UNVERIFIED"
   | "bitunixErrors.BITUNIX_API_ERROR"
   | "bitunixErrors.BITGET_API_ERROR"
   | "connection.connected"

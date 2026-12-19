@@ -102,8 +102,7 @@ signs nothing (FEAT-0405 A5: the client presigns each envelope), so it
 has no account read to take the actual mode from. A server check needs a
 second client-presigned account read per close, a protocol change whose
 failure mode blocks closes. BUG-1009 records the decision (B: the route
-checks, a failed read refuses) and is `ready`; until it ships, the server
-half of this item is open and the client gate is the only check.
+checks, a failed read refuses) and has shipped the route check.
 
 **Residual of the gate:** the "actual" mode it compares with comes from the
 position row and the account store, the same sources the close lanes build
