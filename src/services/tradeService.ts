@@ -65,11 +65,13 @@ import {
     OrderRefusedError,
     mutatingActionOf,
     BOT_PAPER_ONLY_MESSAGE_KEY,
+    registerActualPositionMode,
     type GatePass,
     type OrderOrigin,
     type BotAttribution,
     type TransportContext,
 } from "./orderGate";
+import { resolveClosePositionMode } from "./trade/closeOrderFields";
 import { exchangeSignedFetch, SIGNING_ERRORS } from "../utils/exchange/browserSigning";
 import {
     cachyAction,
@@ -113,7 +115,11 @@ import {
     type AccountHalf,
     type PartialIntent,
 } from "./trade/payloadCodec";
-import { createSessionDispatch, type DispatchContext } from "./trade/dispatchSession";
+import {
+    createSessionDispatch,
+    createSessionPin,
+    type DispatchContext,
+} from "./trade/dispatchSession";
 import { createPairMetaLoader } from "./trade/pairMeta";
 import {
     createTpSlService,
@@ -182,6 +188,13 @@ class TradeService {
         (session) => accountEpoch.isCurrent(session),
     );
 
+    /** BUG-1007's pin for the close lanes, over the same context reads. */
+    private readonly pinSession = createSessionPin(
+        readDispatchContext,
+        () => accountEpoch.current(),
+        (session) => accountEpoch.isCurrent(session),
+    );
+
     /** Pair metadata. The loader owns the in-flight bookkeeping. */
     private readonly pairMeta = createPairMetaLoader({
         // BUG-0961: the venue travels with the key. The store's cache key is
@@ -231,6 +244,7 @@ class TradeService {
      * route to a state-mutating request.
      */
     private readonly tpSl = createTpSlService({
+        pinSession: () => this.pinSession(),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         signedRequest: <T,>(
             endpoint: string,
@@ -306,6 +320,7 @@ class TradeService {
      * gate port, which is the same `gatedRequest` the order paths use.
      */
     private readonly flashClose = createFlashCloseService({
+        pinSession: () => this.pinSession(),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         displayedAccount: () => this.displayedAccount(),
         ensurePositionFreshness: (symbol, side) =>
@@ -382,6 +397,7 @@ class TradeService {
      * contract with the flash-close lane via `buildCloseOrderFields`.
      */
     private readonly orderClose = createClosePositionService({
+        pinSession: () => this.pinSession(),
         ensurePositionFreshness: (symbol, side) =>
             this.ensurePositionFreshness(symbol, side),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
@@ -1647,3 +1663,19 @@ class TradeService {
 }
 
 export const tradeService = new TradeService();
+
+// BUG-1005: the gate checks a close's claimed position mode against this,
+// resolved by the same rule the close lanes use (position's mode, account's
+// mode, no disagreement). Unknown or contradictory is `undefined`, which the
+// gate refuses.
+registerActualPositionMode((positionId) => {
+    try {
+        return resolveClosePositionMode(
+            omsService.getPositions().find((p) => p.positionId === positionId)?.positionMode,
+            accountState.positionMode,
+        );
+    } catch (error) {
+        if (!(error instanceof OrderRefusedError)) throw error;
+        return undefined;
+    }
+});

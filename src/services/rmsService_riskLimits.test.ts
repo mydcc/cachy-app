@@ -58,7 +58,12 @@ vi.mock("../stores/journal.svelte", () => ({
 import { rmsService, utcDayStart } from "./rmsService";
 import { riskState } from "../stores/riskLimits.svelte";
 import { settingsState } from "../stores/settings.svelte";
-import { orderGate, OrderRefusedError, type OrderIntent } from "./orderGate";
+import {
+    orderGate,
+    OrderRefusedError,
+    registerActualPositionMode,
+    type OrderIntent,
+} from "./orderGate";
 import { CONSTANTS } from "../lib/constants";
 import { liveGridJournalEntry } from "./alertEngine/liveGridOps";
 import type { GridDocument } from "../lib/rules/types";
@@ -193,9 +198,12 @@ beforeEach(() => {
     positions.list = [];
     journal.entries = [];
     rmsService.installGateHooks();
+    // The account behind the hedge-shaped closes below (BUG-1005).
+    registerActualPositionMode(() => "HEDGE");
 });
 
 afterEach(() => {
+    registerActualPositionMode(null);
     rmsService.uninstallGateHooks();
     riskState.releaseKillSwitch({ confirmed: true });
     riskState.resetLimits();

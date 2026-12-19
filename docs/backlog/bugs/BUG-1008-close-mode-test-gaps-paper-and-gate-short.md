@@ -2,7 +2,9 @@
 id: BUG-1008
 title: Missing tests - paper one-way close branch and gate check for short positions
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug1008-close-mode-test-gaps
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -54,16 +56,25 @@ a real defect, fix it in the same change and note it here.
 
 ## Acceptance criteria
 
-- [ ] Paper test uses a payload with `positionMode: "ONE_WAY"`, no
+- [x] Paper test uses a payload with `positionMode: "ONE_WAY"`, no
       `posSide`, and no `positionId` matching a paper position, so
       `resolveClosePositionSide` reaches the ONE_WAY branch; asserts the
       resolved close side is the inverse of the fallback side. Fails if
       the ONE_WAY branch is reverted (mutation spot-check)
-- [ ] Gate test: a SHORT displayed position with payload `BUY`,
+- [x] Gate test: a SHORT displayed position with payload `BUY`,
       `reduceOnly: true`, `positionMode: "ONE_WAY"` passes; the
       same-side `SELL` variant refuses with the side mismatch. The test
       fails if the one-way inversion check is reverted
-- [ ] Existing long/one-way, hedge and BUG-0971 gate tests stay green
+- [x] Existing long/one-way, hedge and BUG-0971 gate tests stay green
+
+## Resolution
+
+Tests only, no production change. `paperExchange.test.ts` (closing)
+adds one-way BUY-closes-short and SELL-closes-long without `posSide` or
+`positionId`; `orderGate.test.ts` (BUG-1001 block) adds the short +
+`BUY` approval and the short + `SELL` side-mismatch refusal. Reverting
+the paper ONE_WAY branch and the gate's Bitunix ONE_WAY condition on a
+scratch copy turned all four new tests red.
 
 ## Out of scope
 

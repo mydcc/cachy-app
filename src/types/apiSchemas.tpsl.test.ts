@@ -182,9 +182,22 @@ describe("the discriminated union still routes the existing actions", () => {
                 orderId: "1",
                 tpPrice: "70000",
                 tpStopType: "MARK_PRICE",
+                tpQty: "0.5",
             },
         });
         expect(result.success).toBe(true);
+    });
+
+    it("rejects a modify without any quantity, the chart drag's old body (BUG-1003)", () => {
+        // 06_tp_sl.md: "At least one of tpQty/slQty required".
+        const result = TpSlRequestSchema.safeParse({
+            ...BASE,
+            action: "modify",
+            params: { orderId: "1", tpPrice: "70000", tpStopType: "MARK_PRICE" },
+        });
+        expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+            "At least one of tpQty or slQty is required",
+        ]);
     });
 
     it("rejects the shape modify used to send (BUG-0293)", () => {

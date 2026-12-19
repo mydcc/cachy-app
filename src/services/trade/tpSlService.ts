@@ -34,8 +34,22 @@ import { formatApiNum } from "../../utils/utils";
 import { buildTpslReadQueryParams } from "../../utils/exchange/venueQueries";
 import type { GatePass, OrderOrigin } from "../orderGate";
 import { BitunixApiError } from "./tradeErrors";
+import {
+    resolveRestingTpSlPlan,
+    TPSL_MODIFY_REFUSALS,
+    TpSlModifyRefusedError,
+    type RestingTpSlLeg,
+} from "./tpSlRestingPlan";
 import type { TpSlOrder } from "./tradeParams";
 import type { PartialIntent } from "./payloadCodec";
+import type { SessionPin } from "./dispatchSession";
+
+/** Rows per page of the resting-plan read; the venue's documented maximum. */
+const READ_PAGE = 100;
+/** Pages read before a symbol with more plans is refused rather than guessed. */
+const READ_MAX_PAGES = 5;
+/** How long a modify waits for the venue's answer to the plan read. */
+const READ_DEADLINE_MS = 10_000;
 
 /** The venue the UI is configured for; decides the envelope below. */
 export type TpSlVenue = "bitunix" | "bitget";
@@ -139,6 +153,12 @@ export interface TpSlPorts {
     hasActiveKeys(): boolean;
     isPaperMode(): boolean;
     activeSymbol(): string | undefined;
+    /**
+     * Pins the account, venue and mode a modify starts under (BUG-1003). The
+     * resting plan is read behind an await; the request built from it must
+     * not be sent under another account.
+     */
+    pinSession(): SessionPin;
 }
 
 export interface TpSlService {
@@ -333,43 +353,196 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         });
     }
 
-    /**
-     * Modifies one leg of an existing TP/SL order (BUG-0293).
-     *
-     * `POST /tpsl/modify_order` reads `tpPrice`/`slPrice` (at least one),
-     * each with its own stop type, order type/price and quantity — the same
-     * per-leg shape `placeTpSlOrder` sends, not a `planType`+`triggerPrice`
-     * switch. It has no `symbol` parameter either; the order is identified by
-     * `orderId` alone. This used to build a wire body the endpoint does not
-     * document — `{orderId, symbol, planType, triggerPrice, qty}` — which
-     * every call since it shipped sent, and which the venue's own "at least
-     * one of tpPrice/slPrice" rule would reject.
-     */
-    async function modifyTpSlOrder(params: ModifyTpSlParams) {
-        const wire: Record<string, unknown> = { orderId: params.orderId };
-        // BUG-0777: both callers can hand over exponential notation — the
-        // chart drag uses `Decimal.toString()`, the edit modal `String(number)`
-        // from a `type="number"` input. Below 1e-6 that is `1e-7`, which the
-        // venue rejects (see `placeOrder.ts`). Every leg goes through the same
-        // serializer the other TP/SL write paths use.
-        if (params.planType === "PROFIT") {
-            wire.tpPrice = formatApiNum(params.triggerPrice);
-            wire.tpStopType = params.stopType ?? "MARK_PRICE";
-            if (params.qty !== undefined) wire.tpQty = formatApiNum(params.qty);
-        } else {
-            wire.slPrice = formatApiNum(params.triggerPrice);
-            wire.slStopType = params.stopType ?? "MARK_PRICE";
-            if (params.qty !== undefined) wire.slQty = formatApiNum(params.qty);
+    /** The venue's resting TP/SL rows for one symbol, read now (BUG-1003). */
+    async function readRestingRows(symbol: string): Promise<unknown[]> {
+        const rows: unknown[] = [];
+        for (let page = 0; page < READ_MAX_PAGES; page++) {
+            // The venue lists ten rows unless asked for its maximum.
+            const params = {
+                symbol,
+                limit: String(READ_PAGE),
+                ...(page > 0 ? { skip: String(page * READ_PAGE) } : {}),
+            };
+            const data = await withDeadline(
+                ports.signedRequest<Record<string, unknown>>(
+                    "/api/tpsl",
+                    { exchange: "bitunix", action: "pending", params },
+                    undefined,
+                    buildTpslReadQueryParams(params),
+                ),
+            );
+            const chunk = Array.isArray(data) ? data : Array.isArray(data.rows) ? data.rows : [];
+            rows.push(...chunk);
+            if (chunk.length < READ_PAGE) return rows;
         }
+        // A row past the last page may exist, and so may a second position-wide
+        // plan beside the one being modified. Not knowing is a refusal.
+        throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED);
+    }
+
+    /**
+     * A read that never answers must not hold the queue of its symbol: every
+     * later modify would wait behind it and the stop could not be moved.
+     */
+    function withDeadline<T>(read: Promise<T>): Promise<T> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const expired = new Promise<never>((_, reject) => {
+            timer = setTimeout(
+                () => reject(new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED)),
+                READ_DEADLINE_MS,
+            );
+        });
+        return Promise.race([read, expired]).finally(() => clearTimeout(timer));
+    }
+
+    /**
+     * Modifies one leg of an existing TP/SL order (BUG-0293, BUG-1003).
+     *
+     * The plan is read from the venue first, because the request cannot be
+     * built without it:
+     *
+     * - A partial plan goes to `tpsl/modify_order`, which wants a quantity.
+     *   The chart drag knows none, so the resting one is sent.
+     * - A position-wide plan has no quantity and goes to
+     *   `tpsl/position/modify_order`, addressed by position.
+     *
+     * Either way the leg that was not edited travels at its resting value. The
+     * venue does not document what it does to a leg a modify leaves out, and
+     * on the create endpoint leaving one out cancels it (BUG-0687). Naming it
+     * unchanged is correct under both readings; omitting it could cost the
+     * trader a stop.
+     *
+     * The edited leg changes its trigger price and nothing else: trigger type,
+     * order type and quantity are the resting ones unless the caller names
+     * them. A stop never changes how it executes because it was moved.
+     *
+     * Nothing is sent, and the resting plan stays, when:
+     *
+     * - the read fails or the plan cannot be told apart from another,
+     * - the edited leg rests as a limit order, whose limit price would stay
+     *   behind the trigger and could leave the stop unfilled, or
+     * - a partial plan would send a leg without a quantity.
+     *
+     * Two modifies of one symbol run one after the other: the second reads
+     * the plan only after the first has landed, so it cannot put back the leg
+     * the first moved.
+     */
+    function modifyTpSlOrder(params: ModifyTpSlParams) {
+        // Pinned when asked, not when the queue gets to it: a switch while this
+        // modify waits behind another must refuse it, not move it to the new
+        // account.
+        const assertSameSession = ports.pinSession();
+        return serialized(params.symbol, () => modifyRestingTpSlOrder(params, assertSameSession));
+    }
+
+    /**
+     * The quantity the trader typed, if any. Zero reads as "none typed", since
+     * a modal prefills it from a row that names no amount, and is never sent.
+     * Anything else that is not a finite number above zero refuses: a request
+     * must not go out with a quantity the venue could read as something else.
+     */
+    function readTypedQty(raw: string | undefined): Decimal | undefined {
+        if (raw === undefined) return undefined;
+        let value: Decimal;
+        try {
+            value = new Decimal(raw);
+        } catch {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_INVALID);
+        }
+        if (!value.isFinite() || value.isNegative()) {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_INVALID);
+        }
+        return value.isZero() ? undefined : value;
+    }
+
+    const modifyQueue = new Map<string, Promise<unknown>>();
+    function serialized<T>(key: string, task: () => Promise<T>): Promise<T> {
+        const run = (modifyQueue.get(key) ?? Promise.resolve()).then(task, task);
+        const tail = run.then(
+            () => undefined,
+            () => undefined,
+        );
+        modifyQueue.set(key, tail);
+        void tail.then(() => {
+            if (modifyQueue.get(key) === tail) modifyQueue.delete(key);
+        });
+        return run;
+    }
+
+    async function modifyRestingTpSlOrder(
+        params: ModifyTpSlParams,
+        assertSameSession: SessionPin,
+    ) {
+        // After the wait in the queue, before the read goes out.
+        assertSameSession();
+        const isProfit = params.planType === "PROFIT";
+        const resting = resolveRestingTpSlPlan(
+            await readRestingRows(params.symbol),
+            params.orderId,
+            isProfit ? "takeProfit" : "stopLoss",
+        );
+        const positionWide = resting.scope === "position";
+        const typedQty = readTypedQty(params.qty);
+        if (positionWide && typedQty !== undefined) {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_ON_POSITION_PLAN);
+        }
+
+        const restingEdited = isProfit ? resting.takeProfit : resting.stopLoss;
+        if (!restingEdited) {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.PLAN_GONE);
+        }
+        if (restingEdited.orderType === "LIMIT") {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.LIMIT_LEG);
+        }
+        const editedQty = typedQty ?? restingEdited.qty;
+        const stopType = params.stopType ?? restingEdited.stopType;
+        const edited: RestingTpSlLeg = {
+            price: new Decimal(params.triggerPrice),
+            ...(stopType !== undefined ? { stopType } : {}),
+            ...(restingEdited.orderType !== undefined
+                ? { orderType: restingEdited.orderType }
+                : {}),
+            ...(editedQty !== undefined ? { qty: editedQty } : {}),
+        };
+        const takeProfit = isProfit ? edited : resting.takeProfit;
+        const stopLoss = isProfit ? resting.stopLoss : edited;
+        if (
+            !positionWide &&
+            [takeProfit, stopLoss].some((leg) => leg && !leg.qty?.gt(0))
+        ) {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_MISSING);
+        }
+
+        const wire: Record<string, unknown> = positionWide
+            ? { symbol: params.symbol, positionId: resting.positionId }
+            : { orderId: params.orderId };
+        // BUG-0777: every figure goes through the serializer. The callers can
+        // hand over `1e-7`, which the venue rejects (see `placeOrder.ts`).
+        const writeLeg = (prefix: "tp" | "sl", leg: RestingTpSlLeg | undefined) => {
+            if (!leg) return;
+            wire[`${prefix}Price`] = formatApiNum(leg.price);
+            if (leg.stopType) wire[`${prefix}StopType`] = leg.stopType;
+            // The position endpoint documents none of the fields below.
+            if (positionWide) return;
+            if (leg.orderType) wire[`${prefix}OrderType`] = leg.orderType;
+            if (leg.orderPrice) wire[`${prefix}OrderPrice`] = formatApiNum(leg.orderPrice);
+            if (leg.qty) wire[`${prefix}Qty`] = formatApiNum(leg.qty);
+        };
+        writeLeg("tp", takeProfit);
+        writeLeg("sl", stopLoss);
+
+        // BUG-1003: no await follows before the gate reads the account, so a
+        // switch during the read above is refused here.
+        assertSameSession();
 
         return ports.gatedRequest({
             kind: "modify",
             endpoint: "/api/tpsl",
             payload: {
                 exchange: "bitunix",
-                action: "modify",
+                action: positionWide ? "modify-position" : "modify",
                 symbol: params.symbol,
-                orderId: params.orderId,
+                ...(positionWide ? {} : { orderId: params.orderId }),
                 params: wire,
             },
             // BUG-0663: the policy action is `modify-order`; the wire action
@@ -384,30 +557,20 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 : {}),
             displayed: {
                 symbol: params.symbol,
-                orderId: params.orderId,
+                ...(positionWide
+                    ? { positionId: resting.positionId }
+                    : { orderId: params.orderId }),
                 positionSide: params.context?.side.toUpperCase(),
                 entryPrice: params.context?.entryPrice,
                 referencePrice: params.context?.referencePrice,
                 tickSize: params.tickSize,
-                // A PROFIT plan's trigger is a take-profit level, a LOSS
-                // plan's is a stop — same field on the wire, different
-                // meaning, and each has to land in the slot the gate checks.
-                takeProfits:
-                    params.planType === "PROFIT"
-                        ? [new Decimal(params.triggerPrice)]
-                        : undefined,
-                stopLossPrice:
-                    params.planType === "LOSS" ? new Decimal(params.triggerPrice) : undefined,
-                // The quantity travels on the same leg it prices; the gate
-                // compares it back against this (BUG-0505).
-                takeProfitQty:
-                    params.planType === "PROFIT" && params.qty !== undefined
-                        ? new Decimal(params.qty)
-                        : undefined,
-                stopLossQty:
-                    params.planType === "LOSS" && params.qty !== undefined
-                        ? new Decimal(params.qty)
-                        : undefined,
+                // Both legs, each in the slot the gate compares it against —
+                // including the one carried over, so nothing on the wire goes
+                // unchecked (BUG-0505).
+                takeProfits: takeProfit ? [takeProfit.price] : undefined,
+                stopLossPrice: stopLoss?.price,
+                takeProfitQty: positionWide ? undefined : takeProfit?.qty,
+                stopLossQty: positionWide ? undefined : stopLoss?.qty,
             },
             priceFields: {
                 stopLoss: "params.slPrice",

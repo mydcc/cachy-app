@@ -2,7 +2,9 @@
 id: BUG-1006
 title: Generic placeOrder with tradeSide CLOSE is always rejected live on Bitunix
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug1006-generic-close-refusal
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -67,17 +69,31 @@ second option.
 
 ## Acceptance criteria
 
-- [ ] Builder test: calling `placeOrder` with `tradeSide: "CLOSE"` on
+- [x] Builder test: calling `placeOrder` with `tradeSide: "CLOSE"` on
       live Bitunix refuses before `gatedRequest`/transport is invoked
       (spy called 0 times) with a translated refusal; fails before the
       fix because the current builder emits the payload and reaches the
       gate
-- [ ] Test asserts the generic open lane still builds normal OPEN
+- [x] Test asserts the generic open lane still builds normal OPEN
       payloads unchanged (no `tradeSide` regression)
-- [ ] No generic-lane path emits a Bitunix `place-order` payload with
+- [x] No generic-lane path emits a Bitunix `place-order` payload with
       `tradeSide: "CLOSE"` and no `positionMode`; if the routing option
       is chosen instead, a test shows resolved mode + matching
       `reduceOnly` and gate approval
+
+## Resolution
+
+`createPlaceOrderService.placeOrder` now throws
+`OrderRefusedError(mismatch("tradeSide", "OPEN", "CLOSE"))` before
+building the payload, so `gatedRequest` is never reached. Correction to
+the Evidence above: the gate refused this shape earlier than the
+BUG-1001 mode check — `checkCloseAndIdentity` already refuses every
+non-`reduce` `place-order` intent carrying `tradeSide: "CLOSE"` (all
+venues, paper included). The builder refusal therefore applies to all
+venues too and uses the gate's own refusal shape; it only moves the
+refusal earlier. `tradeSide: "OPEN"` still passes unchanged. Without the
+guard, the new builder test fails with "promise resolved instead of
+rejecting".
 
 ## Out of scope
 

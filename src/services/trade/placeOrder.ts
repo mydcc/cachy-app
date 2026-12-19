@@ -37,6 +37,7 @@ import type { PlaceOrderParams } from "./tradeParams";
 import type { PartialIntent } from "./payloadCodec";
 import type { TradingPairInfo } from "../../stores/market/types";
 import type { TpSlVenue } from "./tpSlService";
+import { OrderRefusedError, mismatch } from "../orderGate";
 
 /**
  * Generates the client order ID for one submission attempt.
@@ -101,6 +102,15 @@ export function createPlaceOrderService(ports: PlaceOrderPorts) {
      * risk limits and kill switch all actually apply.
      */
     async function placeOrder(params: PlaceOrderParams) {
+        // BUG-1006: this lane sends an `open` intent, which the gate refuses
+        // whenever it carries `tradeSide: "CLOSE"`, and it never resolves the
+        // Bitunix position mode a close needs (BUG-1001). Refuse at the
+        // builder so the caller learns it at once and uses a close lane
+        // (`buildCloseOrderFields`). Dropping the field instead would turn
+        // the close into an open.
+        if (params.tradeSide === "CLOSE") {
+            throw new OrderRefusedError(mismatch("tradeSide", "OPEN", "CLOSE"));
+        }
         const orderType = params.orderType ?? "MARKET";
         const clientId = params.clientId ?? newClientOrderId();
         const meta = params.symbol
