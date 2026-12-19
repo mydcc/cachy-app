@@ -1508,3 +1508,21 @@ that contains it. Check the *other* leg on Bitunix as well: it must not move.
   reason (never literal `apiErrors.generic`) and the `TP/SL drag update failed`
   warn log carries `rawMessage`, `code`, and `orderIdSource`.
 - Once verified, mark this entry resolved (`✅`).
+
+## 42. Live check for BUG-1004 (1m chart gap after a pause)
+
+**From:** [`BUG-1004`](backlog/bugs/BUG-1004-chart-1m-data-gap.md) · Observed in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
+
+**Why it is here:** Agents cannot reproduce a live pause, and the fix PR flips
+`BUG-1004` to `status: done` on merge (required by CI). The live check still
+needs a tracked place. That a pause caused the 2026-12-18 hole is an
+inference; no series was captured.
+
+**Action needed (account holder), on a deployed build:**
+- Open the 1m chart of a Bitunix symbol, let the machine sleep (or cut the
+  network) for more than 3.5 hours, wake it, and look at the chart: no empty
+  stretch between the old candles and the current price.
+- Check the 3m chart at the same moment: unchanged and whole.
+- If a stretch stays empty, note symbol and time window; the venue may have
+  sent no candles for it, which the chart then shows as it is.
+- Once verified, mark this entry resolved (`✅`).
