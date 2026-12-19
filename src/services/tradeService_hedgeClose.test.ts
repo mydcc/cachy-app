@@ -19,7 +19,8 @@ import { migrateAccounts } from "../stores/settings/accounts";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { tradeService } from "./tradeService";
 import { omsService } from "./omsService";
-import { registerRiskLimitCheck, type OrderIntent } from "./orderGate";
+import { orderGate, registerRiskLimitCheck, type OrderIntent } from "./orderGate";
+import { accountState } from "../stores/account.svelte";
 import { Decimal } from "decimal.js";
 
 // Regression (BUG-0062/BUG-0063): closing a position 500'd with "must not
@@ -330,6 +331,90 @@ describe("TradeService close-order fields (BUG-0062/BUG-0063)", () => {
       ).rejects.toMatchObject({
         refusal: { field: "minTradeVolume", reason: "missing" },
       });
+    });
+  });
+  // BUG-1005: importing tradeService registers the gate's actual-mode source;
+  // a close's claimed mode is checked against the position and account state.
+  describe("gate reconciles the claimed position mode (BUG-1005)", () => {
+    function hedgeClaim(): OrderIntent {
+      return {
+        kind: "reduce",
+        endpoint: "/api/orders",
+        payload: {
+          type: "place-order",
+          symbol: "BTCUSDT",
+          side: "BUY",
+          orderType: "MARKET",
+          qty: "0.5",
+          reduceOnly: false,
+          tradeSide: "CLOSE",
+          positionId: "p1",
+          positionMode: "HEDGE",
+        },
+        displayed: {
+          provider: "bitunix",
+          accountFingerprint: "abcd…wxyz",
+          accountId: "bitunix-first",
+          symbol: "BTCUSDT",
+          side: "BUY",
+          positionAmount: new Decimal("0.5"),
+          fullClose: true,
+          positionId: "p1",
+        },
+      };
+    }
+
+    function holding(positionMode: string | undefined) {
+      vi.mocked(omsService.getPositions).mockReturnValue([
+        { positionId: "p1", symbol: "BTCUSDT", side: "long", positionMode } as never,
+      ]);
+    }
+
+    beforeEach(() => accountState.setPositionMode(undefined));
+
+    it("refuses a HEDGE claim when the position is one-way", () => {
+      holding("ONE_WAY");
+
+      expect(orderGate.verify(hedgeClaim()).refusal).toMatchObject({
+        field: "positionMode",
+        reason: "mismatch",
+        values: { expected: "ONE_WAY", actual: "HEDGE" },
+      });
+    });
+
+    it("refuses a HEDGE claim when only the account mode says one-way", () => {
+      holding(undefined);
+      accountState.setPositionMode("ONE_WAY");
+
+      expect(orderGate.verify(hedgeClaim()).refusal).toMatchObject({
+        field: "positionMode",
+        reason: "mismatch",
+      });
+    });
+
+    it("refuses when position and account modes disagree", () => {
+      holding("HEDGE");
+      accountState.setPositionMode("ONE_WAY");
+
+      expect(orderGate.verify(hedgeClaim()).refusal).toMatchObject({
+        field: "positionMode",
+        reason: "missing",
+      });
+    });
+
+    it("refuses when neither mode is known", () => {
+      holding(undefined);
+
+      expect(orderGate.verify(hedgeClaim()).refusal).toMatchObject({
+        field: "positionMode",
+        reason: "missing",
+      });
+    });
+
+    it("approves a HEDGE claim on a hedge position", () => {
+      holding("HEDGE");
+
+      expect(orderGate.verify(hedgeClaim()).refusal).toBeNull();
     });
   });
 });

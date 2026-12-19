@@ -278,6 +278,37 @@ describe("paperExchange — closing", () => {
         expect(paperState.balance.eq(11000)).toBe(true);
     });
 
+    // BUG-1008: a Bitunix one-way close names the opposite side (BUG-1001).
+    // No posSide and no positionId, so only the ONE_WAY branch can map it.
+    function closeOneWay(qty: string, side: "BUY" | "SELL") {
+        return paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side,
+            orderType: "MARKET",
+            qty,
+            reduceOnly: true,
+            tradeSide: "CLOSE",
+            positionMode: "ONE_WAY",
+        });
+    }
+
+    it("closes a short with a one-way BUY close", async () => {
+        await open("1", "SELL");
+        feed.BTCUSDT = new Decimal(49000);
+        await closeOneWay("1", "BUY");
+        expect(paperState.positions).toHaveLength(0);
+        expect(paperState.balance.eq(11000)).toBe(true);
+    });
+
+    it("closes a long with a one-way SELL close", async () => {
+        await open("1");
+        feed.BTCUSDT = new Decimal(51000);
+        await closeOneWay("1", "SELL");
+        expect(paperState.positions).toHaveLength(0);
+        expect(paperState.balance.eq(11000)).toBe(true);
+    });
+
     it("closes partially and keeps the remainder", async () => {
         await open("2");
         feed.BTCUSDT = new Decimal(51000);

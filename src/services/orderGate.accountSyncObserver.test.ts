@@ -19,9 +19,18 @@
  * FEAT-0967 — the shadow observer sees every verdict and decides none.
  */
 
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Decimal } from "decimal.js";
-import { orderGate, registerAccountSyncObserver, type OrderIntent } from "./orderGate";
+import {
+    orderGate,
+    registerAccountSyncObserver,
+    registerActualPositionMode,
+    type OrderIntent,
+} from "./orderGate";
+
+// BUG-1005: the fixtures close a HEDGE position; the gate checks that claim.
+beforeEach(() => registerActualPositionMode(() => "HEDGE"));
+afterEach(() => registerActualPositionMode(null));
 
 function reduceIntent(): OrderIntent {
     return {

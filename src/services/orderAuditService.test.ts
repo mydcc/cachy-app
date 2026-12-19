@@ -40,6 +40,7 @@ import {
 } from "./orderAuditService";
 import {
     orderGate,
+    registerActualPositionMode,
     registerKillSwitch,
     registerAuditRecorder,
     OrderRefusedError,
@@ -80,6 +81,8 @@ function reduceIntent(): OrderIntent {
 beforeEach(() => {
     localStorage.clear();
     registerKillSwitch(null);
+    // The account behind the hedge-shaped closes below (BUG-1005).
+    registerActualPositionMode(() => "HEDGE");
     orderAuditService.install();
     orderAuditService.clear();
     orderAuditService.reloadFromStorage();
@@ -87,6 +90,7 @@ beforeEach(() => {
 
 afterEach(() => {
     registerKillSwitch(null);
+    registerActualPositionMode(null);
     orderAuditService.uninstall();
     localStorage.clear();
 });

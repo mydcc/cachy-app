@@ -65,11 +65,13 @@ import {
     OrderRefusedError,
     mutatingActionOf,
     BOT_PAPER_ONLY_MESSAGE_KEY,
+    registerActualPositionMode,
     type GatePass,
     type OrderOrigin,
     type BotAttribution,
     type TransportContext,
 } from "./orderGate";
+import { resolveClosePositionMode } from "./trade/closeOrderFields";
 import { exchangeSignedFetch, SIGNING_ERRORS } from "../utils/exchange/browserSigning";
 import {
     cachyAction,
@@ -1660,3 +1662,19 @@ class TradeService {
 }
 
 export const tradeService = new TradeService();
+
+// BUG-1005: the gate checks a close's claimed position mode against this,
+// resolved by the same rule the close lanes use (position's mode, account's
+// mode, no disagreement). Unknown or contradictory is `undefined`, which the
+// gate refuses.
+registerActualPositionMode((positionId) => {
+    try {
+        return resolveClosePositionMode(
+            omsService.getPositions().find((p) => p.positionId === positionId)?.positionMode,
+            accountState.positionMode,
+        );
+    } catch (error) {
+        if (!(error instanceof OrderRefusedError)) throw error;
+        return undefined;
+    }
+});

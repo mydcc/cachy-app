@@ -75,6 +75,35 @@ function ports(overrides: Partial<PlaceOrderPorts> = {}): PlaceOrderPorts {
 }
 
 describe("placeOrder lane", () => {
+    it("refuses tradeSide CLOSE before the gate is reached (BUG-1006)", async () => {
+        const gatedRequest = vi.fn();
+        const svc = createPlaceOrderService(ports({ gatedRequest }));
+
+        await expect(svc.placeOrder(params({ tradeSide: "CLOSE" }))).rejects.toMatchObject({
+            name: "OrderRefusedError",
+            refusal: {
+                field: "tradeSide",
+                reason: "mismatch",
+                messageKey: "orderGate.mismatch",
+                values: { expected: "OPEN", actual: "CLOSE" },
+            },
+        });
+        expect(gatedRequest).not.toHaveBeenCalled();
+    });
+
+    it("still sends an explicit tradeSide OPEN unchanged (BUG-1006)", async () => {
+        const seen: Array<{ payload: Record<string, unknown> }> = [];
+        const gatedRequest = vi.fn().mockImplementation(async (intent: { payload: Record<string, unknown> }) => {
+            seen.push(intent);
+            return { code: "0" };
+        });
+        const svc = createPlaceOrderService(ports({ gatedRequest }));
+
+        await svc.placeOrder(params({ tradeSide: "OPEN" }));
+
+        expect(seen).toHaveLength(1);
+        expect(seen[0].payload.tradeSide).toBe("OPEN");
+    });
     it("mints a retry-reusable client id when none is given", async () => {
         const seen: unknown[] = [];
         const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
