@@ -679,6 +679,21 @@ export function registerBalanceBasis(fn: (() => Decimal | null) | null): void {
 }
 
 /**
+ * BUG-1005 — the actual Bitunix position mode for the position a close names,
+ * resolved from the position's and the account's state by the same rule the
+ * close lanes use, or `undefined` when unknown or contradictory. The gate
+ * checks a close's claimed `positionMode` against it instead of trusting the
+ * claim. Registered by `tradeService`; unregistered, live Bitunix closes refuse.
+ */
+export type ActualPositionMode = (positionId: string) => "ONE_WAY" | "HEDGE" | undefined;
+
+let actualPositionMode: ActualPositionMode | null = null;
+
+export function registerActualPositionMode(fn: ActualPositionMode | null): void {
+    actualPositionMode = fn;
+}
+
+/**
  * FEAT-0967 — ADR-0037 shadow mode. Sees every verdict `verifyOrThrow`
  * reaches and changes none: it records what the sync condition would have
  * refused, so enforcement can be judged on evidence before it exists.
@@ -1407,8 +1422,22 @@ class OrderGate {
                     return mismatch("reduceOnly", String(expectedReduceOnly), String(isReduceOnly));
                 }
                 checked.push("positionId");
-                if (asId(payload.positionId) === undefined || asId(displayed.positionId) === undefined) {
+                const closedPositionId = asId(payload.positionId);
+                if (closedPositionId === undefined || asId(displayed.positionId) === undefined) {
                     return missing("positionId");
+                }
+                // BUG-1005: the claim decides the shape, so it is checked
+                // against the account's actual mode. A false HEDGE claim on a
+                // one-way account rebuilds the same-side shape that bought
+                // onto the position (BUG-1001). Unknown actual mode refuses;
+                // it never falls back to the claim.
+                checked.push("actualPositionMode");
+                const actual = actualPositionMode?.(closedPositionId);
+                if (actual === undefined) {
+                    return missing("positionMode");
+                }
+                if (actual !== mode) {
+                    return mismatch("positionMode", actual, mode);
                 }
                 checked.push("positionAmount");
                 if (

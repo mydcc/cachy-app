@@ -303,6 +303,11 @@ const ModifyTpSlParams = z.object({
 }).refine(
     (p) => p.tpPrice !== undefined || p.slPrice !== undefined,
     { message: "At least one of tpPrice or slPrice is required" },
+).refine(
+    // BUG-1003: the other half of the documented rule. A plan without a
+    // quantity is position-wide and belongs to `modify-position`.
+    (p) => p.tpQty !== undefined || p.slQty !== undefined,
+    { message: "At least one of tpQty or slQty is required" },
 );
 
 /*

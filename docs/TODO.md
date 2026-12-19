@@ -1493,6 +1493,11 @@ not recorded). Tracked as
 (modal). This entry stays open until BOTH the drag and the modal update
 cleanly live and the concrete venue error is shown on rejection.
 
+**Update 2026-12-18 (BUG-1003 fix):** a modify now carries the quantity the
+venue requires, uses the position endpoint for position-wide plans, and
+repeats the untouched leg at its resting value. The steps below need a build
+that contains it. Check the *other* leg on Bitunix as well: it must not move.
+
 **Action needed (account holder):**
 - Open a small Bitunix live position with an attached SL (or TP), drag the SL
   line in `CandleChartView`, and also execute one live TP/SL nudge + Save via

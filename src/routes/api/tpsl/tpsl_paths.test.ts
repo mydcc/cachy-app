@@ -115,6 +115,7 @@ describe("POST /api/tpsl uses the real Bitunix endpoints", () => {
       orderId: "1",
       tpPrice: "50000",
       tpStopType: "MARK_PRICE",
+      tpQty: "0.5",
     });
 
     expect(response.status).toBe(200);

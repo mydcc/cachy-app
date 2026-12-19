@@ -2,7 +2,9 @@
 id: BUG-1003
 title: Dragging a TP/SL line in the chart still fails the Bitunix modify with a generic error
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug1003-tpsl-modify
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -95,20 +97,90 @@ what that shared decision requires.
 
 ## Acceptance criteria
 
-- [ ] A redacted live request/response capture (or a test built from
+- [x] A redacted live request/response capture (or a test built from
       the documented `/api/tpsl` transform) reproduces the beta-723
       failure at the failing layer before the fix
-- [ ] A test at that layer fails without the fix and passes with it
+- [x] A test at that layer fails without the fix and passes with it
       (body transform, id resolution, or both-leg payload, whichever
       the capture shows)
-- [ ] Regression pin: a simulated venue rejection surfaces the
+- [x] Regression pin: a simulated venue rejection surfaces the
       concrete venue reason in the chart toast (never literal
       `apiErrors.generic`) and logs `rawMessage`, `code`,
       `orderIdSource`
 - [ ] Live re-check by the account holder: dragging the TP line and
       the SL line each updates the resting leg on Bitunix cleanly
       (the live update itself is the gate; surfacing errors alone does
-      not close this item)
+      not close this item) — needs a deployed build, so it is tracked in
+      `docs/TODO.md` #41 after merge
+
+## Resolution
+
+The client built a body the venue's own documentation rules out.
+`POST /tpsl/modify_order` requires at least one of `tpQty`/`slQty`
+(`docs/bitunix-api/06_tp_sl.md`); the chart drag sent a price and no
+quantity. A position-wide plan has no quantity at all and has a separate
+endpoint, `tpsl/position/modify_order`, which the drag never used.
+
+How far this is proven:
+
+- **Demonstrated:** the old drag body violates the documented contract (the
+  test fails without the fix with "At least one of tpQty or slQty is
+  required").
+- **Supported by live evidence:** on 2026-12-15 the same change succeeded
+  through the edit modal, which sends the quantity, and failed from the
+  chart, which does not (BUG-0969, candidate (c), not followed up then).
+- **Not demonstrated:** the venue's raw answer to the beta-723 attempts was
+  never captured, so the live re-check stays open.
+
+`modifyTpSlOrder` now reads the resting plan first and builds the request
+from it, for the chart and the edit modal alike:
+
+| Resting plan | Request |
+|---|---|
+| Partial (names a quantity) | `modify_order` with the resting quantity, or the one the trader typed |
+| Position-wide (no quantity) | `position/modify_order`, addressed by `positionId` |
+| Row or edited leg gone, plan not attributable to one position, quantity typed for a position-wide plan, a partial plan with a leg that has no quantity, the edited leg rests as a limit order, a trigger or order type the client does not know, a typed quantity that is not above zero, the account changed while queued or during the read, read failed or too long or too many rows | refused, nothing sent, reason shown |
+
+**Payload decision shared with BUG-1002:** the leg that was not edited is
+sent at its resting value. The venue does not document what it does to an
+omitted leg, and its create endpoint cancels one (BUG-0687). Repeating the
+resting value is right either way; omitting it could cost the trader a stop.
+
+**The edited leg keeps how it executes.** Only its trigger price changes. Its
+trigger type and order type are the resting ones unless the caller names a
+trigger type, and a field the venue did not report is left out rather than
+filled with a default (an earlier revision sent `MARK_PRICE` and let the
+order type fall to the documented market default). A resting limit leg is
+refused: its limit price would stay where it was while the trigger moves, so
+the stop might not fill.
+
+**What is read, and what is refused.** A trigger or order type this client
+does not know is refused, not dropped: dropping it would let the venue's
+default (market) apply. A limit price with no order type counts as a limit
+leg. A typed quantity must be a finite number above zero; zero reads as none
+typed (the modal prefills it from a row that names no amount) and is never
+sent.
+
+**Ordering and session.** The plan is read behind an await, so the account is
+pinned when the modify is asked for, checked once the queue reaches it and
+again before the request goes to the gate (`createSessionPin` from BUG-1007;
+this branch is stacked on that one). Modifies of one symbol run one after the
+other, so a second drag reads the plan the first one left and cannot put its
+leg back. The read has a 10 s deadline, so a read that never answers cannot
+hold the queue of its symbol. It pages through up to 500 pending rows; a
+symbol with more, or a page that never ends, is refused as unreadable rather
+than guessed.
+
+**Residual, not closed here:**
+
+- The gate also checks the untouched leg against the live price. If that
+  leg is already on the wrong side of it, edits of the other leg are refused
+  until the venue has acted. Nothing wrong is sent.
+- The venue's success answer does not prove the change has landed
+  (`06_tp_sl.md`). A second drag started right after the first could read
+  the plan before it shows the first change.
+- The reference price the gate judges against was taken when the drag
+  started; the read adds a short wait between that and the send.
 
 ## Out of scope
 

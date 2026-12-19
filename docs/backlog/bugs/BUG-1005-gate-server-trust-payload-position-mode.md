@@ -2,7 +2,9 @@
 id: BUG-1005
 title: Order gate and server trust the payload-claimed Bitunix position mode
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug1005-reconcile-position-mode
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -68,18 +70,48 @@ instead of being reconciled against the account's actual mode.
 
 ## Acceptance criteria
 
-- [ ] Gate test: actual `ONE_WAY` + payload claims `HEDGE` with the
+- [x] Gate test: actual `ONE_WAY` + payload claims `HEDGE` with the
       same-side `reduceOnly: false` shape → refused before send; fails
       without the reconciliation check
-- [ ] Gate test: actual `HEDGE` + payload claims `ONE_WAY` with the
+- [x] Gate test: actual `HEDGE` + payload claims `ONE_WAY` with the
       opposite-side `reduceOnly: true` shape → refused before send
-- [ ] Gate tests: matching `ONE_WAY` and `HEDGE` claims still pass;
+- [x] Gate tests: matching `ONE_WAY` and `HEDGE` claims still pass;
       unknown actual mode still refuses
-- [ ] Server test: the guard called with the actual mode refuses both
+- [ ] ~~Server test~~ (moved to BUG-1009): the guard called with the actual mode refuses both
       mismatch directions and passes matching ones; the wire body still
       never carries `positionMode`
-- [ ] A test where the actual-mode source is unavailable refuses
+- [x] A test where the actual-mode source is unavailable refuses
       (fail closed), not falls back to the payload claim
+
+## Resolution
+
+**Gate (done):** `registerActualPositionMode` in `orderGate.ts`;
+`tradeService` registers it with `resolveClosePositionMode` over the
+position's own mode (`omsService.getPositions()` by `positionId`) and
+`accountState.positionMode` — the rule the close lanes use. For a live
+Bitunix `tradeSide: "CLOSE"`, `checkCloseAndIdentity` refuses with a
+`positionMode` mismatch when the claim differs from the actual mode, and
+with `positionMode` missing when the actual mode is unknown,
+contradictory, or no source is registered. Paper is unaffected. Checked
+in `orderGate.test.ts` (BUG-1005 block) and end to end through the real
+registration in `tradeService_hedgeClose.test.ts`; removing the
+reconciliation block on a scratch copy turned all 10 new tests red.
+
+**Server (moved to BUG-1009):** the order route holds no credentials and
+signs nothing (FEAT-0405 A5: the client presigns each envelope), so it
+has no account read to take the actual mode from. A server check needs a
+second client-presigned account read per close, a protocol change whose
+failure mode blocks closes. BUG-1009 records the decision (B: the route
+checks, a failed read refuses) and is `ready`; until it ships, the server
+half of this item is open and the client gate is the only check.
+
+**Residual of the gate:** the "actual" mode it compares with comes from the
+position row and the account store, the same sources the close lanes build
+the claim from. The lanes refresh the account mode before building, and the
+venue does not allow a mode change while a position or order is open
+(`docs/bitunix-api/02_account.md`), so a stale value would need a position
+row without its own mode. That window is narrow but not zero; BUG-1009 closes
+it with a read that does not come from these stores.
 
 ## Out of scope
 

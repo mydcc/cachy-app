@@ -107,6 +107,7 @@ import { marketState } from "../../stores/market.svelte";
 import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
 import { logger } from "../../services/logger";
 import { BitunixApiError } from "../../services/trade/tradeErrors";
+import { normalizeTpSlRow } from "../../services/tpslNormalize";
 
 const OPEN_POSITION = {
     positionId: "p-1",
@@ -835,5 +836,56 @@ describe("BUG-0983 — synthetic leg id refusal and unified venue error formatti
         saveButton().click();
         await settleAsync();
         expect(errorEl()?.textContent?.trim()).toBe(`${"X".repeat(199)}…`);
+    });
+});
+
+/*
+ * BUG-1002 — one leg per dialog. `normalizeTpSlRow` splits a bracket row into
+ * two legs; the dialog must open on the one it was given and save only that.
+ */
+describe("BUG-1002 — the modal edits exactly the leg it was opened for", () => {
+    const [TP_LEG, SL_LEG] = normalizeTpSlRow({
+        id: "123",
+        positionId: "p-1",
+        symbol: "BTCUSDT",
+        tpPrice: "110",
+        tpQty: "2",
+        slPrice: "95",
+        slQty: "1",
+    });
+    const triggerField = (kind: "TP" | "SL") =>
+        host.querySelector<HTMLInputElement>(`input[name="tpslTrigger${kind}"]`);
+
+    it.each([
+        ["TP", TP_LEG, "110", "SL"],
+        ["SL", SL_LEG, "95", "TP"],
+    ] as const)("opens the %s leg on its own resting trigger", (kind, leg, trigger, other) => {
+        positions.current = [OPEN_POSITION];
+        render(leg);
+
+        expect(triggerField(kind)?.value).toBe(trigger);
+        expect(triggerField(other)).toBeNull();
+    });
+
+    it.each([
+        ["TP", TP_LEG, "112", { planType: "PROFIT", triggerPrice: "112", qty: "2" }],
+        ["SL", SL_LEG, "96", { planType: "LOSS", triggerPrice: "96", qty: "1" }],
+    ] as const)("saves only the edited %s leg", async (kind, leg, typed, expected) => {
+        positions.current = [OPEN_POSITION];
+        render(leg);
+
+        const input = triggerField(kind)!;
+        input.value = typed;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("blur", { bubbles: true }));
+        settle();
+        saveButton().click();
+        await settleAsync();
+
+        expect(modifyTpSlOrder).toHaveBeenCalledTimes(1);
+        const sent = (modifyTpSlOrder.mock.calls as unknown as [Record<string, unknown>][])[0][0];
+        expect(sent).toMatchObject({ orderId: "123", ...expected });
+        // Nothing in the request names the other leg's resting level.
+        expect(JSON.stringify(sent)).not.toContain(kind === "TP" ? '"95"' : '"110"');
     });
 });

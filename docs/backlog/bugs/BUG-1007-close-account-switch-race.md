@@ -2,7 +2,7 @@
 id: BUG-1007
 title: Account switch racing a Bitunix close can mix state from two accounts
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: execution
 data_class: none
 adr: none
 depends_on: [BUG-1001]
+assignee: opencode
+branch: fix/bug1007-close-account-switch
 ---
 
 # BUG-1007 — Account switch racing a Bitunix close can mix state from two accounts
@@ -76,20 +78,41 @@ position.
 
 ## Acceptance criteria
 
-- [ ] Dialog lane test: account identity/epoch changes during the fresh
+- [x] Dialog lane test: account identity/epoch changes during the fresh
       mode refresh (refresh resolves under another account) → close
       refuses before any transport/`gatedRequest` call and no mixed
       payload is sent; fails without the identity binding when the
       current code would resolve/send
-- [ ] Flash-close lane test: same switch window → refuses before send
-- [ ] Grid close-leg test: account switch between position-mode lookup
+- [x] Flash-close lane test: same switch window → refuses before send
+- [x] Grid close-leg test: account switch between position-mode lookup
       and submit → refuses at the named guard; fails if the guard is
       reverted
-- [ ] If a lane is already refusal-only via existing provenance on the
+- [x] If a lane is already refusal-only via existing provenance on the
       reproduced scenario, that scenario is pinned as a regression test
       and no duplicate guard is added; the item says which lanes got a
       new guard and which were already covered
-- [ ] Normal same-account closes still pass all BUG-1001 tests
+- [x] Normal same-account closes still pass all BUG-1001 tests
+
+## Resolution
+
+Confirmed by test: with the guard removed, a dialog close and a flash close
+whose position read crossed an account switch were both sent, signed for the
+second account. The gate saw nothing to refuse because it reads the account
+only after those reads, so both halves of its comparison named the new one.
+
+`createSessionPin` in `src/services/trade/dispatchSession.ts` applies the
+existing BUG-0551 rule (session epoch plus provider, account id, key
+fingerprint and paper/live) to the preparation phase. A lane takes the pin
+before its first read and checks it after its last await.
+
+| Lane | Result |
+| --- | --- |
+| Dialog close (`closePosition.ts`) | New guard, before the trade-result event and the gate |
+| Flash close (`flashClose.ts`) | New guard, before the optimistic order and the gate |
+| Flash close, stop cleanup | New guard: a switch while the close is in flight skips the cancel, which would have hit the new account's orders. The old account's stops may still rest; this is logged as CRITICAL like any failed cleanup |
+| Grid close leg (`gridOrder.ts`) | No new guard. Mode lookup and submit run without an await in between. A live leg on another account is refused by the live grid admission, and a switch during signing by the BUG-0551 dispatch guard. Both are pinned as regression tests |
+
+The pin covers Bitget closes as well, since both venues share these lanes.
 
 ## Out of scope
 
