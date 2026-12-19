@@ -115,7 +115,11 @@ import {
     type AccountHalf,
     type PartialIntent,
 } from "./trade/payloadCodec";
-import { createSessionDispatch, type DispatchContext } from "./trade/dispatchSession";
+import {
+    createSessionDispatch,
+    createSessionPin,
+    type DispatchContext,
+} from "./trade/dispatchSession";
 import { createPairMetaLoader } from "./trade/pairMeta";
 import {
     createTpSlService,
@@ -181,6 +185,13 @@ class TradeService {
      */
     private readonly dispatchUnderSession = createSessionDispatch(
         readDispatchContext,
+        (session) => accountEpoch.isCurrent(session),
+    );
+
+    /** BUG-1007's pin for the close lanes, over the same context reads. */
+    private readonly pinSession = createSessionPin(
+        readDispatchContext,
+        () => accountEpoch.current(),
         (session) => accountEpoch.isCurrent(session),
     );
 
@@ -308,6 +319,7 @@ class TradeService {
      * gate port, which is the same `gatedRequest` the order paths use.
      */
     private readonly flashClose = createFlashCloseService({
+        pinSession: () => this.pinSession(),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         displayedAccount: () => this.displayedAccount(),
         ensurePositionFreshness: (symbol, side) =>
@@ -384,6 +396,7 @@ class TradeService {
      * contract with the flash-close lane via `buildCloseOrderFields`.
      */
     private readonly orderClose = createClosePositionService({
+        pinSession: () => this.pinSession(),
         ensurePositionFreshness: (symbol, side) =>
             this.ensurePositionFreshness(symbol, side),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),

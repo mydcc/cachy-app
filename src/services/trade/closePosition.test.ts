@@ -33,6 +33,7 @@ import {
     type ClosePositionPorts,
 } from "./closePosition";
 import { TRADE_ERRORS } from "./tradeErrors";
+import { OrderRefusedError } from "../orderGate";
 import { getDisplayMessage } from "../../utils/errorUtils";
 import type { OMSPosition } from "../omsTypes";
 
@@ -72,6 +73,7 @@ function position(): OMSPosition {
  */
 function ports(overrides: Partial<ClosePositionPorts> = {}): ClosePositionPorts {
     return {
+        pinSession: () => () => {},
         ensurePositionFreshness: async () => position(),
         gatedRequest: () => {
             throw new Error("unexpected gatedRequest");
@@ -522,5 +524,77 @@ describe("closePosition — Bitunix position mode (BUG-1001)", () => {
             svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true }),
         ).rejects.toMatchObject({ name: "OrderRefusedError", refusal: { reason: "mismatch" } });
         expect(seen).toHaveLength(0);
+    });
+});
+
+/**
+ * BUG-1007 — the position, its mode and the account are read one after the
+ * other; a switch in between must not send one account's position as another's.
+ */
+describe("closePosition — account switch while preparing (BUG-1007)", () => {
+    function switching() {
+        let account = "a1";
+        const gatedRequest = vi.fn().mockResolvedValue({ code: "0" });
+        const notifyTradeResult = vi.fn();
+        return {
+            gatedRequest,
+            notifyTradeResult,
+            switchAccount: () => {
+                account = "a2";
+            },
+            pinSession: () => {
+                const pinned = account;
+                return () => {
+                    if (account === pinned) return;
+                    throw new OrderRefusedError({
+                        field: "account",
+                        reason: "mismatch",
+                        messageKey: "orderGate.sessionChanged",
+                        values: {},
+                    });
+                };
+            },
+        };
+    }
+
+    it("refuses when the account switches during the fresh mode read", async () => {
+        const { switchAccount, ...lane } = switching();
+        let mode: string | undefined;
+        const svc = createClosePositionService(
+            ports({
+                ...lane,
+                ensurePositionFreshness: async () => ({ ...position(), positionMode: undefined }),
+                accountPositionMode: () => mode,
+                refreshAccountPositionMode: async () => {
+                    switchAccount();
+                    // The other account's mode: it settles the shape, wrongly.
+                    mode = "HEDGE";
+                },
+            }),
+        );
+
+        await expect(
+            svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true }),
+        ).rejects.toMatchObject({ refusal: { messageKey: "orderGate.sessionChanged" } });
+        expect(lane.gatedRequest).not.toHaveBeenCalled();
+        expect(lane.notifyTradeResult).not.toHaveBeenCalled();
+    });
+
+    it("refuses when the account switches during the position read", async () => {
+        const { switchAccount, ...lane } = switching();
+        const svc = createClosePositionService(
+            ports({
+                ...lane,
+                ensurePositionFreshness: async () => {
+                    switchAccount();
+                    return position();
+                },
+            }),
+        );
+
+        await expect(
+            svc.closePosition({ symbol: "BTCUSDT", positionSide: "long", forceFullClose: true }),
+        ).rejects.toMatchObject({ refusal: { messageKey: "orderGate.sessionChanged" } });
+        expect(lane.gatedRequest).not.toHaveBeenCalled();
     });
 });
