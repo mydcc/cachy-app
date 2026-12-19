@@ -557,3 +557,57 @@ describe("BUG-0941 — held plans from an earlier read are not edited", () => {
         expect(modifyPositionTpSl).not.toHaveBeenCalled();
     });
 });
+
+/*
+ * BUG-1002 — an open position gets the slider form, and a leg that is not set
+ * used to reach it as price 0: "0" in the trigger field, a target of -1000 %
+ * on a 10x long, and the stop slider at its far end. None of it was set.
+ */
+describe("BUG-1002 — a leg that is not set opens empty", () => {
+    const OPEN = { ...POSITION, entryPrice: new Decimal(100) };
+    const plan = (planType: "PROFIT" | "LOSS", triggerPrice: string, scopeGuess: string) => ({
+        orderId: planType === "PROFIT" ? "123-tp" : "123-sl",
+        sourceOrderId: "123",
+        symbol: "BTCUSDT",
+        planType,
+        triggerPrice,
+        status: "NEW",
+        scopeGuess,
+    });
+    const shown = (kind: "TP" | "SL") => ({
+        trigger: field(`tpsl-trigger-${kind}`).value,
+        target: field(`tpsl-target-${kind}`).value,
+        slider: field(`tpsl-slider-${kind}`).value,
+    });
+    const EMPTY = { trigger: "", target: "", slider: "0" };
+
+    it("invents no level for a position without a plan", () => {
+        render(OPEN);
+        expect(shown("TP")).toEqual(EMPTY);
+        expect(shown("SL")).toEqual(EMPTY);
+        expect(host.textContent).not.toContain(lookup("dashboard.tpslManager.grossBeforeFees"));
+    });
+
+    it("shows the set leg's level and leaves the other empty", () => {
+        plansFor.mockReturnValue({ loss: plan("LOSS", "95", "position") });
+        render(OPEN);
+        expect(shown("SL")).toMatchObject({ trigger: "95", target: "50" });
+        expect(shown("TP")).toEqual(EMPTY);
+    });
+
+    it("keeps the other leg empty while one is being set, and sends only that one", async () => {
+        render(OPEN);
+        setValue(field("tpsl-target-TP"), "50");
+        field("tpsl-target-TP").dispatchEvent(new Event("blur", { bubbles: true }));
+        settle();
+
+        expect(shown("TP")).toMatchObject({ trigger: "105", target: "50" });
+        expect(shown("SL")).toEqual(EMPTY);
+
+        buttonSaying(lookup("modals.createTpSl.submit")).click();
+        await settleAsync();
+        const sent = (placePositionTpSl.mock.calls as unknown as [Record<string, { price: Decimal } | undefined>][])[0][0];
+        expect(sent.takeProfit?.price.toString()).toBe("105");
+        expect(sent.stopLoss).toBeUndefined();
+    });
+});
