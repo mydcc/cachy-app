@@ -3,6 +3,7 @@ id: FEAT-1011
 title: Verify the 11 pre-filtered hotspot symbols individually
 type: feature
 status: done
+shipped: unreleased
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -40,7 +41,7 @@ W0; these 11 were not:
 Per symbol: read the source body via Gortex `read`, and for the five
 production generic names (new/clear/has/delete/set) also count `ast_resolved`
 vs `text_matched` callers via `relations`. Record one verdict line per
-symbol in this item (trivial / test-only / genuinely central). No code change
+symbol in this item (trivial / test-only / generic-inflated). No code change
 in this item.
 
 ## Results (2026-12-21, per-symbol source reads)
@@ -51,20 +52,25 @@ Test-path symbols (6) — all trivial test stubs/helpers, no production code:
 - `LiveGridConfirm.component.test.ts::click` (108-111): `querySelector(...).click()` + `flushSync()` helper.
 - `indicatorConditions.integration.test.ts::gt` (254): `(a, b) => a > b`.
 - `omsService.test.ts::push` (333-336): helper wrapping `omsService.updatePosition(...)`.
-- `liveGridOmsBook.test.ts::push@141`: stub `listeners.forEach((fn) => fn(order))`.
+- `liveGridOmsBook.test.ts::push@141` (141, single line): stub `listeners.forEach((fn) => fn(order))`.
 - `BotsList.component.test.ts::click` (1412-1415): `querySelector(...).click()` + `flushSync()` helper.
 
-Production generic names (5) — caller counts are the shown `relations` edges;
-node lists truncate at total=50, and `ast_resolved` itself resolves by name
-(unrelated `.set(...)` receivers included), so ast counts are upper bounds:
+Production generic names (5) — counts from Gortex `relations(operation:"callers")`
+on 2026-12-21, shown edges only: `N / M` = N edges / M distinct caller nodes
+among returned edges. Node lists cap at total=50, so M can undercount (50 means
+≥50, truncated). `ast_resolved` over-matches generic names within a language
+(upper bound on real callers) but can undercount cross-language/WASM
+constructors — see `AlertEngine.new` below. `relations(operation:"usages")`
+returns different totals; do not mix the two operations.
 
-- `AlertEngine.new` (alert_engine.rs 51-56): empty `Vec`/`HashMap` constructor. Shown edges: 0 ast_resolved, 120 text_matched (50 distinct). Trivial; fan-in is name inflation.
-- `MemoryCache.clear` (cache.ts 146-149): `this.cache.clear()`. ast_resolved 3 edges / 3 distinct, text_matched 81 / 47. Trivial.
-- `FavoritesManager.has` (favorites.svelte.ts 125-129): empty-field guard + legacy-suffix-normalised `some(...)`. ast_resolved 1 / 1, text_matched 56 / 46. Small intentional predicate; genuinely central as a store read, body simple.
-- `DBService.delete` (dbService.ts 101-111): IndexedDB `readwrite` delete wrapper with `onsuccess`/`onerror`, mirror of `get`. ast_resolved 1 / 1, text_matched 46 / 35. Trivial wrapper.
-- `JournalManager.set` (journal.svelte.ts 793-806): fail-closed hydration guard (refuses pre-hydration replace), entry copy, dirty flags, `scheduleSave()`. ast_resolved 25 / 15, text_matched 72 / 32 — ast_resolved includes unrelated `.set` receivers (background engines/workers), so it is an upper bound, not a caller proof. Intentional safety guard, no defect seen.
+- `AlertEngine.new` (alert_engine.rs 51-56): empty `Vec`/`HashMap` constructor. Verified call sites in source: `alert_exports.rs:16` and `rule/legacy.rs:187` (production), `alert_engine_tests.rs:26,50,67` (tests) — 5 real callers. `relations callers` showed 0 ast_resolved / 120 text_matched (≥50 distinct, truncated): a cross-language undercount, not absence of callers. Trivial body; fan-in small but real, mostly name inflation.
+- `MemoryCache.clear` (cache.ts 146-149): `this.cache.clear()`. ast_resolved 3 edges / 3 distinct (incl. self-edge at line 147 from `this.cache.clear()`; real callers: `cache.test.ts`, `klineCache.ts::clearKlineCache`), text_matched 81 / 47. Trivial.
+- `FavoritesManager.has` (favorites.svelte.ts 125-129): empty-symbol guard + legacy-suffix-normalised `some(...)`. ast_resolved 1 / 1 (sole caller `FavoritesManager.toggleFavorite`), text_matched 56 / 46. Small intentional predicate, body simple, name-inflated fan-in.
+- `DBService.delete` (dbService.ts 101-111): IndexedDB `readwrite` delete wrapper with `onsuccess`/`onerror`, mirror of `get`. ast_resolved 1 / 1 is a self-edge (`store.delete(key)` at line 106 name-resolves to this method) — zero external ast callers shown; text_matched 46 / 35. Trivial wrapper.
+- `JournalManager.set` (journal.svelte.ts 793-806): fail-closed hydration guard (refuses pre-hydration replace), shallow array copy (`[...entries]`), dirty flags, `scheduleSave()`. callers: ast_resolved 25 / 15, text_matched 72 / 32; `usages` confirms the ast callers are `JournalManager` methods plus journal tests/benchmark (15 distinct). Intentional safety guard; no defect identified in the body read — callers not audited (rejection is signaled by `false` + `console.warn`).
 
 No symbol needed a follow-up item; no production change is proposed.
+
 ## Acceptance criteria
 
 - [x] Each of the 11 symbols has a recorded verdict with file + line range.
@@ -79,7 +85,7 @@ No symbol needed a follow-up item; no production change is proposed.
 
 ## Open questions
 
-- None blocking. Implementation only on explicit human instruction (ready).
+- None. Verification complete; no follow-up item needed.
 
 ## Links
 
