@@ -1,5 +1,7 @@
 # TODO
 
+_Stand: Dezember 2026 (1.6.0-beta.730). ✅ = erledigt und im Code nachgewiesen._
+
 Open items that need a decision or an action from a person, as opposed to work
 that is planned and specified. Planned work lives in
 [`backlog/`](backlog/README.md) and is scheduled in [`ROADMAP.md`](ROADMAP.md);

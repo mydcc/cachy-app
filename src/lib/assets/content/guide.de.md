@@ -62,6 +62,8 @@ $$ \text{Erforderliche Margin} = \frac{\text{Ordervolumen}}{\text{Hebel}} $$
 **6. Break-Even Preis (Long)**
 $$ \text{Break Even} = \text{Einstiegspreis} \times \frac{1 + \text{Gebührenrate}}{1 - \text{Gebührenrate}} $$
 
+(Setzt gleiche Gebühr für Ein- und Ausstieg voraus; bei unterschiedlichen Maker-/Taker-Gebühren rechnet der Rechner jede Seite mit ihrer eigenen Gebühr.)
+
 ### Visuelle Risk/Reward-Anzeige (VisualBar)
 
 VisualBar unter den Eingabefeldern — Legende:

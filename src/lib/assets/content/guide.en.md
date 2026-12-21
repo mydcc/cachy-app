@@ -62,6 +62,8 @@ $$ \text{Required Margin} = \frac{\text{Order Volume}}{\text{Leverage}} $$
 **6. Break-Even Price (Long)**
 $$ \text{Break Even} = \text{Entry Price} \times \frac{1 + \text{Fee Rate}}{1 - \text{Fee Rate}} $$
 
+(Assumes the same fee on entry and exit; with different maker/taker fees the calculator uses each fee on its own side.)
+
 ---
 
 ### Visual Risk/Reward Bar (VisualBar)
