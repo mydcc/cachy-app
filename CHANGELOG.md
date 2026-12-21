@@ -11,7 +11,8 @@ history remains available in git.
 
 - Super-Alert: alerts move to a side panel backed by a rule engine that
   re-evaluates on every candle close, replacing the old modal and engine.
-- An alert builder with 16 condition types, nested groups and mixed leaves, so
+- An alert builder combining up to 16 conditions (nested groups included), with
+  mixed leaves, so
   indicator, candlestick-pattern, price, volume and window conditions combine
   in one rule; alerts can be created from the panel, the chart, indicator
   settings or a persistent drawing.

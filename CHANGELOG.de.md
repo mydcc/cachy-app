@@ -12,8 +12,8 @@ Commit-Historie bleibt in Git erhalten.
 - Super-Alert: Alerts ziehen in ein Seitenpanel um, angetrieben von einer
   Regel-Engine, die bei jedem Kerzenschluss neu auswertet — der alte Dialog und
   die alte Engine entfallen.
-- Ein Alert-Builder mit 16 Bedingungstypen, verschachtelten Gruppen und
-  gemischten Blättern, sodass Indikator-, Candlestick-, Kurs-, Volumen- und
+- Ein Alert-Builder, der bis zu 16 Bedingungen kombiniert (inkl.
+  verschachtelter Gruppen), mit gemischten Blättern, sodass Indikator-, Candlestick-, Kurs-, Volumen- und
   Fenster-Bedingungen in einer Regel zusammenkommen; Alerts lassen sich aus dem
   Panel, dem Chart, den Indikator-Einstellungen oder einer persistenten
   Zeichnung anlegen.
