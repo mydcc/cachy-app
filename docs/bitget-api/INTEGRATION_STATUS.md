@@ -141,7 +141,7 @@ it.
 | `POST …/order/cancel-all-orders` | ❌ | Refused at the signer; no path-table row |
 | `POST …/order/batch-place-order` | ❌ | Refused |
 | `POST …/order/batch-cancel-orders` | ❌ | Refused |
-| `POST …/order/modify-order` | ❌ | Refused |
+| `POST …/order/modify-order` | ⏳ | `/api/v3/trade/modify-order` — Phase E (BUG-0597); see §3. |
 | `GET …/order/detail` | ❌ | Deliberately absent from the path table so a Bitget envelope is refused **before** a request exists |
 | `GET …/order/fills` | ❌ | Not called |
 | `GET …/order/fill-history` | ❌ | Not called. 1-week window only |
