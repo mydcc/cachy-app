@@ -59,7 +59,7 @@ Most terminals focus on _execution_ (buying/selling). Cachy focuses on _preserva
 In an era of data breaches, Cachy takes a radical stance: **We don't want your data.**
 
 - **No User Database**: There is no "Sign Up" form. No email collection. No password database to hack.
-- **Local Storage**: All settings and trade journals stay in the browser's `localStorage`; exchange API keys and credentials are encrypted at rest with a device key kept in IndexedDB.
+- **Local Storage**: All settings stay in the browser's `localStorage`; the trade journal lives in IndexedDB (`CachyJournalDB`). Exchange API keys and credentials are encrypted at rest with a device key kept in IndexedDB.
 - **Transparent Code**: The codebase is open for inspection. Standard usage analytics are enabled by default and can be switched off under Settings → System → Performance ("Usage Statistics").
 
 ### The Bot Era: Your Own Bots, Locally
@@ -540,7 +540,7 @@ The proxy routes that can act on exchange credentials or forward AI traffic are 
 
 Cachy is Local-First, but that does not mean "no server". The guarantee is defined precisely, by data class:
 
-**Class A — never leaves the device.** Journal entries, settings, API keys and secrets, presets, private notes and trade drafts live in `localStorage` only. There is no server-side storage for this data — no database exists that could hold it, and therefore no SQL injection or database-leak surface applies to it. API keys leave the browser only as the credential of a user-initiated exchange request passing through the proxy layer (described above).
+**Class A — never leaves the device.** Journal entries, settings, API keys and secrets, presets, private notes and trade drafts live on the device only — in `localStorage`, with the journal and the encrypted credentials (under the device key) in IndexedDB. There is no server-side storage for this data — no database exists that could hold it, and therefore no SQL injection or database-leak surface applies to it. API keys leave the browser only as the credential of a user-initiated exchange request passing through the proxy layer (described above).
 
 **Class B — may reside on a server, opt-in.** Currently only Global Chat message content, stored in a SpacetimeDB instance. This feature is **disabled by default**, requires an explicit authentication token (anonymous access is prohibited), covers the message fields (sender, text, timestamp) plus an operational rate-limit table keyed by sender identity (`sender_activity`, holding no message content), and is not required for operation: the calculator, journal and risk management work fully when the server is unreachable.
 

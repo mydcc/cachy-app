@@ -59,7 +59,7 @@ Die meisten Terminals konzentrieren sich auf die _Ausführung_ (Kaufen/Verkaufen
 In einer Ära von Datenlecks bezieht Cachy eine radikale Position: **Wir wollen deine Daten nicht.**
 
 - **Keine Benutzerdatenbank**: Es gibt kein "Registrieren"-Formular. Keine E-Mail-Sammlung. Keine Passwortdatenbank, die gehackt werden kann.
-- **Lokaler Speicher**: Alle Einstellungen und Handelsjournale bleiben im `localStorage` des Browsers; Exchange-API-Schlüssel und Zugangsdaten werden mit einem Device-Key verschlüsselt abgelegt, der in IndexedDB liegt.
+- **Lokaler Speicher**: Alle Einstellungen bleiben im `localStorage` des Browsers; das Handelsjournal liegt in IndexedDB (`CachyJournalDB`). Exchange-API-Schlüssel und Zugangsdaten werden mit einem Device-Key verschlüsselt abgelegt, der in IndexedDB liegt.
 - **Transparenter Code**: Die Codebasis ist zur Inspektion offen. Standard-Nutzungsanalysen sind per Default aktiviert und lassen sich unter Einstellungen → System → Performance („Nutzungsstatistiken") abschalten.
 
 ### Die Bot-Ära: Deine eigenen Bots, lokal
@@ -531,7 +531,7 @@ Die Proxy-Routen, die auf Börsen-Credentials wirken oder KI-Traffic weiterleite
 
 Cachy ist Local-First, aber das bedeutet nicht „kein Server". Die Garantie ist präzise nach Datenklassen definiert:
 
-**Klasse A — verlässt das Gerät nie.** Journal, Einstellungen, API-Schlüssel und Secrets, Presets, private Notizen und Trade-Entwürfe liegen ausschließlich im `localStorage`. Für diese Daten existiert keine serverseitige Speicherung — es gibt keine Datenbank, in der sie stehen könnten, und damit für sie auch keine Angriffsfläche durch SQL-Injection oder Datenbank-Lecks. API-Schlüssel verlassen den Browser nur als Credential eines vom Nutzer ausgelösten Börsen-Requests durch die Proxy-Schicht (siehe oben).
+**Klasse A — verlässt das Gerät nie.** Journal, Einstellungen, API-Schlüssel und Secrets, Presets, private Notizen und Trade-Entwürfe liegen ausschließlich auf dem Gerät — im `localStorage` sowie im IndexedDB (Journal und verschlüsselte Zugangsdaten unter dem Device-Key). Für diese Daten existiert keine serverseitige Speicherung — es gibt keine Datenbank, in der sie stehen könnten, und damit für sie auch keine Angriffsfläche durch SQL-Injection oder Datenbank-Lecks. API-Schlüssel verlassen den Browser nur als Credential eines vom Nutzer ausgelösten Börsen-Requests durch die Proxy-Schicht (siehe oben).
 
 **Klasse B — darf serverseitig liegen, opt-in.** Derzeit ausschließlich der Inhalt von Global-Chat-Nachrichten, gespeichert in einer SpacetimeDB-Instanz. Diese Funktion ist standardmäßig **deaktiviert**, erfordert ein explizites Authentifizierungs-Token (anonymer Zugriff ist ausgeschlossen), umfasst die Nachrichtenfelder (Absender, Text, Zeitstempel) plus eine operative Rate-Limit-Tabelle, die nach Absender-Identität geschlüsselt ist (`sender_activity`, ohne Nachrichteninhalt), und ist für den Betrieb nicht erforderlich: Rechner, Journal und Risikomanagement funktionieren vollständig, wenn der Server nicht erreichbar ist.
 

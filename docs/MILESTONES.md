@@ -41,7 +41,7 @@ source); the next planned cut is the **1.6.0** stable release from `main`.
 | **M1** | Safe execution foundation | `~1.1` | 🟡 | No order can reach an exchange unverified, and every order can be stopped |
 | **M2** | Broker abstraction | `~1.3` | 🟡 | A third exchange is added without touching UI or calculation code |
 | **M3** | Trade panel | `~1.5` | 🟡 | A trader can run a full session without opening the exchange's own UI |
-| **M4** | Alerting | `~1.7` → landed in `1.6.0` | 🟢 | Price, indicator and combined alerts fire locally and reliably |
+| **M4** | Alerting | `~1.7` → landed in the 1.6.0 (beta) line — stable cut pending | 🟢 | Price, indicator and combined alerts fire locally and reliably |
 | **M4.5** | Bot system v2 | `~1.7+` | 🟡 | Any bot the trader wants — with a mandatory stop, one gate, and nothing acting unseen |
 | **M5** | Community & whitelabel edition | `~1.8` | 🔒 M1–M3 | A serverless build is produced by CI and deployable without a database |
 | **M6** | Extensions & Pro modules | `~2.0` | 🔒 M5 | A user-written indicator runs isolated and traceable; a paid module installs and revokes |
@@ -49,7 +49,7 @@ source); the next planned cut is the **1.6.0** stable release from `main`.
 | **M8** | AI analyst | `~2.x` | 🔒 M2 | The assistant forms and defends a market view from live data it gathered |
 | **M9** | Autonomous execution | `~3.0` | 🔒 M1, M8 | An agent trades within limits it cannot exceed, with a full audit trail |
 
-_Stand September 2026 (1.6.0-beta.364):_ all M0 and M1 backlog items are done, M2/M3 are partially
+_Stand Dezember 2026 (1.6.0-beta.730):_ all M0 and M1 backlog items are done, M2/M3 are partially
 delivered (the 1.5–1.6 trade-panel group). Item-level truth lives in
 `backlog/INDEX.md` (generated on demand, not tracked); a milestone is only marked ✅ here once
 its exit criterion is proven, not when its items are ticked. Gate status: M0 gate (no open P0, check + suite + lint green) — pending proof; M1 gate (order gate + kill switch + audit trail) — pending proof.

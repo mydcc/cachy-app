@@ -157,7 +157,8 @@ browser.
 ## Where your data lives
 
 Everything you enter — journal, settings, exchange API keys, presets and notes —
-stays in your browser's local storage. Two things are an exception, and only as
+stays in your browser (localStorage, plus IndexedDB for the journal and the
+credentials encrypted with the device key). Two things are an exception, and only as
 credentials of a request you started: the client access token travels as
 `x-app-access-token` on guarded requests, and when you place or read an order the
 API **key id** and the signature your browser produced travel to your **own**

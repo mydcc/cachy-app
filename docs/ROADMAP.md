@@ -196,7 +196,7 @@ exchanges without opening the exchange's own UI.
 
 ---
 
-## Release 1.7 — alerting (delivered in 1.6.0)
+## Release 1.7 — alerting (delivered in the 1.6.0 beta line)
 
 **Milestone [M4](MILESTONES.md#m4--alerting).** Shipped a release early: every
 item below is done (see `backlog/INDEX.md`), so the group is recorded here
