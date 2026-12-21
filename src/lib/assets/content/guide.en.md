@@ -2,7 +2,7 @@
 
 Welcome to Cachy! This guide is your comprehensive manual for using the application effectively for your trading. It covers everything from basic position calculation to advanced performance analysis, alerts and bots, grid bots, and the risk controls.
 
-**Privacy Note:** Cachy stores your data (settings, journal, API keys) locally in your browser (`localStorage`; API keys encrypted with a device key kept in IndexedDB). The app additionally sends anonymous usage statistics (window types, viewport, zoom level, app version — never journal, settings or API keys) to our self-hosted Matomo instance at `s.cachy.app`; opt out anytime under Settings → System → Performance ("Usage Statistics"). Exchange API requests are signed in your browser and sent through the app's own server proxy to avoid CORS issues; your API secret never leaves the device.
+**Privacy Note:** Cachy stores your data (settings, journal, API keys) locally in your browser (`localStorage`; the journal in IndexedDB, API keys encrypted with a device key kept in IndexedDB). The app additionally sends anonymous usage statistics (window types, viewport, zoom level, app version — never journal, settings or API keys) to our self-hosted Matomo instance at `s.cachy.app`; opt out anytime under Settings → System → Performance ("Usage Statistics"). Exchange API requests are signed in your browser and sent through the app's own server proxy to avoid CORS issues; your API secret never leaves the device.
 
 ---
 

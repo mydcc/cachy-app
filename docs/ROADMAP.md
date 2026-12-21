@@ -200,8 +200,7 @@ exchanges without opening the exchange's own UI.
 
 **Milestone [M4](MILESTONES.md#m4--alerting).** Shipped a release early: every
 item below is done (see `backlog/INDEX.md`), so the group is recorded here
-with its actual version rather than rescheduled. The stable 1.6.0 cut from
-`main` is still pending.
+with its actual version rather than rescheduled.
 
 | Item | Prio | What |
 | --- | --- | --- |

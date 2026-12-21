@@ -1,6 +1,6 @@
 # TODO
 
-_Stand: Dezember 2026 (1.6.0-beta.730). ✅ = erledigt und im Code nachgewiesen._
+_As of December 2026 (1.6.0-beta.730). ✅ = resolved (decision, code change, or live verification)._
 
 Open items that need a decision or an action from a person, as opposed to work
 that is planned and specified. Planned work lives in

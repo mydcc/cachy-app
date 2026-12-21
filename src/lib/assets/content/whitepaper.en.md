@@ -59,7 +59,7 @@ Most terminals focus on _execution_ (buying/selling). Cachy focuses on _preserva
 In an era of data breaches, Cachy takes a radical stance: **We don't want your data.**
 
 - **No User Database**: There is no "Sign Up" form. No email collection. No password database to hack.
-- **Local Storage**: All settings and trade journals stay in the browser's `localStorage`; exchange API keys and credentials are encrypted at rest with a device key kept in IndexedDB.
+- **Local Storage**: All settings stay in the browser's `localStorage`; the trade journal lives in IndexedDB (`CachyJournalDB`). Exchange API keys and credentials are encrypted at rest with a device key kept in IndexedDB.
 - **Transparent Code**: The codebase is open for inspection. Standard usage analytics are enabled by default and can be switched off under Settings → System → Performance ("Usage Statistics").
 
 ### The Bot Era: Your Own Bots, Locally

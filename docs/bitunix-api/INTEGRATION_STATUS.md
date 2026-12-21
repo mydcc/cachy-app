@@ -14,13 +14,19 @@ Purpose: basis for the trade panel UI rework and the planned trade execution
 
 ## Architecture summary
 
-All Bitunix REST calls go through the SvelteKit proxy routes
-(`src/routes/api/*`). The browser signs with `signBitunixRequest` (WebCrypto,
+Authenticated Bitunix REST calls go through the SvelteKit proxy routes
+(`src/routes/api/*`); public market-data routes (e.g. `tickers`) are proxied
+unsigned. The browser signs authenticated requests with `signBitunixRequest`
+(WebCrypto,
 [src/utils/crypto/exchangeSigning.ts](../../src/utils/crypto/exchangeSigning.ts));
-the proxy verifies the presigned envelope against `generateBitunixSignature`
-([src/utils/server/bitunix.ts](../../src/utils/server/bitunix.ts)) and forwards
-it — the secret never reaches the server
-([ADR-0013](../adr/0013-client-side-exchange-signing.md)).
+the proxy checks the presigned envelope
+([src/utils/server/presignedEnvelope.ts](../../src/utils/server/presignedEnvelope.ts)
+— presence, freshness, the credential rules, and that the declared signed
+query/body matches its own rebuild) and forwards it, so the secret never
+reaches the server ([ADR-0013](../adr/0013-client-side-exchange-signing.md)).
+`generateBitunixSignature`
+([src/utils/server/bitunix.ts](../../src/utils/server/bitunix.ts)) remains the
+reference implementation used by conformance tests.
 On the client side, [tradeService](../../src/services/tradeService.ts)
 (trading actions), [apiService](../../src/services/apiService.ts) (market
 data) and [syncService](../../src/services/syncService.ts) (journal sync) wrap

@@ -2,7 +2,7 @@
 
 Willkommen bei Cachy! Dieses Handbuch ist deine umfassende Anleitung, um die App effektiv für dein Trading zu nutzen. Es deckt alles ab, von der grundlegenden Positionsberechnung bis hin zur fortgeschrittenen Performance-Analyse, Alerts und Bots, Grid-Bots und den Risikokontrollen.
 
-**Datenschutz-Hinweis:** Cachy speichert deine Daten (Einstellungen, Journal, API-Schlüssel) lokal in deinem Browser (`localStorage`; API-Schlüssel verschlüsselt mit einem Device-Key in IndexedDB). Zusätzlich sendet die App anonyme Nutzungsstatistiken (Fensterarten, Viewport, Zoom-Stufe, App-Version – niemals Journal, Einstellungen oder API-Schlüssel) an unsere selbst gehostete Matomo-Instanz unter `s.cachy.app`; jederzeit abwählbar unter Einstellungen → System → Performance („Nutzungsstatistiken"). API-Anfragen an deine konfigurierten Börsen werden in deinem Browser signiert und über den Server-Proxy der App gesendet (CORS); dein API-Secret verlässt das Gerät nie.
+**Datenschutz-Hinweis:** Cachy speichert deine Daten (Einstellungen, Journal, API-Schlüssel) lokal in deinem Browser (`localStorage`; das Journal in IndexedDB, API-Schlüssel verschlüsselt mit einem Device-Key in IndexedDB). Zusätzlich sendet die App anonyme Nutzungsstatistiken (Fensterarten, Viewport, Zoom-Stufe, App-Version – niemals Journal, Einstellungen oder API-Schlüssel) an unsere selbst gehostete Matomo-Instanz unter `s.cachy.app`; jederzeit abwählbar unter Einstellungen → System → Performance („Nutzungsstatistiken"). API-Anfragen an deine konfigurierten Börsen werden in deinem Browser signiert und über den Server-Proxy der App gesendet (CORS); dein API-Secret verlässt das Gerät nie.
 
 ---
 
