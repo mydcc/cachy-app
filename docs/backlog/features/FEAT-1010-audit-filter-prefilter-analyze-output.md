@@ -2,7 +2,8 @@
 id: FEAT-1010
 title: Pre-filter analyze findings before source reads
 type: feature
-status: in-progress
+status: done
+shipped: unreleased
 priority: P3
 milestone: none
 editions: [community, pro, private]
