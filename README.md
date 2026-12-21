@@ -7,7 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-AGPL%20v3-blue.svg?style=for-the-badge)](LICENSE)
 
-Cachy is a comprehensive web application for crypto traders: a position-size calculator, a risk engine, a trade journal, live market data from Bitunix and Bitget — and a local rule engine through which the trader builds his own bots, from a plain alert to a simulated entry with a mandatory stop, up to grid bots that run on paper or live within the trader's own limits. The bot system keeps growing on the roadmap ([`docs/ROADMAP.md`](docs/ROADMAP.md), Release 1.7+). It follows a strict **Local-First** architecture (LocalStorage), is privacy-focused, and every bot order passes the same verification gate as a manual click.
+Cachy is a comprehensive web application for crypto traders: a position-size calculator, a risk engine, a trade journal, live market data from Bitunix and Bitget — and a local rule engine through which the trader builds his own bots, from a plain alert to a simulated entry with a mandatory stop, up to grid bots that run on paper or live within the trader's own limits. The bot system keeps growing on the roadmap ([`docs/ROADMAP.md`](docs/ROADMAP.md), Release 1.7+). It follows a strict **Local-First** architecture (localStorage plus IndexedDB for the journal and the credentials encrypted with the device key), is privacy-focused, and every bot order passes the same verification gate as a manual click.
 
 ![Cachy Dashboard](docs/dashboard-preview.png)
 
@@ -55,7 +55,7 @@ Cachy is a comprehensive web application for crypto traders: a position-size cal
 - **Multi-API Support:** Choose between **Bitunix** (Default) and **Bitget** as your data source.
 - **Websocket Integration:** Real-time data feeds for price, order book, and ticker updates (Bitunix and Bitget).
 - **API Integration:** Optional API keys for auto-fetching account balance and private data.
-- **Privacy:** Your journal, settings, API keys, presets and notes are stored only in your browser's `localStorage` and are never sent to a Cachy server. The one optional exception is Global Chat message content — off by default, requires an explicit token, and every core function works without it. See [ADR-0001](docs/adr/0001-local-first-boundary.md).
+- **Privacy:** Your journal, settings, API keys, presets and notes are stored only in your browser (localStorage, plus IndexedDB for the journal and the credentials encrypted with the device key) and are never sent to a Cachy server. The one optional exception is Global Chat message content — off by default, requires an explicit token, and every core function works without it. See [ADR-0001](docs/adr/0001-local-first-boundary.md).
 - **Safe execution:** paper-trading mode on the live code path, hard risk limits and a one-action kill switch at the execution boundary.
 - **Multi-account:** several named accounts per venue, with the active one unmistakable on screen.
 - **Client-side signing:** exchange requests are signed in the browser (WebCrypto), so API secrets never transit to the server. See [ADR-0013](docs/adr/0013-client-side-exchange-signing.md).
@@ -73,7 +73,7 @@ Cachy is a comprehensive web application for crypto traders: a position-size cal
 - **Symbol Normalization:** Improved handling of symbol suffixes for stable API mapping.
 - **Mobile Optimization:** Enhanced mobile layout with toggleable Sidebar/Market Overview.
 - **Window Workspace:** snap, tile and switch windows, with per-window rules and a resizable sidebar.
-- **Security:** Trading data and credentials remain local (`localStorage`). The only server-side data is optional Global Chat message content — see the Privacy note above.
+- **Security:** Trading data and credentials remain local (localStorage, plus IndexedDB for the journal and encrypted credentials). The only server-side data is optional Global Chat message content — see the Privacy note above.
 - **Global Chat (optional):** An opt-in chat backed by SpacetimeDB, reachable from the Cloud settings tab. Disabled by default and never carries journal, settings or key data.
 
 ---

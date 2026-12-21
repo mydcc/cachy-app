@@ -540,7 +540,7 @@ The proxy routes that can act on exchange credentials or forward AI traffic are 
 
 Cachy is Local-First, but that does not mean "no server". The guarantee is defined precisely, by data class:
 
-**Class A — never leaves the device.** Journal entries, settings, API keys and secrets, presets, private notes and trade drafts live in `localStorage` only. There is no server-side storage for this data — no database exists that could hold it, and therefore no SQL injection or database-leak surface applies to it. API keys leave the browser only as the credential of a user-initiated exchange request passing through the proxy layer (described above).
+**Class A — never leaves the device.** Journal entries, settings, API keys and secrets, presets, private notes and trade drafts live on the device only — in `localStorage`, with the journal and the encrypted credentials (under the device key) in IndexedDB. There is no server-side storage for this data — no database exists that could hold it, and therefore no SQL injection or database-leak surface applies to it. API keys leave the browser only as the credential of a user-initiated exchange request passing through the proxy layer (described above).
 
 **Class B — may reside on a server, opt-in.** Currently only Global Chat message content, stored in a SpacetimeDB instance. This feature is **disabled by default**, requires an explicit authentication token (anonymous access is prohibited), covers the message fields (sender, text, timestamp) plus an operational rate-limit table keyed by sender identity (`sender_activity`, holding no message content), and is not required for operation: the calculator, journal and risk management work fully when the server is unreachable.
 
