@@ -21,13 +21,21 @@ on:
 # that `release.yml` arms can never be satisfied, and the release PR can only
 # ever be closed by hand — once per release, forever.
 #
-# These jobs therefore skip that one pull request. Nothing is lost: the release
-# commit is still audited in full by this file's `push` trigger the moment it
-# lands on `develop`, so the version bump is checked exactly like any other
-# commit — just once, after the merge, instead of twice with a manual gate in
-# between.
+# These jobs therefore skip that one pull request — and only that one: the
+# back-merge is the conjunction of bot author, same-repository head, base
+# `develop`, and head branch `backmerge/main-into-develop`. Every conjunct
+# matters: the branch name alone is freely choosable by any fork author, so
+# keying the skip on it (or on the bot author alone, which also exempted the
+# weekly dependency PRs) would either be forgeable or over-broad. Nothing
+# is lost: the release commit is still audited in full by this file's `push`
+# trigger the moment it lands on `develop`, so the version bump is checked
+# exactly like any other commit — just once, after the merge, instead of
+# twice with a manual gate in between.
 #
-# Every other author, and every push, runs unchanged.
+# Every other pull request runs unchanged, including other bot-authored ones
+# (the weekly dependency updates authored by `github-actions[bot]` get the
+# full audit before merge — dependency bumps are exactly where a regression
+# is most likely to hide). Every push runs unchanged.
 
 permissions:
   contents: read
@@ -39,7 +47,7 @@ jobs:
   i18n-lint:
     name: i18n String Compliance
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 
@@ -54,7 +62,7 @@ jobs:
   decimal-check:
     name: Decimal.js Enforcement
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 
@@ -109,7 +117,7 @@ jobs:
   account-state-check:
     name: Account State Write Guard
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 
@@ -133,7 +141,7 @@ jobs:
   docs-check:
     name: Backlog & Documentation Links
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -188,7 +196,7 @@ jobs:
   arch-ratchet:
     name: Import Graph Ratchet
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -205,7 +213,7 @@ jobs:
   node-version:
     name: Node.js Version Pin
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 
@@ -219,7 +227,7 @@ jobs:
   test:
     name: Unit Tests
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 
@@ -249,7 +257,7 @@ jobs:
   performance:
     name: Performance Benchmarks (non-blocking)
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     # Informational only. These assert wall-clock time and heap growth, which on a
     # shared runner is dominated by noise — the scaling check compares a ~5ms
     # measurement against a ~24ms one. A red run here is a hint to look, never a
@@ -273,7 +281,7 @@ jobs:
   type-check:
     name: TypeScript Type Check
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 
@@ -296,7 +304,7 @@ jobs:
     name: Journal E2E (Chromium)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 
@@ -319,7 +327,7 @@ jobs:
     name: Theme Contrast E2E (Chromium)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 
@@ -341,7 +349,7 @@ jobs:
   lint:
     name: ESLint
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 
@@ -363,7 +371,7 @@ jobs:
   quint-formal:
     name: Formal Specs (Quint)
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
 

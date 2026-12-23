@@ -17,7 +17,7 @@ jobs:
   commitlint:
     name: Conventional Commits
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'github-actions[bot]' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.base.ref != 'develop' || github.event.pull_request.head.ref != 'backmerge/main-into-develop'
     steps:
       - uses: actions/checkout@v6
         with:
