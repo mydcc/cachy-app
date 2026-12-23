@@ -23,8 +23,27 @@ import DOMPurify from "dompurify";
 /**
  * In-house KaTeX tokenizer for the global `marked` instance (FEAT-0537;
  * replaces `marked-katex-extension`, whose peer range `katex <0.19` blocked
- * the katex update — FEAT-0641). Ported 1:1 from that extension (MIT) with
- * the options this module previously passed, fixed:
+ * the katex update — FEAT-0641). Ported from that extension with the options
+ * this module previously passed, fixed. Two deliberate hardening deviations
+ * from the extension are marked at `renderKaTeX` and `inlineKaTeX.start`.
+ *
+ * Portions adapted from marked-katex-extension:
+ *   MIT License — Copyright (c) 2021 @markedjs
+ *   Permission is hereby granted, free of charge, to any person obtaining a
+ *   copy of this software and associated documentation files (the
+ *   "Software"), to deal in the Software without restriction, including
+ *   without limitation the rights to use, copy, modify, merge, publish,
+ *   distribute, sublicense, and/or sell copies of the Software, and to permit
+ *   persons to whom the Software is furnished to do so, subject to the
+ *   following conditions: The above copyright notice and this permission
+ *   notice shall be included in all copies or substantial portions of the
+ *   Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ *   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ *   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ *   IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ *   CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+ *   TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+ *   SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  * - `nonStandard: true` — `$...$` is math even glued to surrounding text.
  * - `throwOnError: false` — a bad formula renders in KaTeX's error style
  *   instead of throwing while streaming an assistant answer.
@@ -43,15 +62,53 @@ interface KaTeXToken extends Tokens.Generic {
     displayMode: boolean;
 }
 
+/**
+ * Formulas longer than this render as plain source text. KaTeX's cost grows
+ * quadratically with formula length (≈2.2 s at 50k chars, measured on both
+ * 0.18 and 0.19), and streamed assistant output re-renders whole tokens per
+ * chunk; real formulas are orders of magnitude below this cap.
+ */
+const MAX_MATH_LENGTH = 10_000;
+
+function escapeHtml(text: string): string {
+    return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 function renderKaTeX(token: Tokens.Generic, newlineAfter: boolean): string {
     const t = token as KaTeXToken;
-    return (
-        katex.renderToString(t.text, {
-            throwOnError: false,
-            trust: false,
-            displayMode: t.displayMode,
-        }) + (newlineAfter ? "\n" : "")
-    );
+    const suffix = newlineAfter ? "\n" : "";
+    if (t.text.length > MAX_MATH_LENGTH) {
+        return escapeHtml(t.text) + suffix;
+    }
+    try {
+        return (
+            katex.renderToString(t.text, {
+                throwOnError: false,
+                trust: false,
+                displayMode: t.displayMode,
+            }) + suffix
+        );
+    } catch {
+        // Hardening deviation from the extension: `throwOnError: false` only
+        // converts ParseError. Deeply nested input (e.g. `\frac{` ×5000)
+        // throws RangeError, which without this catch blanks the whole
+        // message via the callers' catch. Fall back to the escaped source.
+        return escapeHtml(t.text) + suffix;
+    }
+}
+
+/** True when the `$` at `index` is escaped by an odd run of backslashes. */
+function isEscapedDollar(src: string, index: number): boolean {
+    let backslashes = 0;
+    for (let i = index - 1; i >= 0 && src[i] === "\\"; i--) {
+        backslashes++;
+    }
+    return backslashes % 2 === 1;
 }
 
 const inlineKaTeX: TokenizerAndRendererExtension = {
@@ -64,7 +121,15 @@ const inlineKaTeX: TokenizerAndRendererExtension = {
             if (index === -1) {
                 return;
             }
-            if (indexSrc.substring(index).match(INLINE_MATH_RULE)) {
+            // Hardening deviation from the extension: skip `$` candidates
+            // escaped as `\$`. Retrying the full regex at every escaped `$`
+            // made a `\$` flood quadratic (≈6.2 s at 32k escapes in one line,
+            // measured); an escaped `$` never opens math, so skipping it
+            // cannot change a successful parse.
+            if (
+                !isEscapedDollar(indexSrc, index) &&
+                indexSrc.substring(index).match(INLINE_MATH_RULE)
+            ) {
                 return index;
             }
             indexSrc = indexSrc.substring(index + 1).replace(/^\$+/, "");

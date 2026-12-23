@@ -25,7 +25,7 @@
  * in prose they are correct typography, and code is never touched.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   normalizeMathDashes,
   renderSafeMarkdown,
@@ -205,6 +205,106 @@ describe("KaTeX tokenizer parity corpus", () => {
 
   it("leaves a bare `$$` without a closing pair as plain text", () => {
     const html = renderTrustedMarkdown("a $$ b");
+    expect(html).not.toContain("katex");
+  });
+
+  it("leaves `$$$$` (empty display math) as plain text", () => {
+    const html = renderTrustedMarkdown("a $$$$ b");
+    expect(html).not.toContain("katex");
+    expect(html).toContain("$$$$");
+  });
+
+  it("renders block math mid-document, display only for `$$`", () => {
+    const display = renderTrustedMarkdown("Before\n\n$$\nx^2\n$$\n\nAfter");
+    expect(display).toContain("katex-display");
+    expect(display).toContain('display="block"');
+    expect(display).toContain("Before");
+    expect(display).toContain("After");
+
+    // Single-`$` block is a block token but stays inline-mode (extension
+    // quirk, pinned so a port cannot silently flip it to display).
+    const single = renderTrustedMarkdown("Before\n\n$\nx^2\n$\n\nAfter");
+    expect(single).toContain("katex-mathml");
+    expect(single).not.toContain("katex-display");
+    expect(single).not.toContain('display="block"');
+    expect(single).toContain("Before");
+    expect(single).toContain("After");
+  });
+
+  it("renders `\\ce{...}` in error style (mhchem is not loaded, as before)", () => {
+    const html = renderTrustedMarkdown("$\\ce{H2O}$");
+    expect(html).toContain("katex");
+    expect(html).toContain('encoding="application/x-tex">\\ce{H2O}</annotation>');
+    expect(html).toContain("#cc0000");
+  });
+
+  it("renders an escaped `$` inside math as a dollar sign", () => {
+    const html = renderTrustedMarkdown("$a\\$b$");
+    expect(html).toContain('encoding="application/x-tex">a\\$b</annotation>');
+  });
+
+  it("finds valid math after an earlier `$` that opens nothing on its line", () => {
+    const html = renderTrustedMarkdown("cost $5\nmath $x^2$ end");
+    expect(html).toContain('encoding="application/x-tex">x^2</annotation>');
+    expect(html).toContain("$5");
+  });
+
+  it("still warns via strict mode for accented text in math", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const html = renderTrustedMarkdown("$caf\u00e9$");
+      expect(html).toContain("katex");
+      expect(warn).toHaveBeenCalled();
+      expect(String(warn.mock.calls[0]?.[0])).toContain("unicodeTextInMathMode");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("keeps KaTeX structure on the sanitized fragment path (renderSafeMarkdown)", () => {
+    const inline = renderSafeMarkdown("Price $x^2$ end");
+    expect(inline).toBeInstanceOf(DocumentFragment);
+    if (inline instanceof DocumentFragment) {
+      expect(inline.querySelector(".katex")).not.toBeNull();
+      expect(inline.querySelector(".katex-display")).toBeNull();
+      expect(inline.textContent).toContain("Price");
+    }
+
+    const display = renderSafeMarkdown("Value $$x^2$$ end");
+    expect(display).toBeInstanceOf(DocumentFragment);
+    if (display instanceof DocumentFragment) {
+      expect(display.querySelector(".katex-display")).not.toBeNull();
+    }
+  });
+
+  it("falls back to escaped source text instead of blanking the message when KaTeX throws RangeError", () => {
+    // `\frac{` nested 5000 deep overflows KaTeX's parser stack; throwOnError
+    // only converts ParseError, so without the renderer catch the callers'
+    // catch returns "" for the whole message (verified red before the fix).
+    const nested = "$" + "\\frac{".repeat(5000) + "x" + "}".repeat(5000) + "$";
+    const html = renderTrustedMarkdown(`A ${nested} B`);
+    expect(html).not.toBe("");
+    expect(html).toContain("A ");
+    expect(html).toMatch(/ B\s*$/);
+    expect(html).toContain("\\frac{\\frac{");
+    expect(html).not.toContain("katex-error");
+  });
+
+  it("renders an oversized formula as plain source text instead of invoking KaTeX", () => {
+    const huge = "$" + "a".repeat(15_000) + "$";
+    const html = renderTrustedMarkdown(huge);
+    expect(html).not.toContain("katex");
+    expect(html).toContain("a".repeat(100));
+  });
+
+  it("does not rescan a flood of escaped dollars quadratically", () => {
+    const flood = "$" + "\\$".repeat(32_000) + " end";
+    const started = Date.now();
+    const html = renderTrustedMarkdown(flood);
+    const elapsed = Date.now() - started;
+    // Extension behaviour measured ≈6.2s here; the escape skip in start()
+    // brings this to milliseconds. Generous bound for loaded CI runners.
+    expect(elapsed).toBeLessThan(3000);
     expect(html).not.toContain("katex");
   });
 });

@@ -85,10 +85,12 @@ deserves its own decision, not a dependency bump.
       the extension (see State 2026-12-23)
 - [x] `katex` at `^0.19.0` with no peer override in `package.json`
       (`^0.19.1`, no `overrides` entry)
-- [ ] The 13 comparisons above still pass, plus a visual check of a
-      maths-heavy page — superseded by a 14-case parity corpus against the
-      extension's behaviour frozen on katex 0.18, green on 0.19.1; the visual
-      check of a maths-heavy page is still open before merge
+- [x] The 13 comparisons above still pass, plus a visual check of a
+      maths-heavy page — superseded by a parity corpus against the
+      extension's behaviour frozen on katex 0.18, green on 0.19.1; visual
+      check done 2026-12-23 on the built preview (`/academy`, Indicators:
+      RSI/MACD/Bollinger/EMA formulas screenshot-inspected — fractions,
+      scripts and spacing render correctly, no page overflow)
 - [x] `npm run build` green
 
 ## Open questions
@@ -133,5 +135,15 @@ on katex 0.18 (inline/display/block, unclosed, escaped `\$`, code contexts,
 invalid formula, math in links, the `nonStandard` price-pair behaviour,
 trust-off `\href`); it passes unchanged on the in-house tokenizer with both
 0.18 and 0.19.1. `npm run check` 0 errors, `npm run build` green,
-`npm outdated` shows only `typescript` (excluded by instruction). Open:
-visual check of a maths-heavy page before merge; full suite via CI.
+`npm outdated` shows only `typescript` (excluded by instruction).
+
+Review-swarm follow-ups (same day, deliberate deviations from the extension,
+each pinned by a corpus case): `start()` skips `\$`-escaped candidates
+(the extension rescanned every escaped `$` — quadratic on a `\$` flood);
+`renderKaTeX` catches non-ParseError throws (deeply nested input made
+KaTeX throw `RangeError`, blanking the whole message) and renders formulas
+over 10 000 chars as plain source (KaTeX cost is quadratic in length);
+the upstream MIT notice is reproduced at the port. Corpus grew to 24 cases
+(fragment path, mid-document block pin, `\ce`, strict warning, the
+fallbacks above). Visual check done (see acceptance criteria). Remaining
+open: full suite via CI.
