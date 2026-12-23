@@ -176,7 +176,14 @@ interface SpyChart {
 let host: HTMLElement;
 let component: ReturnType<typeof mount> | null = null;
 
-beforeEach(() => {
+beforeEach(async () => {
+    // `set()` is fail-closed while the journal hydrates (ADR-0036); seed only
+    // after `ready` settles, or the refused set() silently leaves the loaded
+    // (empty) journal in place and every chart assertion sees no entries.
+    // Exposed by the faster transform timings of the vite 8 / svelte 5.63
+    // update (PR #5099): locally hydration won the race, in CI it did not.
+    await journalState.ready;
+    expect(journalState.hydrationState).toBe("ready");
     journalState.set([]);
     host = document.createElement("div");
     document.body.appendChild(host);
