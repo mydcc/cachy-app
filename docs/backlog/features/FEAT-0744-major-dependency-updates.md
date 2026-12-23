@@ -2,8 +2,7 @@
 id: FEAT-0744
 title: Major dependency updates
 type: feature
-status: in-progress
-assignee: opencode
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -38,10 +37,14 @@ Investigate each major version bump, review their changelogs and migration guide
 - [x] `katex` is updated to 0.19.x — via FEAT-0641's direct-katex route:
       `marked-katex-extension` removed, in-house tokenizer in
       `src/utils/markdownUtils.ts`, `katex` at `^0.19.1` with no overrides.
-- [ ] All tests pass after applying the updates. — targeted suites green
+- [x] All tests pass after applying the updates. — targeted suites green
       locally (markdown corpus, `indicatorFormulas`, `markdownLoader`,
-      sanitizer, fast-check props, release-guard); full suite runs in CI on
-      PR #5099. Status flips to `done` only after merge.
+      sanitizer, fast-check props, release-guard). The full suite ran on
+      `develop` after the #5099 squash-merge (`5818dc4eb`): 950/952 files
+      green; the two failures were #5099 fallout (ESLint escape in the new
+      math regex; a journal-hydration race in one component test exposed by
+      faster transforms) and are fixed by the follow-up PR that lands before
+      this flip. Shipped in PR #5099 (`5818dc4eb`).
 
 ## Out of scope
 
