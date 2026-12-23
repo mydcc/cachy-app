@@ -141,7 +141,7 @@ function renderKaTeX(token: Tokens.Generic, newlineAfter: boolean): string {
  * still renders it.
  */
 const PRICE_LIKE_DOLLAR =
-    /^\$\d+(?:[.,]\d+)*(?![.,]\d)(?:[kKmM%])?(?=[\s.,;:!?)"'\/\-–—€$\]}]|$)/;
+    /^\$\d+(?:[.,]\d+)*(?![.,]\d)(?:[kKmM%])?(?=[\s.,;:!?)"'/\-–—€$\]}]|$)/;
 
 /** True when the `$` at `index` is escaped by an odd run of backslashes. */
 function isEscapedDollar(src: string, index: number): boolean {
