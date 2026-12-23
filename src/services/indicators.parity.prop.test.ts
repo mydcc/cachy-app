@@ -37,7 +37,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Decimal } from "decimal.js";
 
 import { computeIndicatorSeries } from "../lib/rules/indicatorSeries";

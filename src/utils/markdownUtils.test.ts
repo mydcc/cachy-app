@@ -25,7 +25,7 @@
  * in prose they are correct typography, and code is never touched.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   normalizeMathDashes,
   renderSafeMarkdown,
@@ -92,5 +92,219 @@ describe("renderTrustedMarkdown math output", () => {
     const html = renderTrustedMarkdown("**Range** $BTC\u2013USDT$");
     expect(html).toContain("katex");
     expect(html).not.toContain("\u2013");
+  });
+});
+
+/*
+ * Parity corpus for the in-house KaTeX tokenizer (replaces
+ * `marked-katex-extension`). Frozen against the extension's behaviour on
+ * katex 0.18: assertions are semantic (classes, annotations, structure), not
+ * HTML snapshots, so a katex bump may change markup details without
+ * re-freezing this corpus. If an assertion here has to change, the tokenizer
+ * — not the corpus — is presumed wrong until proven otherwise.
+ */
+describe("KaTeX tokenizer parity corpus", () => {
+  const count = (html: string, needle: string) => html.split(needle).length - 1;
+
+  it("renders inline `$...$` as inline (non-display) math", () => {
+    const html = renderTrustedMarkdown("Price $x^2$ end");
+    expect(html).toContain('class="katex"');
+    expect(html).not.toContain("katex-display");
+    expect(html).toContain('encoding="application/x-tex">x^2</annotation>');
+    expect(html).not.toContain("$x");
+    expect(html).toContain("Price");
+    expect(html).toContain("end");
+  });
+
+  it("renders inline `$$...$$` as display math", () => {
+    const html = renderTrustedMarkdown("Value $$x^2$$ end");
+    expect(html).toContain("katex-display");
+    expect(html).toContain('encoding="application/x-tex">x^2</annotation>');
+  });
+
+  it("renders block `$$` over lines as display math", () => {
+    const html = renderTrustedMarkdown("$$\nx^2\n$$");
+    expect(html).toContain("katex-mathml");
+    expect(html).toContain('display="block"');
+    expect(html).toContain('encoding="application/x-tex">x^2</annotation>');
+  });
+
+  it("renders block single-`$` over lines as math", () => {
+    const html = renderTrustedMarkdown("$\nx^2\n$");
+    expect(html).toContain("katex-mathml");
+    expect(html).toContain('encoding="application/x-tex">x^2</annotation>');
+  });
+
+  it("leaves an unclosed `$` as plain text", () => {
+    const html = renderTrustedMarkdown("cost $5 off today");
+    expect(html).not.toContain("katex");
+    expect(html).toContain("$5");
+  });
+
+  it("leaves escaped `\\$` as plain text", () => {
+    const html = renderTrustedMarkdown("Price \\$100 today");
+    expect(html).not.toContain("katex");
+    expect(html).toContain("$100");
+  });
+
+  it("does not parse math inside inline code or fenced code", () => {
+    const span = renderTrustedMarkdown("Use `$x^2$` literally");
+    expect(span).toContain("<code>$x^2$</code>");
+    expect(span).not.toContain("katex");
+
+    const fenced = renderTrustedMarkdown("```\n$x^2$\n```");
+    expect(fenced).toContain("$x^2$");
+    expect(fenced).not.toContain("katex");
+  });
+
+  it("renders an invalid formula in KaTeX's error style instead of throwing", () => {
+    const html = renderTrustedMarkdown("Bad $\\nope{}$ end");
+    expect(html).toContain("katex");
+    // throwOnError:false — the source is shown in KaTeX's error colour.
+    expect(html).toContain('encoding="application/x-tex">\\nope{}</annotation>');
+    expect(html).toContain("#cc0000");
+  });
+
+  it("parses math glued to surrounding text (nonStandard)", () => {
+    const html = renderTrustedMarkdown("a$x^2$b");
+    expect(html).toContain('class="katex"');
+    expect(html.startsWith("a")).toBe(true);
+    expect(html).toMatch(/b\s*$/);
+  });
+
+  it("renders two inline formulas on one line", () => {
+    const html = renderTrustedMarkdown("$a$ and $b$");
+    expect(count(html, 'class="katex"')).toBe(2);
+  });
+
+  it("renders math inside a link", () => {
+    const html = renderTrustedMarkdown("[$x^2$](https://example.com)");
+    const anchor = html.indexOf("<a ");
+    const math = html.indexOf("katex");
+    const close = html.indexOf("</a>");
+    expect(anchor).toBeGreaterThan(-1);
+    expect(math).toBeGreaterThan(anchor);
+    expect(close).toBeGreaterThan(math);
+  });
+
+  it("keeps the nonStandard price-pair behaviour: `$5 and $6` opens math at the first `$`", () => {
+    // Documented extension behaviour, not an ideal: the span between the two
+    // prices is treated as math. Changing this is a deliberate behaviour
+    // change, not a tokenizer-port detail.
+    const html = renderTrustedMarkdown("$5 and $6 total");
+    expect(html).toContain('encoding="application/x-tex">5 and</annotation>');
+    expect(html).toContain("6 total");
+  });
+
+  it("does not produce links from math (trust stays off)", () => {
+    const html = renderTrustedMarkdown("$\\href{https://example.com}{click}$");
+    expect(html).toContain("katex");
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain('href="https://example.com"');
+  });
+
+  it("leaves a bare `$$` without a closing pair as plain text", () => {
+    const html = renderTrustedMarkdown("a $$ b");
+    expect(html).not.toContain("katex");
+  });
+
+  it("leaves `$$$$` (empty display math) as plain text", () => {
+    const html = renderTrustedMarkdown("a $$$$ b");
+    expect(html).not.toContain("katex");
+    expect(html).toContain("$$$$");
+  });
+
+  it("renders block math mid-document, display only for `$$`", () => {
+    const display = renderTrustedMarkdown("Before\n\n$$\nx^2\n$$\n\nAfter");
+    expect(display).toContain("katex-display");
+    expect(display).toContain('display="block"');
+    expect(display).toContain("Before");
+    expect(display).toContain("After");
+
+    // Single-`$` block is a block token but stays inline-mode (extension
+    // quirk, pinned so a port cannot silently flip it to display).
+    const single = renderTrustedMarkdown("Before\n\n$\nx^2\n$\n\nAfter");
+    expect(single).toContain("katex-mathml");
+    expect(single).not.toContain("katex-display");
+    expect(single).not.toContain('display="block"');
+    expect(single).toContain("Before");
+    expect(single).toContain("After");
+  });
+
+  it("renders `\\ce{...}` in error style (mhchem is not loaded, as before)", () => {
+    const html = renderTrustedMarkdown("$\\ce{H2O}$");
+    expect(html).toContain("katex");
+    expect(html).toContain('encoding="application/x-tex">\\ce{H2O}</annotation>');
+    expect(html).toContain("#cc0000");
+  });
+
+  it("renders an escaped `$` inside math as a dollar sign", () => {
+    const html = renderTrustedMarkdown("$a\\$b$");
+    expect(html).toContain('encoding="application/x-tex">a\\$b</annotation>');
+  });
+
+  it("finds valid math after an earlier `$` that opens nothing on its line", () => {
+    const html = renderTrustedMarkdown("cost $5\nmath $x^2$ end");
+    expect(html).toContain('encoding="application/x-tex">x^2</annotation>');
+    expect(html).toContain("$5");
+  });
+
+  it("still warns via strict mode for accented text in math", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const html = renderTrustedMarkdown("$caf\u00e9$");
+      expect(html).toContain("katex");
+      expect(warn).toHaveBeenCalled();
+      expect(String(warn.mock.calls[0]?.[0])).toContain("unicodeTextInMathMode");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("keeps KaTeX structure on the sanitized fragment path (renderSafeMarkdown)", () => {
+    const inline = renderSafeMarkdown("Price $x^2$ end");
+    expect(inline).toBeInstanceOf(DocumentFragment);
+    if (inline instanceof DocumentFragment) {
+      expect(inline.querySelector(".katex")).not.toBeNull();
+      expect(inline.querySelector(".katex-display")).toBeNull();
+      expect(inline.textContent).toContain("Price");
+    }
+
+    const display = renderSafeMarkdown("Value $$x^2$$ end");
+    expect(display).toBeInstanceOf(DocumentFragment);
+    if (display instanceof DocumentFragment) {
+      expect(display.querySelector(".katex-display")).not.toBeNull();
+    }
+  });
+
+  it("falls back to escaped source text instead of blanking the message when KaTeX throws RangeError", () => {
+    // `\frac{` nested 5000 deep overflows KaTeX's parser stack; throwOnError
+    // only converts ParseError, so without the renderer catch the callers'
+    // catch returns "" for the whole message (verified red before the fix).
+    const nested = "$" + "\\frac{".repeat(5000) + "x" + "}".repeat(5000) + "$";
+    const html = renderTrustedMarkdown(`A ${nested} B`);
+    expect(html).not.toBe("");
+    expect(html).toContain("A ");
+    expect(html).toMatch(/ B\s*$/);
+    expect(html).toContain("\\frac{\\frac{");
+    expect(html).not.toContain("katex-error");
+  });
+
+  it("renders an oversized formula as plain source text instead of invoking KaTeX", () => {
+    const huge = "$" + "a".repeat(15_000) + "$";
+    const html = renderTrustedMarkdown(huge);
+    expect(html).not.toContain("katex");
+    expect(html).toContain("a".repeat(100));
+  });
+
+  it("does not rescan a flood of escaped dollars quadratically", () => {
+    const flood = "$" + "\\$".repeat(32_000) + " end";
+    const started = Date.now();
+    const html = renderTrustedMarkdown(flood);
+    const elapsed = Date.now() - started;
+    // Extension behaviour measured ≈6.2s here; the escape skip in start()
+    // brings this to milliseconds. Generous bound for loaded CI runners.
+    expect(elapsed).toBeLessThan(3000);
+    expect(html).not.toContain("katex");
   });
 });

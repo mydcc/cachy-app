@@ -16,7 +16,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Decimal } from "decimal.js";
 import { CONSTANTS } from "../constants";
 import type { TradeValues } from "../../stores/types";

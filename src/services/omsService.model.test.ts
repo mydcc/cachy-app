@@ -30,7 +30,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import Decimal from "decimal.js";
 import { omsService, registerOrderTransitionObserver } from "./omsService";
 import type { OMSOrder, OMSOrderStatus, OMSPosition } from "./omsTypes";

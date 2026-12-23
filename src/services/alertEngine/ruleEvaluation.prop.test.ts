@@ -32,7 +32,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Decimal } from "decimal.js";
 
 vi.mock("$app/env", () => ({ browser: true, dev: false }));

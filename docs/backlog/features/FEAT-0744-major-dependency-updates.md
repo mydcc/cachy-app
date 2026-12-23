@@ -2,7 +2,8 @@
 id: FEAT-0744
 title: Major dependency updates
 type: feature
-status: ready
+status: in-progress
+assignee: opencode
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -33,9 +34,14 @@ Investigate each major version bump, review their changelogs and migration guide
 
 ## Acceptance criteria
 
-- [ ] `conventional-changelog-conventionalcommits` is updated to 10.x.x.
-- [ ] `katex` is updated to 0.19.x.
-- [ ] All tests pass after applying the updates.
+- [x] `conventional-changelog-conventionalcommits` is updated to 10.x.x.
+- [x] `katex` is updated to 0.19.x — via FEAT-0641's direct-katex route:
+      `marked-katex-extension` removed, in-house tokenizer in
+      `src/utils/markdownUtils.ts`, `katex` at `^0.19.1` with no overrides.
+- [ ] All tests pass after applying the updates. — targeted suites green
+      locally (markdown corpus, `indicatorFormulas`, `markdownLoader`,
+      sanitizer, fast-check props, release-guard); full suite runs in CI on
+      PR #5099. Status flips to `done` only after merge.
 
 ## Out of scope
 

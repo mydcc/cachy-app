@@ -39,7 +39,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { init as initZ3 } from "z3-solver";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { accountEpoch } from "./accountEpoch.svelte";
 import {
     accountReadOrder,
