@@ -121,6 +121,28 @@ function renderKaTeX(token: Tokens.Generic, newlineAfter: boolean): string {
     }
 }
 
+/**
+ * A `$` directly followed by an amount that ends at a boundary: `$5`,
+ * `$5.50,`, `$6.25 more`. Such a `$` is a price, not a math opener — without
+ * this guard the nonStandard rule framed "$5 and $6" as the formula "5 and"
+ * and swallowed both prices. Deliberate deviation from the extension.
+ * Digit-led formulas survive because their amount does not end at a boundary
+ * (`$5x$`, `$2^10$`, `$5.5x$`), and `$$…$$` display math is untouched (the
+ * second `$` means the amount pattern cannot match). Inline only; the block
+ * rule has no prose-price ambiguity.
+ *
+ * The amount is maximal: separator groups are consumed greedily and
+ * `(?![.,]\d)` forbids giving a group back, so `$5.5x$` cannot shrink to a
+ * "price" ending at the `.` boundary. Boundaries after the amount (with an
+ * optional `k`/`m`/`%` suffix) cover prose shapes: space/punctuation, quotes,
+ * `€`, `%`-rates, `/day` rates, and `-`/`–` ranges. Trade-off, deliberate:
+ * a digit-led inline formula whose amount is followed by one of those
+ * characters (`$5-$x$`, `$5/2$`) reads as prose; the `$$…$$` display form
+ * still renders it.
+ */
+const PRICE_LIKE_DOLLAR =
+    /^\$\d+(?:[.,]\d+)*(?![.,]\d)(?:[kKmM%])?(?=[\s.,;:!?)"'/\-–—€$\]}]|$)/;
+
 /** True when the `$` at `index` is escaped by an odd run of backslashes. */
 function isEscapedDollar(src: string, index: number): boolean {
     let backslashes = 0;
@@ -145,9 +167,11 @@ const inlineKaTeX: TokenizerAndRendererExtension = {
             // made a `\$` flood quadratic (≈6.2 s at 32k escapes in one line,
             // measured); an escaped `$` never opens math, so skipping it
             // cannot change a successful parse.
+            const rest = indexSrc.substring(index);
             if (
                 !isEscapedDollar(indexSrc, index) &&
-                indexSrc.substring(index).match(INLINE_MATH_RULE)
+                !PRICE_LIKE_DOLLAR.test(rest) &&
+                rest.match(INLINE_MATH_RULE)
             ) {
                 return index;
             }
@@ -155,6 +179,9 @@ const inlineKaTeX: TokenizerAndRendererExtension = {
         }
     },
     tokenizer(src: string) {
+        if (PRICE_LIKE_DOLLAR.test(src)) {
+            return;
+        }
         const match = src.match(INLINE_MATH_RULE);
         if (match) {
             return {
@@ -222,6 +249,9 @@ export function normalizeMathDashes(markdown: string): string {
     return markdown.replace(MATH_SEGMENT, (segment) => {
         const isDisplayMath = segment.startsWith("$$");
         if (!isDisplayMath && !segment.startsWith("$")) return segment;
+        // A price-like span is prose for the tokenizer (see
+        // PRICE_LIKE_DOLLAR), so its dashes keep prose typography here too.
+        if (!isDisplayMath && PRICE_LIKE_DOLLAR.test(segment)) return segment;
         const delimiter = isDisplayMath ? "$$" : "$";
         const inner = segment.slice(delimiter.length, -delimiter.length);
         return `${delimiter}${inner.replace(MATH_DASHES, "-")}${delimiter}`;

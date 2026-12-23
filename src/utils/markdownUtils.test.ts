@@ -62,9 +62,9 @@ describe("normalizeMathDashes", () => {
   it("needs a closing delimiter before it rewrites anything", () => {
     const unclosed = "$5\u20136 off";
     expect(normalizeMathDashes(unclosed)).toBe(unclosed);
-    // A second `$` does close a span, and the renderer treats that pair as math
-    // — so rewriting it is the intended behaviour, not a miss.
-    expect(normalizeMathDashes("$5 \u2013 $6 too")).toBe("$5 - $6 too");
+    // A price pair is prose (the tokenizer's price guard): the span between
+    // the two prices is not math, so its dash keeps prose typography.
+    expect(normalizeMathDashes("$5 \u2013 $6 too")).toBe("$5 \u2013 $6 too");
   });
 
   it("leaves an escaped dollar alone", () => {
@@ -187,13 +187,69 @@ describe("KaTeX tokenizer parity corpus", () => {
     expect(close).toBeGreaterThan(math);
   });
 
-  it("keeps the nonStandard price-pair behaviour: `$5 and $6` opens math at the first `$`", () => {
-    // Documented extension behaviour, not an ideal: the span between the two
-    // prices is treated as math. Changing this is a deliberate behaviour
-    // change, not a tokenizer-port detail.
+  it("treats a price pair as prose, not math: `$5 and $6`", () => {
+    // Deliberate behaviour change from the extension (which framed "5 and" as
+    // a formula and swallowed both prices): a `$` directly followed by an
+    // amount that ends at a boundary never opens math. Pinned here so the
+    // change of mind is visible in the corpus, not silent.
     const html = renderTrustedMarkdown("$5 and $6 total");
-    expect(html).toContain('encoding="application/x-tex">5 and</annotation>');
-    expect(html).toContain("6 total");
+    expect(html).not.toContain("katex");
+    expect(html).toContain("$5 and $6 total");
+  });
+
+  it("treats amounts in prose as prose, but math after them still renders", () => {
+    const prose = renderTrustedMarkdown("costs $5.50, then $6.25 more");
+    expect(prose).not.toContain("katex");
+    expect(prose).toContain("$5.50");
+    expect(prose).toContain("$6.25");
+
+    const mixed = renderTrustedMarkdown("costs $5, risk is $x^2$ today");
+    expect(count(mixed, 'class="katex"')).toBe(1);
+    expect(mixed).toContain('encoding="application/x-tex">x^2</annotation>');
+    expect(mixed).toContain("$5");
+  });
+
+  it("treats suffixed amounts and price ranges as prose", () => {
+    for (const md of [
+      "pay $5k and $6k total",
+      "up $5m, down $6m",
+      "fee $5% and $6% total",
+      "range $5-$10 today",
+      "range $5\u2013$10 today",
+      "rate $5/day and $6/day",
+      'quoted "$5" and "$6"',
+      "pay $5\u20ac and $6\u20ac total",
+    ]) {
+      const html = renderTrustedMarkdown(md);
+      expect(html, md).not.toContain("katex");
+    }
+    const dashed = renderTrustedMarkdown("$5 \u2013 $6 too");
+    expect(dashed).toContain("\u2013");
+    expect(dashed).not.toContain("katex");
+  });
+
+  it("still treats a digit-led span as math when the amount does not end at a boundary", () => {
+    const coeff = renderTrustedMarkdown("Value $5x$ end");
+    expect(coeff).toContain('encoding="application/x-tex">5x</annotation>');
+
+    const power = renderTrustedMarkdown("Value $2^10$ end");
+    expect(power).toContain('encoding="application/x-tex">2^10</annotation>');
+
+    // Decimal-led: the amount must be maximal — dropping the decimal part to
+    // end at the `.` boundary would misclassify these as prices.
+    const decimal = renderTrustedMarkdown("Value $5.5x$ end");
+    expect(decimal).toContain('encoding="application/x-tex">5.5x</annotation>');
+
+    const thousands = renderTrustedMarkdown("Value $1,000x$ end");
+    expect(thousands).toContain(
+      'encoding="application/x-tex">1,000x</annotation>',
+    );
+  });
+
+  it("leaves display math starting with a digit untouched (`$$5 + 3$$`)", () => {
+    const html = renderTrustedMarkdown("Result $$5 + 3$$ end");
+    expect(html).toContain("katex-display");
+    expect(html).toContain('encoding="application/x-tex">5 + 3</annotation>');
   });
 
   it("does not produce links from math (trust stays off)", () => {
