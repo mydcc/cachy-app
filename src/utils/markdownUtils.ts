@@ -54,7 +54,7 @@ import DOMPurify from "dompurify";
  * `markdownLoader` consumes this setup via its `ensureKatexCss` import and
  * must not re-register an extension.
  */
-const INLINE_MATH_RULE = /^(\${1,2})(?!\$)((?:\\.|[^\\\n])*?(?:\\.|[^\\\n\$]))\1/;
+const INLINE_MATH_RULE = /^(\${1,2})(?!\$)((?:\\.|[^\\\n])*?(?:\\.|[^\\\n$]))\1/;
 const BLOCK_MATH_RULE = /^(\${1,2})\n((?:\\[^]|[^\\])+?)\n\1(?:\n|$)/;
 
 interface KaTeXToken extends Tokens.Generic {
