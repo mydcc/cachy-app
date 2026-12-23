@@ -16,17 +16,96 @@
  */
 
 import { marked } from "marked";
-import markedKatex from "marked-katex-extension";
+import type { TokenizerAndRendererExtension, Tokens } from "marked";
+import katex from "katex";
 import DOMPurify from "dompurify";
 
-// Single KaTeX registration for the global `marked` instance (FEAT-0537).
-// `markdownLoader` consumes this setup via its `ensureKatexCss` import and
-// must not re-register the extension.
-marked.use(markedKatex({
-    throwOnError: false,
-    displayMode: false, // Default to inline unless $$ is used
-    nonStandard: true   // Allow $ for inline math
-}));
+/**
+ * In-house KaTeX tokenizer for the global `marked` instance (FEAT-0537;
+ * replaces `marked-katex-extension`, whose peer range `katex <0.19` blocked
+ * the katex update — FEAT-0641). Ported 1:1 from that extension (MIT) with
+ * the options this module previously passed, fixed:
+ * - `nonStandard: true` — `$...$` is math even glued to surrounding text.
+ * - `throwOnError: false` — a bad formula renders in KaTeX's error style
+ *   instead of throwing while streaming an assistant answer.
+ * - `trust: false` — was KaTeX's default when the extension left it unset;
+ *   now explicit so a changed KaTeX default cannot silently allow
+ *   `\href`/`\htmlClass` etc. from untrusted markdown.
+ * `displayMode` is per-token: `$$` (inline or block) → display, single `$` → inline.
+ * `markdownLoader` consumes this setup via its `ensureKatexCss` import and
+ * must not re-register an extension.
+ */
+const INLINE_MATH_RULE = /^(\${1,2})(?!\$)((?:\\.|[^\\\n])*?(?:\\.|[^\\\n\$]))\1/;
+const BLOCK_MATH_RULE = /^(\${1,2})\n((?:\\[^]|[^\\])+?)\n\1(?:\n|$)/;
+
+interface KaTeXToken extends Tokens.Generic {
+    text: string;
+    displayMode: boolean;
+}
+
+function renderKaTeX(token: Tokens.Generic, newlineAfter: boolean): string {
+    const t = token as KaTeXToken;
+    return (
+        katex.renderToString(t.text, {
+            throwOnError: false,
+            trust: false,
+            displayMode: t.displayMode,
+        }) + (newlineAfter ? "\n" : "")
+    );
+}
+
+const inlineKaTeX: TokenizerAndRendererExtension = {
+    name: "inlineKatex",
+    level: "inline",
+    start(src: string) {
+        let indexSrc = src;
+        while (indexSrc) {
+            const index = indexSrc.indexOf("$");
+            if (index === -1) {
+                return;
+            }
+            if (indexSrc.substring(index).match(INLINE_MATH_RULE)) {
+                return index;
+            }
+            indexSrc = indexSrc.substring(index + 1).replace(/^\$+/, "");
+        }
+    },
+    tokenizer(src: string) {
+        const match = src.match(INLINE_MATH_RULE);
+        if (match) {
+            return {
+                type: "inlineKatex",
+                raw: match[0],
+                text: match[2].trim(),
+                displayMode: match[1].length === 2,
+            } as KaTeXToken;
+        }
+    },
+    renderer(token: Tokens.Generic) {
+        return renderKaTeX(token, false);
+    },
+};
+
+const blockKaTeX: TokenizerAndRendererExtension = {
+    name: "blockKatex",
+    level: "block",
+    tokenizer(src: string) {
+        const match = src.match(BLOCK_MATH_RULE);
+        if (match) {
+            return {
+                type: "blockKatex",
+                raw: match[0],
+                text: match[2].trim(),
+                displayMode: match[1].length === 2,
+            } as KaTeXToken;
+        }
+    },
+    renderer(token: Tokens.Generic) {
+        return renderKaTeX(token, true);
+    },
+};
+
+marked.use({ extensions: [inlineKaTeX, blockKaTeX] });
 
 /**
  * Typographic dashes a model likes to use inside a formula, where KaTeX warns
