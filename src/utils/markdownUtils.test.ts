@@ -187,13 +187,40 @@ describe("KaTeX tokenizer parity corpus", () => {
     expect(close).toBeGreaterThan(math);
   });
 
-  it("keeps the nonStandard price-pair behaviour: `$5 and $6` opens math at the first `$`", () => {
-    // Documented extension behaviour, not an ideal: the span between the two
-    // prices is treated as math. Changing this is a deliberate behaviour
-    // change, not a tokenizer-port detail.
+  it("treats a price pair as prose, not math: `$5 and $6`", () => {
+    // Deliberate behaviour change from the extension (which framed "5 and" as
+    // a formula and swallowed both prices): a `$` directly followed by an
+    // amount that ends at a boundary never opens math. Pinned here so the
+    // change of mind is visible in the corpus, not silent.
     const html = renderTrustedMarkdown("$5 and $6 total");
-    expect(html).toContain('encoding="application/x-tex">5 and</annotation>');
-    expect(html).toContain("6 total");
+    expect(html).not.toContain("katex");
+    expect(html).toContain("$5 and $6 total");
+  });
+
+  it("treats amounts in prose as prose, but math after them still renders", () => {
+    const prose = renderTrustedMarkdown("costs $5.50, then $6.25 more");
+    expect(prose).not.toContain("katex");
+    expect(prose).toContain("$5.50");
+    expect(prose).toContain("$6.25");
+
+    const mixed = renderTrustedMarkdown("costs $5, risk is $x^2$ today");
+    expect(count(mixed, 'class="katex"')).toBe(1);
+    expect(mixed).toContain('encoding="application/x-tex">x^2</annotation>');
+    expect(mixed).toContain("$5");
+  });
+
+  it("still treats a digit-led span as math when the amount does not end at a boundary", () => {
+    const coeff = renderTrustedMarkdown("Value $5x$ end");
+    expect(coeff).toContain('encoding="application/x-tex">5x</annotation>');
+
+    const power = renderTrustedMarkdown("Value $2^10$ end");
+    expect(power).toContain('encoding="application/x-tex">2^10</annotation>');
+  });
+
+  it("leaves display math starting with a digit untouched (`$$5 + 3$$`)", () => {
+    const html = renderTrustedMarkdown("Result $$5 + 3$$ end");
+    expect(html).toContain("katex-display");
+    expect(html).toContain('encoding="application/x-tex">5 + 3</annotation>');
   });
 
   it("does not produce links from math (trust stays off)", () => {

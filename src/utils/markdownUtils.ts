@@ -121,6 +121,18 @@ function renderKaTeX(token: Tokens.Generic, newlineAfter: boolean): string {
     }
 }
 
+/**
+ * A `$` directly followed by an amount that ends at a boundary: `$5`,
+ * `$5.50,`, `$6.25 more`. Such a `$` is a price, not a math opener — without
+ * this guard the nonStandard rule framed "$5 and $6" as the formula "5 and"
+ * and swallowed both prices. Deliberate deviation from the extension.
+ * Digit-led formulas survive because their amount does not end at a boundary
+ * (`$5x$`, `$2^10$`), and `$$…$$` display math is untouched (the second `$`
+ * means the amount pattern cannot match). Inline only; the block rule has
+ * no prose-price ambiguity.
+ */
+const PRICE_LIKE_DOLLAR = /^\$\d+(?:[.,]\d+)?(?=[\s.,;:!?)\]}]|$)/;
+
 /** True when the `$` at `index` is escaped by an odd run of backslashes. */
 function isEscapedDollar(src: string, index: number): boolean {
     let backslashes = 0;
@@ -147,6 +159,7 @@ const inlineKaTeX: TokenizerAndRendererExtension = {
             // cannot change a successful parse.
             if (
                 !isEscapedDollar(indexSrc, index) &&
+                !PRICE_LIKE_DOLLAR.test(indexSrc.substring(index)) &&
                 indexSrc.substring(index).match(INLINE_MATH_RULE)
             ) {
                 return index;
@@ -155,6 +168,9 @@ const inlineKaTeX: TokenizerAndRendererExtension = {
         }
     },
     tokenizer(src: string) {
+        if (PRICE_LIKE_DOLLAR.test(src)) {
+            return;
+        }
         const match = src.match(INLINE_MATH_RULE);
         if (match) {
             return {
