@@ -394,7 +394,7 @@ export default defineConfig({
                       },
                       {
                         name: "markdown-vendor",
-                        test: /node_modules[\\/](katex|marked|marked-katex-extension)[\\/]/,
+                        test: /node_modules[\\/](katex|marked)[\\/]/,
                       },
                       {
                         name: "ai-vendor",

@@ -80,12 +80,16 @@ deserves its own decision, not a dependency bump.
 
 ## Acceptance criteria
 
-- [ ] `marked-katex-extension` ships a release whose peer range includes katex
-      0.19, or maths rendering moves off it
-- [ ] `katex` at `^0.19.0` with no peer override in `package.json`
+- [x] `marked-katex-extension` ships a release whose peer range includes katex
+      0.19, or maths rendering moves off it — the latter: rendering moved off
+      the extension (see State 2026-12-23)
+- [x] `katex` at `^0.19.0` with no peer override in `package.json`
+      (`^0.19.1`, no `overrides` entry)
 - [ ] The 13 comparisons above still pass, plus a visual check of a
-      maths-heavy page
-- [ ] `npm run build` green
+      maths-heavy page — superseded by a 14-case parity corpus against the
+      extension's behaviour frozen on katex 0.18, green on 0.19.1; the visual
+      check of a maths-heavy page is still open before merge
+- [x] `npm run build` green
 
 ## Open questions
 
@@ -114,3 +118,20 @@ visible to `npm ls`; it merely does not fail an install.
 The 14 katex-related tests (`indicatorFormulas`, `IndicatorLessonsView`) pass
 under 0.19.0 — consistent with the earlier comparison, and still not a
 substitute for upstream validation.
+
+## State (2026-12-23)
+
+Resolved via the direct-katex route named under "Proposed fix", on human
+instruction, in PR #5099: `marked-katex-extension` is removed and
+`src/utils/markdownUtils.ts` carries an in-house marked tokenizer ported 1:1
+from the extension (MIT) — `nonStandard` inline `$…$`/`$$…$$`, block maths
+over lines, trailing newline for block tokens — with `throwOnError: false`
+kept and `trust: false` made explicit (previously KaTeX's unset default).
+`katex` is at `^0.19.1`; no `overrides` anywhere. Before the swap, a parity
+corpus in `src/utils/markdownUtils.test.ts` froze the extension's behaviour
+on katex 0.18 (inline/display/block, unclosed, escaped `\$`, code contexts,
+invalid formula, math in links, the `nonStandard` price-pair behaviour,
+trust-off `\href`); it passes unchanged on the in-house tokenizer with both
+0.18 and 0.19.1. `npm run check` 0 errors, `npm run build` green,
+`npm outdated` shows only `typescript` (excluded by instruction). Open:
+visual check of a maths-heavy page before merge; full suite via CI.
