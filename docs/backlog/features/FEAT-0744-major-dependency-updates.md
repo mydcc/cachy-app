@@ -43,8 +43,12 @@ Investigate each major version bump, review their changelogs and migration guide
       `develop` after the #5099 squash-merge (`5818dc4eb`): 950/952 files
       green; the two failures were #5099 fallout (ESLint escape in the new
       math regex; a journal-hydration race in one component test exposed by
-      faster transforms) and are fixed by the follow-up PR that lands before
-      this flip. Shipped in PR #5099 (`5818dc4eb`).
+      faster transforms) and are fixed by the follow-up PR (#5113). Merge
+      order for the pair is #5114 first, then #5113: the two PRs' checks are
+      mutually red until both land (this flip clears the stale-claim check
+      that fails #5113's docs job; #5113 clears the ESLint failure red on
+      this PR), so no order is green pre-merge — `develop` is fully green
+      once #5113 lands. Shipped in PR #5099 (`5818dc4eb`).
 
 ## Out of scope
 
