@@ -79,6 +79,24 @@ function escapeHtml(text: string): string {
         .replace(/'/g, "&#39;");
 }
 
+/**
+ * KaTeX strict-mode handler. Only `unicodeTextInMathMode` is silenced:
+ * accented letters inside a formula (e.g. `$café$`) still render, but the
+ * default `"warn"` logged a console warning for every such formula on every
+ * streamed chunk. Every other strict code keeps KaTeX's default warning, so
+ * genuinely incompatible input stays visible. Rendering is unchanged either
+ * way — this only filters the log. Returns `"ignore"` for the silenced code
+ * and `"warn"` (KaTeX's default) for everything else.
+ *
+ * Note: `katex/contrib/mhchem` (`\ce{...}`) is deliberately not loaded —
+ * no content in this app uses chemistry notation, and the contrib adds
+ * ~34 KB to the markdown chunk for an unused feature. `\ce` renders in
+ * KaTeX's error style (pinned in the corpus) until content needs it.
+ */
+function katexStrict(errorCode: string): "ignore" | "warn" {
+    return errorCode === "unicodeTextInMathMode" ? "ignore" : "warn";
+}
+
 function renderKaTeX(token: Tokens.Generic, newlineAfter: boolean): string {
     const t = token as KaTeXToken;
     const suffix = newlineAfter ? "\n" : "";
@@ -90,6 +108,7 @@ function renderKaTeX(token: Tokens.Generic, newlineAfter: boolean): string {
             katex.renderToString(t.text, {
                 throwOnError: false,
                 trust: false,
+                strict: katexStrict,
                 displayMode: t.displayMode,
             }) + suffix
         );

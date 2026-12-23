@@ -249,13 +249,23 @@ describe("KaTeX tokenizer parity corpus", () => {
     expect(html).toContain("$5");
   });
 
-  it("still warns via strict mode for accented text in math", () => {
+  it("does not warn for accented Unicode in math (strict handler ignores unicodeTextInMathMode)", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const html = renderTrustedMarkdown("$caf\u00e9$");
       expect(html).toContain("katex");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("still warns via strict mode for other LaTeX-incompatible input", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      renderTrustedMarkdown("$\\sout{x}$");
       expect(warn).toHaveBeenCalled();
-      expect(String(warn.mock.calls[0]?.[0])).toContain("unicodeTextInMathMode");
+      expect(String(warn.mock.calls[0]?.[0])).toContain("mathVsSout");
     } finally {
       warn.mockRestore();
     }
