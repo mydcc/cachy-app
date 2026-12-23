@@ -196,7 +196,9 @@ jobs:
           # uses. It stays a warning rather than an error on purpose: the
           # release has already shipped by this point, and a red run would make
           # `release-failure-alert.yml` announce a failed release that did not
-          # fail. The PR is bot-authored, so `audit.yml` skips it and it always
-          # needs a human to merge anyway.
+          # fail. The PR matches audit.yml's back-merge skip (bot author,
+          # same-repo head branch `backmerge/main-into-develop`, base
+          # `develop`), so its checks never report and it always needs a
+          # human to merge anyway.
           gh pr merge --auto --merge "$number" \
-            || echo "::warning::#${number} could not be armed for auto-merge — merge it by hand. Note: this step uses GITHUB_TOKEN, and the pull request is bot-authored, so audit.yml skips its checks."
+            || echo "::warning::#${number} could not be armed for auto-merge — merge it by hand. Note: this step uses GITHUB_TOKEN, and audit.yml skips the back-merge's checks by its bot-author/same-repo/head-branch/base criterion."
