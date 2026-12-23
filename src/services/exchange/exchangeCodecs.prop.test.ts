@@ -29,7 +29,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import Decimal from "decimal.js";
 import type { PlaceOrderPayload } from "../../types/orderSchemas";
 import type { BitgetOrderPayload } from "../../types/bitget";

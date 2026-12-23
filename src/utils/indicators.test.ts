@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { calculateADXSeries, JSIndicators } from "./indicators";
 
 describe("JSIndicators core series", () => {

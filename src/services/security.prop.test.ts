@@ -30,7 +30,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { webcrypto } from "node:crypto";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Decimal } from "decimal.js";
 import {
     cryptoService,

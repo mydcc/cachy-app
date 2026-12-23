@@ -2,7 +2,8 @@
 id: FEAT-0744
 title: Major dependency updates
 type: feature
-status: ready
+status: in-progress
+assignee: opencode
 priority: P3
 milestone: none
 editions: [community, pro, private]
