@@ -36,6 +36,12 @@ inputs is refused (`staleInputs`), but the button is only disabled by `ready`,
 direction and `submitting`. **Inferred:** the refused size leaves the previous
 calculation in the summary, which then reads as stale.
 
+The stale hint also appears and disappears by itself (trader observation). The
+screenshot shows entry 62.32 in the form and 62.34 in the summary.
+**Inferred** from `lib/tradeStaleness.ts`: the live price moves the form's
+entry, the size is below the minimum so no new calculation replaces the old
+one, and the hint clears whenever the price returns to the old value.
+
 ## Fix
 
 Rewrite the hints (German and English) so that each names the cause and the next
@@ -47,6 +53,7 @@ calculation as if they were this one, and make the blocked button look blocked.
 
 - [ ] A test with a size below the minimum fails without the fix
 - [ ] The hint names the cause, the minimum and what to change
+- [ ] A live price tick alone does not make the hint flicker
 - [ ] Only one hint appears for one cause
 - [ ] The button is visibly blocked while submit would be refused
 - [ ] Stale hints (`staleCalculation`, `staleStopCleared`) name a next step
