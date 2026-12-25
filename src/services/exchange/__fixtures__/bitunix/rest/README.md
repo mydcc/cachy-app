@@ -82,7 +82,13 @@ holder at the controls; no payload was captured, so both entries stay
 - **(a) Resting Bitunix close-leg modify (`modifyOrder` margin check after `reduceOnly: false`):**
   `not observed: no margin refusal observed during FEAT-0984; the modify attempts that did occur failed with the generic message only (see BUG-1003)`
 - **(b) Live `get_pending_orders` / `get_history_trades` `tradeSide` (and `side`) wire presence:**
-  `not observed: no REST response was inspected during FEAT-0984; the venue UI (Order History showed "No Data" for filled orders, Trade History showed the fills) exposes no tradeSide field`
+  `get_history_trades` observed 2026-12-25 (`1.6.0-beta.731`, one-way account,
+  via `/api/sync`): no `tradeSide` field; fields present are `tradeId`,
+  `orderId`, `marginCoin`, `symbol`, `qty`, `positionMode`, `marginMode`,
+  `leverage`, `price`, `side` (`SELL` on closes), `orderType`, `effect`,
+  `clientId`, `reduceOnly` (`true` on closes), `status`, `fee`, `realizedPNL`,
+  `ctime`, `roleType`.
+  `get_pending_orders`: `not observed: no resting order during the run`
 
 ---
 

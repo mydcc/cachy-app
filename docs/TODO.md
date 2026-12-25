@@ -1420,31 +1420,14 @@ needs a tracked place until verified on Bitunix live.
   reduce-only exemption from `tradeSide`/grid `clientId` in a follow-up).
 - Once verified, mark this entry resolved (`✅`).
 
-## 39. Live Bitunix verification for BUG-0970 (account-wide Close All without symbol) — close verified, readings open
+## 39. ✅ Live Bitunix verification for BUG-0970 (account-wide Close All without symbol)
 
-**PARTIAL 2026-12-18:** in an earlier same-day run (build not recorded)
-account-wide Close All closed the test position cleanly and the account
-verified flat on Bitunix, no `10002`. The verbatim confirmation-dialog
-text, the cache-hydration / `FEAT-0986` sub-check and the distinct-symbol
-scenario were not recorded and remain `skipped` in
+**RESOLVED 2026-12-25** (`1.6.0-beta.731`). Close All closed two symbols and the account verified flat, no `10002`.
+Details in
 [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md)
-`## Resolution`. This entry stays open until those readings are taken.
-The heading no longer carries `✅` on purpose.
+`## Resolution`.
 
 **From:** [`BUG-0970`](backlog/bugs/BUG-0970-bitunix-close-all-without-symbol-fails.md) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
-
-**Why it is here:** Agents never open or close live positions, while the fix PR
-flips `BUG-0970` to `status: done` on merge (required by CI). The live
-account-holder check still needs a tracked place until verified on Bitunix live.
-
-**Action needed (account holder):**
-- Open one (or two across distinct symbols) small Bitunix live position(s) and
-  trigger account-wide Close All (without symbol). Confirm all positions close
-  cleanly and `verifyFlat` confirms flat without error 10002 or rate-limit
-  errors.
-- If a failure occurs, verify the toast surfaces the concrete venue/gate reason
-  instead of only `"Close-All fehlgeschlagen für: all"`.
-- Once verified, mark this entry resolved (`✅`).
 
 ## 40. ✅ Live Bitunix verification for BUG-0953 (bracket market order + rejection surfacing)
 
@@ -1475,41 +1458,14 @@ tracked place until verified on Bitunix live.
   rather than only `apiErrors.generic`.
 - Once verified, mark this entry resolved (`✅`).
 
-## 41. Live Bitunix verification for BUG-0969 (chart TP/SL drag modify + error surfacing)
+## 41. ✅ Live Bitunix verification for BUG-0969 (chart TP/SL drag modify + error surfacing)
+
+**RESOLVED 2026-12-25** (`1.6.0-beta.731`). Chart drag and TP/SL modal edit both updated cleanly.
+Details in
+[`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md)
+`## Resolution`.
 
 **From:** [`BUG-0969`](backlog/bugs/BUG-0969-chart-tpsl-drag-modify-fails-with-generic-error.md) · Tracked in [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md).
-
-**Why it is here:** Agents never place or modify live orders, while the fix PR
-flips `BUG-0969` to `status: done` on merge (required by CI). The live
-account-holder check still needs a tracked place until verified on Bitunix live.
-
-**Update 2026-12-18:** re-tested on beta 723 — dragging the TP/SL lines in
-the chart window still fails with an error toast, and the audit log records
-the `modify` attempts as failed with the literal `apiErrors.generic` (toast
-text and warn log not captured). In the earlier same-day session the account
-holder also reported wrong `TpSlEditModal` prefill values (exact values/leg
-not recorded). Tracked as
-[`BUG-1003`](backlog/bugs/BUG-1003-chart-tpsl-drag-modify-still-fails-generic.md)
-(chart drag) and
-[`BUG-1002`](backlog/bugs/BUG-1002-tpsl-edit-modal-prefill-overwrites-both-legs.md)
-(modal). This entry stays open until BOTH the drag and the modal update
-cleanly live and the concrete venue error is shown on rejection.
-
-**Update 2026-12-18 (BUG-1003 fix):** a modify now carries the quantity the
-venue requires, uses the position endpoint for position-wide plans, and
-repeats the untouched leg at its resting value. The steps below need a build
-that contains it. Check the *other* leg on Bitunix as well: it must not move.
-
-**Action needed (account holder):**
-- Open a small Bitunix live position with an attached SL (or TP), drag the SL
-  line in `CandleChartView`, and also execute one live TP/SL nudge + Save via
-  `TpSlEditModal` (per [`BUG-0983`](backlog/bugs/BUG-0983-tpsl-edit-modal-synthetic-leg-id-and-code-only-error.md)
-  and [`FEAT-0984`](backlog/features/FEAT-0984-bitunix-live-verification-exec-fixes.md) Step 2b).
-- Confirm either that the drag updates cleanly on Bitunix, or — if the venue
-  still rejects it — confirm the chart toast displays the concrete venue error
-  reason (never literal `apiErrors.generic`) and the `TP/SL drag update failed`
-  warn log carries `rawMessage`, `code`, and `orderIdSource`.
-- Once verified, mark this entry resolved (`✅`).
 
 ## 42. Live check for BUG-1004 (1m chart gap after a pause)
 

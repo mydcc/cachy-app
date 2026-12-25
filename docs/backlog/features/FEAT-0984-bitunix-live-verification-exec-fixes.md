@@ -124,7 +124,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       remains open after failure or abort, actively close/cancel it directly on
       Bitunix; then confirm directly on Bitunix that the account is 100 % flat
       with zero stray resting orders or TP/SL plans left open
-- [ ] **Step 6 — Wire observations (opportunistic during the run):** Record in
+- [x] **Step 6 — Wire observations (opportunistic during the run):** Record in
       `src/services/exchange/__fixtures__/bitunix/rest/README.md` (created by
       `FEAT-0989`, strictly following the redaction rules above) an explicit
       `observed: <details>` or `not observed: <reason>` entry for both: (a)
@@ -234,7 +234,8 @@ Notional about 224 USDT (SOL) and 13 USDT (LINK): the SOL size exceeds the
   Closed one after the other, no `10002`, no rate-limit error (see FEAT-1015).
 - **Step 5: passed.** Positions, open orders and used margin zero in Cachy and
   on Bitunix; pending TP/SL list in Cachy empty.
-- **Step 6: (a) no modify refusal seen. (b) still open:** `tradeSide` presence
-  in the REST response has not been inspected.
+- **Step 6: observed.** (a) No modify refusal seen. (b) `get_history_trades`
+  (via `/api/sync`) carries no `tradeSide`; `side` and `reduceOnly` are present.
+  `get_pending_orders` not observed: no resting order during the run.
 
 Found on the way: BUG-1014, BUG-1016, BUG-1017, BUG-1018.
