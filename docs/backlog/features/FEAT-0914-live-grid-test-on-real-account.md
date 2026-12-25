@@ -34,6 +34,10 @@ Run 2026-12-25 (Bitunix, SOLUSDT short, 25 USDT, hedge mode): the grid showed
 Stopping it from the sidebar succeeded; with no resting order this does not
 prove the cancel. All steps stay open.
 
+Later the same day, after releasing the kill switch, a new short grid with
+trend filter placed 3 resting orders on Bitunix (trader report). Prices and
+quantities were not compared yet.
+
 A refused cancel cannot be provoked reliably. Its retry (BUG-0912) is checked only if the venue refuses one.
 
 ## Money consequence
