@@ -27,7 +27,14 @@ screenshots, 2026-12-25).
 including the message of a failed order placement (`firstError` in
 `gridRuntime.ts`). The sidebar does not log the reason.
 
-The actual reason is not known yet.
+Second start the same day: "Active", price 60.92 inside the range
+60.63 to 61.84, no resting order, no order request sent (network tab, screenshot).
+
+**Inferred, not confirmed:** with a price inside the range, only the trend filter
+is left to hold the openings back. The filter (close at most 61.5) should pass,
+so its candle was possibly never read, as in
+[BUG-1032](BUG-1032-grid-backtest-reads-a-single-candle.md). No trend hint was
+shown. Test: start the same grid without the filter.
 
 ## Fix
 
