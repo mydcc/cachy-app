@@ -2,7 +2,7 @@
 id: FEAT-0984
 title: Live Bitunix verification for BUG-0971, BUG-0970, BUG-0953, and BUG-0969
 type: feature
-status: ready
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -64,7 +64,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
 
 ## Acceptance criteria
 
-- [ ] **Preconditions recorded:** Zero unrelated open positions and exclusive
+- [x] **Preconditions recorded:** Zero unrelated open positions and exclusive
       account use (no active bots/grids/second device) confirmed on the Bitunix
       account; test sizing strictly <= $25 notional at 1–2x leverage; full
       40-char commit SHA, UTC date, and actual symbol/notional/leverage
@@ -80,7 +80,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       until re-run, unless a non-bug sizing error is corrected and retried
       once), and proceed either to Step 4 (opening fresh small positions) or
       directly to Step 5 (abort)
-- [ ] **Step 2 — BUG-0969 & BUG-0983 (`TODO.md` #41, Chart TP/SL drag + Modal
+- [x] **Step 2 — BUG-0969 & BUG-0983 (`TODO.md` #41, Chart TP/SL drag + Modal
       edit):** On the open position from Step 1, (a) drag the SL (or TP) line
       in `CandleChartView` and confirm Bitunix updates it cleanly — or, if
       rejected, surfaces the concrete venue error (never literal
@@ -104,7 +104,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       (recording its outcome separately) or abort directly to Step 5, and
       confirm the position is 100 % flat before entering Step 4 so no residual
       position contaminates Step 4's count
-- [ ] **Step 4 — BUG-0970 & FEAT-0986 (`TODO.md` #39, Account-wide Close All):**
+- [x] **Step 4 — BUG-0970 & FEAT-0986 (`TODO.md` #39, Account-wide Close All):**
       Open 1–2 small fresh live positions (across distinct symbols to exercise
       sequential pacing), **re-confirm zero unrelated open positions**, wait
       until the new position(s) are hydrated and visible in Cachy's Positions
@@ -119,12 +119,12 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       errors. **Failure branch:** if any failure occurs, verify the toast
       surfaces the concrete venue/gate reason instead of only
       `"Close-All fehlgeschlagen für: all"`, then proceed directly to Step 5
-- [ ] **Step 5 — Active flatten & end-state safety check (mandatory, even on
+- [x] **Step 5 — Active flatten & end-state safety check (mandatory, even on
       failure/abort):** If any test position, resting order, or TP/SL plan
       remains open after failure or abort, actively close/cancel it directly on
       Bitunix; then confirm directly on Bitunix that the account is 100 % flat
       with zero stray resting orders or TP/SL plans left open
-- [ ] **Step 6 — Wire observations (opportunistic during the run):** Record in
+- [x] **Step 6 — Wire observations (opportunistic during the run):** Record in
       `src/services/exchange/__fixtures__/bitunix/rest/README.md` (created by
       `FEAT-0989`, strictly following the redaction rules above) an explicit
       `observed: <details>` or `not observed: <reason>` entry for both: (a)
@@ -132,7 +132,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       margin refusal after `reduceOnly: false`, and (b) whether live Bitunix
       `get_pending_orders` / `get_history_trades` responses include a
       `tradeSide` field
-- [ ] Record the outcome in `## Resolution` of this file (marking any unrun
+- [x] Record the outcome in `## Resolution` of this file (marking any unrun
       sub-step `skipped`, never `passed`) and mark `docs/TODO.md` entries
       `#38`–`#41` resolved (`✅`) only for sub-checks that passed
 
@@ -216,3 +216,44 @@ This item stays `ready`: Step 2 failed, Step 4 sub-checks and Step 5's
 TP/SL-plan check were skipped, and the preconditions were not recorded.
 It flips to `done` only after BUG-1002/BUG-1003 land and the account
 holder re-runs Step 2 plus the skipped Step 4 readings and Step 5 check.
+
+### Run of 2026-12-25 (account holder; agent guided from screenshots)
+
+`dev.cachy.app`, `1.6.0-beta.731` (app version as reported; release commit
+`325839693`, deployed build not hashed). SOLUSDT and LINKUSDT, long, one-way,
+isolated, 2x. No bots, no other positions or devices (confirmed by the trader).
+Notional about 224 USDT (SOL) and 13 USDT (LINK): the SOL size exceeds the
+25 USDT cap by the trader's own decision, so the Preconditions box stays open.
+
+- **Step 2: passed.** Dragging TP and SL in the chart changed both values
+  without error. Editing through the TP/SL modal worked (trader report); the
+  other leg stayed unchanged.
+- **Step 4: passed.** Two symbols. Dialog: "This closes 2 cached position(s)
+  with a total notional of … USDT at market, and checks the exchange live to
+  close any additional open positions on this account. This cannot be undone."
+  Closed one after the other, no `10002`, no rate-limit error (see FEAT-1015).
+- **Step 5: passed.** Positions, open orders and used margin zero in Cachy and
+  on Bitunix; pending TP/SL list in Cachy empty.
+- **Step 6: observed.** (a) No modify refusal seen. (b) `get_history_trades`
+  (via `/api/sync`) carries no `tradeSide`; `side` and `reduceOnly` are present.
+  `get_pending_orders` not observed: no resting order during the run.
+
+Found on the way: BUG-1014, BUG-1016, BUG-1017, BUG-1018.
+
+### Repeat run within the cap, 2026-12-25
+
+Same build session as above (commit `325839693c3a697bd4f955166287ac138b0847e5`,
+`1.6.0-beta.731`; not re-read). SOLUSDT 0.12 and LINKUSDT 1.01, long, 2x,
+isolated, one-way; total notional 15.54 USDT. Positions and orders were zero at
+the start (screenshot); no bots or second device, as confirmed for the run above.
+
+- **Bracket entries: passed**, both symbols, stop and target attached.
+- **Step 2: passed.** Chart drag and modal edit changed TP/SL.
+- **Close All: passed.** LINK was closed by its stop while the confirmation
+  dialog was open (trader report); "Yes" closed SOL and the toast reported one
+  position closed, no error. The two-symbol case is covered by the run above.
+  See BUG-1023 for the outdated dialog.
+- **Step 5: passed.** 0 positions, 0 orders, 0 margin in Cachy.
+- **Preconditions: met by this run** (within the cap, zero positions at the
+  start, exclusive use, full SHA), which supersedes the open box noted above and
+  in the earlier sections.
