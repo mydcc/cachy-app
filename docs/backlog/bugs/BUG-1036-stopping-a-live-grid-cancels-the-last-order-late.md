@@ -1,9 +1,9 @@
 ---
 id: BUG-1036
-title: "After stopping a live grid Cachy still shows a cancelled order"
+title: "Cachy's open orders are stale or empty until the Orders tab is opened"
 type: bug
 status: specced
-priority: P2
+priority: P1
 milestone: none
 editions: [community, pro, private]
 area: execution
@@ -12,7 +12,7 @@ adr: ADR-0027
 depends_on: []
 ---
 
-# BUG-1036 — After stopping a live grid Cachy still shows a cancelled order
+# BUG-1036 — Cachy's open orders are stale or empty until the Orders tab is opened
 
 ## Symptom
 
@@ -32,6 +32,18 @@ The empty venue list is the trader's report. **Inferred:** Cachy's open-order
 list is stale after the cancel and is only re-read when the Orders tab opens.
 Related: [BUG-1035](BUG-1035-live-grid-is-not-drawn-on-the-chart.md).
 
+Second case, same day: after a page reload with the Positions tab open, Cachy
+read "Orders (0)" and drew no order line while the close order at 60.48 rested
+on Bitunix. Opening the Orders tab showed it at once (trader screenshots).
+
+**Demonstrated in code** (`PositionsSidebar.svelte`): the refresh on sync and the
+fetch after the keys change call `fetchPendingOrders()` only when the Orders tab
+is active; positions are fetched always. **Inferred:** after a reload the keys
+are not ready at mount, so no order read runs until the tab is opened.
+
+The trader's requirement: orders, chart lines and counts are current and correct
+at all times, whatever tab is open.
+
 ## Fix
 
 Refresh the open orders after a grid stop, whatever sidebar tab is open.
@@ -45,6 +57,8 @@ distrust a display that could also be right.
 
 - [ ] A test that stops a grid without the Orders tab open fails without the fix
 - [ ] Count and chart lines drop as soon as the venue confirms the cancels
+
+- [ ] After a reload on any tab, count and chart lines match the venue
 
 ## Out of scope
 
