@@ -52,6 +52,17 @@ Grid inspector
   at least" was followed by an empty field, and the trader entered a distance
   (0.3) where an absolute price is expected. A filter like that is always true.
 
+Reported later the same day, with screenshots of the grid form
+
+- The inspector scrolls inside the window. The grid form needs four screens, so
+  it cannot be taken in at once, while most of the window width stays empty. The
+  same applies on the Bots tab.
+- Entries are lost when the window is closed; the trader has to type everything
+  again.
+- The window is ineffective, not intuitive and unfriendly (owner's verdict).
+  Explanations are stacked line by line between the controls. Hint texts are
+  fine; a UI concept that gives them a place is missing.
+
 ## Proposal
 
 Open. The interview decides the structure; candidates raised by the owner:
@@ -69,6 +80,8 @@ grid that behaves differently from what they intended.
 ## Acceptance criteria
 
 - [ ] The interview is held and its decisions are recorded here
+- [ ] Closing and reopening the window keeps an unsaved entry
+- [ ] The form can be taken in without long scrolling on a wide window
 - [ ] Every point under Problem is solved, moved to its own item or declined
 - [ ] The inspector names the kind being created before the first input
 - [ ] The trend filter says that it takes a price and shows the current one

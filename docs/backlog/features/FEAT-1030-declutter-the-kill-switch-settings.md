@@ -30,8 +30,11 @@ with seven lines of text. That is an example of the problem, not part of this it
 Redesign the kill switch area: controls first, short labels, compact fields, red
 only as a small accent.
 
-**Note for the implementing agent:** do not solve this by writing. No new help,
-info or hint texts. Agents tend to add them; here the goal is to remove them.
+**Note for the implementing agent:** hint texts are not the problem and may be
+used. The problem is a missing UI/UX concept: agents stack switch, hint line,
+hint line, heading, one below the other. Design an interface that has a planned
+place for explanations. The owner: "We are building a trading platform, not a
+book."
 
 ## Money consequence
 
@@ -41,7 +44,8 @@ removed must not be the only place that says what the switch does not do.
 ## Acceptance criteria
 
 - [ ] No large red surface; the active state is still obvious at a glance
-- [ ] Less visible text than before, and no new hint or help text
+- [ ] Controls dominate; explanations sit in a planned place instead of stacked
+      lines under each control
 - [ ] Input fields are sized to their values
 - [ ] Theme variables only; switch behaviour and limits are unchanged
 
