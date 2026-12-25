@@ -74,6 +74,9 @@ Reported while starting the grid live
 - The start dialog lists "Max loss per day: Not set" among the limits, but says
   that this blocks the start only after "Run live" is clicked.
 
+- A stopped live grid leaves the sidebar while two unusable paper grids stay
+  there; it can only be started again from the Automation window.
+
 ## Proposal
 
 Open. The interview decides the structure; candidates raised by the owner:

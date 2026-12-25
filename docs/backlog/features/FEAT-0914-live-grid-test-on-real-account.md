@@ -28,6 +28,12 @@ The sidebar control of a live grid (#4843) and the trend withdrawal (#4846, #484
 4. Run a grid until its trend filter turns false at a candle close: the openings must be gone on the venue, the closes of held steps must stay.
 5. Stop that grid: it must not fail with `cancel-failed`.
 
+Run 2026-12-25 (Bitunix, SOLUSDT short, 25 USDT, hedge mode): the grid showed
+"Active" without any resting order, "Resume live" was refused
+([BUG-1034](../bugs/BUG-1034-live-grid-places-no-orders-and-hides-why.md)).
+Stopping it from the sidebar succeeded; with no resting order this does not
+prove the cancel. All steps stay open.
+
 A refused cancel cannot be provoked reliably. Its retry (BUG-0912) is checked only if the venue refuses one.
 
 ## Money consequence
