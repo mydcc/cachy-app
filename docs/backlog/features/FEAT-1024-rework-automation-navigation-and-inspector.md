@@ -77,6 +77,9 @@ Reported while starting the grid live
 - A stopped live grid leaves the sidebar while two unusable paper grids stay
   there; it can only be started again from the Automation window.
 
+- "Run live" on a paper grid creates a second grid of the same name; paper and
+  live copies sit side by side and the trader cannot tell which to use.
+
 ## Proposal
 
 Open. The interview decides the structure; candidates raised by the owner:

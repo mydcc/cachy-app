@@ -44,6 +44,17 @@ fails inside Cachy before anything reaches the venue.
 **Derived:** the placement warning uses the log category `alerts`, which the
 default `logSettings` do not list, so it is only printed in debug mode.
 
+Later start of the same grid, filter in place: the grid shows "Trend filter not
+read yet (data missing): no new entries". **Demonstrated:** the filter's candle
+is missing for SOLUSDT 1m, which holds back every opening. Why it is missing is
+open, possibly as in
+[BUG-1032](BUG-1032-grid-backtest-reads-a-single-candle.md).
+
+Same session, console (screenshot): "[LiveGrid] The venue's book could not be
+read; placements wait — apiErrors.missingCredentials" from
+`readVenuePositions`. When it was logged and whether it still applies is not
+known.
+
 ## Fix
 
 Find the reason. Show it, or the venue's own message, at the grid; show on an
