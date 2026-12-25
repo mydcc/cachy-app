@@ -45,6 +45,8 @@ post-only "open short" orders at 61.04, 61.45 and 61.85, 0.13 SOL each, about
 Step 2 passed, with paper mode as the other account (the trader has no way to
 switch to a second account): the three orders left Bitunix at once, the live
 grid read "Account unavailable" without pause or stop.
+Back in live mode the grid was active at once and had its three orders again
+about 20 seconds later (trader report).
 
 A refused cancel cannot be provoked reliably. Its retry (BUG-0912) is checked only if the venue refuses one.
 

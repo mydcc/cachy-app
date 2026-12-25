@@ -27,7 +27,8 @@ and nothing changed when the grid was started (screenshot, 2026-12-25).
 After switching to paper mode, with no order resting anywhere, the same chart
 showed grid lines at 60.64, 61.04, 61.45 and 61.85 (screenshot). So the drawing
 works there and is missing, or was not refreshed, while the grid was live. Which
-grid those lines belong to is not verified.
+grid those lines belong to is not verified. The trader's assumption that paper
+mode draws the lines and live mode does not still has to be checked.
 [FEAT-0820](../features/FEAT-0820-grid-bot-controls-and-chart-visualisation.md)
 is done and names a chart visualisation.
 
