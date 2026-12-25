@@ -18,8 +18,17 @@ depends_on: []
 
 - `.5` stays `.5` in the grid form instead of becoming `0.5`.
 - `,3` stays `,3`; the sentence below reads "the close is at least ,3".
-- One field emptied itself on losing focus instead of keeping the value (trader
-  report; which field is not known yet).
+
+Examples from the main form (trader report, 2026-12-25):
+
+| Field | Behaviour |
+| --- | --- |
+| ATR multiplier | empties itself on losing focus |
+| Account balance | `.5` becomes `0.5`; an entry starting with `,` is not accepted |
+| TP1 | correct |
+
+These are examples, not a complete list. The owner wants to handle number fields
+as one larger task.
 
 ## Evidence
 
@@ -38,7 +47,7 @@ The message shown for it is [BUG-1029](BUG-1029-refused-number-shown-as-unknown-
 **Derived:** `utils/inputUtils.ts` turns commas into points and rewrites the value
 on blur. The number fields in `GridBotEditor.svelte` do not use it.
 
-**Not reproduced:** the emptied field.
+**Not reproduced or traced in code:** the main form examples.
 
 ## Fix
 
@@ -55,7 +64,8 @@ would size or place an order differently from what was typed.
 ## Acceptance criteria
 
 - [ ] A test with `.5` and `,5` in the grid form fails without the fix
-- [ ] The emptied field is found and has a test, or is recorded as not reproducible
+- [ ] The multiplier and account balance examples have a test, or are recorded as
+      not reproducible
 - [ ] Every number field in the Automation window follows the shared rule
 - [ ] Other number fields are checked and deviations are listed here
 - [ ] Unreadable input is kept and marked, never replaced or emptied
