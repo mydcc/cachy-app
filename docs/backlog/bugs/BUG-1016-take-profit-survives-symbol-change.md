@@ -22,6 +22,10 @@ After switching the calculator from one symbol to another, TP1 keeps the old sym
 
 **Demonstrated** (2026-12-25, screenshot): symbol LINKUSDT (price about 8) with TP1 = 63 carried over from SOLUSDT; R/R shown as 1962.78. Not sent to the venue. Cause unknown.
 
+Seen again 2026-12-25: after switching from SOLUSDT to LINKUSDT, TP1 stayed 63 at an
+entry of 7.99, and the panel showed `+$55.53 R/R: 735.86` with "Place Order"
+enabled (screenshot).
+
 ## Fix
 
 Decide: clear the targets on symbol change, or block submission while a target belongs to another symbol.

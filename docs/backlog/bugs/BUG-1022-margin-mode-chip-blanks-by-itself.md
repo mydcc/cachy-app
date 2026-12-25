@@ -32,6 +32,9 @@ stamped by different reads.
 **Inferred, not reproduced:** the position mode is re-stamped by account and
 position reads while the margin mode stamp ages, until another read refreshes it.
 
+Seen again 2026-12-25 in two screenshots (`— • One-way`, with open positions),
+including while the Close All dialog was open.
+
 ## Fix
 
 Reproduce first and confirm which read updates which stamp. Then refresh the

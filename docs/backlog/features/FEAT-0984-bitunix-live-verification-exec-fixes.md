@@ -2,7 +2,7 @@
 id: FEAT-0984
 title: Live Bitunix verification for BUG-0971, BUG-0970, BUG-0953, and BUG-0969
 type: feature
-status: ready
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -64,7 +64,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
 
 ## Acceptance criteria
 
-- [ ] **Preconditions recorded:** Zero unrelated open positions and exclusive
+- [x] **Preconditions recorded:** Zero unrelated open positions and exclusive
       account use (no active bots/grids/second device) confirmed on the Bitunix
       account; test sizing strictly <= $25 notional at 1–2x leverage; full
       40-char commit SHA, UTC date, and actual symbol/notional/leverage
@@ -132,7 +132,7 @@ commit SHA and outcome in a `## Resolution` section appended to this file, mark
       margin refusal after `reduceOnly: false`, and (b) whether live Bitunix
       `get_pending_orders` / `get_history_trades` responses include a
       `tradeSide` field
-- [ ] Record the outcome in `## Resolution` of this file (marking any unrun
+- [x] Record the outcome in `## Resolution` of this file (marking any unrun
       sub-step `skipped`, never `passed`) and mark `docs/TODO.md` entries
       `#38`–`#41` resolved (`✅`) only for sub-checks that passed
 
@@ -239,3 +239,18 @@ Notional about 224 USDT (SOL) and 13 USDT (LINK): the SOL size exceeds the
   `get_pending_orders` not observed: no resting order during the run.
 
 Found on the way: BUG-1014, BUG-1016, BUG-1017, BUG-1018.
+
+### Repeat run within the cap, 2026-12-25
+
+Same build session as above (commit `325839693c3a697bd4f955166287ac138b0847e5`,
+`1.6.0-beta.731`; not re-read). SOLUSDT 0.12 and LINKUSDT 1.01, long, 2x,
+isolated, one-way; total notional 15.54 USDT. Positions and orders were zero at
+the start (screenshot); no bots or second device, as confirmed for the run above.
+
+- **Bracket entries: passed**, both symbols, stop and target attached.
+- **Step 2: passed.** Chart drag and modal edit changed TP/SL.
+- **Close All: passed.** LINK was closed by its stop while the confirmation
+  dialog was open (trader report); "Yes" closed SOL and the toast reported one
+  position closed, no error. The two-symbol case is covered by the run above.
+  See BUG-1023 for the outdated dialog.
+- **Step 5: passed.** 0 positions, 0 orders, 0 margin in Cachy.
