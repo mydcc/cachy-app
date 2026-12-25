@@ -38,6 +38,10 @@ Later the same day, after releasing the kill switch, a new short grid with
 trend filter placed 3 resting orders on Bitunix (trader report). Prices and
 quantities were not compared yet.
 
+Step 1 passed (2026-12-25, screenshots): Cachy and Bitunix both show three
+post-only "open short" orders at 61.04, 61.45 and 61.85, 0.13 SOL each, about
+23.96 USDT at 2x isolated.
+
 A refused cancel cannot be provoked reliably. Its retry (BUG-0912) is checked only if the venue refuses one.
 
 ## Money consequence
