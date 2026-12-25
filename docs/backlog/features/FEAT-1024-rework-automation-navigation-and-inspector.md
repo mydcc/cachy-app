@@ -63,6 +63,17 @@ Reported later the same day, with screenshots of the grid form
   Explanations are stacked line by line between the controls. Hint texts are
   fine; a UI concept that gives them a place is missing.
 
+Reported while starting the grid live
+
+- The window as a whole is so cluttered that the owner had trouble finding what
+  to click next for the task at hand: two create buttons per screen area plus
+  "New alert", several bot sections, a wide table and a warning banner.
+- A freshly saved grid meant for live trading shows "Paper" and "Account
+  unavailable" with a warning, before "Run live" was ever offered as the next
+  step. "Run live" sits in the row's menu.
+- The start dialog lists "Max loss per day: Not set" among the limits, but says
+  that this blocks the start only after "Run live" is clicked.
+
 ## Proposal
 
 Open. The interview decides the structure; candidates raised by the owner:
