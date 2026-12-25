@@ -22,6 +22,12 @@ The TP/SL tab shows nothing under History although TP and SL orders existed, wer
 
 **Demonstrated** (2026-12-25, trader observation); the pending list was correctly empty. Cause unknown: the venue may list only some end states, the request may lack a parameter, or the reader may drop rows. The journal-independent path is `routes/api/tpsl` `action: history` (`tpsl/get_history_orders`).
 
+Seen again 2026-12-25: the History sub-tab stayed empty after LINKUSDT was
+closed by its stop (trader report). To check together with this item: the last
+screenshot showed that stop at 7.87 while the chart low was about 7.905, so
+confirm the trigger price and fill in the exchange history (the stop may have
+been moved after the screenshot).
+
 ## Fix
 
 Inspect the venue response first. Then fix the request or parsing, or label the tab with what the venue actually lists.
