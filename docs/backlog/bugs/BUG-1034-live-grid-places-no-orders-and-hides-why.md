@@ -37,6 +37,13 @@ so its candle was possibly never read, as in
 shown, although the sidebar has one for an unread or blocking filter. That speaks against the guess, unless the view was stale. Test: start the same grid
 without the filter.
 
+Third attempt, trend filter removed: "Start live" is refused with the generic
+sentence and no order request is sent. **Inferred:** the placement now runs and
+fails inside Cachy before anything reaches the venue.
+
+**Derived:** the placement warning uses the log category `alerts`, which the
+default `logSettings` do not list, so it is only printed in debug mode.
+
 ## Fix
 
 Find the reason. Show it, or the venue's own message, at the grid; show on an
