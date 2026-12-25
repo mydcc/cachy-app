@@ -42,6 +42,10 @@ Step 1 passed (2026-12-25, screenshots): Cachy and Bitunix both show three
 post-only "open short" orders at 61.04, 61.45 and 61.85, 0.13 SOL each, about
 23.96 USDT at 2x isolated.
 
+Step 2 passed, with paper mode as the other account (the trader has no way to
+switch to a second account): the three orders left Bitunix at once, the live
+grid read "Account unavailable" without pause or stop.
+
 A refused cancel cannot be provoked reliably. Its retry (BUG-0912) is checked only if the venue refuses one.
 
 ## Money consequence

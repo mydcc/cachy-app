@@ -23,6 +23,11 @@ and nothing changed when the grid was started (screenshot, 2026-12-25).
 ## Evidence
 
 **Demonstrated:** the screenshot. The cause is not investigated.
+
+After switching to paper mode, with no order resting anywhere, the same chart
+showed grid lines at 60.64, 61.04, 61.45 and 61.85 (screenshot). So the drawing
+works there and is missing, or was not refreshed, while the grid was live. Which
+grid those lines belong to is not verified.
 [FEAT-0820](../features/FEAT-0820-grid-bot-controls-and-chart-visualisation.md)
 is done and names a chart visualisation.
 
@@ -39,6 +44,7 @@ The trader cannot see on the chart where real orders rest.
 - [ ] A test with a live grid fails without the fix
 - [ ] Resting levels appear when the grid starts and go when it stops
 - [ ] They appear on every timeframe of the symbol
+- [ ] No line suggests a resting order when none rests
 
 ## Out of scope
 
