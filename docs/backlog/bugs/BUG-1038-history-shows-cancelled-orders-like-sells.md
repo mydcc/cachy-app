@@ -1,0 +1,44 @@
+---
+id: BUG-1038
+title: "The history tab shows cancelled orders like executed sells"
+type: bug
+status: specced
+priority: P3
+milestone: none
+editions: [community, pro, private]
+area: ui
+data_class: none
+adr: none
+depends_on: []
+---
+
+# BUG-1038 — The history tab shows cancelled orders like executed sells
+
+## Symptom
+
+In the sidebar history, withdrawn grid orders read "limit sell", quantity 0,
+fee 0, in the same red badge as the one order that filled (trader screenshot,
+2026-12-25). No status is shown.
+
+## Evidence
+
+**Demonstrated:** the screenshot. **Inferred:** the rows with quantity 0 are
+the orders the grid cancelled.
+
+## Fix
+
+Name the status of each row and set cancelled orders apart, or filter them out
+by default.
+
+## Money consequence
+
+The trader can read a cancelled order as a trade.
+
+## Acceptance criteria
+
+- [ ] A cancelled order is recognisable as cancelled without reading the quantity
+- [ ] A test with a cancelled and a filled order covers it
+
+## Out of scope
+
+The journal.

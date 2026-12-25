@@ -53,6 +53,13 @@ three orders on Bitunix at once, with a notification and sound in Cachy and no
 error. Placing the orders after a start took up to about ten seconds; the cause
 of the delay is not known.
 
+Step 4 passed (2026-12-25, screenshots and trader report): short grid with
+trend filter "close at most 60.90". After the filter turned false, the two
+resting sells were gone from Bitunix; position (0.13 SOL), close order at 60.48
+and position stop at 65.70 stayed, and the grid showed the trend filter hint.
+The late stop after the fill is
+[BUG-1037](../bugs/BUG-1037-live-grid-position-gets-its-venue-stop-late.md).
+
 A refused cancel cannot be provoked reliably. Its retry (BUG-0912) is checked only if the venue refuses one.
 
 ## Money consequence
