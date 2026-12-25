@@ -1,6 +1,6 @@
 ---
 id: BUG-1036
-title: "Stopping a live grid cancels the last order more than ten seconds late"
+title: "After stopping a live grid Cachy still shows a cancelled order"
 type: bug
 status: specced
 priority: P2
@@ -12,35 +12,39 @@ adr: ADR-0027
 depends_on: []
 ---
 
-# BUG-1036 — Stopping a live grid cancels the last order more than ten seconds late
+# BUG-1036 — After stopping a live grid Cachy still shows a cancelled order
 
 ## Symptom
 
-On "Stop", Cachy reacted with a long delay and the third of three resting
-orders was cancelled only more than ten seconds later (trader report,
-2026-12-25, Bitunix). An earlier stop the same day removed all three at once.
+After "Stop" on a live SOLUSDT grid, one sell order stayed in the sidebar count
+("Orders (1)") and as a chart line (61.86) for more than 30 seconds, while the
+grid read finished. Bitunix listed no open order. Switching to the Orders tab
+removed it at once (trader report and screenshot, 2026-12-25, Bitunix).
+
+An earlier report the same day, "third order cancelled more than ten seconds
+late", may be the same effect; that is **inferred**. Another stop that day
+removed all three at once.
 
 ## Evidence
 
-One observation by the trader, without timestamps or logs. The cause is not
-known. Placing orders after a start also took up to about ten seconds on the
-same day.
+**Demonstrated:** the screenshot shows the order in Cachy on a finished grid.
+The empty venue list is the trader's report. **Inferred:** Cachy's open-order
+list is stale after the cancel and is only re-read when the Orders tab opens.
+Related: [BUG-1035](BUG-1035-live-grid-is-not-drawn-on-the-chart.md).
 
 ## Fix
 
-Measure the cancel path, then shorten it or show that the stop is still running
-and how many orders still rest.
+Refresh the open orders after a grid stop, whatever sidebar tab is open.
 
 ## Money consequence
 
-An order that still rests after "Stop" can fill and open a position the trader
-believes to be impossible.
+The trader sees an order that does not exist and may act on it, or learns to
+distrust a display that could also be right.
 
 ## Acceptance criteria
 
-- [ ] The cause of the delay is recorded here
-- [ ] While a stop runs, the grid says so and counts the orders still resting
-- [ ] A test with a slow cancel covers it
+- [ ] A test that stops a grid without the Orders tab open fails without the fix
+- [ ] Count and chart lines drop as soon as the venue confirms the cancels
 
 ## Out of scope
 
