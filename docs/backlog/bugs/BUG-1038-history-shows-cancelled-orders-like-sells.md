@@ -20,6 +20,9 @@ In the sidebar history, withdrawn grid orders read "limit sell", quantity 0,
 fee 0, in the same red badge as the one order that filled (trader screenshot,
 2026-12-25). No status is shown.
 
+The one time shown per row matches when the order was placed, so when it was
+cancelled cannot be read there.
+
 ## Evidence
 
 **Demonstrated:** the screenshot. **Inferred:** the rows with quantity 0 are
