@@ -55,6 +55,10 @@ read; placements wait — apiErrors.missingCredentials" from
 `readVenuePositions`. When it was logged and whether it still applies is not
 known.
 
+**Cause found** (console in debug mode, 2026-12-25): every opening order was
+refused with `OrderRefusedError: Order refused: killSwitch`. The kill switch was
+engaged. Neither the start dialog, the refusal nor the active grid said so.
+
 ## Fix
 
 Find the reason. Show it, or the venue's own message, at the grid; show on an
@@ -67,7 +71,8 @@ repeating the action is safe.
 
 ## Acceptance criteria
 
-- [ ] The cause of this case is recorded here and covered by a test
+- [ ] With the kill switch engaged, the start dialog and the grid say so; a test
+      covers it
 - [ ] A refused placement names its reason at the grid
 - [ ] An active grid without resting orders says why
 
