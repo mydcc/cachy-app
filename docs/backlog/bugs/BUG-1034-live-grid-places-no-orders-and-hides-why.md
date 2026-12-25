@@ -34,7 +34,8 @@ Second start the same day: "Active", price 60.92 inside the range
 is left to hold the openings back. The filter (close at most 61.5) should pass,
 so its candle was possibly never read, as in
 [BUG-1032](BUG-1032-grid-backtest-reads-a-single-candle.md). No trend hint was
-shown. Test: start the same grid without the filter.
+shown, although the sidebar has one for an unread or blocking filter. That speaks against the guess, unless the view was stale. Test: start the same grid
+without the filter.
 
 ## Fix
 
