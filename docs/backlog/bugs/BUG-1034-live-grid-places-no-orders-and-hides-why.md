@@ -61,8 +61,8 @@ engaged. Neither the start dialog, the refusal nor the active grid said so.
 
 ## Fix
 
-Find the reason. Show it, or the venue's own message, at the grid; show on an
-active grid why it has no resting order.
+Name the kill switch and every other refusal, or the venue's own message, in the
+start dialog and at the grid; show on an active grid why it has no resting order.
 
 ## Money consequence
 

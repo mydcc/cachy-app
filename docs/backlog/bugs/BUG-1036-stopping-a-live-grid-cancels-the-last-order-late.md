@@ -49,7 +49,8 @@ an hour late. Which order it named was not captured, so this is unverified.
 
 ## Fix
 
-Refresh the open orders after a grid stop, whatever sidebar tab is open.
+Refresh the open orders on mount, when the keys are ready, on sync and after a
+grid stop, whatever sidebar tab is open.
 
 ## Money consequence
 

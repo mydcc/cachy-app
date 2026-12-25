@@ -254,3 +254,6 @@ the start (screenshot); no bots or second device, as confirmed for the run above
   position closed, no error. The two-symbol case is covered by the run above.
   See BUG-1023 for the outdated dialog.
 - **Step 5: passed.** 0 positions, 0 orders, 0 margin in Cachy.
+- **Preconditions: met by this run** (within the cap, zero positions at the
+  start, exclusive use, full SHA), which supersedes the open box noted above and
+  in the earlier sections.

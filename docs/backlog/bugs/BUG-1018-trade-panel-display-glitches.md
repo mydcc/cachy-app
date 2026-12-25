@@ -16,21 +16,24 @@ depends_on: []
 
 ## Symptom
 
-1. Margin Mode briefly reads `— • One-way` while a position is open.
-2. Account Balance shows the raw long decimal, cut off by the field.
-3. The Close All dialog states a total notional computed at entry prices, while the panel shows the current exposure; the dialog does not say which.
+1. Account Balance shows the raw long decimal, cut off by the field.
+2. The Close All dialog states a total notional computed at entry prices, while the panel shows the current exposure; the dialog does not say which.
+
+The blanking margin mode is tracked in
+[BUG-1022](BUG-1022-margin-mode-chip-blanks-by-itself.md), the outdated Close All
+count in [BUG-1023](BUG-1023-close-all-dialog-keeps-outdated-count.md).
 
 ## Evidence
 
-**Demonstrated** (2026-12-25, screenshots). Item 3 is derived: the dialog figure equals the sum of size times entry price. Causes unknown.
+**Demonstrated** (2026-12-25, screenshots). Item 2 is derived: the dialog figure equals the sum of size times entry price. Causes unknown.
 
 ## Fix
 
-Keep the last known margin mode, or mark it as loading; format the balance to venue precision for display only; label or mark-price the dialog figure.
+Format the balance to venue precision for display only; label or mark-price the dialog figure.
 
 ## Acceptance criteria
 
-- [ ] Each of the three is fixed or closed with a reason
+- [ ] Both are fixed or closed with a reason
 
 ## Out of scope
 
