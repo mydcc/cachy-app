@@ -22,6 +22,12 @@ both. Shortly after, the SL was back at the grid's 65.70. The trader saw this
 when opening the TP/SL tab, reported the TP as gone, and could no longer change
 TP/SL from the Cachy chart.
 
+Later the same session (trader report): deleting the TP on the Bitunix chart,
+Cachy set it again while the grid's close order rested, and a TP changed on
+Bitunix was set anew each time the sidebar tab was switched. A stop set by hand
+at 64.86 was still shown in Cachy at that point. What Cachy sends on a tab
+switch is not checked.
+
 ## Evidence
 
 **Demonstrated:** SL 61.23 on venue and Cachy, later SL 65.7 in Cachy.

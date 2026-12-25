@@ -2,7 +2,7 @@
 id: FEAT-0914
 title: Test the live grid's sidebar stop and trend withdrawal on a real account
 type: feature
-status: ready
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -62,6 +62,13 @@ placed again (Bitunix order time 20:19:01, history also shows 20:12).
 The late stop after the fill is
 [BUG-1037](../bugs/BUG-1037-live-grid-position-gets-its-venue-stop-late.md).
 
+Step 5 passed (2026-12-25, trader report): stopping the grid with an open
+position removed every order and the position on Bitunix and in Cachy; no
+failure was reported.
+
+Deviations found and filed: BUG-1034, BUG-1035, BUG-1036, BUG-1037, BUG-1038,
+BUG-1039, BUG-1040.
+
 A refused cancel cannot be provoked reliably. Its retry (BUG-0912) is checked only if the venue refuses one.
 
 ## Money consequence
@@ -70,8 +77,8 @@ An opening that stays on the venue can fill into a position the trader believes 
 
 ## Acceptance criteria
 
-- [ ] Steps 1 to 5 recorded here with their result
-- [ ] Every deviation is filed as its own bug
+- [x] Steps 1 to 5 recorded here with their result
+- [x] Every deviation is filed as its own bug
 
 ## Out of scope
 

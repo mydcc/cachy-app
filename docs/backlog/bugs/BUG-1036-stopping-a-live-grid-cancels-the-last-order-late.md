@@ -44,6 +44,9 @@ are not ready at mount, so no order read runs until the tab is opened.
 The trader's requirement: orders, chart lines and counts are current and correct
 at all times, whatever tab is open.
 
+Also reported once: the browser notification of a cancelled order arrived about
+an hour late. Which order it named was not captured, so this is unverified.
+
 ## Fix
 
 Refresh the open orders after a grid stop, whatever sidebar tab is open.
