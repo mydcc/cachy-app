@@ -48,6 +48,11 @@ grid read "Account unavailable" without pause or stop.
 Back in live mode the grid was active at once and had its three orders again
 about 20 seconds later (trader report).
 
+Step 3 passed (2026-12-25, trader report): "Stop" in the sidebar removed the
+three orders on Bitunix at once, with a notification and sound in Cachy and no
+error. Placing the orders after a start took up to about ten seconds; the cause
+of the delay is not known.
+
 A refused cancel cannot be provoked reliably. Its retry (BUG-0912) is checked only if the venue refuses one.
 
 ## Money consequence

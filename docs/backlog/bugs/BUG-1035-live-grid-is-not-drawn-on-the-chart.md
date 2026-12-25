@@ -1,6 +1,6 @@
 ---
 id: BUG-1035
-title: "A running live grid is not drawn on the chart"
+title: "Opening the Orders tab removes a live grid's lines from the chart"
 type: bug
 status: specced
 priority: P2
@@ -12,31 +12,35 @@ adr: none
 depends_on: []
 ---
 
-# BUG-1035 — A running live grid is not drawn on the chart
+# BUG-1035 — Opening the Orders tab removes a live grid's lines from the chart
 
 ## Symptom
 
-A live SOLUSDT short grid was active with three resting orders (61.04, 61.45,
-61.85). The SOLUSDT chart window, 5m, showed neither the levels nor the range,
-and nothing changed when the grid was started (screenshot, 2026-12-25).
+The chart lines of a live grid depend on the sidebar tab (trader tests with a
+SOLUSDT short grid, 2026-12-25):
+
+| Sidebar tab at start | Chart |
+| --- | --- |
+| Bots | lines drawn; gone after switching to Orders, and switching back does not restore them |
+| Orders | lines appear one by one for a moment and vanish |
+| TP/SL (tried twice) | lines drawn and stay |
+
+The orders themselves rest on the venue in all cases.
 
 ## Evidence
 
-**Demonstrated:** the screenshot. The cause is not investigated.
+**Demonstrated:** screenshots with three lines on the Bots tab and none on the
+Orders tab, same grid and orders. The table is the trader's report. The cause is
+not investigated; that the Orders tab removes or replaces the lines is
+**inferred**.
 
-After switching to paper mode, with no order resting anywhere, the same chart
-showed grid lines at 60.64, 61.04, 61.45 and 61.85 (screenshot). So the drawing
-works there and is missing, or was not refreshed, while the grid was live. Which
-grid those lines belong to is not verified. The trader's assumption that paper
-mode draws the lines and live mode does not is confirmed for this case: back in
-live mode with three resting orders, the chart showed no grid line on 5m or 1h,
-while the venue's chart showed all three (screenshots, 2026-12-25).
-[FEAT-0820](../features/FEAT-0820-grid-bot-controls-and-chart-visualisation.md)
-is done and names a chart visualisation.
+An earlier note here said live mode draws no lines at all. That was wrong: the
+screenshots behind it were taken after the Orders tab had been open or with it
+open.
 
 ## Fix
 
-Draw the levels and the range of a running live grid on the chart of its symbol.
+The grid lines must not depend on which sidebar tab is, or was, open.
 
 ## Money consequence
 
@@ -44,9 +48,9 @@ The trader cannot see on the chart where real orders rest.
 
 ## Acceptance criteria
 
-- [ ] A test with a live grid fails without the fix
-- [ ] Resting levels appear when the grid starts and go when it stops
-- [ ] They appear on every timeframe of the symbol
+- [ ] A test that opens the Orders tab with a live grid fails without the fix
+- [ ] Lines stay while the orders rest, whatever tab is open
+- [ ] They go when the grid stops
 - [ ] No line suggests a resting order when none rests
 
 ## Out of scope
