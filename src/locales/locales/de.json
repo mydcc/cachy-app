@@ -1236,7 +1236,7 @@
       "closeNow": "Jetzt schließen",
       "closeNowConfirm": "{positions} in {symbol} auf dem Konto {account} zum Marktpreis schließen? Danach endet das Grid und eröffnet nichts Neues.",
       "closeNowExecute": "Zum Marktpreis schließen",
-      "closeByHand": "Schließe die Position auf der Börse von Hand.",
+      "closeByHand": "Prüfe die Position auf der Börse. Ist sie noch offen, schließe sie dort von Hand.",
       "gridProfit": "Grid-Gewinn ({cycles, plural, one {# Zyklus} other {# Zyklen}})",
       "funding": "Funding",
       "fundingHint": "Funding, das die Börse auf die Positionen dieses Laufs gebucht hat, Stand der letzten Lesung; nicht im PnL enthalten. — heißt unbekannt: noch nicht gelesen oder geprüft, oder die Position enthält auch Menge, die das Grid nicht eröffnet hat.",

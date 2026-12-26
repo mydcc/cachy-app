@@ -1217,6 +1217,9 @@ export class GridRuntime {
   public stoplessPositions(gridId: string): StoplessPosition[] {
     const env = this.env;
     if (!env?.stopless || env.paperEnabled()) return [];
+    const open = env.stopless.list(gridId);
+    // The usual case, asked on every refresh of the list: no store read.
+    if (open.length === 0) return [];
     try {
       const grid = getGrid(gridId);
       const record = readGridState(gridId);
@@ -1225,7 +1228,7 @@ export class GridRuntime {
     } catch {
       return [];
     }
-    return env.stopless.list(gridId);
+    return open;
   }
 
   /**
@@ -1240,7 +1243,7 @@ export class GridRuntime {
     positionId: string,
   ): Promise<GridActionResult> {
     const capturedGen = this.generation;
-    return this.withGridLock(gridId, async () => {
+    const result = await this.withGridLock<GridActionResult>(gridId, async () => {
       const env = this.env;
       if (this.generation !== capturedGen || !env?.stopless) return { ok: false, reason: "not-configured" };
       const grid = getGrid(gridId);
@@ -1256,6 +1259,10 @@ export class GridRuntime {
       if (verdict !== "ok") return { ok: false, reason: `stopless-close:${verdict}` };
       return this.stopGridInternal(gridId, "manual", positionId);
     });
+    if (!result.ok) {
+      logger.warn("alerts", `[GridRuntime] Close of the ${side} position of grid ${gridId}: ${result.reason}`);
+    }
+    return result;
   }
 
   /** BUG-0918 — `liveBook` for a rewrite of a grid: an owed book may miss a fill. */

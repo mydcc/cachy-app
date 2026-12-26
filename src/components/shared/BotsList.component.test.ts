@@ -1304,7 +1304,9 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
                 flushSync();
                 expect(close).not.toHaveBeenCalled();
                 const question = row()!.querySelector('[data-testid="grid-close-confirm"]')!.textContent!;
-                for (const part of ["LONG", "0.02", "BTCUSDT"]) expect(question).toContain(part);
+                const account = settingsState.accounts.find((a) => a.id === settingsState.activeAccountId)!.name;
+                expect(account).not.toBe("");
+                for (const part of ["LONG", "0.02", "BTCUSDT", account]) expect(question).toContain(part);
 
                 const execute = button("grid-close-confirm-execute");
                 execute.click();
@@ -1359,6 +1361,21 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
                 await vi.waitFor(() => {
                     flushSync();
                     expect(row()!.textContent).toContain(lookup(en, "botsList.grid.refusal.stoplessStopRests"));
+                });
+                expect(row()!.textContent).not.toContain(lookup(en, "botsList.grid.closeByHand"));
+            });
+
+            it("does not send the trader to close by hand while the close it sent settles", async () => {
+                vi.spyOn(gridRuntime, "closeStopless").mockResolvedValue({ ok: false, reason: "position-remaining" });
+                unprotected();
+
+                button("grid-close-now").click();
+                flushSync();
+                button("grid-close-confirm-execute").click();
+
+                await vi.waitFor(() => {
+                    flushSync();
+                    expect(row()!.textContent).toContain(lookup(en, "botsList.grid.refusal.liveCloseIncomplete"));
                 });
                 expect(row()!.textContent).not.toContain(lookup(en, "botsList.grid.closeByHand"));
             });

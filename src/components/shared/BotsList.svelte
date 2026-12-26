@@ -1043,14 +1043,15 @@
   }
 
   /**
-   * Only a close that was meant to go out and did not sends the trader to the
-   * exchange: after "a stop rests now" that would close a protected position.
+   * Only a close that may not have gone out sends the trader to the exchange:
+   * after "a stop rests now" that would close a protected position. One that
+   * went out and still settles says so itself (`position-remaining`).
    */
   const CLOSE_BY_HAND = new Set([
     "stopless-close:unread",
     "cancel-failed",
     "close-refused",
-    "position-remaining",
+    "book-unreadable",
     "internal-error",
   ]);
   function showCloseFailure(gridId: string, reason: string): void {

@@ -346,6 +346,8 @@ export const STOP_VERIFY_MS = 30_000;
 export const POSITION_ASK_MS = 5_000;
 /** FEAT-1052 — how long a position may lack its stop before the trader is told. */
 export const STOPLESS_WARN_MS = 10_000;
+/** FEAT-1052 — how long each venue read before a clicked close may take. */
+export const CLOSE_CHECK_TIMEOUT_MS = 10_000;
 /** How long the position channel may trail a fill before the venue is asked. */
 export const POSITION_PUSH_GRACE_MS = 2_000;
 /**
@@ -507,7 +509,7 @@ export type LiveGridEnvironment = GridRuntimeEnvironment & {
 function answeredWithin<T>(start: () => Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return new Promise<T>((resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("funding-read-timeout")), ms);
+    timer = setTimeout(() => reject(new Error("venue-read-timeout")), ms);
     start().then(resolve, reject);
   }).finally(() => clearTimeout(timer));
 }
@@ -1389,8 +1391,9 @@ export function createLiveGridEnvironment(
         const positionId = positions.get(side) ?? null;
         const known = before?.get(side);
         // Another position on the side starts over. One the venue only now
-        // lists keeps the age of the wait for it.
-        const held = known?.positionId === positionId || known?.positionId === null ? known : undefined;
+        // lists, or leaves out for a moment, keeps the age of the wait for it.
+        const same = positionId === null || known?.positionId === null || known?.positionId === positionId;
+        const held = same ? known : undefined;
         return [side, { positionId, since: held?.since ?? clock(), refused: held?.refused ?? false }] as const;
       }),
     );
@@ -1750,18 +1753,37 @@ export function createLiveGridEnvironment(
           .filter(([, entry]) => entry.refused || clock() - entry.since >= STOPLESS_WARN_MS)
           .map(([side, entry]) => ({ side, positionId: entry.positionId })),
       checkClose: async (grid, side, positionId) => {
+        const reading = deps.reconcile;
+        const stopsOf = deps.readPositionStops;
+        const current = () => !deps.venue.needsReconcile() && !deps.venue.bookUnreadable();
+        const listed = () => ownPositions(grid).get(side) === positionId;
+        // The grid's lock is held meanwhile: a venue that never answers must
+        // not keep the grid from being stopped.
+        const read = async () => {
+          if (reading === undefined) return false;
+          try {
+            return (await answeredWithin(() => reading(true), CLOSE_CHECK_TIMEOUT_MS)) && current();
+          } catch (e) {
+            logger.warn("alerts", `[LiveGrid] The venue could not be read before a close of grid ${grid.id}`, e);
+            return false;
+          }
+        };
         deps.venue.markGap();
-        const read = (await deps.reconcile?.(true)) ?? false;
-        if (!read || deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return "unread";
-        if (ownPositions(grid).get(side) !== positionId) return "gone";
+        // A read already under way began before this gap and leaves it owed.
+        if (!(await read()) && !(await read())) return "unread";
+        if (!listed()) return "gone";
         try {
-          const stops = (await deps.readPositionStops?.(grid.symbol, positionId)) ?? [];
+          const stops =
+            stopsOf === undefined
+              ? []
+              : await answeredWithin(() => stopsOf(grid.symbol, positionId), CLOSE_CHECK_TIMEOUT_MS);
           if (stops.length > 0) return "stop-rests";
         } catch (e) {
           // The trader asked to get out; an unreadable stop list is no reason to stay in.
           logger.warn("alerts", `[LiveGrid] The stops of grid ${grid.id} could not be read before its close`, e);
         }
-        return "ok";
+        // It may have been closed or replaced while its stops were read.
+        return listed() ? "ok" : "gone";
       },
     },
     cancelOrdersOwnedBy: (botId) => {

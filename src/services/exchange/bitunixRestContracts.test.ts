@@ -453,7 +453,7 @@ describe("FEAT-0989 — normalizeTpSlRows and resolveTpSlOrderId against pending
       scopeGuess: "partial",
     });
 
-    expect(positionStopPricesOf(fixture.data)).toEqual([new Decimal("70000")]);
+    expect(positionStopPricesOf(fixture.data, "12345678")).toEqual([new Decimal("70000")]);
   });
 
   it("resolves live numeric VenueOrderId via storedRow and stripLegSuffix, and refuses wrong-leg mismatches", () => {

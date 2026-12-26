@@ -1236,7 +1236,7 @@
       "closeNow": "Close now",
       "closeNowConfirm": "Close {positions} of {symbol} at market on account {account}? The grid then ends and opens nothing new.",
       "closeNowExecute": "Close at market",
-      "closeByHand": "Close the position on the exchange by hand.",
+      "closeByHand": "Check the position on the exchange. If it is still open, close it there by hand.",
       "gridProfit": "Grid profit ({cycles, plural, one {# cycle} other {# cycles}})",
       "funding": "Funding",
       "fundingHint": "Funding the exchange booked on this run's positions, as last read; not part of the PnL. — means unknown: not read or checked yet, or the position also holds quantity the grid did not open.",

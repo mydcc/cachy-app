@@ -233,14 +233,23 @@ describe("FEAT-0879 review #6 — the stop prices a position carries at the venu
       { id: "2", positionId: "pos-1", tpPrice: "46000" },
     ];
 
-    expect(positionStopPricesOf(rows).map(String)).toEqual(["38000"]);
-    expect(positionStopPricesOf({ rows }).map(String)).toEqual(["38000"]);
+    expect(positionStopPricesOf(rows, "pos-1").map(String)).toEqual(["38000"]);
+    expect(positionStopPricesOf({ rows }, "pos-1").map(String)).toEqual(["38000"]);
+  });
+
+  it("does not take another position's stop for this one's", () => {
+    const rows = [
+      { id: "1", positionId: "pos-2", slPrice: "38000" },
+      { id: "2", positionId: "pos-1", tpPrice: "46000" },
+    ];
+
+    expect(positionStopPricesOf(rows, "pos-1")).toEqual([]);
   });
 
   it("reads an empty list as no stop, and anything else as unread", () => {
-    expect(positionStopPricesOf([])).toEqual([]);
-    expect(() => positionStopPricesOf({ error: "down" })).toThrow();
-    expect(() => positionStopPricesOf(null)).toThrow();
+    expect(positionStopPricesOf([], "pos-1")).toEqual([]);
+    expect(() => positionStopPricesOf({ error: "down" }, "pos-1")).toThrow();
+    expect(() => positionStopPricesOf(null, "pos-1")).toThrow();
   });
 });
 
