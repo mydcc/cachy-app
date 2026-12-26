@@ -240,10 +240,16 @@ export interface StoplessPosition {
   positionId: string | null;
 }
 
-/** A grid and its run as the caller has just read them, which spares a second read. */
+/** The asked grid and its run as the caller has just read them, which spares a second read. */
 export interface SeenGrid {
   grid: GridDocument;
   record: GridRuntimeRecord | undefined;
+}
+
+/** Both grid stores as the caller has just read them, which spares a second read. */
+export interface SeenGridStores {
+  grids: GridDocument[];
+  states: Record<string, GridRuntimeRecord>;
 }
 
 export interface StoplessPorts {
@@ -1225,10 +1231,10 @@ export class GridRuntime {
    * paper executes or no venue runtime exists. `owed` says a read is still
    * due, so an entry price in it may be from before the last fill (BUG-1037).
    */
-  public liveBook(): (GridBook & { owed?: boolean }) | null {
+  public liveBook(seen?: SeenGridStores): (GridBook & { owed?: boolean }) | null {
     const env = this.env;
     if (!env?.live || env.paperEnabled()) return null;
-    return { ...this.buildBook(env), owed: env.live.bookOwed() };
+    return { ...this.buildBook(env, seen), owed: env.live.bookOwed() };
   }
 
   /** FEAT-1052 — the grid's positions without a venue stop, on its own executing account. */
@@ -1253,7 +1259,9 @@ export class GridRuntime {
     // The usual case, asked on every refresh of the list: no store read.
     if (listed.length === 0) return [];
     try {
-      const { grid, record } = seen ?? { grid: getGrid(gridId), record: readGridState(gridId) };
+      // Another grid's run must not decide whether this one's warning shows.
+      const { grid, record } =
+        seen?.grid.id === gridId ? seen : { grid: getGrid(gridId), record: readGridState(gridId) };
       // An ended run closed its positions: there is nothing left to say.
       if (!grid || record?.status === "closed" || this.checkLiveRun(grid, env, record) !== null) return [];
     } catch {
@@ -1303,13 +1311,12 @@ export class GridRuntime {
     return { ...book, bookUnreadable: true };
   }
 
-  private buildBook(env: GridRuntimeEnvironment): GridBook {
+  private buildBook(env: GridRuntimeEnvironment, seen?: SeenGridStores): GridBook {
     let grids: GridDocument[] = [];
     let states: Record<string, GridRuntimeRecord> = {};
     let unreadable = env.bookUnreadable();
     try {
-      grids = readGrids();
-      states = readGridStates();
+      ({ grids, states } = seen ?? { grids: readGrids(), states: readGridStates() });
     } catch {
       unreadable = true;
     }

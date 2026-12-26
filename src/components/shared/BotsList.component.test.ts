@@ -1276,7 +1276,8 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
         });
 
         it("BUG-1039: names a stop the grid changed, and one it opens nothing beside", () => {
-            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            const book = vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            const stopless = vi.spyOn(gridRuntime, "stoplessPositions").mockReturnValue([]);
             const notices = vi.spyOn(gridRuntime, "stopNotices").mockReturnValue([
                 { kind: "changed", side: "long", from: new Decimal(37000), to: new Decimal(38000) },
                 { kind: "kept-last", side: "short" },
@@ -1288,9 +1289,13 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(said()).toMatch(/LONG stop in BTCUSDT.*37.?000.*38.?000/);
             expect(said()).toContain("SHORT stop in BTCUSDT: The closer stop on the exchange triggers on the last price");
             // The list hands over what it has read, so a standing notice costs no second read.
-            expect(notices).toHaveBeenCalledWith("grid-live", {
-                grid: expect.objectContaining({ id: "grid-live" }),
-                record: expect.objectContaining({ status: "active", liveAccountId: "acc-1" }),
+            const grid = expect.objectContaining({ id: "grid-live" });
+            const record = expect.objectContaining({ status: "active", liveAccountId: "acc-1" });
+            expect(notices).toHaveBeenCalledWith("grid-live", { grid, record });
+            expect(stopless).toHaveBeenCalledWith("grid-live", { grid, record });
+            expect(book).toHaveBeenCalledWith({
+                grids: expect.arrayContaining([grid]),
+                states: expect.objectContaining({ "grid-live": record }),
             });
 
             notices.mockReturnValue([{ kind: "changed", side: "long", from: null, to: new Decimal(38000) }]);

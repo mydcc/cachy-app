@@ -51,6 +51,7 @@
   import type {
     GridActionResult,
     GridStartOptions,
+    SeenGridStores,
     StopNotice,
     StoplessPosition,
   } from "../../services/alertEngine/gridRuntime";
@@ -389,10 +390,12 @@
     const gridStates = botsState.gridStates;
     let storedGrids: GridDocument[] = [];
     let runtimeRecords: ReturnType<typeof readGridStates> = {};
+    let seenStores: SeenGridStores | undefined;
     if (!botsState.gridDegraded.grids) {
       try {
         storedGrids = readGrids();
         runtimeRecords = readGridStates();
+        seenStores = { grids: storedGrids, states: runtimeRecords };
       } catch {
         storedGrids = [];
       }
@@ -400,7 +403,7 @@
 
     // BUG-0910: a live grid is the venue's, never the paper book's.
     if (hasLiveGrid) void liveTick;
-    const venueBook = hasLiveGrid ? gridRuntime.liveBook() : null;
+    const venueBook = hasLiveGrid ? gridRuntime.liveBook(seenStores) : null;
     const noVenueBook: GridBook = { executingAccount: null, positions: [], orders: [], bookUnreadable: false };
 
     const gridRows: GridRow[] = [];

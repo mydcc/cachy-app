@@ -315,10 +315,20 @@ describe("BUG-1039 — a live grid's stop notices and stopless positions", () =>
 
     expect(gridRuntime.stopNotices("grid-1", seen)).toEqual([notice]);
     expect(gridRuntime.stoplessPositions("grid-1", seen)).toEqual([open]);
+    const states = { "grid-1": seen.record! };
+    const book = gridRuntime.liveBook({ grids: [seen.grid], states });
+    expect(book?.activeGrids).toEqual([{ grid: seen.grid, status: "active" }]);
     expect(read).not.toHaveBeenCalled();
     // The mock sees the store: without the caller's reading it is asked.
     expect(gridRuntime.stopNotices("grid-1")).toEqual([notice]);
     expect(read).toHaveBeenCalled();
+  });
+
+  it("ask the store when the caller hands over another grid's reading", () => {
+    const { grid, record } = listed("active");
+    const other = { grid: { ...grid, id: "grid-2" }, record: { ...record!, status: "closed" as const } };
+
+    expect(gridRuntime.stoplessPositions("grid-1", other)).toEqual([open]);
   });
 
   it.each([
