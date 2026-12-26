@@ -63,8 +63,8 @@ Still open:
 
 - The figure is not written to the journal. Positive means received (FEAT-0913,
   2026-12-26), and the journal's cost figures would read it as paid, so it needs
-  the sign flipped. The live `realizedPNL` appeared to include fee and funding;
-  settle that first, or funding is booked twice.
+  the sign flipped. The live `realizedPNL` includes fee and funding (BUG-1043);
+  fix that first, or funding is booked twice.
 - A new run or an arming replaces the figure.
 - An ended run is read only while its account is executing and the app is open.
 - A position still listed after the run ended keeps its last sampled figure for good; the row stays incomplete.
