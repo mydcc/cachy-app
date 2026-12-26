@@ -2,7 +2,7 @@
 id: BUG-1043
 title: "A synced Bitunix position counts fee and funding twice"
 type: bug
-status: specced
+status: dropped
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -55,6 +55,12 @@ statistics inherit it.
 - [ ] Open positions: funding is not part of the fees and has the right sign
 - [ ] Drawer, table, leakage statistics and CSV export and import agree
 - [ ] Already synced entries are repaired, including status, R/R, efficiency, fees and funding, or the trader is told
+
+## Resolution (2026-12-26)
+
+Dropped as a duplicate by owner decision.
+[BUG-1014](BUG-1014-synced-bitunix-trades-subtract-fees-twice.md) already
+described the double fee; it now carries these findings, the criteria and P0.
 
 ## Out of scope
 

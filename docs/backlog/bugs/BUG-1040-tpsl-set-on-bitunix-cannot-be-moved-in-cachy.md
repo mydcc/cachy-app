@@ -23,13 +23,20 @@ with quantity 0.
 
 ## Evidence
 
-**Demonstrated:** the message and the quantity 0. **Inferred:** the plan is a
-whole-position TP/SL, which has no quantity by design, and Cachy handles it as
-a partial plan.
+**Demonstrated:** the message and the quantity 0.
+
+**Demonstrated in code:** `src/services/trade/tpSlRestingPlan.ts` already accepts
+a plan without a quantity on both legs. The message appears only when exactly one
+leg has none. The earlier guess, a plan without any quantity, does not explain it.
+
+**Open:** what Bitunix really sends for such a plan. Needed: one
+`get_pending_orders` answer for a TP/SL set on the Bitunix chart, without ids and
+signatures.
 
 ## Fix
 
-Recognise the whole-position plan and modify it as one.
+Decide after the venue's answer is known. If one leg is position-wide, modify it as
+one and leave the other as it is. Never guess a quantity.
 
 ## Money consequence
 
@@ -37,7 +44,9 @@ The trader cannot move protection from Cachy and has to switch to the venue.
 
 ## Acceptance criteria
 
-- [ ] A test with a position plan from the venue fails without the fix
+- [ ] The real shape of the plan is recorded here (field names, which are empty or 0)
+- [ ] A test with that shape fails without the fix
+- [ ] Moving one level leaves the other unchanged at the venue
 - [ ] Both levels can be moved, on the chart and in the tab
 
 ## Out of scope

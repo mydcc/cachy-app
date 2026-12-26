@@ -41,6 +41,11 @@ telling the user; where it noticed is not recorded.
 Not settled. Candidates: no read happens after the revocation, or a failed
 read or login is only logged.
 
+## Money consequence
+
+The trader sizes a trade by a balance and positions that are no longer true, and
+relies on stops and closes Cachy can no longer send.
+
 ## Fix
 
 Find which path saw the rejection. A rejected key (REST or private socket)

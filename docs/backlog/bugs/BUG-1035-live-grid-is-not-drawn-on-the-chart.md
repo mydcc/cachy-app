@@ -30,17 +30,25 @@ The orders themselves rest on the venue in all cases.
 ## Evidence
 
 **Demonstrated:** screenshots with three lines on the Bots tab and none on the
-Orders tab, same grid and orders. The table is the trader's report. The cause is
-not investigated; that the Orders tab removes or replaces the lines is
-**inferred**.
+Orders tab, same grid and orders. The table is the trader's report.
 
 An earlier note here said live mode draws no lines at all. That was wrong: the
 screenshots behind it were taken after the Orders tab had been open or with it
 open.
 
+## Cause
+
+**Demonstrated in code.** `CandleChartView.svelte` hides every order whose client
+id belongs to a grid, because the grid overlay is meant to draw it. In live mode
+that overlay is empty. An order that arrived by WebSocket carries no client id,
+so it is drawn as an ordinary order. The Orders tab reads the orders by REST, the
+client id appears, and the line vanishes.
+
 ## Fix
 
-The grid lines must not depend on which sidebar tab is, or was, open.
+Draw a live grid's resting orders from the open orders, marked as grid orders,
+with or without a client id. Check whether the lines can be dragged: moving a
+grid order by hand would take it out of the grid's plan, so they stay read-only.
 
 ## Money consequence
 
@@ -51,6 +59,7 @@ The trader cannot see on the chart where real orders rest.
 - [ ] A test that opens the Orders tab with a live grid fails without the fix
 - [ ] Lines stay while the orders rest, whatever tab is open
 - [ ] They go when the grid stops
+- [ ] A grid line cannot be dragged into an order change
 - [ ] No line suggests a resting order when none rests
 
 ## Out of scope

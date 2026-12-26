@@ -50,6 +50,8 @@ in hedge mode and has to use the venue, without Cachy's size and risk checks.
 
 - [ ] A test for a hedge-mode Bitunix open without `tradeSide` fails without the fix
 - [ ] One-way payloads stay unchanged
+- [ ] An unknown position mode refuses the order and says why
+- [ ] Limit entry and add-to-position are covered in both modes
 - [ ] Verified live: a manual market entry with stop on a hedge account
 
 ## Out of scope

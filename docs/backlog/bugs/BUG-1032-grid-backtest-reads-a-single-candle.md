@@ -22,13 +22,18 @@ from 2026-11-25 15:33 to the same minute, and "Stopped out at candle 0 (price
 
 ## Evidence
 
-**Demonstrated:** the screenshot. The cause is not investigated; whether the
-candle loading or the stop ends the run is open.
+**Demonstrated:** the screenshot.
+
+**Derived:** probably not a loading fault. The report counts candles only up to
+the stop (`gridBacktestOnCache.ts`, `gridBacktest.ts`). The run was stopped out at
+candle 0, so it "read" one candle and its range is one minute.
 
 ## Fix
 
-Find why one candle was read. A run over far fewer candles than the period must
-say so instead of looking like a result.
+Confirm the cause with a test. Say that the grid was stopped out at the first
+candle because the price was already beyond the stop, and name candles available
+and candles evaluated separately. A run over far fewer candles than the period
+must say so instead of looking like a result.
 
 ## Money consequence
 
@@ -38,6 +43,7 @@ A trader may judge a grid by a backtest that tested nothing.
 
 - [ ] The cause is recorded here and covered by a test
 - [ ] An incomplete candle range is stated in the result
+- [ ] A stop-out at the first candle names price and stop
 
 ## Out of scope
 

@@ -109,6 +109,13 @@ them.
    primary path. A live grid without a price stop is refused. If the venue
    stop cannot be placed or later disappears, the grid stops placing
    openings and says so.
+   The grid's price is the widest the stop may be, not the only one
+   (BUG-1039, owner decision 2026-12-26). A stop the trader moved closer to
+   the price still protects: it is kept and does not halt the openings. A
+   missing or wider stop is restored, and when the grid's own stop moves,
+   the tighter of the two holds. A write that changes a resting TP/SL plan
+   always carries both legs, so a take-profit the trader set survives. The
+   grid names every stop it changes.
 
 6. **A live start needs the trader's limits, set.** The start, arming and
    every resume are refused, naming the missing one, unless all of these are
@@ -218,6 +225,8 @@ ADR-0027 applies to a live grid as written.
   or trade service that does not check the stored account against the
   executing one and the readiness of decision 6 at approval time.
 - A live position without a venue stop, or a live grid without a price stop.
+- Widening a stop the trader tightened, or a change to a resting TP/SL plan
+  that omits one of its legs.
 - A live start, arming or resume with any limit of decision 6 unset, or a
   default value shipped for one.
 - Changing a venue account setting (leverage, margin mode, position mode)

@@ -9,7 +9,7 @@ editions: [community, pro, private]
 area: trade-panel
 data_class: none
 adr: none
-depends_on: []
+depends_on: [BUG-1045]
 ---
 
 # BUG-1046 — The order history tooltip closes before its details can be clicked
@@ -41,4 +41,4 @@ The trader cannot check what a trade cost in Cachy.
 
 ## Out of scope
 
-Journal figures (BUG-1043).
+Journal figures (BUG-1014).

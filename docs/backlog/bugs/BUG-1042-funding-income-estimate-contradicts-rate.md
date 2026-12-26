@@ -22,21 +22,44 @@ Trade setup for a SOLUSDT short, size 0.73 at 60.16, funding rate 0.008 %:
 ## Evidence
 
 **Demonstrated:** the screenshot. A positive rate pays the short, and three
-settlements on 43.9 USDT would be about +0.01 USDT. Sign and size both look
-wrong. The calculation has not been read, so the basis of the figure is unknown.
+settlements on 43.9 USDT are about +0.01 USDT.
+
+**Demonstrated** (public endpoint, 2026-12-26): `get_funding_rate_history`
+returned 0.002808 to 0.01 for SOLUSDT, the same scale as the single-rate endpoint
+(0.006961). The rate 0.007684 read as percent gives 0.73 x 60 x 0.007684 % =
+0.00336559 USDT, exactly the funding the venue credited.
+
+## Cause
+
+`fetchBitunixFundingRateHistory` (`src/services/api/marketData.ts`) treats the
+history rate as a fraction. It is a percentage, so every figure built on it is
+100 times too large. The minus sign is Cachy's convention (negative = received),
+but the label already says "Income".
 
 ## Fix
 
-Check the sign and the base of the estimate, or label what it is computed on.
+- Divide the history rate by 100 at ingestion, once, like the batch rate.
+- Show income as a positive amount, or drop the word "Income".
+- Check every reader of the history: the 24h estimate, `FundingRatePopover`, and
+  the funding line of the grid backtest.
+- The "7 day" average uses 30 values, which is 10 days at 8 hours. Take the
+  period from the settlement times.
+- Correct `docs/bitunix-api/04_market.md` and `QUICK_REFERENCE.md`, which state
+  the opposite as settled.
 
 ## Money consequence
 
-The trader can read expected income as a cost, or misjudge its size.
+Expected funding is overstated 100 times: a trader may hold a position for income
+that is not there, or avoid one for a cost that is not there. The grid backtest
+states the same wrong funding.
 
 ## Acceptance criteria
 
-- [ ] A test with a short and a positive rate shows positive income
-- [ ] The base of the estimate is recorded here
+- [ ] A test with rate 0.007684 on 43.8 USDT yields 0.00336559 per settlement and fails without the fix
+- [ ] A short with a positive rate reads as income, a long as a cost
+- [ ] Popover, 24h estimate and grid backtest agree
+- [ ] The averaging period matches its label for 4 h and 8 h contracts
+- [ ] The vendor mirror states the scale with its evidence
 
 ## Out of scope
 

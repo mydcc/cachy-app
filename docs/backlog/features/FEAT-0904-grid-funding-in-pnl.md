@@ -9,7 +9,7 @@ editions: [community, pro, private]
 area: execution
 data_class: none
 adr: ADR-0027
-depends_on: [FEAT-0913, BUG-1043]
+depends_on: [FEAT-0913, BUG-1014]
 ---
 
 # FEAT-0904 — Grid PnL includes funding payments
@@ -39,7 +39,7 @@ Everything not named in the proposal.
 
 Found in the reconciliation of the grid implementation against `docs/RAG/Technische Architektur von Futures-Grid-Bots.md`.
 
-- **Where does per-run funding come from?** Bitunix states `funding` (total funding fee during the position) on pending and history positions and on the WebSocket `position` channel (`docs/bitunix-api/08_websocket.md`), and its `realizedPNL` excludes funding and trading fees (`docs/bitunix-api/05_position.md`; disproved live on 2026-12-26, BUG-1043). That is a cumulative position figure, not a per-run one: attributing it to one grid run needs a decision (read at start and end? what about partial reductions? settlements, whose interval is per contract: `fundingInterval` in `docs/bitunix-api/04_market.md`?).
+- **Where does per-run funding come from?** Bitunix states `funding` (total funding fee during the position) on pending and history positions and on the WebSocket `position` channel (`docs/bitunix-api/08_websocket.md`), and its `realizedPNL` excludes funding and trading fees (`docs/bitunix-api/05_position.md`; disproved live on 2026-12-26, BUG-1014). That is a cumulative position figure, not a per-run one: attributing it to one grid run needs a decision (read at start and end? what about partial reductions? settlements, whose interval is per contract: `fundingInterval` in `docs/bitunix-api/04_market.md`?).
 - **Can the backtest model it?** The venue publishes funding *rates*; the amount actually settled per position is a different figure.
 
 ## State
@@ -63,7 +63,7 @@ Still open:
 
 - The figure is not written to the journal. Positive means received (FEAT-0913,
   2026-12-26), and the journal's cost figures would read it as paid, so it needs
-  the sign flipped. The live `realizedPNL` includes fee and funding (BUG-1043);
+  the sign flipped. The live `realizedPNL` includes fee and funding (BUG-1014);
   fix that first, or funding is booked twice.
 - A new run or an arming replaces the figure.
 - An ended run is read only while its account is executing and the app is open.

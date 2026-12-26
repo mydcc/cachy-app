@@ -30,28 +30,64 @@ value 60.90, so the filter does not explain the missing sells.
 
 ## Evidence
 
-**Demonstrated:** the venue screenshots and order times. **Inferred:** the first
-stop request was refused; in `liveGridEnvironment.ts` a refused stop withdraws
-the openings and a later pass places it. No console line was captured, and the
-reason for a refusal and for the two minute wait is not known. A stop order time
-that a later modification reset would also explain 19:11:18, but not the empty
-TP/SL list.
+**Demonstrated:** the venue screenshots and order times.
+
+**Demonstrated in code:** the chain under Cause. **Inferred:** that it is what
+happened on 2026-12-25; no console line was captured.
+
+## Cause
+
+1. The venue's WebSocket `position` channel documents no entry price
+   (`docs/bitunix-api/08_websocket.md`). `mapToOMSPosition`
+   (`src/services/mappers.ts`) turns the missing field into 0.
+2. `omsService.updatePosition` keeps id, mode and funding of the known position,
+   but not its entry price, and overwrites it with 0. Leverage, liquidation and
+   mark price are lost the same way.
+3. `protect` in `liveGridEnvironment.ts` refuses a stop without an entry price
+   (`venue-position-entry-unknown`) and withdraws the openings.
+4. Nothing requests a new REST read. The grid tries again every second against
+   the same 0 until some other read brings the price back.
+
+The gap has no upper limit; 105 seconds was one case. The fixture
+`__fixtures__/bitunix/position.json` contains an `averagePrice` the channel does
+not document, which hides the defect from the tests.
 
 ## Fix
 
-Find why the first stop did not go out, retry it at once, and tell the trader
-while a position has no venue stop.
+- A push without an entry price keeps the known one of the same `positionId`,
+  and the other fields it does not name.
+- The average entry changes when the position grows. A size increase, a new
+  position or an unknown entry triggers a REST read at once. A kept price is not
+  presented as current after a size increase.
+- While the stop is missing, retry within seconds and say so at the grid.
+- Correct the fixture to the documented fields.
+- Check the other readers of `omsService.getPositions` (risk limits, TP/SL, close
+  paths) for the same 0.
+
+**Open, owner decides before release:** what the grid does if the venue keeps
+refusing the stop.
+
+| Option | Money consequence |
+| --- | --- |
+| A. Warn and keep retrying (ADR-0031 decision 5 as written) | The position stays without a venue stop. The in-app stop works only while Cachy runs. |
+| B. As A, and close at market after a time limit | Realises a loss and fees, possibly for a short venue fault. Ends the exposure. |
+| C. As A, and offer "Close now" at the warning | Exposure lasts until the trader reacts. No unasked close. |
 
 ## Money consequence
 
 The position had no stop on the venue for about 105 seconds. A closed tab or a
-fast move in that time leaves only liquidation.
+fast move in that time leaves only liquidation. Until this is fixed, no live grid
+should run.
 
 ## Acceptance criteria
 
-- [ ] The cause is recorded here
+- [ ] A test with a fill followed by a push without entry price places the stop within seconds and fails without the fix
+- [ ] A test with a grown position uses the new average entry, not the kept one
 - [ ] A test with a refused first stop shows the retry within seconds
 - [ ] While a position has no venue stop, the grid says so
+- [ ] Fixtures carry only fields the venue documents or demonstrably sends
+- [ ] The behaviour on a lasting refusal is decided here and tested
+- [ ] Verified live: the stop rests seconds after the first fill
 
 ## Out of scope
 
