@@ -77,6 +77,10 @@ Winners can show as losers, and all journal statistics inherit it.
   position with funding.
 - A result the trader enters by hand (BUG-1047) on an entry from an older version
   also gets the right funding sign, the fees without funding, and the mark.
+- A closed position whose result the venue does not name, or names unreadably, is
+  kept as an entry without a result (the mark of BUG-1047) instead of a measured
+  zero. It holds the day it closed until the result is known.
+- The position card said funding is not part of the realized PnL; it now says it is.
 - Live grid entries are computed from their fills (`liveGridOps.ts`), not from
   `realizedPNL`; they must not change.
 

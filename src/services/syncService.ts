@@ -46,6 +46,9 @@ import {
   closedElsewhere,
   entryOf,
   fundingCost,
+  venueAmount,
+  venueResult,
+  withoutResult,
   isSyncedEntry,
   namesCloseTime,
   gridBookedResult,
@@ -563,19 +566,21 @@ export const syncService = {
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const side = directionOf(p.side || "");
         // An entry only goes for a result the grid has booked and the venue confirms.
+        const result = venueResult(p);
         let held = entryOf(unresolved, p);
         // A record without an id cannot name the grid's position, whose rows may carry one.
         const besideGrid =
           !p.positionId && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0;
         const inGrid =
+          result !== null &&
           (held !== undefined || besideGrid) &&
           gridBookedResult(
             allStoredJournal,
             {
               ...p,
               side,
-              realizedPnl: new Decimal(p.realizedPNL || p.realizedPnl || p.pnl || 0),
-              costs: new Decimal(p.fee || 0).abs().plus(new Decimal(p.funding || 0).abs()),
+              realizedPnl: result,
+              costs: (venueAmount(p.fee) ?? new Decimal(0)).abs().plus(fundingCost(p).abs()),
             },
             syncAccountId,
           );
@@ -586,10 +591,13 @@ export const syncService = {
         }
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
         if (existingHistoryIds.has(uniqueId)) return false;
-        // Listed as open, not known to be closed, or without a close day: an
-        // entry waits for this result, and importing it beside would count it twice.
+        // The entry of a position without an id goes by the id it was written with.
+        if (!p.positionId && existingHistoryIds.has(openFallbackId(p))) return false;
+        // Listed as open, not known to be closed, without a close day or a
+        // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);
-        if (open !== undefined && (!unresolved.includes(open) || !namesCloseTime(p))) return false;
+        if (open !== undefined && (!unresolved.includes(open) || !namesCloseTime(p) || result === null))
+          return false;
         const lifetime = {
           symbol: p.symbol,
           side,
@@ -669,12 +677,10 @@ export const syncService = {
           const uniqueId = String(
             p.positionId || `HIST-${p.symbol}-${p.ctime}`,
           );
-          // BUG-1014: already net of fee and funding, whatever the venue's docs say.
-          const netPnl = new Decimal(
-            p.realizedPNL || p.realizedPnl || p.pnl || 0,
-          );
-          const funding = new Decimal(p.funding || 0);
-          const fee = new Decimal(p.fee || 0);
+          const result = venueResult(p);
+          const netPnl = result ?? new Decimal(0);
+          const funding = venueAmount(p.funding) ?? new Decimal(0);
+          const fee = venueAmount(p.fee) ?? new Decimal(0);
           const entryPrice = new Decimal(p.entryPrice || 0);
           const closePrice = new Decimal(p.closePrice || 0);
           const qty = new Decimal(p.maxQty || p.qty || p.amount || 0);
@@ -818,6 +824,7 @@ export const syncService = {
             timeframe: syncedTimeframe,
             exitDate: new Date(closeTime).toISOString(),
           };
+          if (result === null) return withoutResult(closedEntry, p);
           const open = settles.get(p);
           if (open !== undefined) settledBy.set(closedEntry, open);
           return closedEntry;
@@ -900,7 +907,9 @@ export const syncService = {
       else trackCustomEvent("Sync", "BitunixHistory", "NoNewData");
 
       // As stored now: what the trader settled in between is not missing.
-      const unresolvedIds = new Set(unresolved.map((j) => String(j.id)));
+      const unresolvedIds = new Set(
+        [...unresolved, ...newEntries.filter((j) => j.unresolvedSince !== undefined)].map((j) => String(j.id)),
+      );
       const named = [
         ...new Set(
           journalState

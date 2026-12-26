@@ -1161,6 +1161,71 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
         ]);
     });
 
+    describe("a closed position whose result the venue does not name", () => {
+        const only = () => {
+            expect(journalEntriesMock.current).toHaveLength(1);
+            return (journalEntriesMock.current as Entry[])[0];
+        };
+        const held = { complete: false, cause: "unresolved-position" };
+
+        it.each([undefined, null, "", "NaN", "n/a"])("is kept without one and holds the day: %s", async (realizedPNL) => {
+            await sync({ history: [closed({ realizedPNL })] });
+
+            expect(only()).toMatchObject({ tradeId: "SOL-1", status: "Open", exitDate: undefined });
+            expect(only().unresolvedSince).toEqual(expect.any(String));
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+            expect(uiMocks.showError).toHaveBeenLastCalledWith(expect.stringContaining("apiErrors.syncUnresolved"));
+        });
+
+        it("does not settle an entry that waits for it", async () => {
+            await sync({ pending: [pending()] });
+            const { id } = only();
+            await sync({ history: [closed({ realizedPNL: "" })] });
+
+            expect(only()).toMatchObject({ id, status: "Open", unresolvedSince: expect.any(String) });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+        });
+
+        it.each(["SOL-1", undefined])("is one entry over several syncs, and takes the result once named: id %s", async (positionId) => {
+            await sync({ history: [closed({ positionId, realizedPNL: undefined })] });
+            const { id } = only();
+            await sync({ history: [closed({ positionId, realizedPNL: undefined })] });
+            expect(only().id).toBe(id);
+
+            await sync({ history: [closed({ positionId, realizedPNL: "-20" })] });
+            expect(only()).toMatchObject({ id, status: "Lost", unresolvedSince: undefined });
+            const day = rmsService.assessDailyLoss();
+            expect([day.complete, day.loss.toString()]).toEqual([true, "-20"]);
+        });
+
+        it.each(["SOL-1", undefined])("is not imported again beside the trader's own result: id %s", async (positionId) => {
+            await sync({ history: [closed({ positionId, realizedPNL: undefined })] });
+            const now = new Date().toISOString();
+            journalEntriesMock.current = [{ ...only(), status: "Lost", totalNetProfit: "-20", date: now, exitDate: now, unresolvedSince: undefined }];
+
+            await sync({ history: [closed({ positionId, realizedPNL: "-20" })] });
+            expect(only()).toMatchObject({ status: "Lost", totalNetProfit: "-20" });
+        });
+
+        it("does not hold today for one that closed on an earlier day", async () => {
+            const days = (n: number) => Date.now() - n * 86_400_000;
+            await sync({ history: [closed({ realizedPNL: undefined, ctime: days(4), mtime: days(3) })] });
+            expect(only().unresolvedSince).toEqual(expect.any(String));
+            expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
+        });
+    });
+
+    it.each([0, "0"])("books a named zero as a result: %j", async (realizedPNL) => {
+        await sync({ history: [closed({ realizedPNL })] });
+        expect(amounts()).toMatchObject([{ status: "Lost", net: "0" }]);
+        expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
+    });
+
+    it("books the venue's result also when it names no readable fee or funding", async () => {
+        await sync({ history: [closed({ realizedPNL: "-20", fee: "NaN", funding: "n/a" })] });
+        expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "0", marked: true }]);
+    });
+
     it("leaves live grid, bot, paper, manual and already closed entries as they are", async () => {
         const base = { status: "Lost", tradeType: "short", totalNetProfit: "-3", totalFees: "1", fundingFee: "0.5", provider: "bitunix", accountId: "acct-active", entryDate: "2026-01-02T10:00:00.000Z", date: "2026-01-02T11:00:00.000Z", exitDate: "2026-01-02T11:00:00.000Z" };
         const others = [

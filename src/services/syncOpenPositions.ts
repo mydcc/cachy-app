@@ -44,9 +44,32 @@ interface VenuePosition {
 export const openFallbackId = (position: { symbol: string; ctime?: number }): string =>
   `OPEN-${position.symbol}-${position.ctime}`;
 
+/** An amount as the venue wrote it; `null` when it is absent or no number. */
+export function venueAmount(raw: unknown): Decimal | null {
+  if (typeof raw !== "string" && typeof raw !== "number") return null;
+  try {
+    const amount = new Decimal(raw);
+    return amount.isFinite() ? amount : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The venue states received funding as positive (FEAT-0913); the journal keeps funding as a cost. */
 export const fundingCost = (position: { funding?: string | number }): Decimal =>
-  new Decimal(0).minus(position.funding || 0);
+  new Decimal(0).minus(venueAmount(position.funding) ?? 0);
+
+/**
+ * BUG-1014 — what a closed position made, net of fee and funding whatever the
+ * venue's docs say. `null` when the venue names none: a zero in its place
+ * would count as a measured result and hide a loss from the daily limit.
+ */
+export const venueResult = (closed: {
+  realizedPNL?: string | number;
+  realizedPnl?: string | number;
+  pnl?: string | number;
+}): Decimal | null =>
+  venueAmount(closed.realizedPNL) ?? venueAmount(closed.realizedPnl) ?? venueAmount(closed.pnl);
 
 /** The note the sync writes on an open position; the trader's own never matches. */
 export const openPositionNote = (funding: string): string => `Open Position. Funding: ${funding}`;
@@ -185,6 +208,22 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
     answer = "maybe";
   }
   return answer;
+}
+
+/**
+ * A closed position without a result, as an entry that waits for one. The mark
+ * is the time it closed where the venue names it, so it holds that day only.
+ */
+export function withoutResult(entry: JournalEntry, closed: VenuePosition): JournalEntry {
+  const now = new Date().toISOString();
+  return {
+    ...entry,
+    tradeId: closed.positionId ? String(closed.positionId) : openFallbackId(closed),
+    status: "Open",
+    date: entry.entryDate ?? entry.date,
+    exitDate: undefined,
+    unresolvedSince: namesCloseTime(closed) ? new Date(parseTimestamp(closed.mtime)).toISOString() : now,
+  };
 }
 
 /** Whether the venue says when it closed. A guessed day could move a loss out of today's limit. */
