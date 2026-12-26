@@ -121,14 +121,38 @@ vi.mock("../../locales/i18n", async () => {
 
 import PositionsSidebar from "./PositionsSidebar.svelte";
 import { accountEpoch } from "../../services/accountEpoch.svelte";
-import { webcrypto } from "node:crypto";
+import { resetAccountFetchSingleflightForTest } from "../../services/accountFetchSingleflight";
+import { createHash, webcrypto } from "node:crypto";
 
 // happy-dom ships no `crypto.subtle`, and `signCachyRequest` refuses to run
 // without it (browserSigning.ts — INSECURE_CONTEXT, ADR-0013 failure mode 3),
 // so every signed request would be swallowed by the component's catch. Node's
 // WebCrypto is the same API the browser exposes, so the component signs a real
 // envelope here exactly as it does in production.
-Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+//
+// Only the hash is computed in place. WebCrypto hashes on libuv's threadpool,
+// so two reads could reach `appFetch` in the opposite order to the one they
+// started in. The component ranks reads by start, the mocks below by arrival,
+// and the race tests then called the newer read "stale" and failed at random.
+const subtle = new Proxy(webcrypto.subtle, {
+    get(target, prop) {
+        if (prop === "digest") return hashInPlace;
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+    },
+});
+async function hashInPlace(algorithm: string, data: Uint8Array): Promise<ArrayBuffer> {
+    const hash = createHash(algorithm.replace("-", "")).update(data).digest();
+    return new Uint8Array(hash).buffer;
+}
+Object.defineProperty(globalThis, "crypto", {
+    value: {
+        subtle,
+        getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
+        randomUUID: webcrypto.randomUUID.bind(webcrypto),
+    },
+    configurable: true,
+});
 
 type PendingAccount = { mode: string; resolve: (body: unknown) => void };
 let pendingAccounts: PendingAccount[] = [];
@@ -162,16 +186,10 @@ function routeFetch(firstMode: string, restMode: string) {
 /**
  * Let the component's signed requests reach `appFetch`.
  *
- * A macrotask, not just a microtask: the signer's WebCrypto call
- * (`crypto.subtle.sign`) resolves off the microtask queue, so a microtask-only
- * flush returns while the request is still in flight.
- *
- * Budgeted in wall-clock time rather than in turns. How many macrotasks the
- * signer needs is decided by when its libuv threadpool callback comes back,
- * which stretches past any fixed turn count when the suite runs parallel to
- * other files. A deferred response cannot land however long this waits — the
- * mock holds it open — so the budget is an upper bound on the wait, not a
- * race against one.
+ * Macrotasks, not just microtasks: signing resolves in place (see `subtle`
+ * above), but the effects and timers that start the reads do not. A deferred
+ * response cannot land however long this waits — the mock holds it open — so
+ * the budget is an upper bound on the wait, not a race against one.
  */
 async function settle(budgetMs = 200) {
     const deadline = Date.now() + budgetMs;
@@ -186,10 +204,8 @@ async function settle(budgetMs = 200) {
  * Yield macrotasks until `condition` holds — for the reads whose *number* is
  * what the test asserts on, not their timing.
  *
- * Waiting a fixed budget and hoping two reads arrived is what made these tests
- * flaky once signing landed: how long the signer's WebCrypto callback takes is
- * not bounded by a turn count, so a budget long enough on an idle machine is
- * still short on a loaded one. Waiting for the count itself removes the guess.
+ * A fixed budget long enough on an idle machine is still short on a loaded
+ * one. Waiting for the count itself removes the guess.
  */
 async function settleUntil(condition: () => boolean, budgetMs = 3000): Promise<void> {
     const deadline = Date.now() + budgetMs;
@@ -217,6 +233,7 @@ async function mountSidebar() {
 beforeEach(() => {
     vi.clearAllMocks();
     accountState.reset();
+    resetAccountFetchSingleflightForTest();
     host = document.createElement("div");
     document.body.appendChild(host);
 });
@@ -229,21 +246,21 @@ afterEach(() => {
 
 describe("BUG-0412 — overlapping account reads", () => {
     /**
-     * Two overlapping account reads, the older one first: the mount read takes
-     * the first ticket and the first answer, and a sync read — a *different*
-     * single-flight key, so BUG-0423 cannot coalesce it — takes the second of
-     * both. Two *mount* reads would sometimes coalesce into one flight, and a
-     * test left holding a single response has nothing to order.
+     * Overlapping account reads, the oldest first. One mount starts two (from
+     * `onMount` and from the key effect), and the sync request a third — each a
+     * *different* single-flight key, so BUG-0423 cannot coalesce them. The
+     * first carries the older answer. All three must be waiting before one is
+     * answered, or the last would never be.
      */
-    async function twoOverlappingReads() {
+    async function overlappingReads() {
         routeFetch("HEDGE", "ONE_WAY");
         await mountSidebar();
         accountState.requestSync();
-        await settleUntil(() => pendingAccounts.length >= 2);
+        await settleUntil(() => pendingAccounts.length >= 3);
     }
 
     it("control: a fresh response landing last wins", async () => {
-        await twoOverlappingReads();
+        await overlappingReads();
 
         // Stale first, fresh after: final state follows the last landing.
         await resolvePending("HEDGE");
@@ -253,7 +270,7 @@ describe("BUG-0412 — overlapping account reads", () => {
     });
 
     it("a stale response landing last must not overwrite a fresher one", async () => {
-        await twoOverlappingReads();
+        await overlappingReads();
 
         // Fresh responses land first...
         await resolvePending("ONE_WAY");
@@ -340,6 +357,10 @@ describe("BUG-0421 — overlapping position reads", () => {
         // The stale read lands last. A closed position must stay closed.
         await resolvePositions((p) => p.symbols.length > 0);
         expect(accountState.positions.map((p) => p.symbol)).toEqual([]);
+
+        // Each panel queued one more read behind its first; answer those too.
+        await resolvePositions(() => true);
+        expect(pendingPositions).toEqual([]);
     });
 });
 
