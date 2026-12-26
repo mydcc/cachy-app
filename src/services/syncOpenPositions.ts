@@ -159,11 +159,10 @@ export async function readClosedPositions<T>(
       const id = String(entry.tradeId);
       return stillAsked(entry) && POSITION_ID.test(id) && !id.startsWith("OPEN-");
     })
-    .sort(
-      (a, b) =>
-        Number(a.unresolvedSince !== undefined) - Number(b.unresolvedSince !== undefined) ||
-        Date.parse(b.date) - Date.parse(a.date),
-    );
+    .sort((a, b) => {
+      const asked = (entry: JournalEntry) => (entry.unresolvedSince === undefined ? 0 : 1);
+      return asked(a) - asked(b) || Date.parse(b.date) - Date.parse(a.date);
+    });
   const closed: T[] = [];
   const deadline = Date.now() + READ_BUDGET_MS;
   let failed = 0;
