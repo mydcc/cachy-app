@@ -38,9 +38,19 @@ Store the time of the last complete sync per account. The day is measured only i
 every account with synced entries that could belong to today has been synced
 today. The refusal names the account.
 
-**Open, owner decides before release:** whether the daily-loss limit covers all
-accounts together, as today, or each on its own. The same decision has to say how
-entries of a removed account and old entries without an account count.
+**Decided by the owner, 2026-12-26:** the trader chooses with a switch in the
+risk settings whether the daily-loss limit covers all accounts together or each
+account on its own.
+
+- The default is all accounts together, as today. An unreadable or missing
+  setting counts as that too, because it is the stricter reading.
+- Per account, only the entries and the sync of the account that would execute
+  the order count.
+- Switching to per account can free an account that the shared limit had
+  blocked. The switch says so and asks for confirmation.
+- Entries without an account count for every account. Entries of a removed account
+  count in the shared limit with the results they have, but no new sync is
+  demanded for them, because none is possible. The trader is told.
 
 ## Acceptance criteria
 
@@ -48,7 +58,13 @@ entries of a removed account and old entries without an account count.
 - [ ] The old single time stamp counts for no account after the update, so a new sync is asked for
 - [ ] Entries of a removed account, or without an account, do not block trading forever
 - [ ] With one account nothing changes after the next sync
-- [ ] The refusal names the account, in German and English
+- [ ] The switch exists, survives a reload, and starts as "all accounts together"
+- [ ] A missing or unreadable setting is treated as all accounts together
+- [ ] Per account, a loss on account B does not block account A, and a missing sync of B does not either; together, both do
+- [ ] Loosening the limit through the switch needs a confirmation
+- [ ] An entry without an account counts for every account
+- [ ] The refusal names the account
+- [ ] New texts exist in German and English
 
 ## Out of scope
 
