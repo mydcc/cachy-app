@@ -25,6 +25,7 @@ import {
   calculateJournalStats,
   calculatePerformanceStats,
   getTagData,
+  isOwnTrade,
   getDisciplineData as getDisciplineStats,
 } from "./stats";
 import type { JournalContext } from "./types";
@@ -355,7 +356,7 @@ export function getDurationData(journal: JournalEntry[], context?: JournalContex
   // This function uses ALL trades except OPEN.
   // context.closedTrades contains "Won" and "Lost".
   // If we assume Closed = Won | Lost, we can use context.
-  const tradesToIterate = context ? context.closedTrades : journal.filter((t) => t.status !== "Open");
+  const tradesToIterate = context ? context.closedTrades : journal.filter((t) => t.status !== "Open" && isOwnTrade(t));
 
   const scatterData = tradesToIterate
     .map((t) => {
@@ -397,7 +398,7 @@ export function getDurationData(journal: JournalEntry[], context?: JournalContex
 }
 
 export function getAssetData(journal: JournalEntry[], context?: JournalContext) {
-  const tradesToIterate = context ? context.closedTrades : journal; // If context, only closed. If not, filtered inside loop.
+  const tradesToIterate = context ? context.closedTrades : journal.filter(isOwnTrade); // If context, only closed. If not, filtered inside loop.
 
   const symbolStats: {
     [key: string]: { win: number; loss: number; pnl: Decimal; count: number };
@@ -445,7 +446,7 @@ export function getAssetData(journal: JournalEntry[], context?: JournalContext) 
 export function getRiskData(journal: JournalEntry[], context?: JournalContext) {
   // Scatter: x = Risk Amount ($), y = Realized PnL ($)
   // Context safe (Won/Lost).
-  const tradesToIterate = context ? context.closedTrades : journal.filter((t) => t.status !== "Open");
+  const tradesToIterate = context ? context.closedTrades : journal.filter((t) => t.status !== "Open" && isOwnTrade(t));
 
   const scatterData = tradesToIterate
     .filter((t) => t.riskAmount && t.riskAmount.gt(0))
@@ -467,7 +468,7 @@ export function getRiskData(journal: JournalEntry[], context?: JournalContext) {
 }
 
 export function getMarketData(journal: JournalEntry[], context?: JournalContext) {
-  const tradesToIterate = context ? context.closedTrades : journal;
+  const tradesToIterate = context ? context.closedTrades : journal.filter(isOwnTrade);
 
   let longWin = 0,
     longTotal = 0;

@@ -42,6 +42,7 @@ vi.mock("../../../locales/i18n", () => {
 });
 
 import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
+import { journalState } from "../../../stores/journal.svelte";
 
 const NOW = Date.parse("2026-12-26T18:00:00.000Z");
 const MARKED = "2026-12-26T17:00:00.000Z";
@@ -79,6 +80,7 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         if (mounted) unmount(mounted);
         mounted = null;
         host.remove();
+        journalState.entries = [];
         vi.useRealTimers();
     });
 
@@ -143,6 +145,19 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         enter(typed);
         expect(button().disabled).toBe(false);
         expect(button().textContent).toContain(`${shown} USDT`);
+    });
+
+    it("takes no result while a grid still has the position open, then does", () => {
+        const row = marked({ id: "g-1", origin: "bot", isManual: true, venuePositionId: "POS-1", unresolvedSince: undefined });
+        journalState.entries = [row];
+        render(marked({ tradeId: "POS-1" }));
+        expect(host.querySelector('[data-testid="journal-unresolved-grid"]')).not.toBeNull();
+        expect(button()).toBeNull();
+
+        journalState.entries = [{ ...row, status: "Closed" }];
+        flushSync();
+        expect(host.querySelector('[data-testid="journal-unresolved-grid"]')).toBeNull();
+        expect(button()).not.toBeNull();
     });
 
     it("shows no amount from while the position was open", () => {

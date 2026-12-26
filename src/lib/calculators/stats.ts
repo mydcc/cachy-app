@@ -28,6 +28,10 @@ export function isClosedTradeStatus(status?: string): boolean {
   return status === "Won" || status === "Lost" || status === "Closed";
 }
 
+/** A row whose result another row holds is no trade of its own. */
+export const isOwnTrade = (t: Pick<JournalEntry, "resultInCloseRow">): boolean =>
+  t.resultInCloseRow !== true;
+
 function toDecimalOrNull(val: unknown): Decimal | null {
   if (val === null || val === undefined || val === "") return null;
   if (val instanceof Decimal) return val;
@@ -122,7 +126,7 @@ export function calculateJournalStats(
 
   const closedTrades =
     context?.closedTrades ??
-    journalData.filter((t) => isClosedTradeStatus(t.status));
+    journalData.filter((t) => isClosedTradeStatus(t.status) && isOwnTrade(t));
 
   let wonTrades = 0;
   let lostTrades = 0;
@@ -173,7 +177,7 @@ export function calculatePerformanceStats(
 
   const closedTrades =
     context?.closedTrades ??
-    journalData.filter((t) => isClosedTradeStatus(t.status));
+    journalData.filter((t) => isClosedTradeStatus(t.status) && isOwnTrade(t));
 
   if (closedTrades.length === 0) return null;
 
@@ -387,7 +391,7 @@ export function getTagData(trades: JournalEntry[], context?: JournalContext) {
   // If `trades` argument is passed, it might be the full list.
 
   // If context is provided, we iterate closedTrades.
-  const tradesToIterate = context ? context.closedTrades : trades;
+  const tradesToIterate = context ? context.closedTrades : trades.filter(isOwnTrade);
 
   const tagStats: {
     [key: string]: { win: number; loss: number; pnl: Decimal; count: number };
@@ -436,7 +440,7 @@ export function getTagData(trades: JournalEntry[], context?: JournalContext) {
 }
 
 export function getCalendarData(trades: JournalEntry[], context?: JournalContext) {
-  const tradesToIterate = context ? context.closedTrades : trades;
+  const tradesToIterate = context ? context.closedTrades : trades.filter(isOwnTrade);
 
   // Aggregate PnL by day (YYYY-MM-DD)
   const dailyMap: {
@@ -799,7 +803,7 @@ export function getDurationStats(journal: JournalEntry[], context?: JournalConte
 }
 
 export function getTimingData(trades: JournalEntry[], context?: JournalContext) {
-  const tradesToIterate = context ? context.closedTrades : trades;
+  const tradesToIterate = context ? context.closedTrades : trades.filter(isOwnTrade);
 
   const hourlyNetPnl = new Array(24).fill(0).map(() => new Decimal(0));
   const hourlyGrossProfit = new Array(24).fill(0).map(() => new Decimal(0));

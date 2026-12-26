@@ -609,14 +609,14 @@ class RiskManagementService {
                 markIncomplete("unknown-status");
                 continue;
             }
+            // Counted in the row that closed it; reading it here would find
+            // no amount and leave the whole day unmeasured.
+            if (CLOSED_STATUSES.has(entry.status) && entry.resultInCloseRow === true) continue;
             // Only synced entries that survived the day-scope above can
             // demand a fresh sync: a 2024 Bitunix row must not force a
             // same-day history sync every trading day forever.
             if (entry.isManual === false) hasSyncedSource = true;
             if (!CLOSED_STATUSES.has(entry.status)) continue;
-            // Counted in the row that closed it; reading it here would find
-            // no amount and leave the whole day unmeasured.
-            if (entry.resultInCloseRow === true) continue;
             if (
                 (entry.status === "Lost" || entry.status === "Closed") &&
                 !isMeasuredAmount(entry)

@@ -1343,6 +1343,7 @@ export type TranslationKey =
   | "journal.filters.customRange"
   | "journal.filters.noMatchingTrades"
   | "journal.unresolved.badge"
+  | "journal.unresolved.heldByGrid"
   | "journal.unresolved.explain"
   | "journal.unresolved.amount"
   | "journal.unresolved.closedOn"

@@ -170,6 +170,20 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
     journal.destroy();
   });
 
+  it("keeps the mark of a missing result across a restart (BUG-1047)", async () => {
+    const unresolvedSince = "2026-08-31T12:00:00.000Z";
+    const journal = new JournalManager();
+    await journal.ready;
+    journal.addEntry({ ...createTestEntry("marked"), status: "Open", exitDate: undefined, unresolvedSince });
+    expect(await journal.flush()).toBe(true);
+    journal.destroy();
+
+    const restarted = new JournalManager();
+    await restarted.ready;
+    expect(restarted.entries.find((e) => e.id === "marked")).toMatchObject({ status: "Open", unresolvedSince });
+    restarted.destroy();
+  });
+
   it("surfaces journal.saveError toast when commitChanges fails", async () => {
     const journal = new JournalManager();
     await journal.ready;

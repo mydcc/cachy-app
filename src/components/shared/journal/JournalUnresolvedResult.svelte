@@ -29,6 +29,8 @@
   import { intlTagFor } from "../../../lib/i18n/intlTag";
   import { unresolvedMarkTime } from "../../../lib/journalEntry";
   import type { JournalEntry } from "../../../stores/types";
+  import { gridStillHolds } from "../../../services/syncOpenPositions";
+  import { journalState } from "../../../stores/journal.svelte";
   import Button from "../Button.svelte";
 
   interface Props {
@@ -47,6 +49,7 @@
   // Read once: the day offered and the moment booked must be the same one.
   const latestClose = untrack(() => latestCloseOf(trade));
   const latestDay = latestClose.slice(0, 10);
+  let heldByGrid = $derived(gridStillHolds(trade, journalState.allStoredEntries()));
   let amount = $state("");
   let closedOn = $state(latestDay);
 
@@ -70,7 +73,7 @@
   );
 
   function book(): void {
-    if (result === null || !dayValid) return;
+    if (heldByGrid || result === null || !dayValid) return;
     const exitDate =
       closedOn === latestDay ? latestClose : `${closedOn}T23:59:59.999Z`;
     onSave({
@@ -84,6 +87,14 @@
   }
 </script>
 
+{#if heldByGrid}
+<p
+  class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] text-sm"
+  data-testid="journal-unresolved-grid"
+>
+  {$_("journal.unresolved.heldByGrid")}
+</p>
+{:else}
 <form
   class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] space-y-3 text-sm"
   data-testid="journal-unresolved"
@@ -140,3 +151,4 @@
     {/if}
   </p>
 </form>
+{/if}

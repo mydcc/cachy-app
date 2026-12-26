@@ -826,15 +826,21 @@
             }
             bucket.push(t);
         }
-        return Object.entries(
-            calculator.calculateSymbolPerformance(processedTrades),
-        ).map(([symbol, data]) => {
+        const performance = calculator.calculateSymbolPerformance(processedTrades);
+        // BUG-1047: a trade whose result is missing stays in sight, but counts
+        // nothing, also where it is the only one of its symbol.
+        const none = { totalTrades: 0, wonTrades: 0, totalProfitLoss: new Decimal(0) };
+        const missing = processedTrades
+            .filter((t) => t.unresolvedSince !== undefined && !(t.symbol in performance))
+            .map((t) => [t.symbol, none] as const);
+        return [...Object.entries(performance), ...new Map(missing)].map(([symbol, data]) => {
             const symbolTrades = tradesBySymbol.get(symbol) ?? [];
             let totalFees = new Decimal(0);
             let rrSum = new Decimal(0);
             let rrCount = 0;
 
             for (const t of symbolTrades) {
+                if (t.unresolvedSince !== undefined) continue;
                 const fee =
                     t.totalFees && t.totalFees.gt(0)
                         ? t.totalFees

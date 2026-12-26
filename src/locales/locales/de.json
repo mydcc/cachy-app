@@ -1551,11 +1551,12 @@
     },
     "unresolved": {
       "badge": "Ergebnis fehlt",
-      "explain": "Diese Position ist geschlossen, aber die Börse hat kein Ergebnis geliefert. Synchronisiere erneut oder trage das Ergebnis aus deiner Börse ein. Bis dahin sperren ein Tagesverlust-Limit und der automatische Kill Switch am Tag der Markierung (UTC) Orders, die das Risiko erhöhen.",
+      "heldByGrid": "Diese Position ist geschlossen, aber im Journal hat sie noch ein Grid offen. Das Grid bucht das Ergebnis selbst; hier eingetragen würde es doppelt zählen. Synchronisiere erneut, sobald das Grid sie geschlossen hat. Läuft das Grid nicht mehr, lösche dessen offene Einträge zu dieser Position und synchronisiere erneut.",
+      "explain": "Diese Position ist geschlossen, aber die Börse hat kein Ergebnis geliefert. Synchronisiere erneut oder trage das Ergebnis aus deiner Börse ein. Bis dahin sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch am Tag der Markierung (UTC) Orders, die das Risiko erhöhen.",
       "amount": "Ergebnis nach Gebühren",
       "closedOn": "Geschlossen am (UTC)",
       "book": "Eintragen",
-      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50. 1.200 ist mehrdeutig: Schreibe 1200 oder 1,20.",
+      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50. Drei Ziffern nach Punkt oder Komma sind mehrdeutig: Schreibe 1200 statt 1.200 und 12,3450 statt 12,345.",
       "invalidDay": "Wähle einen Tag vom Öffnen bis zur Markierung, beide eingeschlossen."
     },
     "bulkTimeframe": {

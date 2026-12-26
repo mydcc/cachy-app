@@ -169,4 +169,23 @@ describe("FEAT-0965 — tab-local analytics derivations in JournalContent", () =
         flushSync();
         expect(symbolSpy.mock.calls.length).toBe(countBeforeMutation);
     });
+
+    it("keeps a trade whose result is missing in sight, without counting it (BUG-1047)", () => {
+        const missing = (id: string, symbol: string) => ({
+            ...makeTrade(id, symbol, "7"),
+            status: "Open" as const,
+            totalFees: new Decimal("77.77"),
+            unresolvedSince: "2026-12-26T17:00:00.000Z",
+        });
+        journalState.entries = [makeTrade("m-1", "BTCUSDT", "100"), missing("m-2", "BTCUSDT"), missing("m-3", "SOLUSDT")];
+        mounted = mount(JournalContent, { target: host, props: {} });
+        flushSync();
+        host.querySelector<HTMLInputElement>('.pivot-toggle input[role="switch"]')!.click();
+        flushSync();
+
+        const groups = [...host.querySelectorAll(".group-header-row")].map((row) => row.textContent ?? "");
+        expect(groups).toHaveLength(2);
+        expect(groups.find((text) => text.includes("SOLUSDT"))).toMatch(/\b0 /);
+        expect(groups.join()).not.toContain("77.77");
+    });
 });

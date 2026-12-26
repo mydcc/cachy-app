@@ -47,6 +47,8 @@ import {
   entryOf,
   isSyncedEntry,
   namesCloseTime,
+  isGridOpening,
+  isGridResult,
   openFallbackId,
   openPositionNote,
   readClosedPositions,
@@ -55,8 +57,6 @@ import {
   stillAsked,
 } from "./syncOpenPositions";
 
-/** How long one read of a closed position may take before it counts as failed. */
-const CLOSED_READ_TIMEOUT_MS = 10_000;
 /** Page size for the order-history walk; the venue's own ceiling is lower. */
 const ORDERS_PAGE_SIZE = 100;
 /**
@@ -285,7 +285,10 @@ export const syncService = {
       };
 
       /** One closed position by its id; `undefined` when the venue lists none, throws when it cannot be read. */
-      const readClosedPosition = async (positionId: string): Promise<RawSyncPosition | undefined> => {
+      const readClosedPosition = async (
+        positionId: string,
+        signal: AbortSignal,
+      ): Promise<RawSyncPosition | undefined> => {
         const payload = { positionId, limit: 1 };
         const response = await exchangeSignedFetch({
           cachyPath: "/api/sync/positions-history",
@@ -293,7 +296,7 @@ export const syncService = {
           fetchFn: appFetch,
           payload,
           queryParams: buildPositionsHistoryQueryParams(payload),
-          signal: AbortSignal.timeout(CLOSED_READ_TIMEOUT_MS),
+          signal,
           beforeAttempt: () => {
             if (!accountEpoch.isCurrent(session)) throw new Error("The account changed during the sync");
           },
@@ -528,13 +531,13 @@ export const syncService = {
             (j) => !stillOpenIds.has(String(j.tradeId)) && !refreshes.some(({ known }) => known === j),
           )
         : [];
-      // A grid's opening rows close with its position: one still open means
-      // the result is not in the journal yet.
-      const openInGrid = new Set(
-        allStoredJournal.filter((j) => j.status === "Open").map((j) => j.venuePositionId),
-      );
+      // The entry only goes once the grid's own rows carry the whole result.
+      const gridIdsWhere = (test: (row: JournalEntry) => boolean) =>
+        new Set(allStoredJournal.filter(test).map((j) => j.venuePositionId));
+      const openInGrid = gridIdsWhere(isGridOpening);
+      const resultInGrid = gridIdsWhere(isGridResult);
       const bookedByGrid = noLongerOpen.filter(
-        ({ tradeId }) => gridPositionIds.has(String(tradeId)) && !openInGrid.has(String(tradeId)),
+        ({ tradeId }) => resultInGrid.has(String(tradeId)) && !openInGrid.has(String(tradeId)),
       );
       const bookedIds = new Set(
         allStoredJournal
@@ -560,13 +563,11 @@ export const syncService = {
       for (const id of stillOpenIds) existingHistoryIds.add(id);
       for (const id of gridPositionIds) existingHistoryIds.add(id);
 
-      const gridRows = (open: boolean) =>
-        createLiveGridJournalIndex(
-          allStoredJournal.filter((j) => (j.status === "Open") === open),
-          settingsState.activeAccountId ?? undefined,
-        );
-      const openGridRows = gridRows(true);
-      const closedGridRows = gridRows(false);
+      const gridRows = (test: (row: JournalEntry) => boolean) =>
+        createLiveGridJournalIndex(allStoredJournal.filter(test), settingsState.activeAccountId ?? undefined);
+      const anyGridRows = gridRows(() => true);
+      const openGridRows = gridRows(isGridOpening);
+      const gridResults = gridRows(isGridResult);
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
         if (existingHistoryIds.has(uniqueId)) return false;
@@ -580,9 +581,11 @@ export const syncService = {
           openedAt: parseTimestamp(p.ctime),
           closedAt: parseTimestamp(p.mtime || p.ctime),
         };
-        const stillInGrid = openGridRows.matches(lifetime);
-        if (stillInGrid || closedGridRows.matches(lifetime)) {
-          if (open !== undefined && !stillInGrid) {
+        if (anyGridRows.matches(lifetime)) {
+          // The entry only goes for a result within the position's own
+          // lifetime: a grid trade seconds before or after is another
+          // position, and this one's result would be lost with the entry.
+          if (open !== undefined && !openGridRows.matches(lifetime) && gridResults.matches(lifetime, 0)) {
             take(open);
             bookedByGrid.push(open);
           }
@@ -844,7 +847,7 @@ export const syncService = {
         const marked = unresolved.flatMap((before) => {
           const open = storedNow.get(String(before.id));
           return open !== undefined && open.unresolvedSince === undefined && !settledByHand(before, open)
-            ? [{ ...open, accountId: syncAccountId, unresolvedSince }]
+            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince }]
             : [];
         });
         const emptied = duplicates.flatMap((before) => {
@@ -856,7 +859,7 @@ export const syncService = {
         const refreshed = refreshes.flatMap(({ known, position }) => {
           const entry = storedNow.get(String(known.id));
           // Deleted or settled in between: the next sync starts from that.
-          if (entry?.unresolvedSince !== known.unresolvedSince || entry?.status !== known.status) return [];
+          if (entry === undefined || settledByHand(known, entry)) return [];
           return [{ ...refreshOpenEntry(entry, position), accountId: syncAccountId }];
         });
 

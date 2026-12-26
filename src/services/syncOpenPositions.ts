@@ -98,6 +98,32 @@ export const closedElsewhere = (entry: JournalEntry): JournalEntry => ({
   unresolvedSince: undefined,
 });
 
+/** A live grid's own row that carries a result: only its closes name an exit origin. */
+export const isGridResult = (row: JournalEntry): boolean =>
+  row.exitOrigin !== undefined && row.status !== "Open" && row.resultInCloseRow !== true;
+
+/** A live grid's opening whose result no row carries yet, also when it was closed by hand. */
+export const isGridOpening = (row: JournalEntry): boolean =>
+  row.origin === "bot" && row.exitOrigin === undefined && row.resultInCloseRow !== true;
+
+const GRID_TIME_SLACK_MS = 5_000;
+
+/**
+ * Whether a live grid still has this position open in the journal. It books
+ * the result in rows of its own, so one entered here would count twice. The
+ * side is not compared: the sync does not always know it (BUG-1048).
+ */
+export function gridStillHolds(entry: JournalEntry, stored: readonly JournalEntry[]): boolean {
+  const from = Date.parse(entry.entryDate ?? entry.date) - GRID_TIME_SLACK_MS;
+  const to = unresolvedMarkTime(entry) ?? Infinity;
+  return stored.some((row) => {
+    if (row.status !== "Open" || row.origin !== "bot" || row.isPaper === true) return false;
+    if (row.venuePositionId) return row.venuePositionId === String(entry.tradeId);
+    const at = Date.parse(row.entryDate ?? row.date);
+    return row.symbol === entry.symbol && row.accountId === entry.accountId && at >= from && at <= to;
+  });
+}
+
 /** Whether the venue says when it closed. A guessed day could move a loss out of today's limit. */
 export const namesCloseTime = (closed: VenuePosition): boolean => parseTimestamp(closed.mtime) > 0;
 
@@ -111,6 +137,8 @@ export function refreshOpenEntry(entry: JournalEntry, position: VenuePosition): 
   const openedAt = parseTimestamp(position.ctime);
   return {
     ...entry,
+    // An entry from before the venue named the position can be asked for by id from here on.
+    tradeId: position.positionId ? String(position.positionId) : entry.tradeId,
     entryPrice: new Decimal(position.entryPrice || 0),
     leverage: new Decimal(position.leverage || 0),
     totalNetProfit: new Decimal(position.unrealizedPNL || 0),
@@ -134,6 +162,8 @@ const POSITION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** The venue takes ten reads a second per account, and a live grid shares them. */
 const READ_PACE_MS = 150;
 const READ_BUDGET_MS = 60_000;
+/** How long one read may take before it counts as failed. */
+const READ_TIMEOUT_MS = 10_000;
 const MAX_FAILED_READS = 3;
 const ASK_AGAIN_MS = 7 * 24 * 3600 * 1000;
 
@@ -144,34 +174,36 @@ export function stillAsked(entry: JournalEntry, now = Date.now()): boolean {
 }
 
 /**
- * Asks the venue for each closed position by its id, one after the other.
+ * Asks the venue once for each closed position by its id, one after the other.
  * Entries not asked before come first, then the latest opened. `complete` is
  * false when a read failed or time ran out; what is missing then stays
  * unresolved.
  */
 export async function readClosedPositions<T>(
   open: readonly JournalEntry[],
-  read: (positionId: string) => Promise<T | undefined>,
+  read: (positionId: string, signal: AbortSignal) => Promise<T | undefined>,
   hooks: { current: () => boolean; progress: (done: number, total: number) => void },
 ): Promise<{ closed: T[]; complete: boolean }> {
-  const asked = open
-    .filter((entry) => {
-      const id = String(entry.tradeId);
-      return stillAsked(entry) && POSITION_ID.test(id) && !id.startsWith("OPEN-");
-    })
-    .sort((a, b) => {
-      const asked = (entry: JournalEntry) => (entry.unresolvedSince === undefined ? 0 : 1);
-      return asked(a) - asked(b) || Date.parse(b.date) - Date.parse(a.date);
-    });
+  const askedBefore = (entry: JournalEntry) => (entry.unresolvedSince === undefined ? 0 : 1);
+  // Two entries can hold one position; it is asked for once.
+  const ids = new Set(
+    open
+      .filter((entry) => stillAsked(entry))
+      .sort((a, b) => askedBefore(a) - askedBefore(b) || Date.parse(b.date) - Date.parse(a.date))
+      .map((entry) => String(entry.tradeId))
+      .filter((id) => POSITION_ID.test(id) && !id.startsWith("OPEN-")),
+  );
   const closed: T[] = [];
   const deadline = Date.now() + READ_BUDGET_MS;
   let failed = 0;
-  for (const [index, entry] of asked.entries()) {
-    if (index > 0) await new Promise((r) => setTimeout(r, READ_PACE_MS));
-    if (!hooks.current() || Date.now() > deadline) return { closed, complete: false };
-    hooks.progress(index, asked.length);
+  let done = 0;
+  for (const id of ids) {
+    if (done > 0) await new Promise((r) => setTimeout(r, READ_PACE_MS));
+    const left = deadline - Date.now();
+    if (!hooks.current() || left <= 0) return { closed, complete: false };
+    hooks.progress(done++, ids.size);
     try {
-      const answer = await read(String(entry.tradeId));
+      const answer = await read(id, AbortSignal.timeout(Math.min(READ_TIMEOUT_MS, left)));
       if (answer !== undefined) closed.push(answer);
     } catch (e) {
       console.warn("[Sync] A closed position could not be read; its entry stays unresolved", e);

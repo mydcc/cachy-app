@@ -302,9 +302,13 @@ export interface LiveGridJournalIndex {
    * Whether a live grid already journalled this closed venue position, though
    * no row learned its id (a round trip inside a socket gap). The venue holds
    * one position per symbol and side at a time, so a grid fill on that side
-   * within the position's lifetime belongs to it.
+   * within the position's lifetime belongs to it. `slackMs` allows for the
+   * clocks differing; a neighbouring trade can fall into it.
    */
-  matches(position: { symbol: string; side: "long" | "short"; openedAt: number; closedAt: number }): boolean;
+  matches(
+    position: { symbol: string; side: "long" | "short"; openedAt: number; closedAt: number },
+    slackMs?: number,
+  ): boolean;
 }
 
 /**
@@ -332,12 +336,12 @@ export function createLiveGridJournalIndex(
   }
   for (const at of times.values()) at.sort((a, b) => a - b);
   return {
-    matches(position) {
+    matches(position, slackMs = POSITION_TIME_SLACK_MS) {
       if (position.openedAt <= 0) return false;
       const at = times.get(`${position.symbol.trim().toUpperCase()}:${position.side}`);
       if (at === undefined) return false;
-      const from = position.openedAt - POSITION_TIME_SLACK_MS;
-      const to = position.closedAt + POSITION_TIME_SLACK_MS;
+      const from = position.openedAt - slackMs;
+      const to = position.closedAt + slackMs;
       // First time at or after the window's start; the rows are sorted.
       let lo = 0;
       let hi = at.length;

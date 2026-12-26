@@ -34,6 +34,7 @@ import type { CmcCoinMetadata, CmcGlobalMetrics } from "../../services/cmcServic
 import type { NewsItem } from "../../services/newsTypes";
 import { TechnicalsPresenter } from "../../utils/technicalsPresenter";
 import { getRelativeTimeString } from "../utils/timeUtils";
+import { isOwnTrade } from "../calculators/stats";
 import { stripMarkdownLinks } from "./prompts/contextFormatter";
 
 /** Headlines passed to the model; more cost tokens without adding signal. */
@@ -116,8 +117,9 @@ export function portfolioStats(
   entries: readonly JournalEntry[],
   accountSize: string,
 ): PortfolioStats {
-  // BUG-1047: a marked entry has no result to count yet.
-  const journal = entries.filter((t) => t.unresolvedSince === undefined);
+  // BUG-1047: a marked entry has no result to count yet, and one booked in
+  // another row has none of its own.
+  const journal = entries.filter((t) => t.unresolvedSince === undefined && isOwnTrade(t));
   const totalTrades = journal.length;
   const wins = journal.filter((t) => new Decimal(t.totalNetProfit || 0).gt(0)).length;
   const winrate =

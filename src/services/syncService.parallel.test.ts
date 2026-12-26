@@ -679,7 +679,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
 
     it("drops the open entry when a live grid has booked that position itself", async () => {
         await sync({ pending: [pendingPos()] });
-        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, status: "Lost", symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", date: new Date().toISOString() };
+        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, status: "Lost", exitOrigin: "bot", symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", date: new Date().toISOString() };
         journalEntriesMock.current = [...journal(), grid];
 
         await sync({ history: [closedPos()] });
@@ -700,9 +700,16 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         // The grid books the result; read here as well it would count twice.
         expect(asked).toEqual([]);
 
-        Object.assign(journal().find((e) => e.id === grid.id)!, { status: "Lost" });
+        // Closed by hand it still carries no result, so the entry stays.
+        Object.assign(journal().find((e) => e.id === grid.id)!, { status: "Closed" });
         await sync({});
-        expect(journal().map((e) => e.id)).toEqual([grid.id]);
+        expect(journal()).toHaveLength(2);
+
+        Object.assign(journal().find((e) => e.id === grid.id)!, { resultInCloseRow: true });
+        const close = { ...grid, id: "live:exit:POS-1", status: "Lost", exitOrigin: "bot", resultInCloseRow: undefined };
+        journalEntriesMock.current = [...journal(), close];
+        await sync({});
+        expect(journal().map((e) => e.id)).toEqual([grid.id, close.id]);
     });
 
     it("does not settle an entry with a record that names no close time", async () => {
@@ -743,11 +750,12 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         expect(journal().every((e) => e.status === "Open" && e.unresolvedSince !== undefined)).toBe(true);
     });
 
-    it("sends the venue only ids it could have issued, and never waits without an end", async () => {
+    it("sends the venue only ids it could have issued", async () => {
         journalEntriesMock.current = [synced("../secret note"), synced("POS-7")];
         await sync({});
 
         expect(asked).toEqual(["POS-7"]);
+        // How long a read may take is tested with `readClosedPositions`; here it has to arrive.
         const read = appFetchMock.mock.calls.find(([, init]) => String(init?.body).includes("POS-7"));
         expect(read?.[1].signal).toBeInstanceOf(AbortSignal);
     });
@@ -833,6 +841,12 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         expect(journal()).toHaveLength(3);
         expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
         expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+
+        // The emptied entries ask for no sync of their own on a later day.
+        journalEntriesMock.current = journal().filter((e) => e.resultInCloseRow === true);
+        expect(journal()).toHaveLength(2);
+        riskState.recordHistorySync(Date.parse(daysAgo(1)));
+        expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
     });
 
     it("settles by symbol and opening time when only the closed record lacks the id", async () => {
@@ -861,7 +875,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         ["Open", 2],
     ])("leaves the result to a grid row that never learned the position id (%s)", async (status, left) => {
         await sync({ pending: [pendingPos()] });
-        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix", accountId: "acct-active", status, symbol: "BTCUSDT", tradeType: "long", entryDate: new Date(opened + 60_000).toISOString(), date: new Date().toISOString() };
+        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix", accountId: "acct-active", status, exitOrigin: status === "Lost" ? "bot" : undefined, symbol: "BTCUSDT", tradeType: "long", entryDate: new Date(opened + 60_000).toISOString(), date: new Date().toISOString() };
         journalEntriesMock.current = [...journal(), grid];
 
         await sync({ history: [closedPos()] });
@@ -870,6 +884,61 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         // Booked by the grid it is done; until then the day is held.
         expect(journal().filter((e) => e.unresolvedSince !== undefined)).toHaveLength(left - 1);
         expect(journal().find((e) => e.id === grid.id)).toMatchObject({ status });
+    });
+
+    it.each([
+        ["seconds before it opened", { exitDate: new Date(opened - 3_000).toISOString() }],
+        ["within its lifetime, closed by hand without a result", { entryDate: new Date(opened + 60_000).toISOString(), exitOrigin: undefined }],
+    ])("keeps the entry beside a grid trade %s", async (_case, over) => {
+        await sync({ pending: [pendingPos()] });
+        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix", accountId: "acct-active", status: "Closed", exitOrigin: "bot", symbol: "BTCUSDT", tradeType: "long", exitDate: new Date(opened + 90_000).toISOString(), entryDate: new Date(opened - 600_000).toISOString(), date: new Date().toISOString(), ...over };
+        journalEntriesMock.current = [...journal(), grid];
+
+        await sync({ history: [closedPos()], single: [closedPos()] });
+
+        // Whose result it is cannot be told, so the day is held and the trader decides.
+        expect(journal().find((e) => e.tradeId === "POS-1")).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
+        expect(rmsService.assessDailyLoss().complete).toBe(false);
+    });
+
+    it("books the venue's result once the open rows of a grid that ended are deleted", async () => {
+        await sync({ pending: [pendingPos()] });
+        const row = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, status: "Open", symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", date: new Date().toISOString() };
+        journalEntriesMock.current = [...journal(), row];
+        await sync({ history: [closedPos()] });
+        expect(journal().find((e) => e.tradeId === "POS-1")).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
+
+        journalEntriesMock.current = journal().filter((e) => e.id !== row.id);
+        await sync({ history: [closedPos()] });
+        expect(only()).toMatchObject({ status: "Lost", unresolvedSince: undefined });
+        expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
+    });
+
+    it("opens a listed position again whose status was set while the sync ran", async () => {
+        journalEntriesMock.current = [synced("POS-1"), synced("GONE", { symbol: "ETHUSDT" })];
+        await sync({
+            pending: [pendingPos()],
+            get single() {
+                journalEntriesMock.current = journal().map((e) =>
+                    e.tradeId === "POS-1" ? { ...e, status: "Lost", exitDate: new Date().toISOString() } : e,
+                );
+                return [];
+            },
+        });
+
+        expect(asked).toEqual(["GONE"]);
+        expect(journal().find((e) => e.tradeId === "POS-1")).toMatchObject({ status: "Open", exitDate: undefined });
+    });
+
+    it("asks by the position id once the venue has named it", async () => {
+        await sync({ pending: [pendingPos({ positionId: undefined })] });
+        const { id } = only();
+        await sync({ pending: [pendingPos()] });
+        expect(only()).toMatchObject({ id, tradeId: "POS-1" });
+
+        await sync({ single: [closedPos()] });
+        expect(asked).toEqual(["POS-1"]);
+        expect(only()).toMatchObject({ id, status: "Lost" });
     });
 
     it("refreshes no entry of the trader that carries the same id", async () => {

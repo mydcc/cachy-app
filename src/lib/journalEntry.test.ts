@@ -30,7 +30,7 @@ describe("normalizeJournalEntry", () => {
     expect(typeof entry.id).toBe("string");
   });
 
-  it("keeps the mark of a missing result across a reload (BUG-1047)", () => {
+  it("keeps the mark of a missing result (BUG-1047)", () => {
     const stored = { id: "a", date: "2026-12-24T10:00:00.000Z", status: "Open", unresolvedSince: "2026-12-26T17:00:00.000Z" };
     const loaded = normalizeJournalEntry(JSON.parse(JSON.stringify(stored)));
     expect(loaded).toMatchObject({ status: "Open", unresolvedSince: stored.unresolvedSince });
