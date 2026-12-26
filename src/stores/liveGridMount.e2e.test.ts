@@ -546,15 +546,23 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
         "tries a stop the venue refused again within seconds, and opens nothing meanwhile (BUG-1037)",
         async () => {
             const openings = await startLiveGrid();
-            const opensPlaced = () => venue.orders.filter((o) => o.tradeSide === "OPEN").length;
-            const placedBefore = opensPlaced();
+            const requests = vi.mocked(exchangeSignedFetch).mock.calls;
+            const before = requests.length;
             venue.refuseStops = 2;
             openPositionAsPushed(openings[openings.length - 1]);
 
-            await vi.waitFor(() => expect(venue.refuseStops).toBe(0), { timeout: 5_000 });
-            expect(venue.stops).toHaveLength(0);
-            expect(opensPlaced()).toBe(placedBefore);
-            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 5_000 });
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 10_000 });
+
+            // Read from the order of the requests: under load the accepted try
+            // can follow the refused ones before a poll sees the gap between.
+            const sent = requests.slice(before).map(([r]) => {
+                const payload = (typeof r.payload === "object" ? r.payload : {}) as Record<string, unknown>;
+                if (r.cachyPath.startsWith("/api/tpsl")) return r.action === "pending" ? "read" : "stop";
+                return payload.type === "place-order" && payload.tradeSide === "OPEN" ? "open" : "other";
+            });
+            const untilStopRests = sent.slice(0, sent.lastIndexOf("stop") + 1);
+            expect(untilStopRests.filter((r) => r === "stop")).toHaveLength(3);
+            expect(untilStopRests).not.toContain("open");
         },
         30_000,
     );
