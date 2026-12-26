@@ -118,8 +118,10 @@ them.
    grid's own stop moves, the tighter of the two holds. A write that changes
    a resting TP/SL plan carries both legs as read right before it, so a
    take-profit the trader set survives and a deleted one stays deleted. A
-   plan that cannot be read is not written to; the openings stay halted. The
-   grid names every stop it changes.
+   plan that cannot be read is not written to; the openings stay halted. Only
+   the first stop of a position the grid has just opened is placed even then,
+   because no stop is worse than a lost take-profit; the plan is read back
+   afterwards. The grid names every stop it changes.
    If the venue keeps refusing the stop, the grid keeps trying, warns, and
    offers the trader to close the position; it does not close it unasked
    (BUG-1037, owner decision 2026-12-26).
@@ -233,7 +235,8 @@ ADR-0027 applies to a live grid as written.
   executing one and the readiness of decision 6 at approval time.
 - A live position without a venue stop, or a live grid without a price stop.
 - Widening a stop the trader tightened, or a change to a resting TP/SL plan
-  that omits one of its legs or was not preceded by a fresh read.
+  that omits one of its legs or was not preceded by a fresh read, except the
+  first stop of a new position as described in decision 5.
 - A live start, arming or resume with any limit of decision 6 unset, or a
   default value shipped for one.
 - Changing a venue account setting (leverage, margin mode, position mode)

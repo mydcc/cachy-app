@@ -47,7 +47,8 @@ taken. An older trade's price can become this trade's stop.
 ## Fix
 
 Needed first: the real fields of an ended TP/SL row, recorded once in
-[BUG-1017](BUG-1017-tpsl-history-tab-empty.md).
+[BUG-1017](BUG-1017-tpsl-history-tab-empty.md). Only that record
+blocks this item, not the fix of BUG-1017.
 
 - Match TP/SL rows by `positionId` and read `slPrice`. Drop the match by symbol
   and time; a take-profit is never a stop.

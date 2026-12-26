@@ -78,8 +78,8 @@ Winners can show as losers, and all journal statistics inherit it.
 Entries synced before the fix stay as they are here. Their correction is
 [FEAT-1051](../features/FEAT-1051-correct-already-synced-bitunix-entries.md).
 
-**Known limit:** a position synced before the update and closed on the same UTC
-day keeps its wrong result in that day's loss sum. From the next UTC day on, the
+**Known limit:** a position closed on the UTC day of the update and synced before
+it keeps its wrong result in that day's loss sum. From the next UTC day on, the
 limit counts only entries with the right net.
 
 ## Acceptance criteria

@@ -52,7 +52,8 @@ an hour late. Which order it named was not captured, so this is unverified.
 
 Refresh the open orders on mount, when the keys are ready, on sync, when the page
 becomes visible again, with the regular position check, and after a grid stop,
-whatever sidebar tab is open. A REST answer that is older than a
+whatever sidebar tab is open. The grid's stop itself has to request that read once
+its cancels are answered. A REST answer that is older than a
 WebSocket cancel must not bring the order back; positions have such a check,
 orders do not. The check compares the orders known when the read started with
 those known when it ends, and reads again if they differ; the time stamp of a

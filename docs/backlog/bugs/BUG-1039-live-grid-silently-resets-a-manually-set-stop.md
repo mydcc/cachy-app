@@ -61,8 +61,8 @@ Decided (ADR-0031 decision 5, amended 2026-12-26):
 | --- | --- |
 | covers the whole position, mark price, between mark and grid stop | keeps it, goes on trading |
 | the same, but triggered on the last price | keeps it, says so, opens nothing new (owner decision, 2026-12-26) |
-| covers only a part of the position | does not count it as the position's stop, and leaves it alone |
-| already passed by the mark price | does not count it as protection; reads the position again, because it may be closing |
+| set for a quantity instead of the whole position | leaves it alone and sets its own stop as well; opens nothing until that one rests |
+| already passed by the mark price | opens nothing and reads the position again, because it may be closing; if it is still open, restores its own stop |
 
 **How the grid writes.**
 
@@ -73,8 +73,10 @@ Decided (ADR-0031 decision 5, amended 2026-12-26):
 - An existing plan is changed in place with both legs, the TP exactly as read.
   Without a plan, the stop is placed alone.
 - If the plan cannot be read or is ambiguous, nothing is sent. The openings stay
-  withdrawn, the grid says why and tries again. The first stop of a position just
-  opened by the grid does not wait for this read.
+  withdrawn, the grid says why and tries again.
+- One exception: if the read fails for a position the grid has just opened and
+  that has had no stop yet, the stop is placed alone. A missing stop is worse than
+  a lost TP. The plan is read back afterwards, and a TP that got lost is named.
 
 **To find out first:** which path restored the deleted TP and what a tab switch
 sends. If a test finds no such write, record that here.
@@ -92,10 +94,10 @@ USDT, on a larger grid by the same ratio.
 - [ ] A partial stop, or one the mark has passed, is not taken for the position's protection
 - [ ] A removed or loosened stop is still restored
 - [ ] When the grid's stop moves, the tighter of the two holds, in both directions
-- [ ] A stop tightened between check and write is not widened
+- [ ] A stop tightened after the last check but before the write is not widened; one tightened during the write is named to the trader
 - [ ] A TP set by hand survives a restored and a moved stop with the same price and trigger type; the test checks what is sent
 - [ ] A deleted TP stays deleted over two checks, and a tab switch sends no TP/SL change
-- [ ] With an unreadable plan nothing is sent, and the grid says why
+- [ ] With an unreadable plan nothing is sent, and the grid says why; only the first stop of a new position is still placed
 - [ ] Every stop the grid changes is named to the trader
 - [ ] A position closed by the trader's tighter stop is booked like any venue close
 - [ ] Verified live: a tightened stop and a TP survive two minutes

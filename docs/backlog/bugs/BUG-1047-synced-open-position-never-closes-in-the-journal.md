@@ -79,7 +79,7 @@ until the next sync.
 - [ ] No sync removes an entry whose result is not booked
 - [ ] A failed read of the open positions together with a new closed trade deletes nothing and does not record the sync as complete
 - [ ] With an unresolved entry, a sync on the same day leaves the day unmeasured, and an order that increases risk is refused with that reason
-- [ ] The mark survives a reload
+- [ ] The mark survives a reload and a CSV round trip
 - [ ] Entries that already hang as `Open` are resolved by the next sync, or named to the trader with a way to settle them
 - [ ] Positions journalled by a live grid are still not imported a second time
 - [ ] Bot, paper and manual entries and entries of another account stay untouched

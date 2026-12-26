@@ -41,7 +41,8 @@ omit it in one-way mode, where an order without it was accepted (see above; the
 vendor's table contradicts itself: "required", but "only in hedge mode").
 
 - The mode is `accountState.positionMode` with its time stamp, read for the
-  executing account. It must be as recent as leverage and margin mode have to be
+  executing account. The stamp is also set when the mode came back empty, so check
+  the value too. It must be as recent as leverage and margin mode have to be
   (ADR-0037, 60 s). If it is unknown or older, read it again; if that fails,
   refuse. An account without a position has a mode too.
 - The limit entry uses the same lane (`placeEntryGroup`).

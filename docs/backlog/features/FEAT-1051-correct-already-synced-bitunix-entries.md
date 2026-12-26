@@ -9,7 +9,7 @@ editions: [community, pro, private]
 area: journal
 data_class: A
 adr: none
-depends_on: [BUG-1047, BUG-1014, BUG-1048, BUG-1045]
+depends_on: [BUG-1047, BUG-1014, BUG-1048, BUG-1045, BUG-1049]
 ---
 
 # FEAT-1051 — Correct Bitunix entries that were synced with wrong amounts
@@ -32,8 +32,11 @@ after those fixes.
 with a before/after preview and a backup first. Never silently, never on a sync.
 
 **Which entries.** Only entries that are all of this: closed, synced from Bitunix
-(`isManual` false, with a venue position id), of the executing account, without
-the net mark of BUG-1014. Never manual, paper, bot or live grid entries, and
+(`isManual` false, the Bitunix position id in `tradeId`, `venuePositionId` empty,
+because only live grid entries fill it), of the executing account
+(`belongsToSyncedAccount` in `src/services/syncService.ts`), without the net mark
+of BUG-1014. Old entries that name no account are listed separately, because
+nothing proves which account they belong to. Never manual, paper, bot or live grid entries, and
 never open ones. The preview lists what it leaves out and why.
 
 **Where the values come from.**
@@ -44,10 +47,14 @@ never open ones. The preview lists what it leaves out and why.
 2. If the venue does not answer: `net - fundingFee + totalFees - |fundingFee|`.
    This holds for received and paid funding, but only for the entries named
    above. On an open, manual or already corrected entry it gives a wrong result.
-   The preview marks these values as calculated.
+   The preview marks these values as calculated. The formula gives only net,
+   fees, funding and status. Direction and stop come from the venue or stay
+   unknown.
 
 Status, fees, funding, direction, stop, R and efficiency are corrected together.
-A value that stays unknown is shown as unknown. The trader's notes, tags and
+A corrected entry carries the
+net mark of BUG-1014, so it is never corrected twice. A value that stays unknown
+is shown as unknown. The trader's notes, tags and
 screenshot are not touched.
 
 **Backup.** The existing backup on the device, taken and read back before the
@@ -65,6 +72,7 @@ matters more than the formula.
 - [ ] A test with paid funding gives the right net
 - [ ] Manual, paper, bot, live grid, open and already right entries are unchanged, each with a test
 - [ ] Entries of another account are unchanged
+- [ ] A wrong direction and a wrong stop are corrected from the venue's data; without it they are shown as unknown
 - [ ] A second run changes nothing, also after CSV export and import
 - [ ] Nothing is changed before the trader's click, or if the backup fails
 - [ ] The preview shows before and after, the source of the value, and what is left out

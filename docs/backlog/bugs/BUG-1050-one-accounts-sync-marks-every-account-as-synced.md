@@ -39,13 +39,14 @@ every account with synced entries that could belong to today has been synced
 today. The refusal names the account.
 
 **Open, owner decides before release:** whether the daily-loss limit covers all
-accounts together, as today, or each on its own.
+accounts together, as today, or each on its own. The same decision has to say how
+entries of a removed account and old entries without an account count.
 
 ## Acceptance criteria
 
 - [ ] A test with two accounts and one sync leaves the day unmeasured and fails without the fix
 - [ ] The old single time stamp counts for no account after the update, so a new sync is asked for
-- [ ] A removed account does not block trading forever
+- [ ] Entries of a removed account, or without an account, do not block trading forever
 - [ ] With one account nothing changes after the next sync
 - [ ] The refusal names the account, in German and English
 

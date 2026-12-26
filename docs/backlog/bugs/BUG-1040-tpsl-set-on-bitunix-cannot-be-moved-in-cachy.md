@@ -56,4 +56,5 @@ The trader cannot move protection from Cachy and has to switch to the venue.
 
 ## Out of scope
 
-Partial TP/SL.
+Creating partial TP/SL in Cachy. A partial plan that already exists must be moved
+safely or refused, as described above.

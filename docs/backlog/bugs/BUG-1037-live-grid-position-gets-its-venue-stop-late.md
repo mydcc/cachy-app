@@ -99,6 +99,9 @@ limit, because a short venue fault would realise a loss nobody asked for.
 - At the click Cachy reads the position again. It sends nothing if the executing
   account is not the grid's account (ADR-0031 decisions 3 and 4), if that
   `positionId` is gone, or if a stop rests by now, and says which.
+- While the grid still has to reconcile, its close path refuses
+  (`liveGridEnvironment.ts`). The click then reconciles first; if that fails,
+  Cachy says so and points to closing the position by hand.
 - A second click while a close is under way does nothing.
 - Afterwards it checks that the position is closed. The grid ends as after a stop
   at the venue and opens nothing new.
