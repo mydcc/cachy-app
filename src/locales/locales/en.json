@@ -1551,12 +1551,13 @@
     },
     "unresolved": {
       "badge": "Result missing",
-      "heldByGrid": "This position has closed, but a grid still has it open in the journal. The grid books the result itself; entered here it would count twice. Sync again once the grid has closed it. If the grid no longer runs, delete its open entries for this position and sync again.",
+      "heldByGrid": "A grid books the result of this position in its own entries; entered here it would count twice. If the grid has already closed the position, sync again and this entry goes away. If the grid no longer runs and its entries for this position are still open, delete them and sync again.",
+      "maybeInGrid": "A grid traded this symbol in the same period. Check its entries first: if the result of this position is already there, delete this entry. Enter only what is missing there.",
       "explain": "This position has closed, but the exchange gave no result. Sync again, or enter the result from your exchange. Until then, a daily loss limit you set or the automatic kill switch refuses orders that increase risk on the day the trade was marked (UTC).",
       "amount": "Result after fees",
       "closedOn": "Closed on (UTC)",
       "book": "Book",
-      "invalidAmount": "Only a number without a thousands separator, a loss with a minus, for example -12.50. Three digits after a point or comma are ambiguous: write 1200 instead of 1,200 and 12.3450 instead of 12.345.",
+      "invalidAmount": "Only a number without a thousands separator, a loss with a minus, for example -12.50. 1,200 and 12.345 are ambiguous, because the comma or point can also separate thousands there: write 1200 or 12.3450.",
       "invalidDay": "Choose a day from the opening to the mark, both included."
     },
     "bulkTimeframe": {

@@ -429,3 +429,12 @@ describe("FEAT-0819 stage 5 — grid mark-to-market equity alongside realized cl
         expect(record.markToMarketCurve?.map((d) => d.toString())).toEqual(["0", "-12.5"]);
     });
 });
+
+describe("a row whose result another row holds (BUG-1047)", () => {
+    it("is no trade of its own, for a bot or without attribution", () => {
+        const opening = { ...entry({ status: "Closed", origin: "bot", botId: "g-1" }), resultInCloseRow: true };
+        const [record] = botTrackRecords([opening, entry({ origin: "bot", botId: "g-1", netProfit: "10" })]);
+        expect(record.trades).toBe(1);
+        expect(unattributedClosedCount([{ ...entry({ status: "Closed" }), resultInCloseRow: true }, entry()])).toBe(1);
+    });
+});

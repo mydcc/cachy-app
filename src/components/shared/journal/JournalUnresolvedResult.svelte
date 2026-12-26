@@ -29,7 +29,7 @@
   import { intlTagFor } from "../../../lib/i18n/intlTag";
   import { unresolvedMarkTime } from "../../../lib/journalEntry";
   import type { JournalEntry } from "../../../stores/types";
-  import { gridStillHolds } from "../../../services/syncOpenPositions";
+  import { bookedInGrid } from "../../../services/syncOpenPositions";
   import { journalState } from "../../../stores/journal.svelte";
   import Button from "../Button.svelte";
 
@@ -49,7 +49,7 @@
   // Read once: the day offered and the moment booked must be the same one.
   const latestClose = untrack(() => latestCloseOf(trade));
   const latestDay = latestClose.slice(0, 10);
-  let heldByGrid = $derived(gridStillHolds(trade, journalState.allStoredEntries()));
+  let inGrid = $derived(bookedInGrid(trade, journalState.allStoredEntries()));
   let amount = $state("");
   let closedOn = $state(latestDay);
 
@@ -73,7 +73,7 @@
   );
 
   function book(): void {
-    if (heldByGrid || result === null || !dayValid) return;
+    if (inGrid === "yes" || result === null || !dayValid) return;
     const exitDate =
       closedOn === latestDay ? latestClose : `${closedOn}T23:59:59.999Z`;
     onSave({
@@ -87,7 +87,7 @@
   }
 </script>
 
-{#if heldByGrid}
+{#if inGrid === "yes"}
 <p
   class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] text-sm"
   data-testid="journal-unresolved-grid"
@@ -100,6 +100,11 @@
   data-testid="journal-unresolved"
 >
   <p>{$_("journal.unresolved.explain")}</p>
+  {#if inGrid === "maybe"}
+    <p class="font-semibold text-[var(--warning-ink)]" data-testid="journal-unresolved-grid-maybe">
+      {$_("journal.unresolved.maybeInGrid")}
+    </p>
+  {/if}
   <div class="flex flex-wrap items-end gap-3">
     <label class="flex flex-col gap-1 text-xs" for="journal-unresolved-amount">
       <span class="text-[var(--text-secondary)]">{$_("journal.unresolved.amount")} ({currency})</span>

@@ -840,7 +840,7 @@
             let rrCount = 0;
 
             for (const t of symbolTrades) {
-                if (t.unresolvedSince !== undefined) continue;
+                if (t.unresolvedSince !== undefined || t.resultInCloseRow === true) continue;
                 const fee =
                     t.totalFees && t.totalFees.gt(0)
                         ? t.totalFees

@@ -914,6 +914,16 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
     });
 
+    it("drops an entry without a position id once the grid has booked that position", async () => {
+        await sync({ pending: [pendingPos({ positionId: undefined })] });
+        const row = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, status: "Closed", resultInCloseRow: true, symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", date: new Date().toISOString() };
+        const close = { ...row, id: "live:exit:POS-1", status: "Lost", resultInCloseRow: undefined, exitOrigin: "bot", totalNetProfit: "-20" };
+        journalEntriesMock.current = [...journal(), row, close];
+
+        await sync({ history: [closedPos()] });
+        expect(journal().map((e) => e.id)).toEqual([row.id, close.id]);
+    });
+
     it("opens a listed position again whose status was set while the sync ran", async () => {
         journalEntriesMock.current = [synced("POS-1"), synced("GONE", { symbol: "ETHUSDT" })];
         await sync({

@@ -1344,6 +1344,7 @@ export type TranslationKey =
   | "journal.filters.noMatchingTrades"
   | "journal.unresolved.badge"
   | "journal.unresolved.heldByGrid"
+  | "journal.unresolved.maybeInGrid"
   | "journal.unresolved.explain"
   | "journal.unresolved.amount"
   | "journal.unresolved.closedOn"

@@ -1551,12 +1551,13 @@
     },
     "unresolved": {
       "badge": "Ergebnis fehlt",
-      "heldByGrid": "Diese Position ist geschlossen, aber im Journal hat sie noch ein Grid offen. Das Grid bucht das Ergebnis selbst; hier eingetragen würde es doppelt zählen. Synchronisiere erneut, sobald das Grid sie geschlossen hat. Läuft das Grid nicht mehr, lösche dessen offene Einträge zu dieser Position und synchronisiere erneut.",
+      "heldByGrid": "Das Ergebnis dieser Position bucht ein Grid in seinen eigenen Einträgen; hier eingetragen würde es doppelt zählen. Hat das Grid die Position schon geschlossen, synchronisiere erneut, dann verschwindet dieser Eintrag. Läuft das Grid nicht mehr und seine Einträge zu dieser Position sind noch offen, lösche sie und synchronisiere erneut.",
+      "maybeInGrid": "Im selben Zeitraum hat ein Grid auf diesem Symbol gehandelt. Prüfe zuerst dessen Einträge: Steht das Ergebnis dieser Position schon dort, lösche diesen Eintrag. Trage hier nur ein, was dort fehlt.",
       "explain": "Diese Position ist geschlossen, aber die Börse hat kein Ergebnis geliefert. Synchronisiere erneut oder trage das Ergebnis aus deiner Börse ein. Bis dahin sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch am Tag der Markierung (UTC) Orders, die das Risiko erhöhen.",
       "amount": "Ergebnis nach Gebühren",
       "closedOn": "Geschlossen am (UTC)",
       "book": "Eintragen",
-      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50. Drei Ziffern nach Punkt oder Komma sind mehrdeutig: Schreibe 1200 statt 1.200 und 12,3450 statt 12,345.",
+      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50. 1.200 und 12,345 sind mehrdeutig, weil Punkt oder Komma dort auch Tausender trennen kann: Schreibe 1200 oder 12,3450.",
       "invalidDay": "Wähle einen Tag vom Öffnen bis zur Markierung, beide eingeschlossen."
     },
     "bulkTimeframe": {

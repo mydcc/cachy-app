@@ -16,9 +16,10 @@
  */
 
 
+import { Decimal } from "decimal.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JournalEntry } from "../stores/types";
-import { gridStillHolds, readClosedPositions } from "./syncOpenPositions";
+import { bookedInGrid, readClosedPositions } from "./syncOpenPositions";
 
 const NOW = Date.parse("2026-12-26T12:00:00.000Z");
 const entry = (tradeId: string, over: Partial<JournalEntry> = {}) =>
@@ -83,22 +84,39 @@ describe("readClosedPositions — bounded reads (BUG-1047)", () => {
   });
 });
 
-describe("gridStillHolds", () => {
+describe("bookedInGrid — a result the grid books itself (BUG-1047)", () => {
   const marked = entry("POS-1", { unresolvedSince: "2026-12-26T11:00:00.000Z" });
-  const row = (over: Partial<JournalEntry>) =>
-    entry("", { id: "g", tradeId: undefined, origin: "bot", isPaper: false, entryDate: "2026-12-26T10:30:00.000Z", ...over });
+  const row = (over: Partial<JournalEntry> = {}) =>
+    entry("", { id: "g", tradeId: undefined, origin: "bot", isPaper: false, positionSize: new Decimal(2), entryDate: "2026-12-26T10:30:00.000Z", ...over });
+  const byId = { venuePositionId: "POS-1" };
+  const close = { status: "Lost", exitOrigin: "bot", totalNetProfit: new Decimal(-20), exitDate: "2026-12-26T10:50:00.000Z" } as const;
 
-  it.each<[string, Partial<JournalEntry>, boolean]>([
-    ["its position by id", { venuePositionId: "POS-1" }, true],
-    ["another position", { venuePositionId: "POS-2" }, false],
-    ["the symbol in its lifetime, without an id", {}, true],
-    ["a position from before", { entryDate: "2026-12-26T09:00:00.000Z" }, false],
-    ["a position from after the mark", { entryDate: "2026-12-26T11:30:00.000Z" }, false],
-    ["another symbol", { symbol: "ETHUSDT" }, false],
-    ["another account", { accountId: "a-2" }, false],
-    ["a paper position", { isPaper: true, venuePositionId: "POS-1" }, false],
-    ["its position, already closed", { venuePositionId: "POS-1", status: "Closed" }, false],
-  ])("tells whether a grid row holds %s", (_case, over, holds) => {
-    expect(gridStillHolds(marked, [marked, row(over)])).toBe(holds);
+  it.each<[string, "yes" | "maybe" | "no", Array<Partial<JournalEntry>>]>([
+    ["its position, still open", "yes", [byId]],
+    ["its result, until the sync drops the entry", "yes", [{ ...byId, status: "Closed", resultInCloseRow: true }, { ...byId, ...close }]],
+    ["its result beside an opening closed by hand", "yes", [{ ...byId, status: "Closed" }, { ...byId, ...close }]],
+    ["only a part of its result", "maybe", [{ ...byId, status: "Closed" }, { ...byId, ...close, positionSize: new Decimal(1) }]],
+    ["its opening closed by hand, without a result", "no", [{ ...byId, status: "Closed" }]],
+    ["another position", "no", [{ venuePositionId: "POS-2" }, { ...close, venuePositionId: "POS-2" }]],
+    ["an open row of the symbol in its lifetime, without an id", "yes", [{}]],
+    ["a result of the symbol in its lifetime, without an id", "maybe", [close]],
+    ["the same from an export without the exit origin", "maybe", [{ ...close, exitOrigin: undefined }]],
+    ["a trade from before", "no", [{ ...close, entryDate: "2026-12-26T09:00:00.000Z", exitDate: "2026-12-26T09:30:00.000Z" }]],
+    ["a trade from after the mark", "no", [{ entryDate: "2026-12-26T11:30:00.000Z" }]],
+    ["another symbol", "no", [{ symbol: "ETHUSDT" }]],
+    ["another account", "no", [{ accountId: "a-2" }]],
+    ["a paper position", "no", [{ ...byId, isPaper: true }]],
+  ])("a grid with %s: %s", (_case, expected, rows) => {
+    expect(bookedInGrid(marked, [marked, ...rows.map(row)])).toBe(expected);
+  });
+
+  it("finds the grid's rows for an entry that never learned its position id or account", () => {
+    const nameless = { ...marked, tradeId: "OPEN-BTCUSDT-1", accountId: undefined };
+    expect(bookedInGrid(nameless, [row(byId)])).toBe("yes");
+    expect(bookedInGrid(nameless, [row({ ...byId, ...close })])).toBe("maybe");
+  });
+
+  it("does not hide the form for good when the mark carries no usable date", () => {
+    expect(bookedInGrid({ ...marked, unresolvedSince: "someday" }, [row()])).toBe("maybe");
   });
 });

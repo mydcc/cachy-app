@@ -98,30 +98,71 @@ export const closedElsewhere = (entry: JournalEntry): JournalEntry => ({
   unresolvedSince: undefined,
 });
 
-/** A live grid's own row that carries a result: only its closes name an exit origin. */
+const isGridRow = (row: JournalEntry): boolean => row.origin === "bot" && row.isPaper !== true;
+
+/**
+ * A live grid's row that carries a result. Its closes name an exit origin; a
+ * row imported from an older export lost it, and is known by its amount.
+ */
 export const isGridResult = (row: JournalEntry): boolean =>
-  row.exitOrigin !== undefined && row.status !== "Open" && row.resultInCloseRow !== true;
+  isGridRow(row) &&
+  row.status !== "Open" &&
+  row.resultInCloseRow !== true &&
+  (row.exitOrigin !== undefined || !new Decimal(row.totalNetProfit ?? 0).isZero());
 
 /** A live grid's opening whose result no row carries yet, also when it was closed by hand. */
 export const isGridOpening = (row: JournalEntry): boolean =>
-  row.origin === "bot" && row.exitOrigin === undefined && row.resultInCloseRow !== true;
+  isGridRow(row) && row.resultInCloseRow !== true && !isGridResult(row);
+
+/**
+ * What the grid rows of one position say about its result: still "open",
+ * booked as a "whole", or only in "part". An opening closed by hand carries
+ * no result, so there the closed size has to reach the opened one.
+ */
+export function gridResultOf(rows: readonly JournalEntry[]): "open" | "whole" | "part" | "none" {
+  if (rows.some((row) => isGridOpening(row) && row.status === "Open")) return "open";
+  const results = rows.filter(isGridResult);
+  if (results.length === 0) return "none";
+  if (!rows.some(isGridOpening)) return "whole";
+  const size = (of: readonly JournalEntry[]) =>
+    of.reduce((sum, row) => sum.plus(row.positionSize ?? 0), new Decimal(0));
+  const opened = size(rows.filter((row) => !isGridResult(row)));
+  return opened.gt(0) && size(results).gte(opened) ? "whole" : "part";
+}
 
 const GRID_TIME_SLACK_MS = 5_000;
 
 /**
- * Whether a live grid still has this position open in the journal. It books
- * the result in rows of its own, so one entered here would count twice. The
- * side is not compared: the sync does not always know it (BUG-1048).
+ * Whether a live grid books the result of this marked entry in rows of its
+ * own, where one entered here would count twice. "yes" while the grid has the
+ * position open, and until the next sync drops the entry for the booked
+ * result. "maybe" when a grid result could be this position's, but no id says
+ * so; the trader decides. The side is not compared: the sync does not always
+ * know it (BUG-1048).
  */
-export function gridStillHolds(entry: JournalEntry, stored: readonly JournalEntry[]): boolean {
+export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[]): "yes" | "maybe" | "no" {
+  const grid = stored.filter(isGridRow);
+  const id = String(entry.tradeId);
+  const own = gridResultOf(grid.filter((row) => row.venuePositionId === id));
+  if (own === "open" || own === "whole") return "yes";
+  if (own === "part") return "maybe";
+
+  const markedAt = unresolvedMarkTime(entry);
   const from = Date.parse(entry.entryDate ?? entry.date) - GRID_TIME_SLACK_MS;
-  const to = unresolvedMarkTime(entry) ?? Infinity;
-  return stored.some((row) => {
-    if (row.status !== "Open" || row.origin !== "bot" || row.isPaper === true) return false;
-    if (row.venuePositionId) return row.venuePositionId === String(entry.tradeId);
-    const at = Date.parse(row.entryDate ?? row.date);
-    return row.symbol === entry.symbol && row.accountId === entry.accountId && at >= from && at <= to;
+  const near = grid.filter((row) => {
+    // A position with another id is another one, unless this entry never learned its own.
+    if (row.venuePositionId && !id.startsWith("OPEN-")) return false;
+    if (row.symbol !== entry.symbol) return false;
+    // Entries from before accounts were recorded count as the synced account's.
+    if (entry.accountId !== undefined && row.accountId !== entry.accountId) return false;
+    return [row.entryDate ?? row.date, row.exitDate].some((iso) => {
+      const at = Date.parse(iso ?? "");
+      return at >= from && at <= (markedAt ?? Infinity);
+    });
   });
+  // Without a usable mark any later grid trade is "near"; that must not hide the form for good.
+  if (markedAt !== null && gridResultOf(near) === "open") return "yes";
+  return near.some((row) => isGridResult(row) || row.status === "Open") ? "maybe" : "no";
 }
 
 /** Whether the venue says when it closed. A guessed day could move a loss out of today's limit. */

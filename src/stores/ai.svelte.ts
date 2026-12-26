@@ -58,6 +58,7 @@ import { activeExchange } from "../services/exchange";
 import { newsService } from "../services/newsService";
 import { parseAiValue, generateId } from "../utils/utils";
 import { effectiveRiskPercentage } from "../lib/risk";
+import { isOwnTrade } from "../lib/calculators/stats";
 import { logger } from "../services/logger";
 import type { JournalEntry } from "./types";
 import { app, MAX_TAKE_PROFIT_TARGETS } from "../services/app";
@@ -677,8 +678,9 @@ class AiManager {
 
     const recentTrades = Array.isArray(journal)
       ? journal
-          // BUG-1047: a marked trade has no result to reason about yet.
-          .filter((t) => t.unresolvedSince === undefined)
+          // BUG-1047: a marked trade has no result to reason about yet, and
+          // one booked in another row is no trade of its own.
+          .filter((t) => t.unresolvedSince === undefined && isOwnTrade(t))
           .slice(0, limit)
           .map(toRecentTradeEntry)
       : [];

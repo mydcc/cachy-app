@@ -47,6 +47,7 @@ import {
   entryOf,
   isSyncedEntry,
   namesCloseTime,
+  gridResultOf,
   isGridOpening,
   isGridResult,
   openFallbackId,
@@ -532,13 +533,10 @@ export const syncService = {
           )
         : [];
       // The entry only goes once the grid's own rows carry the whole result.
-      const gridIdsWhere = (test: (row: JournalEntry) => boolean) =>
-        new Set(allStoredJournal.filter(test).map((j) => j.venuePositionId));
-      const openInGrid = gridIdsWhere(isGridOpening);
-      const resultInGrid = gridIdsWhere(isGridResult);
-      const bookedByGrid = noLongerOpen.filter(
-        ({ tradeId }) => resultInGrid.has(String(tradeId)) && !openInGrid.has(String(tradeId)),
-      );
+      const wholeInGrid = (positionId: string): boolean =>
+        gridPositionIds.has(positionId) &&
+        gridResultOf(allStoredJournal.filter((j) => j.venuePositionId === positionId)) === "whole";
+      const bookedByGrid = noLongerOpen.filter(({ tradeId }) => wholeInGrid(String(tradeId)));
       const bookedIds = new Set(
         allStoredJournal
           .filter((j) => !awaitsResult(j) && j.isPaper !== true)
@@ -570,7 +568,15 @@ export const syncService = {
       const gridResults = gridRows(isGridResult);
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
-        if (existingHistoryIds.has(uniqueId)) return false;
+        if (existingHistoryIds.has(uniqueId)) {
+          // An entry that never learned its id is known by its opening time.
+          const nameless = entryOf(unresolved, p);
+          if (nameless !== undefined && wholeInGrid(uniqueId)) {
+            take(nameless);
+            bookedByGrid.push(nameless);
+          }
+          return false;
+        }
         // Listed as open, not known to be closed, or without a close day: an
         // entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);

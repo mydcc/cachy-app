@@ -51,6 +51,7 @@
 
 import { Decimal } from "decimal.js";
 
+import { isOwnTrade } from "./calculators/stats";
 import { CLOSED_JOURNAL_STATUSES } from "./journalStatus";
 import type { JournalEntry } from "../stores/types";
 
@@ -154,7 +155,7 @@ function msOf(iso: string | undefined): number | null {
 export function unattributedClosedCount(entries: JournalEntry[]): number {
     let count = 0;
     for (const entry of entries) {
-        if (entry.origin === undefined && isClosed(entry)) count++;
+        if (entry.origin === undefined && isClosed(entry) && isOwnTrade(entry)) count++;
     }
     return count;
 }
@@ -260,7 +261,7 @@ export function botTrackRecordsBase(
     const buckets = new Map<string, Bucket>();
 
     for (const entry of entries) {
-        if (!isBotEntry(entry)) continue;
+        if (!isBotEntry(entry) || !isOwnTrade(entry)) continue;
         const botId = entry.botId as string;
         const recordedHash = entry.strategyHash ?? null;
         // BUG-0838: a trade recorded under a rule's legacy hash is that rule's
