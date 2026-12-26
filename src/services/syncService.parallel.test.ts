@@ -131,6 +131,7 @@ vi.mock("./feeRateService", () => ({
 }));
 
 import { syncService } from "./syncService";
+import { rmsService } from "./rmsService";
 import { riskState } from "../stores/riskLimits.svelte";
 
 function okResponse(body: unknown) {
@@ -467,5 +468,191 @@ describe("BUG-0956 — syncService deduplicates beyondLimit tradeIds and bot ven
         expect(journalApplySyncDiffMock).toHaveBeenCalledTimes(1);
         expect(journalSetMock).not.toHaveBeenCalled();
         expect(recordSpy).not.toHaveBeenCalled();
+    });
+});
+
+describe("BUG-1047 — a position synced while open is closed by a later sync", () => {
+    type Entry = Record<string, unknown> & { id: string; tradeId?: string; status: string };
+    type Answer = unknown[] | "down";
+    const opened = Date.now() - 3_600_000;
+    const pendingPos = (over: Record<string, unknown> = {}) => ({
+        positionId: "POS-1",
+        symbol: "BTCUSDT",
+        side: "BUY",
+        qty: "0.1",
+        entryPrice: "50000",
+        unrealizedPNL: "3",
+        ctime: opened,
+        ...over,
+    });
+    const closedPos = (over: Record<string, unknown> = {}) => ({
+        ...historyPosition(),
+        ctime: opened,
+        realizedPNL: "-20",
+        fee: "0",
+        ...over,
+    });
+    let recordSpy: ReturnType<typeof vi.spyOn>;
+    let asked: string[];
+
+    /** One sync against the venue as described; `single` answers a read by position id. */
+    async function sync(venue: { pending?: Answer; history?: unknown[]; single?: Answer }): Promise<void> {
+        const reply = (answer: Answer) => (answer === "down" ? { ok: false } : okResponse({ data: answer }));
+        appFetchMock.mockImplementation(async (url: string, init?: { body?: unknown }) => {
+            if (url === "/api/sync/positions-pending") return reply(venue.pending ?? []);
+            if (url !== "/api/sync/positions-history") return okResponse({ data: [] });
+            const { positionId } = JSON.parse(String(init?.body)) as { positionId?: string };
+            if (positionId === undefined) return reply(venue.history ?? []);
+            asked.push(positionId);
+            return reply(venue.single ?? []);
+        });
+        await syncService.syncBitunixPositions();
+    }
+    const journal = () => journalEntriesMock.current as Entry[];
+    const only = () => {
+        expect(journal()).toHaveLength(1);
+        return journal()[0];
+    };
+
+    beforeEach(() => {
+        journalBeyondLimitMock.current = [];
+        asked = [];
+        recordSpy = vi.spyOn(riskState, "recordHistorySync");
+    });
+
+    it("books the loss on the next sync, in the same entry, and the day counts it", async () => {
+        await sync({ pending: [pendingPos()] });
+        const id = only().id;
+        expect(only().status).toBe("Open");
+
+        await sync({ history: [closedPos()] });
+
+        expect(only()).toMatchObject({ id, tradeId: "POS-1", status: "Lost", accountId: "acct-active" });
+        expect(String(only().totalNetProfit)).toBe("-20");
+        const day = rmsService.assessDailyLoss();
+        expect(day).toMatchObject({ complete: true, cause: null });
+        expect(day.loss.toString()).toBe("-20");
+    });
+
+    it("keeps what the trader entered, and replaces only the note the sync wrote", async () => {
+        await sync({ pending: [pendingPos(), pendingPos({ positionId: "POS-2", symbol: "ETHUSDT" })] });
+        const theirs = { notes: "my reason", tags: ["breakout"], screenshot: "https://img.example/1.png", timeframe: "4h" };
+        Object.assign(journal().find((e) => e.tradeId === "POS-1")!, theirs);
+
+        await sync({ history: [closedPos(), closedPos({ positionId: "POS-2", symbol: "ETHUSDT" })] });
+
+        expect(journal().find((e) => e.tradeId === "POS-1")).toMatchObject({ status: "Lost", ...theirs });
+        expect(journal().find((e) => e.tradeId === "POS-2")?.notes).toContain("Synced Position");
+    });
+
+    it("matches records without a position id by symbol and opening time", async () => {
+        await sync({ pending: [pendingPos({ positionId: undefined })] });
+        await sync({
+            history: [
+                closedPos({ positionId: undefined }),
+                closedPos({ positionId: undefined, ctime: opened - 60_000, realizedPNL: "5" }),
+            ],
+        });
+
+        expect(journal().map((e) => [e.status, String(e.totalNetProfit)]).sort()).toEqual([
+            ["Lost", "-20"],
+            ["Won", "5"],
+        ]);
+    });
+
+    it("reads a position by its id when the history page no longer lists it", async () => {
+        await sync({ pending: [pendingPos()] });
+        await sync({ history: [], single: [closedPos()] });
+
+        expect(asked).toEqual(["POS-1"]);
+        expect(only()).toMatchObject({ status: "Lost", unresolvedSince: undefined });
+    });
+
+    it.each<[string, Answer]>([
+        ["nothing", []],
+        ["an error", "down"],
+        ["another position", [closedPos({ positionId: "POS-9" })]],
+    ])("marks the entry and keeps it when the venue answers with %s", async (_case, single) => {
+        await sync({ pending: [pendingPos()] });
+        await sync({ single, pending: [pendingPos({ positionId: "POS-2", symbol: "ETHUSDT" })] });
+
+        const entry = journal().find((e) => e.tradeId === "POS-1")!;
+        expect(entry.status).toBe("Open");
+        expect(Date.parse(String(entry.unresolvedSince))).toBeGreaterThan(opened);
+        expect(rmsService.assessDailyLoss()).toMatchObject({ complete: false, cause: "unresolved-position" });
+        expect(uiMocks.showError).toHaveBeenCalledWith("apiErrors.syncUnresolved");
+
+        const since = entry.unresolvedSince;
+        await sync({ single: [] , pending: [pendingPos({ positionId: "POS-2", symbol: "ETHUSDT" })] });
+        expect(journal().find((e) => e.tradeId === "POS-1")!.unresolvedSince).toBe(since);
+    });
+
+    it("resolves a marked entry once the venue names its result, or lists it again", async () => {
+        const marked = async () => {
+            journalEntriesMock.current = [];
+            await sync({ pending: [pendingPos()] });
+            await sync({});
+            expect(only().unresolvedSince).toBeDefined();
+        };
+        await marked();
+        await sync({ history: [closedPos()] });
+        expect(only()).toMatchObject({ status: "Lost", unresolvedSince: undefined });
+
+        await marked();
+        await sync({ pending: [pendingPos()] });
+        expect(only()).toMatchObject({ status: "Open", unresolvedSince: undefined });
+    });
+
+    it("closes and deletes nothing, and is not complete, when the open positions cannot be read", async () => {
+        await sync({ pending: [pendingPos(), pendingPos({ positionId: "POS-2", symbol: "ETHUSDT" })] });
+        recordSpy.mockClear();
+
+        await sync({ pending: "down", history: [closedPos(), closedPos({ positionId: "NEW", symbol: "SOLUSDT" })] });
+
+        expect(journal().map((e) => [e.tradeId, e.status, e.unresolvedSince]).sort()).toEqual([
+            ["NEW", "Lost", undefined],
+            ["POS-1", "Open", undefined],
+            ["POS-2", "Open", undefined],
+        ]);
+        expect(asked).toEqual([]);
+        expect(recordSpy).not.toHaveBeenCalled();
+    });
+
+    it("resolves an entry from before accounts were recorded, and stamps the account", async () => {
+        await sync({ pending: [pendingPos()] });
+        delete only().accountId;
+
+        await sync({ history: [closedPos()] });
+
+        expect(only()).toMatchObject({ status: "Lost", accountId: "acct-active" });
+    });
+
+    it("leaves bot, paper, manual, grid and other accounts' entries alone", async () => {
+        const base = { symbol: "BTCUSDT", tradeType: "long", status: "Open", isManual: false, accountId: "acct-active", date: new Date(opened).toISOString() };
+        const others = [
+            { ...base, id: "bot", tradeId: "T-1", origin: "bot", botId: "b-1" },
+            { ...base, id: "paper", tradeId: "T-2", isPaper: true },
+            { ...base, id: "manual", tradeId: "T-3", isManual: true },
+            { ...base, id: "grid", tradeId: "T-4", venuePositionId: "G-1" },
+            { ...base, id: "other", tradeId: "T-5", accountId: "acct-other" },
+        ];
+        journalEntriesMock.current = others.map((e) => ({ ...e }));
+
+        await sync({ pending: [pendingPos()] });
+
+        expect(asked).toEqual([]);
+        expect(journal().filter((e) => e.tradeId !== "POS-1")).toEqual(expect.arrayContaining(others));
+        expect(journal()).toHaveLength(others.length + 1);
+    });
+
+    it("drops the open entry when a live grid has booked that position itself", async () => {
+        await sync({ pending: [pendingPos()] });
+        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, status: "Lost", symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", date: new Date().toISOString() };
+        journalEntriesMock.current = [...journal(), grid];
+
+        await sync({ history: [closedPos()] });
+
+        // Its loss is in the grid's own rows; closing this one too would count it twice.
+        expect(journal().map((e) => e.id)).toEqual([grid.id]);
     });
 });

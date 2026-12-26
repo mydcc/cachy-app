@@ -2,7 +2,8 @@
 id: BUG-1047
 title: "A position synced while open stays open in the journal after it closed"
 type: bug
-status: specced
+status: in-progress
+assignee: claude
 priority: P0
 milestone: none
 editions: [community, pro, private]
