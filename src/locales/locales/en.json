@@ -1549,6 +1549,15 @@
       "customRange": "Custom",
       "noMatchingTrades": "No trades match the active filters."
     },
+    "unresolved": {
+      "badge": "Result missing",
+      "explain": "This position has closed, but the exchange gave no result. The amount below is the last one before it closed. Sync again, or enter the result from your exchange. Until then, a daily loss limit refuses new orders on the day the trade was marked.",
+      "amount": "Result after fees",
+      "closedOn": "Closed on (UTC)",
+      "book": "Book",
+      "invalidAmount": "Only a number without a thousands separator, a loss with a minus, for example -12.50.",
+      "invalidDay": "Choose a day between the opening and the mark."
+    },
     "bulkTimeframe": {
       "selectPage": "Select all visible trades on this page",
       "selectTrade": "Select {symbol} trade",
@@ -3858,6 +3867,7 @@
     "invalidAmount": "Invalid order amount",
     "syncIncomplete": "Sync incomplete (Timeout).",
     "syncNoNewData": "No new positions found.",
+    "syncUnresolved": "Closed, but the exchange gave no result: {symbols}. Sync again later, or enter the result in the trade's details in the journal.",
     "syncFailed": "Sync failed: {error}",
     "unauthorized": "Unauthorized. Check the App Access Token under Settings → Connections.",
     "tooManyRequests": "Too many requests. Please wait a moment and try again."
@@ -5212,6 +5222,7 @@
     "dailyLossUnmeasurableNoExitDate": "Order refused: {field} is set, but a closed trade has no close date, so it cannot be attributed to today. Set its exit date and retry. The order was not sent.",
     "dailyLossUnmeasurableUnknownStatus": "Order refused: {field} is set, but a trade has a status the counter cannot attribute. Fix its status and retry. The order was not sent.",
     "dailyLossUnmeasurableStaleSync": "Order refused: {field} is set, but synced trades need today's position-history sync to prove nothing closed since. Run the Bitunix history sync and retry. The order was not sent.",
+    "dailyLossUnmeasurableUnresolvedPosition": "Order refused: {field} is set, but a synced position has closed and its result is missing. Sync again, or enter the result in the details of the marked trade in the journal. The order was not sent.",
     "dailyLossUnmeasurableJournalLoading": "Order refused: {field} is set, and the trading journal is still loading from storage. Wait a moment and retry. The order was not sent.",
     "dailyLossUnmeasurableJournalUnreadable": "Order refused: {field} is set, but the trading journal could not be read. Resolve or reset the unreadable journal before placing orders. The order was not sent.",
     "unsupportedOrderType": "Order refused: {exchange} does not support the {orderType} order type. The order was not sent.",

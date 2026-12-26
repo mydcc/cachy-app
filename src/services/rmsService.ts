@@ -107,6 +107,7 @@ export type DailyLossCause =
     | "no-exit-date"
     | "unknown-status"
     | "stale-sync"
+    | "unresolved-position"
     | "journal-loading"
     | "journal-unreadable";
 
@@ -121,6 +122,7 @@ const DAILY_LOSS_CAUSE_KEYS: Record<DailyLossCause, TranslationKey> = {
     "no-exit-date": "orderGate.dailyLossUnmeasurableNoExitDate",
     "unknown-status": "orderGate.dailyLossUnmeasurableUnknownStatus",
     "stale-sync": "orderGate.dailyLossUnmeasurableStaleSync",
+    "unresolved-position": "orderGate.dailyLossUnmeasurableUnresolvedPosition",
     "journal-loading": "orderGate.dailyLossUnmeasurableJournalLoading",
     "journal-unreadable": "orderGate.dailyLossUnmeasurableJournalUnreadable",
 };
@@ -538,6 +540,7 @@ class RiskManagementService {
      * - a status outside the known set (a wording the counter cannot
      *   attribute — the `JournalStatus` union guards the type, this guards
      *   runtime data),
+     * - a synced position that closed without a known result (BUG-1047),
      * - synced trades in the journal without a same-day position-history
      *   sync (anything the venue closed since is invisible).
      *
@@ -584,6 +587,15 @@ class RiskManagementService {
 
         for (const entry of journalState.allStoredEntries()) {
             if (entry.isPaper === true) continue;
+            // BUG-1047: the position closed at the latest when it was marked.
+            // Its amount is the last one from while it was open, and a status
+            // set by hand brings no result, so neither is read.
+            if (entry.unresolvedSince !== undefined) {
+                hasSyncedSource = true;
+                const endedBefore = Date.parse(entry.unresolvedSince) < dayStart;
+                if (!endedBefore) markIncomplete("unresolved-position");
+                continue;
+            }
             // Provably outside today: neither the sum nor the completeness
             // verdict may see this entry. `exitDate` alone decides — the open
             // day says nothing about when a position closed.
@@ -792,7 +804,11 @@ class RiskManagementService {
         // any limit runs.
         const assessment = this.assessDailyLoss(now);
         if (!assessment.complete) {
-            if (max === null && assessment.cause !== "journal-loading" && assessment.cause !== "journal-unreadable") {
+            const holdsWithoutLimit =
+                assessment.cause === "journal-loading" ||
+                assessment.cause === "journal-unreadable" ||
+                assessment.cause === "unresolved-position";
+            if (max === null && !holdsWithoutLimit) {
                 return null;
             }
             const fieldKey = max !== null ? "maxDailyLoss" : "killSwitch";

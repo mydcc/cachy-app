@@ -76,7 +76,8 @@ vi.mock("../stores/journal.svelte", () => ({
             const next = (journalEntriesMock.current as Array<{ id: string | number; date: string }>).filter(
                 (e) => !deleteSet.has(String(e.id)) && !upsertIds.has(String(e.id)),
             );
-            next.push(...diff.upserts);
+            // Like the store: one row per id, the last write wins.
+            next.push(...new Map(diff.upserts.map((u) => [String(u.id), u])).values());
             if (diff.sortByDateDesc) {
                 next.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
             }
@@ -643,6 +644,34 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         expect(asked).toEqual([]);
         expect(journal().filter((e) => e.tradeId !== "POS-1")).toEqual(expect.arrayContaining(others));
         expect(journal()).toHaveLength(others.length + 1);
+    });
+
+    it("leaves the entry open while a live grid holds that side at the venue", async () => {
+        await sync({ pending: [pendingPos()] });
+        gridStoreMock.grids = [{ id: "g-1", symbol: "BTCUSDT", side: "long", consequence_level: "send" }];
+        gridStoreMock.states = { "g-1": { status: "active", liveAccountId: "acct-active" } };
+        try {
+            await sync({ pending: [pendingPos()] });
+        } finally {
+            gridStoreMock.grids = [];
+            gridStoreMock.states = {};
+        }
+
+        expect(only()).toMatchObject({ status: "Open" });
+        expect(only().unresolvedSince).toBeUndefined();
+    });
+
+    it("lets a result the trader entered during the sync stand", async () => {
+        await sync({ pending: [pendingPos()] });
+        const { apiService } = await import("./apiService");
+        vi.mocked(apiService.fetchBitunixKlines).mockImplementationOnce(async () => {
+            journalEntriesMock.current = [{ ...only(), status: "Lost", totalNetProfit: "-25" }];
+            return [];
+        });
+
+        await sync({ history: [closedPos()] });
+
+        expect(only()).toMatchObject({ status: "Lost", totalNetProfit: "-25" });
     });
 
     it("drops the open entry when a live grid has booked that position itself", async () => {

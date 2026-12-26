@@ -2,7 +2,7 @@
 id: BUG-1047
 title: "A position synced while open stays open in the journal after it closed"
 type: bug
-status: in-progress
+status: done
 assignee: claude
 priority: P0
 milestone: none
@@ -74,17 +74,17 @@ until the next sync.
 
 ## Acceptance criteria
 
-- [ ] A test open, then closed at a loss, books the loss on the next sync and fails without the fix
-- [ ] The daily loss includes it after that sync
-- [ ] Notes, tags and screenshot survive the close
-- [ ] No sync removes an entry whose result is not booked
-- [ ] A failed read of the open positions together with a new closed trade deletes nothing and does not record the sync as complete
-- [ ] With an unresolved entry, a sync on the same day leaves the day unmeasured, and an order that increases risk is refused with that reason
-- [ ] The mark survives a reload and a CSV round trip
-- [ ] Entries that already hang as `Open` are resolved by the next sync, or named to the trader with a way to settle them
-- [ ] Positions journalled by a live grid are still not imported a second time
-- [ ] Bot, paper and manual entries and entries of another account stay untouched
-- [ ] New texts exist in German and English
+- [x] A test open, then closed at a loss, books the loss on the next sync and fails without the fix
+- [x] The daily loss includes it after that sync
+- [x] Notes, tags and screenshot survive the close
+- [x] No sync removes an entry whose result is not booked
+- [x] A failed read of the open positions together with a new closed trade deletes nothing and does not record the sync as complete
+- [x] With an unresolved entry, a sync on the same day leaves the day unmeasured, and an order that increases risk is refused with that reason
+- [x] The mark survives a reload and a CSV round trip
+- [x] Entries that already hang as `Open` are resolved by the next sync, or named to the trader with a way to settle them
+- [x] Positions journalled by a live grid are still not imported a second time
+- [x] Bot, paper and manual entries and entries of another account stay untouched
+- [x] New texts exist in German and English
 
 ## Out of scope
 

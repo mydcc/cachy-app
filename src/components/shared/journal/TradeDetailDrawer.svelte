@@ -31,6 +31,7 @@
   import JournalEntryTags from "../JournalEntryTags.svelte";
   import SelectDropdown from "../SelectDropdown.svelte";
   import Button from "../Button.svelte";
+  import JournalUnresolvedResult from "./JournalUnresolvedResult.svelte";
 
   let statusOptions = $derived([
     { value: "Open", label: $_("journal.filterOpen") },
@@ -316,16 +317,19 @@
       </div>
 
       <div class="flex items-center gap-2">
-        <div class="w-28">
-          <SelectDropdown
-            id="trade-detail-status"
-            testId="trade-detail-status"
-            label={$_("journal.table.status")}
-            value={trade.status}
-            options={statusOptions}
-            onSelect={(v) => onUpdateTrade?.(trade.id, { status: coerceJournalStatus(v) })}
-          />
-        </div>
+        <!-- BUG-1047: a status is not a result; the form below books both. -->
+        {#if trade.unresolvedSince === undefined}
+          <div class="w-28">
+            <SelectDropdown
+              id="trade-detail-status"
+              testId="trade-detail-status"
+              label={$_("journal.table.status")}
+              value={trade.status}
+              options={statusOptions}
+              onSelect={(v) => onUpdateTrade?.(trade.id, { status: coerceJournalStatus(v) })}
+            />
+          </div>
+        {/if}
         <Button
           id="drawer-close-btn"
           variant="ghost-muted"
@@ -341,6 +345,16 @@
 
     <!-- Content -->
     <div class="flex-1 overflow-y-auto p-5 space-y-6">
+      {#if trade.unresolvedSince !== undefined}
+        {#key trade.id}
+          <JournalUnresolvedResult
+            {trade}
+            {currency}
+            onSave={(result) => onUpdateTrade?.(trade.id, result)}
+          />
+        {/key}
+      {/if}
+
       <!-- PnL Summary Banner -->
       <div class="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
         <div>

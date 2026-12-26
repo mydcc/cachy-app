@@ -1549,6 +1549,15 @@
       "customRange": "Benutzerdefiniert",
       "noMatchingTrades": "Keine Trades entsprechen den aktiven Filtern."
     },
+    "unresolved": {
+      "badge": "Ergebnis fehlt",
+      "explain": "Diese Position ist geschlossen, aber die Börse hat kein Ergebnis geliefert. Der Betrag unten ist der letzte Stand vor dem Schließen. Synchronisiere erneut oder trage das Ergebnis aus deiner Börse ein. Am Tag der Markierung sperrt ein gesetztes Tagesverlust-Limit bis dahin neue Orders.",
+      "amount": "Ergebnis nach Gebühren",
+      "closedOn": "Geschlossen am (UTC)",
+      "book": "Eintragen",
+      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50.",
+      "invalidDay": "Wähle einen Tag zwischen dem Öffnen und der Markierung."
+    },
     "bulkTimeframe": {
       "selectPage": "Alle sichtbaren Trades dieser Seite auswählen",
       "selectTrade": "{symbol}-Trade auswählen",
@@ -4425,6 +4434,7 @@
     "invalidAmount": "Invalid order amount",
     "syncIncomplete": "Sync incomplete (Timeout).",
     "syncNoNewData": "No new positions found.",
+    "syncUnresolved": "Geschlossen, aber ohne Ergebnis von der Börse: {symbols}. Synchronisiere später erneut oder trage das Ergebnis im Journal in den Details des Trades ein.",
     "syncFailed": "Sync failed: {error}",
     "unauthorized": "Nicht autorisiert. Prüfe den App-Zugangstoken unter Einstellungen → Verbindungen.",
     "tooManyRequests": "Zu viele Anfragen. Bitte kurz warten und erneut versuchen."
@@ -5140,6 +5150,7 @@
     "dailyLossUnmeasurableNoExitDate": "Order abgelehnt: {field} ist gesetzt, aber ein geschlossener Trade hat kein Schlussdatum und kann daher heute nicht zugeordnet werden. Setze sein Exit-Datum und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableUnknownStatus": "Order abgelehnt: {field} ist gesetzt, aber ein Trade hat einen Status, den die Zählung nicht zuordnen kann. Korrigiere seinen Status und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableStaleSync": "Order abgelehnt: {field} ist gesetzt, aber synchronisierte Trades brauchen den heutigen Positions-History-Sync als Nachweis, dass seitdem nichts geschlossen wurde. Führe den Bitunix-History-Sync aus und versuche es erneut. Die Order wurde nicht gesendet.",
+    "dailyLossUnmeasurableUnresolvedPosition": "Order abgelehnt: {field} ist gesetzt, aber eine synchronisierte Position ist geschlossen und ihr Ergebnis fehlt. Synchronisiere erneut oder trage das Ergebnis im Journal in den Details des markierten Trades ein. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableJournalLoading": "Order abgelehnt: {field} ist gesetzt, und das Trading-Journal wird noch aus dem Speicher geladen. Warte einen Moment und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableJournalUnreadable": "Order abgelehnt: {field} ist gesetzt, aber das Trading-Journal konnte nicht gelesen werden. Behebe oder setze das unlesbare Journal zurück, bevor du Orders platzierst. Die Order wurde nicht gesendet.",
     "unsupportedOrderType": "Order abgelehnt: {exchange} unterstützt den Ordertyp {orderType} nicht. Die Order wurde nicht gesendet.",

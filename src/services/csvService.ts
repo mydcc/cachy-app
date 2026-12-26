@@ -187,6 +187,7 @@ export const csvService = {
       "Account ID",
       "Provider",
       "Timeframe",
+      "Unresolved Since",
       ...Array.from({ length: 5 }, (_, i) => [
         `TP${i + 1} Preis`,
         `TP${i + 1} %`,
@@ -265,6 +266,7 @@ export const csvService = {
         this.quoteCSVField(trade.accountId),
         this.quoteCSVField(trade.provider),
         this.quoteCSVField(trade.timeframe),
+        this.quoteCSVField(trade.unresolvedSince),
         ...tpData,
       ].join(",");
     });
@@ -406,6 +408,7 @@ export const csvService = {
       "Account ID": "Account ID",
       Provider: "Provider",
       Timeframe: "Timeframe",
+      "Unresolved Since": "Unresolved Since",
     };
 
     const requiredKeys = [
@@ -607,6 +610,8 @@ export const csvService = {
                 ? entry.Provider
                 : undefined,
             timeframe: normalizeRepairTimeframe(entry.Timeframe),
+            // Kept as written: the daily limit holds on a mark it cannot date.
+            unresolvedSince: entry["Unresolved Since"] || undefined,
             calculatedTpDetails: [],
           };
           return normalizeJournalEntry(importedTrade);

@@ -764,17 +764,23 @@
                                             {(item as JournalGroupSummary).totalTrades} {$_("journal.trades")}
                                         </span>
                                     {:else if entryItem}
-                                        <span
-                                            class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
-                                            class:bg-success-paired={entryItem.status === 'Won'}
-                                            class:bg-danger-paired={entryItem.status === 'Lost'}
-                                            class:bg-[var(--bg-tertiary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
-                                            class:text-[var(--text-secondary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
-                                            class:border={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
-                                            class:border-[var(--border-color)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
-                                        >
-                                            {entryItem.status === 'Won' ? $_("journal.filterWon") : entryItem.status === 'Lost' ? $_("journal.filterLost") : entryItem.status === 'Open' ? $_("journal.filterOpen") : entryItem.status}
-                                        </span>
+                                        {#if entryItem.unresolvedSince !== undefined}
+                                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
+                                                {$_("journal.unresolved.badge")}
+                                            </span>
+                                        {:else}
+                                            <span
+                                                class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
+                                                class:bg-success-paired={entryItem.status === 'Won'}
+                                                class:bg-danger-paired={entryItem.status === 'Lost'}
+                                                class:bg-[var(--bg-tertiary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
+                                                class:text-[var(--text-secondary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
+                                                class:border={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
+                                                class:border-[var(--border-color)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
+                                            >
+                                                {entryItem.status === 'Won' ? $_("journal.filterWon") : entryItem.status === 'Lost' ? $_("journal.filterLost") : entryItem.status === 'Open' ? $_("journal.filterOpen") : entryItem.status}
+                                            </span>
+                                        {/if}
                                     {/if}
                                 </td>
                             {/if}
@@ -1018,17 +1024,23 @@
                                     {/if}
                                     {#if visibility.status}
                                         <td class="text-center whitespace-nowrap">
-                                            <span
-                                                class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
-                                                class:bg-success-paired={subTrade.status === 'Won'}
-                                                class:bg-danger-paired={subTrade.status === 'Lost'}
-                                                class:bg-[var(--bg-tertiary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
-                                                class:text-[var(--text-secondary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
-                                                class:border={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
-                                                class:border-[var(--border-color)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
-                                            >
-                                                {subTrade.status === 'Won' ? $_("journal.filterWon") : subTrade.status === 'Lost' ? $_("journal.filterLost") : subTrade.status === 'Open' ? $_("journal.filterOpen") : subTrade.status}
-                                            </span>
+                                            {#if subTrade.unresolvedSince !== undefined}
+                                                <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
+                                                    {$_("journal.unresolved.badge")}
+                                                </span>
+                                            {:else}
+                                                <span
+                                                    class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
+                                                    class:bg-success-paired={subTrade.status === 'Won'}
+                                                    class:bg-danger-paired={subTrade.status === 'Lost'}
+                                                    class:bg-[var(--bg-tertiary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
+                                                    class:text-[var(--text-secondary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
+                                                    class:border={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
+                                                    class:border-[var(--border-color)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
+                                                >
+                                                    {subTrade.status === 'Won' ? $_("journal.filterWon") : subTrade.status === 'Lost' ? $_("journal.filterLost") : subTrade.status === 'Open' ? $_("journal.filterOpen") : subTrade.status}
+                                                </span>
+                                            {/if}
                                         </td>
                                     {/if}
                                     {#if visibility.screenshot && !groupBySymbol}

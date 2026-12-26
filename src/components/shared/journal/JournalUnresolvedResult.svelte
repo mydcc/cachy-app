@@ -1,0 +1,129 @@
+<!--
+  Copyright (C) 2026 MYDCT
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
+
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+
+<!--
+  BUG-1047 — a synced position closed and the exchange named no result. The
+  trader books it here; until then the daily limit holds new orders on the day
+  the entry was marked.
+-->
+
+<script lang="ts">
+  import { Decimal } from "decimal.js";
+  import { _, locale } from "../../../locales/i18n";
+  import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../../lib/i18n/intlTag";
+  import type { JournalEntry } from "../../../stores/types";
+  import Button from "../Button.svelte";
+
+  interface Props {
+    trade: JournalEntry;
+    currency: string;
+    onSave: (result: Partial<JournalEntry>) => void;
+  }
+
+  let { trade, currency, onSave }: Props = $props();
+
+  /** A mark that cannot be dated still has to be settled: today is the latest day it can mean. */
+  const latestClose = (): Date => {
+    const marked = new Date(trade.unresolvedSince ?? "");
+    const now = new Date();
+    return Number.isNaN(marked.getTime()) || marked > now ? now : marked;
+  };
+  const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
+
+  const latestDay = dayOf(latestClose());
+  let amount = $state("");
+  let closedOn = $state(latestDay);
+
+  // One decimal mark and no grouping: "1.200,50" is refused rather than guessed.
+  let result = $derived(
+    /^[+-]?\d+([.,]\d+)?$/.test(amount.trim().replace("−", "-"))
+      ? new Decimal(amount.trim().replace("−", "-").replace(",", "."))
+      : null,
+  );
+  let openedOn = $derived(trade.date ? trade.date.slice(0, 10) : "");
+  let dayValid = $derived(
+    /^\d{4}-\d{2}-\d{2}$/.test(closedOn) && closedOn <= latestDay && closedOn >= openedOn,
+  );
+  let written = $derived(
+    result && `${formatDecimalDynamic(result, 2, intlTagFor($locale))} ${currency}`,
+  );
+
+  function book(): void {
+    if (result === null || !dayValid) return;
+    const exitDate =
+      closedOn === latestDay ? latestClose().toISOString() : `${closedOn}T23:59:59.999Z`;
+    onSave({
+      totalNetProfit: result,
+      status: result.isNegative() && !result.isZero() ? "Lost" : "Won",
+      entryDate: trade.entryDate ?? trade.date,
+      date: exitDate,
+      exitDate,
+      unresolvedSince: undefined,
+    });
+  }
+</script>
+
+<form
+  class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] space-y-3 text-sm"
+  data-testid="journal-unresolved"
+  onsubmit={(e) => {
+    e.preventDefault();
+    book();
+  }}
+>
+  <p>{$_("journal.unresolved.explain")}</p>
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="flex flex-col gap-1 text-xs" for="journal-unresolved-amount">
+      <span class="text-[var(--text-secondary)]">{$_("journal.unresolved.amount")} ({currency})</span>
+      <input
+        id="journal-unresolved-amount"
+        type="text"
+        inputmode="text"
+        placeholder="-12.50"
+        autocomplete="off"
+        bind:value={amount}
+        aria-invalid={amount !== "" && result === null}
+        aria-describedby="journal-unresolved-hint"
+        class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-[var(--text-primary)]"
+      />
+    </label>
+    <label class="flex flex-col gap-1 text-xs" for="journal-unresolved-day">
+      <span class="text-[var(--text-secondary)]">{$_("journal.unresolved.closedOn")}</span>
+      <input
+        id="journal-unresolved-day"
+        type="date"
+        min={openedOn}
+        max={latestDay}
+        bind:value={closedOn}
+        aria-invalid={!dayValid}
+        aria-describedby="journal-unresolved-hint"
+        class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-[var(--text-primary)]"
+      />
+    </label>
+    <Button type="submit" variant="accent" size="sm" testid="journal-unresolved-book" disabled={result === null || !dayValid}>
+      {$_("journal.unresolved.book")}{written ? `: ${written}` : ""}
+    </Button>
+  </div>
+  <p id="journal-unresolved-hint" class="text-xs text-[var(--danger-ink)]" aria-live="polite">
+    {#if amount !== "" && result === null}
+      {$_("journal.unresolved.invalidAmount")}
+    {:else if !dayValid}
+      {$_("journal.unresolved.invalidDay")}
+    {/if}
+  </p>
+</form>

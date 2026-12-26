@@ -1057,7 +1057,7 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
         });
 
         it("refuses too when only the automatic kill switch watches the day", () => {
-            riskState.setKillSwitchAutoEngageAt("10000");
+            riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "10000");
             journal.entries = [unresolved(new Date().toISOString())];
 
             expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(key);

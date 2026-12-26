@@ -146,6 +146,27 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
         ).toThrow(/unclosed quoted field/i);
     });
 
+    it("BUG-1047: keeps the mark of a trade without a result through a round trip", () => {
+        const [marked, plain] = csvService.parseCSVContent(
+            [
+                "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Is Manual,Unresolved Since",
+                "1,2026-12-24,10:00:00,BTCUSDT,long,Open,50000,false,2026-12-26T17:00:00.000Z",
+                "2,2026-12-24,10:00:00,ETHUSDT,long,Open,3000,false,",
+            ].join("\n"),
+            { useUtcDateParsing: true },
+        );
+        expect(marked.unresolvedSince).toBe("2026-12-26T17:00:00.000Z");
+        expect(plain.unresolvedSince).toBeUndefined();
+
+        const again = csvService.parseCSVContent(csvService.generateCSVContent([marked, plain]), {
+            useUtcDateParsing: true,
+        });
+        expect(again.map((e) => [e.status, e.unresolvedSince])).toEqual([
+            ["Open", "2026-12-26T17:00:00.000Z"],
+            ["Open", undefined],
+        ]);
+    });
+
     it("round-trips valid Timeframe values and drops unknown timeframe strings fail-closed", () => {
         const csv = [
             "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Timeframe",
