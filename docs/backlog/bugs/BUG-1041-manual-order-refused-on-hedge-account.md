@@ -28,8 +28,11 @@ no `tradeSide`, and `placeOrder` (`services/trade/placeOrder.ts`) only forwards
 what it gets, so a manual open carries none. The live grid does set
 `tradeSide: "OPEN"` (`liveGridEnvironment.ts`) and placed orders on this account.
 `docs/bitunix-api/07_trade.md` requires `tradeSide` in hedge mode.
-**Inferred:** the missing field is what the venue rejected. Not yet confirmed
-live.
+**Demonstrated live** (same day): after the trader switched the account to
+one-way mode, a market short of the same size with stop and target was placed
+(screenshots: confirm dialog, then the open position). **Inferred:** the missing
+`tradeSide` is what the venue rejected in hedge mode; price and stop differed
+slightly between the two attempts.
 
 ## Fix
 
