@@ -563,8 +563,11 @@ export const syncService = {
         const side = directionOf(p.side || "");
         // An entry only goes for a result the grid has booked and the venue confirms.
         let held = entryOf(unresolved, p);
+        // A record without an id cannot name the grid's position, whose rows may carry one.
+        const besideGrid =
+          !p.positionId && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0;
         const inGrid =
-          held !== undefined &&
+          (held !== undefined || besideGrid) &&
           gridBookedResult(
             allStoredJournal,
             {
@@ -593,8 +596,9 @@ export const syncService = {
           closedAt: parseTimestamp(p.mtime || p.ctime),
         };
         if (anyGridRows.matches(lifetime)) return false;
-        // A record without an id cannot name the grid's position, whose rows may carry one.
-        if (!p.positionId && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0) return false;
+        // Left out only where the grid booked this result or an entry of the
+        // position holds or awaits it; dropped otherwise, a loss would vanish.
+        if (besideGrid && (inGrid || entryOf(synced, p) !== undefined)) return false;
         // Track ID to deduplicate within the API response itself
         existingHistoryIds.add(uniqueId);
         return true;

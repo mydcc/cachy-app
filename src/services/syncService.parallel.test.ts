@@ -945,6 +945,30 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         expect(rmsService.assessDailyLoss()).toMatchObject({ complete: cause === null, cause });
     });
 
+    it.each([
+        ["leaves out what the grid booked", { totalNetProfit: "-20" }, ["-20"]],
+        ["imports it beside only a part", { totalNetProfit: "-5" }, ["-20", "-5"]],
+        ["imports it beside an opening without a result", { status: "Open", exitOrigin: undefined, exitDate: undefined, totalNetProfit: "0" }, ["-20", "0"]],
+    ])("with no entry waiting for a record without an id: %s", async (_case, over, amounts) => {
+        const row = { id: "live:exit:POS-1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix", accountId: "acct-active", status: "Lost", exitOrigin: "bot", symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", entryDate: new Date(opened + 60_000).toISOString(), exitDate: new Date().toISOString(), date: new Date().toISOString(), ...over };
+        journalEntriesMock.current = [row];
+
+        await sync({ history: [closedPos({ positionId: undefined })] });
+
+        expect(journal().map((e) => String(e.totalNetProfit)).sort()).toEqual(amounts);
+    });
+
+    it("does not import a record without an id once the trader entered what the grid lacks", async () => {
+        const row = { id: "live:exit:POS-1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix", accountId: "acct-active", status: "Lost", exitOrigin: "bot", totalNetProfit: "-5", symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", entryDate: new Date(opened + 60_000).toISOString(), exitDate: new Date().toISOString(), date: new Date().toISOString() };
+        const booked = synced("OPEN", { tradeId: `OPEN-BTCUSDT-${opened}`, status: "Lost", totalNetProfit: "-15", entryDate: new Date(opened).toISOString(), date: new Date().toISOString(), exitDate: new Date().toISOString() });
+        journalEntriesMock.current = [row, booked];
+
+        await sync({ history: [closedPos({ positionId: undefined })] });
+
+        expect(journal()).toHaveLength(2);
+        expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+    });
+
     it("opens a listed position again whose status was set while the sync ran", async () => {
         journalEntriesMock.current = [synced("POS-1"), synced("GONE", { symbol: "ETHUSDT" })];
         await sync({
