@@ -65,34 +65,38 @@ Winners can show as losers, and all journal statistics inherit it.
   cost) and flip the venue's sign once, at sync, in the open and the closed
   branch. Keep funding out of `totalFees`. The drawer's gross formula, the table
   colours, the leakage statistics and the CSV round trip then stay as they are.
-- Live grid entries are computed from fills, not from `realizedPNL`; they must
-  not change.
+- Mark every entry written this way as net. The mark survives reload and CSV
+  export and import. Without it nobody can later tell a corrected or new entry
+  from an old one.
+- An open entry stores the venue's `unrealizedPNL` as its result. Whether that
+  figure includes funding is not known. Record one open position (price move,
+  `unrealizedPNL`, `realizedPNL`, `funding`) before deciding how its gross is
+  shown.
+- Live grid entries are computed from their fills (`liveGridOps.ts`), not from
+  `realizedPNL`; they must not change.
 
-**Already synced entries — decided by the owner, 2026-12-26:** corrected only
-when the trader asks for it, with a before/after preview and a backup first.
-Never silently, never on the next sync. Known ids are never synced again and the
-history read is one page of 100, so this needs its own path:
+Entries synced before the fix stay as they are here. Their correction is
+[FEAT-1051](../features/FEAT-1051-correct-already-synced-bitunix-entries.md).
 
-- The true net can be recomputed from the stored values:
-  `net - fundingFee + totalFees - |fundingFee|`.
-- A corrected entry carries a marker, so that it cannot be corrected twice.
-- Entries re-imported from CSV are rounded; they need the venue's data or stay
-  as they are, and the preview says which.
-- Status, R, efficiency, fees and funding are corrected together.
+**Known limit:** a position synced before the update and closed on the same UTC
+day keeps its wrong result in that day's loss sum. From the next UTC day on, the
+limit counts only entries with the right net.
 
 ## Acceptance criteria
 
 - [ ] A test with the figures above yields net +0.0322, `Won`, gross 0.0657, fees 0.0368, funding received, and fails without the fix
-- [ ] Paid funding is shown as a cost; its sign is confirmed on a real closed position, or named here as unproven
-- [ ] Open positions: funding is not part of the fees and has the right sign
+- [ ] Paid funding is shown as a cost. Its sign is confirmed on a real closed position; until then the item and the release note call it unproven
+- [ ] Open positions: funding is not part of the fees and has the right sign, and the gross equals the price result
 - [ ] Drawer, table, leakage statistics and CSV export and import agree
-- [ ] Live grid entries are unchanged
-- [ ] The correction of old entries shows a preview, takes a backup, runs only on the trader's click, and a second run changes nothing
-- [ ] The daily loss uses the corrected net
-- [ ] `docs/bitunix-api/05_position.md` records the observed meaning of `realizedPNL`
+- [ ] The mark is set on every new entry and survives reload and a CSV round trip
+- [ ] A test shows that live grid, bot, paper and manual entries are unchanged
+- [ ] The daily loss uses the right net for entries synced after the fix
+- [ ] `docs/bitunix-api/05_position.md` and `08_websocket.md` record the observed meaning of `realizedPNL`
 
 ## Out of scope
 
+Entries synced before the fix
+([FEAT-1051](../features/FEAT-1051-correct-already-synced-bitunix-entries.md));
 Bitget sync; paper and manual entries; grid funding in the journal
 ([FEAT-0904](../features/FEAT-0904-grid-funding-in-pnl.md)); synced positions that never leave "Open"
 ([BUG-1047](BUG-1047-synced-open-position-never-closes-in-the-journal.md)).

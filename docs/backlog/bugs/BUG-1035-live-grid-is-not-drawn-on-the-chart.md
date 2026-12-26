@@ -40,15 +40,21 @@ open.
 
 **Demonstrated in code.** `CandleChartView.svelte` hides every order whose client
 id belongs to a grid, because the grid overlay is meant to draw it. In live mode
-that overlay is empty. An order that arrived by WebSocket carries no client id,
-so it is drawn as an ordinary order. The Orders tab reads the orders by REST, the
+that overlay is empty. The venue sends the client id
+with its WebSocket orders (`docs/bitunix-api/08_websocket.md`), but
+`updateOrderFromWs` (`src/stores/account.svelte.ts`) drops it. Such an order is
+therefore drawn as an ordinary one. The Orders tab reads the orders by REST, the
 client id appears, and the line vanishes.
 
 ## Fix
 
-Draw a live grid's resting orders from the open orders, marked as grid orders,
-with or without a client id. Check whether the lines can be dragged: moving a
-grid order by hand would take it out of the grid's plan, so they stay read-only.
+Keep the client id of WebSocket orders, on creation and on update. Then draw a
+live grid's resting orders from the open orders and mark them as grid orders. An
+order is recognised by its client id or by the order id the grid itself knows,
+never by its price: a manual order can rest at the same price.
+
+Check whether the lines can be dragged: moving a grid order by hand would take it
+out of the grid's plan, so they stay read-only.
 
 ## Money consequence
 
@@ -60,6 +66,8 @@ The trader cannot see on the chart where real orders rest.
 - [ ] Lines stay while the orders rest, whatever tab is open
 - [ ] They go when the grid stops
 - [ ] A grid line cannot be dragged into an order change
+- [ ] A WebSocket order keeps its client id, and its line survives the REST read
+- [ ] A manual order at the same price is not marked as a grid order and stays movable
 - [ ] No line suggests a resting order when none rests
 
 ## Out of scope

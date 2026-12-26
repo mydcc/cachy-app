@@ -34,9 +34,10 @@ The trader cannot check afterwards whether a stop was triggered and at what pric
 
 ## Fix
 
-Needed first: one `get_history_orders` answer after an ended TP/SL, without ids
-and signatures. [BUG-1045](BUG-1045-synced-position-loses-stop-loss-and-shows-wrong-rr.md)
-reads the same rows.
+Needed first: one `get_history_orders` answer after an ended TP/SL. Only field
+names, which of them are empty or 0, and spellings are recorded here; no ids,
+client ids, signatures, prices, quantities or times. [BUG-1045](BUG-1045-synced-position-loses-stop-loss-and-shows-wrong-rr.md)
+reads the same rows and needs this before it is released.
 
 Inspect the venue response first. Then fix the request or parsing, or label the tab with what the venue actually lists.
 

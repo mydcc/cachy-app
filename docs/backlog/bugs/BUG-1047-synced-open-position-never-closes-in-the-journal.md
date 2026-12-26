@@ -40,7 +40,9 @@ In `src/services/syncService.ts`:
 - The history filter drops every id the journal already holds
   (`allStoredTradeIds()`), including ids held only by an `Open` entry.
 - Stale open entries are removed only if the sync also has something to write.
-- `riskState.recordHistorySync()` runs either way.
+- A failed read of the open positions counts as "no open positions". If the same
+  sync brings a new trade, entries that are still open at the venue are deleted.
+- `riskState.recordHistorySync()` runs in all these cases.
 
 ## Money consequence
 
@@ -52,11 +54,22 @@ until the next sync.
 
 ## Fix
 
-- A history record replaces the `Open` entry with the same id. Notes, tags and
-  screenshot of the trader are kept.
-- An open entry that is neither pending nor in the history is not deleted; it is
-  marked as unresolved for the trader, and the day does not count as measured.
-- A failed pending read must not close or remove anything.
+- A history record replaces the `Open` entry of the same position. Everything the
+  trader entered is kept. The match is limited to the synced account and leaves
+  live grid, bot, paper and manual entries alone.
+- Without a venue position id the open and the closed record get different
+  fallback ids (`OPEN-…`, `HIST-…`). They are matched by symbol and opening time.
+- An open entry that is neither pending nor in the history page is read by its
+  position id (`readPositionHistory` in `src/stores/liveGridMount.ts` shows how).
+- If that gives no result either, the entry is not deleted. It is marked as
+  unresolved, and the trader can enter the result or sync again. The mark is its
+  own field: an unknown *status* is rewritten to a closed one on load
+  (`src/lib/journalEntry.ts`).
+- `assessDailyLoss` gets its own cause for unresolved entries. While one exists
+  that could have closed today, the day is not measured, and orders that
+  increase risk are refused with that reason.
+- If the read of the open positions fails, nothing is closed or deleted, and the
+  sync is not recorded as complete.
 
 ## Acceptance criteria
 
@@ -64,11 +77,17 @@ until the next sync.
 - [ ] The daily loss includes it after that sync
 - [ ] Notes, tags and screenshot survive the close
 - [ ] No sync removes an entry whose result is not booked
-- [ ] Entries that already hang as `Open` are resolved by the next sync, or named to the trader if the history page no longer holds them
+- [ ] A failed read of the open positions together with a new closed trade deletes nothing and does not record the sync as complete
+- [ ] With an unresolved entry, a sync on the same day leaves the day unmeasured, and an order that increases risk is refused with that reason
+- [ ] The mark survives a reload
+- [ ] Entries that already hang as `Open` are resolved by the next sync, or named to the trader with a way to settle them
 - [ ] Positions journalled by a live grid are still not imported a second time
-- [ ] Entries of another account stay untouched
+- [ ] Bot, paper and manual entries and entries of another account stay untouched
+- [ ] New texts exist in German and English
 
 ## Out of scope
 
 The amounts of the closed entry
-([BUG-1014](BUG-1014-synced-bitunix-trades-subtract-fees-twice.md)).
+([BUG-1014](BUG-1014-synced-bitunix-trades-subtract-fees-twice.md)); one account's
+sync counting for another
+([BUG-1050](BUG-1050-one-accounts-sync-marks-every-account-as-synced.md)).

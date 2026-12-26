@@ -50,10 +50,15 @@ an hour late. Which order it named was not captured, so this is unverified.
 
 ## Fix
 
-Refresh the open orders on mount, when the keys are ready, on sync and after a
-grid stop, whatever sidebar tab is open. A REST answer that is older than a
+Refresh the open orders on mount, when the keys are ready, on sync, when the page
+becomes visible again, with the regular position check, and after a grid stop,
+whatever sidebar tab is open. A REST answer that is older than a
 WebSocket cancel must not bring the order back; positions have such a check,
-orders do not.
+orders do not. The check compares the orders known when the read started with
+those known when it ends, and reads again if they differ; the time stamp of a
+push does not say when the event happened.
+
+Comes after BUG-1035: more order reads alone would make more grid lines vanish.
 
 ## Money consequence
 
@@ -66,6 +71,7 @@ distrust a display that could also be right.
 - [ ] Count and chart lines drop as soon as the venue confirms the cancels
 - [ ] A late REST answer does not restore a cancelled or filled order
 - [ ] After a reload on any tab, count and chart lines match the venue
+- [ ] The same after the page was hidden and becomes visible again
 
 ## Out of scope
 

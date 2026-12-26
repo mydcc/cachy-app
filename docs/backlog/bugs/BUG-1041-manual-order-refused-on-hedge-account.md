@@ -36,10 +36,18 @@ slightly between the two attempts.
 
 ## Fix
 
-Send `tradeSide: "OPEN"` on a Bitunix open when the account is in hedge mode,
-and omit it in one-way mode. Refuse if the position mode is unknown. The limit entry uses the same lane (`placeEntryGroup`). Add-to-position builds
-its own payload and always sends `tradeSide: "OPEN"`; check that this is
-accepted in one-way mode.
+Send `tradeSide: "OPEN"` on a Bitunix open when the account is in hedge mode, and
+omit it in one-way mode, where an order without it was accepted (see above; the
+vendor's table contradicts itself: "required", but "only in hedge mode").
+
+- The mode is `accountState.positionMode` with its time stamp, read for the
+  executing account. It must be as recent as leverage and margin mode have to be
+  (ADR-0037, 60 s). If it is unknown or older, read it again; if that fails,
+  refuse. An account without a position has a mode too.
+- The limit entry uses the same lane (`placeEntryGroup`).
+- Add-to-position builds its own payload and always sends `tradeSide: "OPEN"`;
+  check that this is accepted in one-way mode.
+- Paper orders and Bitget orders do not change.
 
 ## Money consequence
 
@@ -50,9 +58,12 @@ in hedge mode and has to use the venue, without Cachy's size and risk checks.
 
 - [ ] A test for a hedge-mode Bitunix open without `tradeSide` fails without the fix
 - [ ] One-way payloads stay unchanged
-- [ ] An unknown position mode refuses the order and says why
+- [ ] An unknown or outdated position mode is read again; if that fails, the order is refused with the reason
+- [ ] It works on an account without open positions
+- [ ] Paper and Bitget payloads stay unchanged
 - [ ] Limit entry and add-to-position are covered in both modes
-- [ ] Verified live: a manual market entry with stop on a hedge account
+- [ ] Verified live: a manual market entry with stop on a hedge account and on a one-way account
+- [ ] New texts exist in German and English
 
 ## Out of scope
 

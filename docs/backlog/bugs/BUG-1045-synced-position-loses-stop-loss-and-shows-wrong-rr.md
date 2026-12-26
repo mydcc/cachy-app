@@ -7,7 +7,7 @@ priority: P1
 milestone: none
 editions: [community, pro, private]
 area: journal
-data_class: none
+data_class: A
 adr: none
 depends_on: []
 ---
@@ -40,24 +40,24 @@ drawer shows it like a real R.
 `triggerPrice`. The venue's TP/SL rows have none of these; they carry `slPrice`
 and `positionId`.
 
-Two more defects in the same place, **derived**:
-
-- A take-profit counts as a stop, and the latest order of the same *symbol* up to
-  60 days before the opening is taken. An older trade's price can become this
-  trade's stop.
-- `/api/sync/orders` merges three order lists and continues from the oldest time
-  of all of them. If one list is denser than the others, orders between two pages
-  are skipped.
+One more defect in the same place, **derived**: a take-profit counts as a stop,
+and the latest order of the same *symbol* up to 60 days before the opening is
+taken. An older trade's price can become this trade's stop.
 
 ## Fix
 
+Needed first: the real fields of an ended TP/SL row, recorded once in
+[BUG-1017](BUG-1017-tpsl-history-tab-empty.md).
+
 - Match TP/SL rows by `positionId` and read `slPrice`. Drop the match by symbol
   and time; a take-profit is never a stop.
-- R uses the stop that was in force at the opening. A stop moved later does not
-  change the planned risk. If the venue does not give the first stop, say so.
-- Without a stop, show R as unknown. The ATR figure may stay only if it is
-  labelled as an estimate.
-- Page each order list on its own cursor.
+- R uses the stop that was in force at the opening. The documented row has a
+  creation and a trigger time but no earlier price, so the first stop may not be
+  readable after a move. Then R is shown as unknown, never calculated from the
+  moved stop as if it were the first.
+- A synced entry without a stop has no R. The ATR figure may stay only if it is
+  labelled as an estimate, and it does not enter averages.
+- Manual entries planned with an ATR stop keep their R.
 
 ## Money consequence
 
@@ -68,11 +68,16 @@ trustworthy as the real one.
 
 - [ ] A synced position with a TP/SL plan carries its own stop; the test fails without the fix
 - [ ] A take-profit, or a stop of another position, is never used as the stop
-- [ ] A stop moved during the trade does not change the initial risk
-- [ ] Without a stop, no R value is shown as real, and the CSV leaves it blank
-- [ ] No order is skipped when the three lists differ in density
-- [ ] The real fields of an ended TP/SL row are recorded (shared with [BUG-1017](BUG-1017-tpsl-history-tab-empty.md))
+- [ ] After a stop was moved, R uses the first stop or is shown as unknown
+- [ ] Without a stop, no R value is shown as real, the CSV leaves it blank, and averages leave it out
+- [ ] A blank R survives CSV export and import as unknown, not as 0
+- [ ] The R of manual, paper and bot entries is unchanged
+- [ ] New texts exist in German and English
 
 ## Out of scope
 
-Net PnL (BUG-1014).
+Net PnL ([BUG-1014](BUG-1014-synced-bitunix-trades-subtract-fees-twice.md)); orders
+skipped while loading
+([BUG-1049](BUG-1049-order-sync-skips-orders-and-hides-a-failed-list.md)); entries already
+synced with a wrong stop
+([FEAT-1051](../features/FEAT-1051-correct-already-synced-bitunix-entries.md)).

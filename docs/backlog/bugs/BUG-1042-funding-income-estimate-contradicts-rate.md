@@ -39,13 +39,17 @@ but the label already says "Income".
 ## Fix
 
 - Divide the history rate by 100 at ingestion, once, like the batch rate.
-- Show income as a positive amount, or drop the word "Income".
+- Show income as a positive amount under "Income", and a cost under "Cost".
 - Check every reader of the history: the 24h estimate, `FundingRatePopover`, and
   the funding line of the grid backtest.
-- The "7 day" average uses 30 values, which is 10 days at 8 hours. Take the
-  period from the settlement times.
-- Correct `docs/bitunix-api/04_market.md` and `QUICK_REFERENCE.md`, which state
-  the opposite as settled.
+- The "7 day" average uses 30 values: 10 days at 8 hours, only 5 at 4 hours. Load
+  enough values, average those of the last 7 days by their settlement times, and
+  say so if fewer exist.
+- A test in `apiService_fundingRate.test.ts` pins the wrong scale and has to
+  change.
+- Correct every place in `docs/bitunix-api/` that calls the history rate a
+  fraction: `04_market.md`, `QUICK_REFERENCE.md`, `README.md`, `08_websocket.md`
+  and `12_doc_defects.md`.
 
 ## Money consequence
 
@@ -56,11 +60,12 @@ states the same wrong funding.
 ## Acceptance criteria
 
 - [ ] A test with rate 0.007684 on 43.8 USDT yields 0.00336559 per settlement and fails without the fix
-- [ ] A short with a positive rate reads as income, a long as a cost
-- [ ] Popover, 24h estimate and grid backtest agree
-- [ ] The averaging period matches its label for 4 h and 8 h contracts
-- [ ] The vendor mirror states the scale with its evidence
+- [ ] A short with a positive rate shows a positive income, a long a cost; a negative rate the other way round
+- [ ] Popover, 24h estimate and grid backtest agree on Bitunix
+- [ ] The average covers 7 days for 4 h and 8 h contracts, or says that it covers less
+- [ ] No place in the vendor mirror calls the history rate a fraction any more
+- [ ] New texts exist in German and English
 
 ## Out of scope
 
-Funding in the journal (FEAT-0904).
+Funding in the journal (FEAT-0904); Bitget, which delivers no funding history here.

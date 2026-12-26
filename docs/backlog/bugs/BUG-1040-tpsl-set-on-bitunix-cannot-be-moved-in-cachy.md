@@ -30,13 +30,17 @@ a plan without a quantity on both legs. The message appears only when exactly on
 leg has none. The earlier guess, a plan without any quantity, does not explain it.
 
 **Open:** what Bitunix really sends for such a plan. Needed: one
-`get_pending_orders` answer for a TP/SL set on the Bitunix chart, without ids and
-signatures.
+`get_pending_orders` answer for a TP/SL set on the Bitunix chart, recorded as in
+[BUG-1017](BUG-1017-tpsl-history-tab-empty.md): field names only.
 
 ## Fix
 
-Decide after the venue's answer is known. If one leg is position-wide, modify it as
-one and leave the other as it is. Never guess a quantity.
+Decide after the venue's answer is known. Never guess a quantity.
+
+Careful with a plan that has a quantity on one leg only: the endpoint for
+position plans takes no quantity (`docs/bitunix-api/06_tp_sl.md`). Sending such a
+plan there could turn a partial TP or SL into one for the whole position. If the
+venue offers no safe way, Cachy refuses and names the reason.
 
 ## Money consequence
 
@@ -46,8 +50,9 @@ The trader cannot move protection from Cachy and has to switch to the venue.
 
 - [ ] The real shape of the plan is recorded here (field names, which are empty or 0)
 - [ ] A test with that shape fails without the fix
-- [ ] Moving one level leaves the other unchanged at the venue
-- [ ] Both levels can be moved, on the chart and in the tab
+- [ ] Both levels can be moved, on the chart and in the tab, or the refusal says why not
+- [ ] A partial level never becomes one for the whole position
+- [ ] Verified live: after moving one level, the venue shows the other with the same price and quantity
 
 ## Out of scope
 

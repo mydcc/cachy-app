@@ -38,10 +38,10 @@ Bitunix does not document whether a paid funding fee arrives as a positive or a 
   observed). The journal's positive-is-cost `fundingFee` needs the sign flipped.
 - "Realized PnL" on the card moved from -0.0184 to -0.0151, i.e. fee plus
   funding, although `docs/bitunix-api/05_position.md` says `realizedPNL`
-  excludes both (BUG-1043).
+  excludes both (BUG-1014).
 - Closed position: the venue's details state funding +0.00336559, "Receive",
   settlement rate 0.0076 %. Cachy's synced journal entry carries +0.0034, the
-  same sign, but shows it as a cost (BUG-1043).
+  same sign, but shows it as a cost (BUG-1014).
 
 ## Money consequence
 

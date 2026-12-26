@@ -7,7 +7,7 @@ priority: P2
 milestone: none
 editions: [community, pro, private]
 area: journal
-data_class: none
+data_class: A
 adr: none
 depends_on: [BUG-1014]
 ---
