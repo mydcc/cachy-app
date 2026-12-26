@@ -240,6 +240,12 @@ export interface StoplessPosition {
   positionId: string | null;
 }
 
+/** A grid and its run as the caller has just read them, which spares a second read. */
+export interface SeenGrid {
+  grid: GridDocument;
+  record: GridRuntimeRecord | undefined;
+}
+
 export interface StoplessPorts {
   /** Refused, or without a stop for longer than placing one takes. */
   list: (gridId: string) => StoplessPosition[];
@@ -1226,25 +1232,28 @@ export class GridRuntime {
   }
 
   /** FEAT-1052 — the grid's positions without a venue stop, on its own executing account. */
-  public stoplessPositions(gridId: string): StoplessPosition[] {
-    return this.whileExecuting(gridId, (env) => env.stopless?.list(gridId));
+  public stoplessPositions(gridId: string, seen?: SeenGrid): StoplessPosition[] {
+    return this.whileExecuting(gridId, (env) => env.stopless?.list(gridId), seen);
   }
 
   /** BUG-1039 — what the grid did to its positions' stops, or why it opens nothing beside them. */
-  public stopNotices(gridId: string): StopNotice[] {
-    return this.whileExecuting(gridId, (env) => env.stopNotices?.(gridId));
+  public stopNotices(gridId: string, seen?: SeenGrid): StopNotice[] {
+    return this.whileExecuting(gridId, (env) => env.stopNotices?.(gridId), seen);
   }
 
   /** What `read` lists, while the grid runs on the account executing now. */
-  private whileExecuting<T>(gridId: string, read: (env: GridRuntimeEnvironment) => T[] | undefined): T[] {
+  private whileExecuting<T>(
+    gridId: string,
+    read: (env: GridRuntimeEnvironment) => T[] | undefined,
+    seen?: SeenGrid,
+  ): T[] {
     const env = this.env;
     if (!env || env.paperEnabled()) return [];
     const listed = read(env) ?? [];
     // The usual case, asked on every refresh of the list: no store read.
     if (listed.length === 0) return [];
     try {
-      const grid = getGrid(gridId);
-      const record = readGridState(gridId);
+      const { grid, record } = seen ?? { grid: getGrid(gridId), record: readGridState(gridId) };
       // An ended run closed its positions: there is nothing left to say.
       if (!grid || record?.status === "closed" || this.checkLiveRun(grid, env, record) !== null) return [];
     } catch {

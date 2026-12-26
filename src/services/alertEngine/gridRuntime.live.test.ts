@@ -290,6 +290,50 @@ describe("BUG-0918 — the book a live grid edit is judged against", () => {
   });
 });
 
+describe("BUG-1039 — a live grid's stop notices and stopless positions", () => {
+  const notice = { kind: "passed" as const, side: "long" as const };
+  const open = { side: "long" as const, positionId: "pos-1" };
+  const listed = (status: "active" | "closed", liveAccountId = "acc-1") => {
+    gridRuntime.configure(
+      buildTestEnv({
+        paperEnabled: () => false,
+        live: livePorts(),
+        stopNotices: () => [notice],
+        stopless: { list: () => [open], checkClose: async () => "ok" },
+      }),
+    );
+    saveGrid(liveGrid());
+    patchGridState("grid-1", { status, liveAccountId });
+    return { grid: readGrids()[0], record: readGridState("grid-1") };
+  };
+
+  it("come without another store read for a caller that has just read the stores", () => {
+    const seen = listed("active");
+    // The test setup's storage is a mock already; only calls from here on count.
+    const read = vi.mocked(localStorage.getItem);
+    read.mockClear();
+
+    expect(gridRuntime.stopNotices("grid-1", seen)).toEqual([notice]);
+    expect(gridRuntime.stoplessPositions("grid-1", seen)).toEqual([open]);
+    expect(read).not.toHaveBeenCalled();
+    // The mock sees the store: without the caller's reading it is asked.
+    expect(gridRuntime.stopNotices("grid-1")).toEqual([notice]);
+    expect(read).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an ended run", "closed", "acc-1"],
+    ["a run bound to another account", "active", "acc-2"],
+  ] as const)("stay silent for %s, whoever read the stores", (_case, status, account) => {
+    const seen = listed(status, account);
+
+    for (const args of [["grid-1", seen], ["grid-1"]] as const) {
+      expect(gridRuntime.stopNotices(...args)).toEqual([]);
+      expect(gridRuntime.stoplessPositions(...args)).toEqual([]);
+    }
+  });
+});
+
 describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
   let clockMs = 0;
 

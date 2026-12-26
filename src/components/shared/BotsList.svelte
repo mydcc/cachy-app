@@ -407,6 +407,7 @@
     for (const grid of storedGrids) {
       if (typeof grid.id !== "string") continue;
       const live = isLiveGrid(grid);
+      const seen = { grid, record: runtimeRecords[grid.id] };
       const venue = live ? (venueBook ?? noVenueBook) : null;
       const life = venue ? deriveGridState(grid, runtimeRecords[grid.id], venue) : gridStates.get(grid.id);
       if (!life) continue;
@@ -479,8 +480,8 @@
         life,
         positions: ownedPositions.map((position) => ({ position, pnl: null })),
         entryDue: live && venueBook?.owed === true,
-        stopless: live ? gridRuntime.stoplessPositions(grid.id) : [],
-        stopNotices: live ? gridRuntime.stopNotices(grid.id) : [],
+        stopless: live ? gridRuntime.stoplessPositions(grid.id, seen) : [],
+        stopNotices: live ? gridRuntime.stopNotices(grid.id, seen) : [],
         pnl: null,
         runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
         // A frozen row is not sampled either: its figure stands still.

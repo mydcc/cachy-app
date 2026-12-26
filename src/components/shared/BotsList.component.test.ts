@@ -1287,6 +1287,11 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
 
             expect(said()).toMatch(/LONG stop in BTCUSDT.*37.?000.*38.?000/);
             expect(said()).toContain("SHORT stop in BTCUSDT: The closer stop on the exchange triggers on the last price");
+            // The list hands over what it has read, so a standing notice costs no second read.
+            expect(notices).toHaveBeenCalledWith("grid-live", {
+                grid: expect.objectContaining({ id: "grid-live" }),
+                record: expect.objectContaining({ status: "active", liveAccountId: "acc-1" }),
+            });
 
             notices.mockReturnValue([{ kind: "changed", side: "long", from: null, to: new Decimal(38000) }]);
             alertState.gridsVersion += 1;
