@@ -191,6 +191,8 @@ describe("holdPositionStop — a bot's stop beside the trader's (BUG-1039)", () 
         ["an answer without a list", { code: 0 }],
         ["two plans for the whole position", { rows: [plan(), plan({ id: "2", slPrice: "39000" })] }],
         ["a plan that names no position", { rows: [plan({ positionId: undefined })] }],
+        ["a row it cannot read at all", { rows: [null] }],
+        ["a quantity that is no number", { rows: [plan({ slPrice: "37000", slQty: "n/a" })] }],
         ["a take-profit without a trigger type", { rows: [plan({ slPrice: "37000", tpPrice: "46000" })] }],
     ])("sends nothing on %s", async (_case, answer) => {
         const { hold, sent } = holding([answer]);
@@ -206,10 +208,49 @@ describe("holdPositionStop — a bot's stop beside the trader's (BUG-1039)", () 
         expect(sent().map((s) => s.action)).toEqual(["place-position"]);
     });
 
-    it("says nothing of a lost take-profit when one still rests afterwards", async () => {
-        const { hold } = holding([new Error("down"), { rows: [plan(TP)] }]);
+    it("hands the queue on once an unread first stop is out, without reading again", async () => {
+        const { hold, signedRequest } = holding([new Error("down")]);
+        await hold({ first: true });
 
-        await expect(hold({ first: true })).resolves.toEqual({ kind: "sent" });
+        expect(signedRequest).toHaveBeenCalledTimes(1);
+    });
+
+    const elsewhere = (count: number) =>
+        Array.from({ length: count }, (_, i) => ({ id: `x${i}`, positionId: `q${i}`, slPrice: "1", slQty: "1" }));
+
+    it("does not place even the first stop over one it saw before the read broke off", async () => {
+        const { hold, sent } = holding([{ rows: [plan({ slPrice: "40000" }), ...elsewhere(99)] }, new Error("down")]);
+
+        await expect(hold({ first: true })).resolves.toEqual({ kind: "unread" });
+        expect(sent()).toEqual([]);
+    });
+
+    it("waits three seconds for the first stop's read in all, not for every page", async () => {
+        vi.useFakeTimers();
+        try {
+            const { hold, signedRequest, sent } = holding([]);
+            signedRequest.mockImplementation((() =>
+                new Promise((resolve) => setTimeout(() => resolve({ rows: elsewhere(100) }), 2_000))) as never);
+            void hold({ first: true });
+            await vi.advanceTimersByTimeAsync(3_100);
+
+            expect(sent().map((s) => s.action)).toEqual(["place-position"]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("names the stop it read when the trader moves it during the write", async () => {
+        let rests = "37000";
+        const made = holding([]);
+        made.signedRequest.mockImplementation((async () => ({ rows: [plan({ slPrice: rests })] })) as never);
+        made.gatedRequest.mockImplementation((async () => {
+            rests = "40000";
+            return {};
+        }) as never);
+
+        await expect(made.hold()).resolves.toEqual({ kind: "sent", previous: new Decimal(37000) });
+        expect(made.sent()).toHaveLength(1);
     });
 
     it("does not place even the first stop over one it saw but could not tell apart", async () => {

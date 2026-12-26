@@ -1241,7 +1241,7 @@
       "stopUnjudged": "{side}-Stop in {symbol}: Ohne Mark-Preis lässt sich der Stop auf der Börse nicht beurteilen. Das Grid lässt ihn stehen und eröffnet vorerst nichts Neues.",
       "stopPassed": "{side}-Stop in {symbol}: Der Mark-Preis hat den Stop auf der Börse schon überschritten. Das Grid prüft die Position und eröffnet vorerst nichts Neues.",
       "stopUnread": "{side}-Stop in {symbol}: Cachy kann TP und SL der Position nicht sicher lesen und ändert deshalb nichts. Das Grid eröffnet nichts Neues und versucht es weiter. Prüfe den Stop auf der Börse.",
-      "stopTakeProfitLost": "{side}-Position in {symbol}: Das Grid musste den ersten Stop setzen, ohne TP und SL lesen zu können. Ein von dir gesetzter Take-Profit kann dabei verloren gegangen sein. Prüfe ihn auf der Börse.",
+      "stopTakeProfitLost": "{side}-Position in {symbol}: Das Grid musste den ersten Stop setzen, ohne TP und SL lesen zu können. Ein von dir gesetzter Take-Profit oder engerer Stop kann dabei verloren gegangen sein. Prüfe beide auf der Börse.",
       "stopChanged": "{side}-Stop in {symbol}: Das Grid hat den Stop auf der Börse von {from} auf {to} gesetzt. Hast du ihn gerade selbst verschoben, prüfe ihn dort.",
       "stopRestored": "{side}-Stop in {symbol}: Auf der Börse fehlte der Stop. Das Grid hat ihn auf {to} gesetzt.",
       "gridProfit": "Grid-Gewinn ({cycles, plural, one {# Zyklus} other {# Zyklen}})",

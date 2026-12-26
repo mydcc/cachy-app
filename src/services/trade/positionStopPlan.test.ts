@@ -41,6 +41,10 @@ describe("readPositionStopPlan", () => {
         expect(plan.partialStops).toEqual([D("61.23")]);
     });
 
+    it("reads a quantity of zero as none named", () => {
+        expect(read(row({ slQty: "0" })).stop).toEqual({ price: D("61.23"), stopType: "MARK_PRICE" });
+    });
+
     it("leaves other positions out", () => {
         expect(read(row({ positionId: "p-2" }))).toEqual({ partialStops: [] });
     });

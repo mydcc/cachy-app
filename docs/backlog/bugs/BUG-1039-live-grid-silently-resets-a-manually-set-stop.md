@@ -108,6 +108,14 @@ USDT, on a larger grid by the same ratio.
   told apart holds back new openings.
 - The first stop goes out unread only if this session's own fills opened the
   whole position. After a restart the plan has to be read.
+  The read gets three seconds in all. If it breaks off after rows that name a
+  stop on the position, nothing is sent. Whether a take-profit still rests is
+  looked up five seconds after an unread stop; until then it is named as
+  possibly lost.
+- A refused stop is tried again on every pass five times, then every five
+  seconds: at first the unprotected position comes before the venue's load.
+- A grid's own stop is not judged against the mark price. The grid ends itself
+  when the mark reaches it, and rewriting it would only be refused.
 - The notices last as long as the page and the position.
 
 ## Acceptance criteria

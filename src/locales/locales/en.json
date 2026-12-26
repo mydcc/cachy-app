@@ -1241,7 +1241,7 @@
       "stopUnjudged": "{side} stop in {symbol}: Without a mark price the stop on the exchange cannot be judged. The grid leaves it alone and opens nothing new for now.",
       "stopPassed": "{side} stop in {symbol}: The mark price is already past the stop on the exchange. The grid is checking the position and opens nothing new for now.",
       "stopUnread": "{side} stop in {symbol}: Cachy cannot read the position's TP and SL reliably, so it changes nothing. The grid opens nothing new and keeps trying. Check the stop on the exchange.",
-      "stopTakeProfitLost": "{side} position in {symbol}: The grid had to set the first stop without being able to read TP and SL. A take-profit you set may have been lost. Check it on the exchange.",
+      "stopTakeProfitLost": "{side} position in {symbol}: The grid had to set the first stop without being able to read TP and SL. A take-profit or closer stop you set may have been lost. Check both on the exchange.",
       "stopChanged": "{side} stop in {symbol}: The grid moved the stop on the exchange from {from} to {to}. If you moved it yourself just now, check it there.",
       "stopRestored": "{side} stop in {symbol}: The stop was missing on the exchange. The grid set it to {to}.",
       "gridProfit": "Grid profit ({cycles, plural, one {# cycle} other {# cycles}})",

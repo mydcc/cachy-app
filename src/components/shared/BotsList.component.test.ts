@@ -1299,6 +1299,21 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(has("grid-stop-notices")).toBe(false);
         });
 
+        it.each([
+            ["unjudged", "stopUnjudged"],
+            ["passed", "stopPassed"],
+            ["unread", "stopUnread"],
+            ["take-profit-lost", "stopTakeProfitLost"],
+        ] as const)("BUG-1039: says why for a stop that is %s", (kind, key) => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            vi.spyOn(gridRuntime, "stopNotices").mockReturnValue([{ kind, side: "long" }]);
+            seedLive("active");
+            render();
+
+            const text = lookup(en, `botsList.grid.${key}`).replace("{side}", "LONG").replace("{symbol}", "BTCUSDT");
+            expect(row()!.querySelector('[data-testid="grid-stop-notices"]')!.textContent).toContain(text);
+        });
+
         describe("FEAT-1052 — a position without a stop at the venue", () => {
             const button = (id: string) => row()!.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
             const unprotected = (positionId: string | null = "pos-1") => {

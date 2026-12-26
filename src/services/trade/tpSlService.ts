@@ -403,9 +403,17 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         });
     }
 
-    /** The venue's resting TP/SL rows for one symbol, read now (BUG-1003). */
-    async function readRestingRows(symbol: string, deadlineMs = READ_DEADLINE_MS): Promise<unknown[]> {
-        const rows: unknown[] = [];
+    /**
+     * The venue's resting TP/SL rows for one symbol, read now (BUG-1003).
+     * `deadlineMs` is for all pages together; `rows` keeps what was read
+     * before a later page failed.
+     */
+    async function readRestingRows(
+        symbol: string,
+        deadlineMs = READ_DEADLINE_MS,
+        rows: unknown[] = [],
+    ): Promise<unknown[]> {
+        const endsAt = Date.now() + deadlineMs;
         for (let page = 0; page < READ_MAX_PAGES; page++) {
             // The venue lists ten rows unless asked for its maximum.
             const params = {
@@ -420,7 +428,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                     undefined,
                     buildTpslReadQueryParams(params),
                 ),
-                deadlineMs,
+                Math.max(0, endsAt - Date.now()),
             );
             const chunk = Array.isArray(data) ? data : data?.rows;
             // An answer without a list is not "no plan": written over, it could
@@ -773,16 +781,16 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         return serialized(params.symbol, async (): Promise<HeldPositionStop> => {
             assertSameSession();
             const { symbol, positionId, side, price, own, first } = params;
-            let rows: unknown[] | undefined;
+            const rows: unknown[] = [];
             let plan: PositionStopPlan | undefined;
             try {
-                rows = await readRestingRows(symbol, first ? FIRST_STOP_READ_DEADLINE_MS : undefined);
+                await readRestingRows(symbol, first ? FIRST_STOP_READ_DEADLINE_MS : undefined, rows);
                 plan = readPositionStopPlan(rows, positionId);
             } catch (e) {
                 logger.warn("market", `TP/SL plan of position ${positionId} could not be read`, e, true);
-                // A plan that names a stop protects somehow; only a position
-                // without any gets one unread.
-                if (!first || (rows !== undefined && namesStop(rows, positionId))) return { kind: "unread" };
+                // A plan that names a stop protects somehow, also one seen before
+                // the read broke off; only a position without any gets one unread.
+                if (!first || namesStop(rows, positionId)) return { kind: "unread" };
             }
             const mark = params.mark();
             if (plan !== undefined) {
@@ -819,10 +827,8 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             await placePositionTpSl(write);
             if (plan !== undefined) return { kind: "sent" };
             // Sent unread: a new plan replaces the old one, take-profit included.
-            const rests = await readRestingRows(symbol)
-                .then((now) => readPositionStopPlan(now, positionId).takeProfit !== undefined)
-                .catch(() => false);
-            return { kind: "sent", ...(rests ? {} : { takeProfitMayBeLost: true }) };
+            // The caller looks for it: a read here would hold up the next stop.
+            return { kind: "sent", takeProfitMayBeLost: true };
         });
     }
 

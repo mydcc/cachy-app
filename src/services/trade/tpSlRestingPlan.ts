@@ -86,10 +86,22 @@ function positive(raw: string | undefined): Decimal | undefined {
     }
 }
 
+/** Whether a field is there but is no number; zero and blank mean "not set". */
+function garbled(raw: string | undefined): boolean {
+    if (raw === undefined || raw.trim() === "") return false;
+    try {
+        return !new Decimal(raw).isZero() && positive(raw) === undefined;
+    } catch {
+        return true;
+    }
+}
+
 /**
  * One leg of a row. `unreadable` is set when the venue named a trigger or
  * order type this client does not know: dropping it would let the venue's
- * default (market) apply to the leg, so the caller refuses instead.
+ * default (market) apply to the leg, so the caller refuses instead. So is a
+ * quantity that is no number: read as none, the leg would pass for one that
+ * covers the whole position (BUG-1039).
  *
  * A limit price with no order type is read as a limit leg. The venue's own
  * default is market, but a row that carries a limit price was not placed as
@@ -121,7 +133,8 @@ export function readLeg(
         },
         unreadable:
             (stopType !== undefined && knownStop === undefined) ||
-            (named !== undefined && knownOrder === undefined),
+            (named !== undefined && knownOrder === undefined) ||
+            garbled(raw.qty),
     };
 }
 

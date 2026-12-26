@@ -46,15 +46,20 @@ export interface PositionStopPlan {
  */
 export type StopVerdict = "own" | "kept" | "kept-last" | "unjudged" | "passed" | "insufficient";
 
+const isRow = (row: unknown): row is Record<string, unknown> => row !== null && typeof row === "object";
+
 function rowsOf(json: unknown): Record<string, unknown>[] {
     const rows = Array.isArray(json) ? json : (json as { rows?: unknown } | null | undefined)?.rows;
-    if (!Array.isArray(rows)) throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED);
-    return rows.filter((row): row is Record<string, unknown> => row !== null && typeof row === "object");
+    // A row that cannot be read may be the stop that is looked for.
+    if (!Array.isArray(rows) || !rows.every(isRow)) {
+        throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED);
+    }
+    return rows;
 }
 
 /** Whether any row could be a stop on this position, however little of it is readable. */
-export function namesStop(json: unknown, positionId: string): boolean {
-    return rowsOf(json).some(
+export function namesStop(rows: readonly unknown[], positionId: string): boolean {
+    return rows.filter(isRow).some(
         (row) => ["", positionId].includes(rowPositionId(row)) && readLeg(row, "sl") !== undefined,
     );
 }
