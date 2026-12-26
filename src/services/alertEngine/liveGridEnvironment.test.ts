@@ -883,6 +883,8 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             await pass(3_610_000);
 
             await expect(env.placeGridOrder(anOpening)).resolves.toBeDefined();
+        });
+
         it("tells the trader of a missing stop only after placing one had its time (FEAT-1052)", async () => {
             const { d, env, pass } = asking();
             d.fills.push(openFill());
