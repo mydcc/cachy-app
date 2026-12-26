@@ -47,6 +47,7 @@
   import type { GridDocument, GridSide, RuleDocument } from "../../lib/rules/types";
   import LiveGridConfirm from "../alerts/bots/LiveGridConfirm.svelte";
   import RowConfirm from "./RowConfirm.svelte";
+  import { logger } from "../../services/logger";
   import type {
     GridActionResult,
     GridStartOptions,
@@ -1010,19 +1011,51 @@
   }
 
   /** FEAT-1052 — the position "Close now" is being asked about. */
-  let closeAsked: { gridId: string; side: "long" | "short"; positionId: string } | null = $state(null);
+  let closeAsked: {
+    gridId: string;
+    side: "long" | "short";
+    positionId: string;
+    /** As named when asked: the question must not change under the trader. */
+    accountName: string;
+  } | null = $state(null);
   let closeTrigger: HTMLButtonElement | null = null;
 
   function askClose(gridId: string, side: "long" | "short", positionId: string, trigger: HTMLButtonElement): void {
     if (pendingGridIds.has(gridId)) return;
     closeTrigger = trigger;
     delete gridErrorById[gridId];
-    closeAsked = { gridId, side, positionId };
+    closeAsked = { gridId, side, positionId, accountName: activeAccount()?.name ?? "" };
   }
+
+  // The question stands only while its position is still shown as unprotected.
+  $effect(() => {
+    const asked = closeAsked;
+    if (asked === null) return;
+    const open = gridRowList.find((row) => row.id === asked.gridId)?.stopless;
+    if (!open?.some((entry) => entry.side === asked.side && entry.positionId === asked.positionId)) {
+      closeAsked = null;
+    }
+  });
 
   function cancelClose(): void {
     closeAsked = null;
     closeTrigger?.focus();
+  }
+
+  /**
+   * Only a close that was meant to go out and did not sends the trader to the
+   * exchange: after "a stop rests now" that would close a protected position.
+   */
+  const CLOSE_BY_HAND = new Set([
+    "stopless-close:unread",
+    "cancel-failed",
+    "close-refused",
+    "position-remaining",
+    "internal-error",
+  ]);
+  function showCloseFailure(gridId: string, reason: string): void {
+    const said = $_(gridRefusalKey(reason, true));
+    gridErrorById[gridId] = CLOSE_BY_HAND.has(reason) ? `${said} ${$_("botsList.grid.closeByHand")}` : said;
   }
 
   async function confirmClose(): Promise<void> {
@@ -1033,10 +1066,10 @@
     try {
       const res = await gridRuntime.closeStopless(asked.gridId, asked.side, asked.positionId);
       alertState.gridsVersion += 1;
-      if (!res.ok) {
-        gridErrorById[asked.gridId] =
-          `${$_(gridRefusalKey(res.reason, true))} ${$_("botsList.grid.closeByHand")}`;
-      }
+      if (!res.ok) showCloseFailure(asked.gridId, res.reason);
+    } catch (e) {
+      logger.error("alerts", `[BotsList] Close of grid ${asked.gridId} failed`, e);
+      showCloseFailure(asked.gridId, "internal-error");
     } finally {
       pendingGridIds.delete(asked.gridId);
     }
@@ -1340,6 +1373,7 @@
                         type="button"
                         class="py-1 px-2 text-xs rounded border border-[var(--border-color)] bg-danger-paired"
                         data-testid="grid-close-now"
+                        aria-label={`${$_("botsList.grid.closeNow")}: ${open.side.toUpperCase()} ${row.symbol}`}
                         disabled={pendingGridIds.has(row.id)}
                         onclick={(event) => askClose(row.id, open.side, open.positionId!, event.currentTarget)}
                       >
@@ -1372,7 +1406,7 @@
                       )
                       .join(" + "),
                     symbol: row.symbol,
-                    account: activeAccount()?.name ?? "",
+                    account: closeAsked.accountName,
                   },
                 })}
               </RowConfirm>

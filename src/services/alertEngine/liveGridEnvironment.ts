@@ -1387,7 +1387,10 @@ export function createLiveGridEnvironment(
     const after = new Map(
       sides.map((side) => {
         const positionId = positions.get(side) ?? null;
-        const held = before?.get(side);
+        const known = before?.get(side);
+        // Another position on the side starts over. One the venue only now
+        // lists keeps the age of the wait for it.
+        const held = known?.positionId === positionId || known?.positionId === null ? known : undefined;
         return [side, { positionId, since: held?.since ?? clock(), refused: held?.refused ?? false }] as const;
       }),
     );

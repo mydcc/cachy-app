@@ -1306,13 +1306,61 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
                 const question = row()!.querySelector('[data-testid="grid-close-confirm"]')!.textContent!;
                 for (const part of ["LONG", "0.02", "BTCUSDT"]) expect(question).toContain(part);
 
-                button("grid-close-confirm-execute").click();
-                flushSync();
-                button("grid-close-now").click();
+                const execute = button("grid-close-confirm-execute");
+                execute.click();
+                execute.click();
                 flushSync();
 
                 expect(close).toHaveBeenCalledTimes(1);
                 expect(close).toHaveBeenCalledWith("grid-live", "long", "pos-1");
+            });
+
+            it("drops the question once the position it asks about is no longer unprotected", () => {
+                const open = vi.fn(() => [{ side: "long" as const, positionId: "pos-1" as string | null }]);
+                vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+                vi.spyOn(gridRuntime, "stoplessPositions").mockImplementation(open);
+                seedLive("active");
+                render();
+                button("grid-close-now").click();
+                flushSync();
+
+                open.mockReturnValue([]);
+                alertState.gridsVersion += 1;
+                flushSync();
+
+                expect(has("grid-close-confirm")).toBe(false);
+            });
+
+            it("says so when the close fails with an error", async () => {
+                vi.spyOn(gridRuntime, "closeStopless").mockRejectedValue(new Error("storage"));
+                unprotected();
+
+                button("grid-close-now").click();
+                flushSync();
+                button("grid-close-confirm-execute").click();
+
+                await vi.waitFor(() => {
+                    flushSync();
+                    expect(row()!.textContent).toContain(lookup(en, "botsList.grid.closeByHand"));
+                });
+            });
+
+            it("does not send the trader to close by hand what a stop now protects", async () => {
+                vi.spyOn(gridRuntime, "closeStopless").mockResolvedValue({
+                    ok: false,
+                    reason: "stopless-close:stop-rests",
+                });
+                unprotected();
+
+                button("grid-close-now").click();
+                flushSync();
+                button("grid-close-confirm-execute").click();
+
+                await vi.waitFor(() => {
+                    flushSync();
+                    expect(row()!.textContent).toContain(lookup(en, "botsList.grid.refusal.stoplessStopRests"));
+                });
+                expect(row()!.textContent).not.toContain(lookup(en, "botsList.grid.closeByHand"));
             });
 
             it("offers no close for a position the venue does not list yet", () => {

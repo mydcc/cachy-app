@@ -32,7 +32,7 @@ until the trader reacts; the in-app stop works only while Cachy runs. Rejected:
 closing automatically after a time limit, because a short venue fault would
 realise a loss nobody asked for.
 
-**"Close now"** closes the position the warning is about, and only that one:
+**"Close now"** closes the position the warning is about, and ends the grid:
 
 - The confirmation names account, symbol, side and quantity.
 - At the click Cachy reads the position again. It sends nothing if the executing
@@ -53,12 +53,15 @@ realise a loss nobody asked for.
   grid ends as after a stop at the venue, and the question names every position.
 - A stop list that cannot be read does not block the close: the trader asked to
   get out. An unreadable position book does.
+- A close that fails after the click is retried like any stop of the grid, even
+  if a stop rests by then: the trader asked to get out, and going back to active
+  would lay orders again.
 
 ## Acceptance criteria
 
 - [x] While a position has no venue stop, the grid says so
 - [x] A test with a lasting refusal keeps retrying, places no opening and closes nothing by itself
-- [x] "Close now" closes only on the trader's click, once, and only the named position on the grid's account; each refusal case has a test
+- [x] "Close now" closes only on the trader's click, once, and only the positions its question names, on the grid's account; each refusal case has a test
 - [x] New texts exist in German and English
 
 ## Out of scope

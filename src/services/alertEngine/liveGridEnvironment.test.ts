@@ -898,6 +898,21 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             expect(env.stopless!.list("g-1")).toEqual([]);
         });
 
+        it("starts over for a position that replaced the one without a stop (FEAT-1052)", async () => {
+            const { d, env, pass } = asking();
+            d.placePositionStop.mockRejectedValue(new Error("refused"));
+            d.positions.push(longPosition);
+            await pass(10_000);
+            await pass(11_000);
+            expect(env.stopless!.list("g-1")).toHaveLength(1);
+
+            d.placePositionStop.mockImplementation(() => new Promise(() => undefined));
+            d.positions.splice(0, 1, { ...longPosition, positionId: "p-2" });
+            await pass(20_000);
+
+            expect(env.stopless!.list("g-1")).toEqual([]);
+        });
+
         it("sends no close on a book it could not read (FEAT-1052)", async () => {
             const d = deps({ reconcile: vi.fn(async () => false) });
             const env = createLiveGridEnvironment(baseEnv(), d.value);
