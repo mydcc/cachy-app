@@ -1865,10 +1865,12 @@ export function createLiveGridEnvironment(
             history = [...history, asPaperFill(fill, grid, String(id), fee)].slice(-LIVE_FILL_HISTORY);
             // After the hand-over, and after the journal's attempt freed what it could.
             if (!stored) deps.venue.markFillDelivered(fill);
-            const sideKey = `${grid.id}:${direction}`;
-            const change = fill.leg === "open" ? fill.qty : fill.qty.neg();
-            leftOpen.set(sideKey, Decimal.max(0, (leftOpen.get(sideKey) ?? new Decimal(0)).plus(change)));
           }
+          // A fill handed over again after a restart counts too: the count
+          // lives only as long as this session.
+          const sideKey = `${grid.id}:${direction}`;
+          const change = fill.leg === "open" ? fill.qty : fill.qty.neg();
+          leftOpen.set(sideKey, Decimal.max(0, (leftOpen.get(sideKey) ?? new Decimal(0)).plus(change)));
           if (fill.leg === "open" && fill.slotIndex >= 0) {
             const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
             opened.add(direction);
