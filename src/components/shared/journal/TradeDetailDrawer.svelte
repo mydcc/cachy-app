@@ -220,6 +220,8 @@
   let fundingFeeVal = $derived(
     trade?.fundingFee ? new Decimal(trade.fundingFee) : new Decimal(0)
   );
+  /** BUG-1047 — closed without a result: the stored amount is from while it was open. */
+  let unresolved = $derived(trade?.unresolvedSince !== undefined);
   let netPnlVal = $derived(
     trade?.totalNetProfit
       ? new Decimal(trade.totalNetProfit)
@@ -318,7 +320,7 @@
 
       <div class="flex items-center gap-2">
         <!-- BUG-1047: a status is not a result; the form below books both. -->
-        {#if trade.unresolvedSince === undefined}
+        {#if !unresolved}
           <div class="w-28">
             <SelectDropdown
               id="trade-detail-status"
@@ -345,8 +347,8 @@
 
     <!-- Content -->
     <div class="flex-1 overflow-y-auto p-5 space-y-6">
-      {#if trade.unresolvedSince !== undefined}
-        {#key trade.id}
+      {#if unresolved}
+        {#key `${trade.id} ${trade.unresolvedSince}`}
           <JournalUnresolvedResult
             {trade}
             {currency}
@@ -363,10 +365,11 @@
           </span>
           <span
             class="text-base font-bold font-mono"
-            class:text-[var(--success-ink)]={netPnlVal.gte(0)}
-            class:text-[var(--danger-ink)]={netPnlVal.lt(0)}
+            data-testid="trade-detail-net-pnl"
+            class:text-[var(--success-ink)]={!unresolved && netPnlVal.gte(0)}
+            class:text-[var(--danger-ink)]={!unresolved && netPnlVal.lt(0)}
           >
-            {netPnlVal.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnlVal, 2, intlTag)} {currency}
+            {unresolved ? "—" : `${netPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(netPnlVal, 2, intlTag)} ${currency}`}
           </span>
         </div>
         <div>
@@ -395,7 +398,7 @@
             {$_("journal.drawer.grossPnL")}
           </span>
           <span class="text-base font-bold font-mono text-[var(--text-secondary)]">
-            {grossPnlVal.gte(0) ? "+" : ""}{formatDecimalDynamic(grossPnlVal, 2, intlTag)} {currency}
+            {unresolved ? "—" : `${grossPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(grossPnlVal, 2, intlTag)} ${currency}`}
           </span>
         </div>
       </div>

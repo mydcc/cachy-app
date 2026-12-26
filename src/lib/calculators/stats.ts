@@ -45,6 +45,8 @@ function toDecimalOrNull(val: unknown): Decimal | null {
 export function calculateTradeRMultiple(
   trade: Partial<JournalEntry> & { realizedPnl?: Decimal | number | string },
 ): Decimal | null {
+  // BUG-1047: closed without a result; its amount is from while it was open.
+  if (trade.unresolvedSince !== undefined) return null;
   const totalRR = toDecimalOrNull(trade.totalRR);
   if (totalRR && !totalRR.isZero()) {
     return totalRR;

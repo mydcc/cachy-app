@@ -111,11 +111,13 @@ export type PortfolioStats = {
   accountSize: string;
 };
 
-/** Win rate and net PnL over `journal`, plus the given account size. */
+/** Win rate and net PnL over `entries`, plus the given account size. */
 export function portfolioStats(
-  journal: readonly JournalEntry[],
+  entries: readonly JournalEntry[],
   accountSize: string,
 ): PortfolioStats {
+  // BUG-1047: a marked entry has no result to count yet.
+  const journal = entries.filter((t) => t.unresolvedSince === undefined);
   const totalTrades = journal.length;
   const wins = journal.filter((t) => new Decimal(t.totalNetProfit || 0).gt(0)).length;
   const winrate =

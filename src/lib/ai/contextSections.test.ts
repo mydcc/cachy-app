@@ -132,6 +132,9 @@ describe("portfolioStats", () => {
       accountSize: "1000",
     });
     expect(portfolioStats([], "Unknown").winrate).toBe("0%");
+    // BUG-1047: closed without a result, so there is nothing to count.
+    const marked = { totalNetProfit: "7", unresolvedSince: "2026-12-26T17:00:00.000Z" } as unknown as JournalEntry;
+    expect(portfolioStats([...journal, marked], "1000")).toEqual(portfolioStats(journal, "1000"));
   });
 });
 

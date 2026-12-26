@@ -1751,8 +1751,12 @@
             },
             {
                 label: $_("journal.table.pnl"),
-                value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${formatDecimalFixed(pendingDeleteTrade.totalNetProfit, 2, intlTag)} USDT`,
-                tone: pendingDeleteTrade.totalNetProfit.gte(0) ? ("success" as const) : ("danger" as const),
+                ...(pendingDeleteTrade.unresolvedSince !== undefined
+                    ? { value: $_("journal.unresolved.badge"), tone: "neutral" as const }
+                    : {
+                          value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${formatDecimalFixed(pendingDeleteTrade.totalNetProfit, 2, intlTag)} USDT`,
+                          tone: pendingDeleteTrade.totalNetProfit.gte(0) ? ("success" as const) : ("danger" as const),
+                      }),
             },
             {
                 label: $_("journal.table.date"),

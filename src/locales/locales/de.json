@@ -1551,12 +1551,12 @@
     },
     "unresolved": {
       "badge": "Ergebnis fehlt",
-      "explain": "Diese Position ist geschlossen, aber die Börse hat kein Ergebnis geliefert. Der Betrag unten ist der letzte Stand vor dem Schließen. Synchronisiere erneut oder trage das Ergebnis aus deiner Börse ein. Am Tag der Markierung sperrt ein gesetztes Tagesverlust-Limit bis dahin neue Orders.",
+      "explain": "Diese Position ist geschlossen, aber die Börse hat kein Ergebnis geliefert. Synchronisiere erneut oder trage das Ergebnis aus deiner Börse ein. Bis dahin sperren ein Tagesverlust-Limit und der automatische Kill Switch am Tag der Markierung (UTC) Orders, die das Risiko erhöhen.",
       "amount": "Ergebnis nach Gebühren",
       "closedOn": "Geschlossen am (UTC)",
       "book": "Eintragen",
-      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50.",
-      "invalidDay": "Wähle einen Tag zwischen dem Öffnen und der Markierung."
+      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50. 1.200 ist mehrdeutig: Schreibe 1200 oder 1,20.",
+      "invalidDay": "Wähle einen Tag vom Öffnen bis zur Markierung, beide eingeschlossen."
     },
     "bulkTimeframe": {
       "selectPage": "Alle sichtbaren Trades dieser Seite auswählen",
@@ -3074,7 +3074,8 @@
             "unknown-status": "ein Trade hat einen Status, den der Zähler nicht zuordnen kann",
             "stale-sync": "der heutige Positionsverlauf-Sync ist nicht gelaufen",
             "journal-loading": "das Trading-Journal wird noch geladen",
-            "journal-unreadable": "das Trading-Journal konnte nicht gelesen werden"
+            "journal-unreadable": "das Trading-Journal konnte nicht gelesen werden",
+            "unresolved-position": "eine geschlossene Position hat noch kein Ergebnis"
           },
           "engaged": "Aktiv — der Switch wurde automatisch oder manuell aktiviert.",
           "reached": "Schwelle erreicht — aktiviert bei der nächsten Order-Prüfung."

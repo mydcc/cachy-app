@@ -1551,12 +1551,12 @@
     },
     "unresolved": {
       "badge": "Result missing",
-      "explain": "This position has closed, but the exchange gave no result. The amount below is the last one before it closed. Sync again, or enter the result from your exchange. Until then, a daily loss limit refuses new orders on the day the trade was marked.",
+      "explain": "This position has closed, but the exchange gave no result. Sync again, or enter the result from your exchange. Until then, a daily loss limit and the automatic kill switch refuse orders that increase risk on the day the trade was marked (UTC).",
       "amount": "Result after fees",
       "closedOn": "Closed on (UTC)",
       "book": "Book",
-      "invalidAmount": "Only a number without a thousands separator, a loss with a minus, for example -12.50.",
-      "invalidDay": "Choose a day between the opening and the mark."
+      "invalidAmount": "Only a number without a thousands separator, a loss with a minus, for example -12.50. 1,200 is ambiguous: write 1200 or 1.20.",
+      "invalidDay": "Choose a day from the opening to the mark, both included."
     },
     "bulkTimeframe": {
       "selectPage": "Select all visible trades on this page",
@@ -3074,7 +3074,8 @@
             "unknown-status": "a trade has a status the counter cannot attribute",
             "stale-sync": "today's position-history sync has not run",
             "journal-loading": "the trading journal is still loading",
-            "journal-unreadable": "the trading journal could not be read"
+            "journal-unreadable": "the trading journal could not be read",
+            "unresolved-position": "a closed position has no result yet"
           },
           "engaged": "Engaged — the switch was armed automatically or manually.",
           "reached": "Threshold reached — engages at the next order check."

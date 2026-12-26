@@ -43,11 +43,20 @@ import type { Kline } from "./technicalsTypes";
 import {
   awaitsResult,
   closeOpenEntry,
+  closedElsewhere,
+  entryOf,
+  isSyncedEntry,
+  namesCloseTime,
   openFallbackId,
   openPositionNote,
-  venuePositionIdOf,
+  readClosedPositions,
+  refreshOpenEntry,
+  settledByHand,
+  stillAsked,
 } from "./syncOpenPositions";
 
+/** How long one read of a closed position may take before it counts as failed. */
+const CLOSED_READ_TIMEOUT_MS = 10_000;
 /** Page size for the order-history walk; the venue's own ceiling is lower. */
 const ORDERS_PAGE_SIZE = 100;
 /**
@@ -207,9 +216,6 @@ export const syncService = {
     const session = accountEpoch.current();
     const syncAccountId = settings.activeAccountId;
     const syncProvider = settings.apiProvider;
-
-    /** BUG-1047 — this account's synced entries whose result is not booked. */
-    const awaiting = (j: JournalEntry) => awaitsResult(j, syncAccountId, syncProvider);
     if (!bitunixKeys.key || !bitunixKeys.secret) {
       uiState.showError("settings.apiKeysRequired");
       return;
@@ -278,26 +284,24 @@ export const syncService = {
         return collected;
       };
 
-      /** One closed position by its id; `undefined` when the venue gives no answer for it. */
+      /** One closed position by its id; `undefined` when the venue lists none, throws when it cannot be read. */
       const readClosedPosition = async (positionId: string): Promise<RawSyncPosition | undefined> => {
         const payload = { positionId, limit: 1 };
-        try {
-          const response = await exchangeSignedFetch({
-            cachyPath: "/api/sync/positions-history",
-            keys: signingKeys,
-            fetchFn: appFetch,
-            payload,
-            queryParams: buildPositionsHistoryQueryParams(payload),
-          });
-          if (!response.ok) throw new Error("non-OK response");
-          const { data } = (await response.json()) as { data?: unknown };
-          return Array.isArray(data)
-            ? (data as RawSyncPosition[]).find((p) => String(p.positionId) === positionId)
-            : undefined;
-        } catch (e) {
-          console.warn("[Sync] A closed position could not be read; its entry stays unresolved", e);
-          return undefined;
-        }
+        const response = await exchangeSignedFetch({
+          cachyPath: "/api/sync/positions-history",
+          keys: signingKeys,
+          fetchFn: appFetch,
+          payload,
+          queryParams: buildPositionsHistoryQueryParams(payload),
+          signal: AbortSignal.timeout(CLOSED_READ_TIMEOUT_MS),
+          beforeAttempt: () => {
+            if (!accountEpoch.isCurrent(session)) throw new Error("The account changed during the sync");
+          },
+        });
+        if (!response.ok) throw new Error("non-OK response");
+        const { data } = (await response.json()) as { data?: unknown };
+        if (!Array.isArray(data)) throw new Error("answer without a list");
+        return (data as RawSyncPosition[]).find((p) => String(p.positionId) === positionId);
       };
 
       // FEAT-0370 — the endpoints are independent, so dispatch them
@@ -458,36 +462,20 @@ export const syncService = {
       };
 
       // Process Pending (Open) Positions
-      const pendingEntries: JournalEntry[] = [];
+      const refreshes: Array<{ known: JournalEntry; position: RawSyncPosition }> = [];
       const stillOpenIds = new Set<string>();
+      const synced = allStoredJournal.filter((j) => isSyncedEntry(j, syncAccountId, syncProvider));
       for (const p of pendingPositions) {
         const uniqueId = String(p.positionId || openFallbackId(p));
         stillOpenIds.add(uniqueId);
         if (gridPositionIds.has(uniqueId)) continue;
         if (heldByLiveGrid(p.symbol, p.side || "")) continue;
 
-        const existingEntry = journalState.entries.find(
-          (e) => String(e.tradeId) === uniqueId,
-        );
+        const existingEntry = entryOf(synced, p);
         if (existingEntry) {
-          // Refresh live fields from the fresh API payload while
-          // preserving user-editable fields (notes, tags, screenshot)
-          const funding = new Decimal(p.funding || 0);
-          const fee = new Decimal(0);
-          const refreshed: JournalEntry = {
-            ...existingEntry,
-            entryPrice: new Decimal(p.entryPrice || 0),
-            leverage: new Decimal(p.leverage || 0),
-            totalNetProfit: new Decimal(p.unrealizedPNL || 0),
-            positionSize: new Decimal(p.qty || p.size || 0),
-            totalFees: fee.abs().plus(funding.abs()),
-            fundingFee: funding,
-            // The venue lists it, so its result is not missing, whatever was set by hand.
-            ...(existingEntry.unresolvedSince === undefined
-              ? {}
-              : { status: "Open" as const, exitDate: undefined, unresolvedSince: undefined }),
-          };
-          pendingEntries.push(refreshed);
+          // Written further down, on the entry as it is stored by then, so the
+          // trader's own fields (notes, tags, screenshot) are kept.
+          refreshes.push({ known: existingEntry, position: p });
           refreshedCount++;
           continue;
         }
@@ -524,7 +512,6 @@ export const syncService = {
           tags: [],
           fundingFee: funding,
         };
-        pendingEntries.push(pendingEntry);
         newEntries.push(pendingEntry);
         addedCount++;
       }
@@ -535,39 +522,72 @@ export const syncService = {
       // BUG-1047: entries of positions the venue no longer lists as open. One
       // a live grid booked itself goes; the rest wait for their result, so
       // their ids must not hide it.
+      const awaiting = synced.filter(awaitsResult);
       const noLongerOpen = openPositionsRead
-        ? allStoredJournal.filter((j) => awaiting(j) && !stillOpenIds.has(String(j.tradeId)))
+        ? awaiting.filter(
+            (j) => !stillOpenIds.has(String(j.tradeId)) && !refreshes.some(({ known }) => known === j),
+          )
         : [];
-      const bookedByGrid = noLongerOpen.filter((j) => gridPositionIds.has(String(j.tradeId)));
-      const closedOpenEntries = new Map(
-        noLongerOpen
-          .filter((j) => !gridPositionIds.has(String(j.tradeId)))
-          .map((j) => [String(j.tradeId), j]),
+      // A grid's opening rows close with its position: one still open means
+      // the result is not in the journal yet.
+      const openInGrid = new Set(
+        allStoredJournal.filter((j) => j.status === "Open").map((j) => j.venuePositionId),
       );
-      const bookedIds = new Set(allStoredJournal.filter((j) => !awaiting(j)).map((j) => String(j.tradeId)));
-      for (const id of closedOpenEntries.keys()) {
-        if (!bookedIds.has(id)) existingHistoryIds.delete(id);
+      const bookedByGrid = noLongerOpen.filter(
+        ({ tradeId }) => gridPositionIds.has(String(tradeId)) && !openInGrid.has(String(tradeId)),
+      );
+      const bookedIds = new Set(
+        allStoredJournal
+          .filter((j) => !awaitsResult(j) && j.isPaper !== true)
+          .map((j) => String(j.tradeId)),
+      );
+      const unresolved: JournalEntry[] = [];
+      const duplicates: JournalEntry[] = [];
+      for (const j of noLongerOpen) {
+        if (bookedByGrid.includes(j)) continue;
+        if (bookedIds.has(String(j.tradeId))) duplicates.push(j);
+        else {
+          unresolved.push(j);
+          existingHistoryIds.delete(String(j.tradeId));
+        }
       }
+      const take = (open: JournalEntry): void => {
+        unresolved.splice(unresolved.indexOf(open), 1);
+      };
 
       // Also exclude positions already tracked as pending to avoid duplicates
       // when the same positionId appears in both pending and history responses
       for (const id of stillOpenIds) existingHistoryIds.add(id);
       for (const id of gridPositionIds) existingHistoryIds.add(id);
 
-      const liveGridJournal = createLiveGridJournalIndex(
-        allStoredJournal,
-        settingsState.activeAccountId ?? undefined,
-      );
+      const gridRows = (open: boolean) =>
+        createLiveGridJournalIndex(
+          allStoredJournal.filter((j) => (j.status === "Open") === open),
+          settingsState.activeAccountId ?? undefined,
+        );
+      const openGridRows = gridRows(true);
+      const closedGridRows = gridRows(false);
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
         if (existingHistoryIds.has(uniqueId)) return false;
-        const journalled = liveGridJournal.matches({
+        // Listed as open, not known to be closed, or without a close day: an
+        // entry waits for this result, and importing it beside would count it twice.
+        const open = entryOf(awaiting, p);
+        if (open !== undefined && (!unresolved.includes(open) || !namesCloseTime(p))) return false;
+        const lifetime = {
           symbol: p.symbol,
           side: directionOf(p.side || ""),
           openedAt: parseTimestamp(p.ctime),
           closedAt: parseTimestamp(p.mtime || p.ctime),
-        });
-        if (journalled) return false;
+        };
+        const stillInGrid = openGridRows.matches(lifetime);
+        if (stillInGrid || closedGridRows.matches(lifetime)) {
+          if (open !== undefined && !stillInGrid) {
+            take(open);
+            bookedByGrid.push(open);
+          }
+          return false;
+        }
         // Track ID to deduplicate within the API response itself
         existingHistoryIds.add(uniqueId);
         return true;
@@ -577,23 +597,30 @@ export const syncService = {
       // Each closed position with the open entry it settles.
       const settles = new Map<RawSyncPosition, JournalEntry>();
       const settle = (p: RawSyncPosition): void => {
-        for (const id of [String(p.positionId), openFallbackId(p)]) {
-          const open = closedOpenEntries.get(id);
-          if (open === undefined) continue;
-          settles.set(p, open);
-          closedOpenEntries.delete(id);
-          return;
+        const open = entryOf(unresolved, p);
+        if (open === undefined) return;
+        settles.set(p, open);
+        take(open);
+        for (const other of unresolved.filter((j) => String(j.tradeId) === String(open.tradeId))) {
+          take(other);
+          duplicates.push(other);
         }
       };
       filteredHistory.forEach(settle);
 
       // The page holds the latest positions only; the rest are asked for by id.
-      for (const open of [...closedOpenEntries.values()]) {
-        const positionId = venuePositionIdOf(open);
-        if (positionId === undefined) continue;
-        if (!accountEpoch.isCurrent(session)) return;
-        const closed = await readClosedPosition(positionId);
-        if (closed === undefined || !isUnbooked(closed)) continue;
+      const byId = await readClosedPositions(
+        unresolved.filter(({ tradeId }) => !gridPositionIds.has(String(tradeId))),
+        readClosedPosition,
+        {
+          current: () => accountEpoch.isCurrent(session),
+          progress: (current, total) =>
+            uiState.setSyncProgress({ total, current, step: "Reading closed positions" }),
+        },
+      );
+      if (!accountEpoch.isCurrent(session)) return;
+      if (!byId.complete) isPartialSync = true;
+      for (const closed of byId.closed.filter(isUnbooked)) {
         filteredHistory.push(closed);
         settle(closed);
       }
@@ -608,7 +635,7 @@ export const syncService = {
 
       // Batch size for parallel kline requests - INCREASED FOR OPTIMIZATION
       const BATCH_SIZE = 50;
-      const settledBy = new Map<JournalEntry, JournalEntry["id"]>();
+      const settledBy = new Map<JournalEntry, JournalEntry>();
 
       for (let i = 0; i < filteredHistory.length; i += BATCH_SIZE) {
         const batch = filteredHistory.slice(i, i + BATCH_SIZE);
@@ -775,7 +802,7 @@ export const syncService = {
             exitDate: new Date(closeTime).toISOString(),
           };
           const open = settles.get(p);
-          if (open !== undefined) settledBy.set(closedEntry, open.id);
+          if (open !== undefined) settledBy.set(closedEntry, open);
           return closedEntry;
         });
 
@@ -795,69 +822,87 @@ export const syncService = {
       }
 
       let journalSetOk = true;
-      const unresolved = [...closedOpenEntries.values()];
       if (
         newEntries.length > 0 ||
-        pendingEntries.length > 0 ||
+        refreshes.length > 0 ||
         unresolved.length > 0 ||
-        bookedByGrid.length > 0
+        bookedByGrid.length > 0 ||
+        duplicates.length > 0
       ) {
         if (!accountEpoch.isCurrent(session)) return;
 
         // The reads above took a while: what the trader changed meanwhile counts.
         const storedNow = new Map(journalState.allStoredEntries().map((j) => [String(j.id), j]));
         const stampedNew = newEntries.flatMap((entry) => {
-          const openId = settledBy.get(entry);
-          const open = openId === undefined ? undefined : storedNow.get(String(openId));
-          // Settled by hand in between: the trader's result stands.
-          if (open !== undefined && !awaiting(open)) return [];
+          const before = settledBy.get(entry);
+          const open = before && storedNow.get(String(before.id));
+          // The result the trader entered in between stands.
+          if (before && open && settledByHand(before, open)) return [];
           return [{ ...(open ? closeOpenEntry(open, entry) : entry), accountId: syncAccountId }];
         });
         const unresolvedSince = new Date().toISOString();
-        const marked = unresolved.flatMap(({ id }) => {
-          const open = storedNow.get(String(id));
-          return open !== undefined && awaiting(open) && open.unresolvedSince === undefined
-            ? [{ ...open, unresolvedSince }]
+        const marked = unresolved.flatMap((before) => {
+          const open = storedNow.get(String(before.id));
+          return open !== undefined && open.unresolvedSince === undefined && !settledByHand(before, open)
+            ? [{ ...open, accountId: syncAccountId, unresolvedSince }]
             : [];
         });
-        const stampedPending = pendingEntries.map((entry) => ({
-          ...entry,
-          accountId: syncAccountId,
-        }));
+        const emptied = duplicates.flatMap((before) => {
+          const open = storedNow.get(String(before.id));
+          return open === undefined || settledByHand(before, open)
+            ? []
+            : [{ ...closedElsewhere(open), accountId: syncAccountId }];
+        });
+        const refreshed = refreshes.flatMap(({ known, position }) => {
+          const entry = storedNow.get(String(known.id));
+          // Deleted or settled in between: the next sync starts from that.
+          if (entry?.unresolvedSince !== known.unresolvedSince || entry?.status !== known.status) return [];
+          return [{ ...refreshOpenEntry(entry, position), accountId: syncAccountId }];
+        });
 
         journalSetOk =
           journalState.applySyncDiff({
-            upserts: [...stampedNew, ...stampedPending, ...marked],
+            upserts: [...stampedNew, ...refreshed, ...marked, ...emptied],
             deleteIds: bookedByGrid.map((j) => j.id),
             sortByDateDesc: true,
           }) !== false;
       }
 
       // Flush any pending debounced journal state immediately
-      await journalState.flush();
+      const stored = (await journalState.flush()) !== false && journalSetOk;
 
       // BUG-0499 — the daily-loss gate treats a journal holding synced trades
       // as unmeasurable until a same-day history sync proves it caught up.
-      if (journalSetOk && openPositionsRead) {
+      if (stored && openPositionsRead) {
         riskState.recordHistorySync();
       }
 
       // Final feedback - trades already added incrementally
-      if (unresolved.length > 0) {
-        const symbols = [...new Set(unresolved.map((j) => j.symbol))].join(", ");
-        uiState.showError(get(_)("apiErrors.syncUnresolved", { values: { symbols } }));
-      } else if (addedCount > 0 || refreshedCount > 0) {
-        trackCustomEvent("Sync", "BitunixHistory", "Success", addedCount);
-        if (isPartialSync) uiState.showError(get(_)("apiErrors.syncIncomplete"));
-        else uiState.showFeedback("save", 2000);
-      } else {
-        trackCustomEvent("Sync", "BitunixHistory", "NoNewData");
-        uiState.showError(
-          isPartialSync
-            ? get(_)("apiErrors.syncIncomplete")
-            : get(_)("apiErrors.syncNoNewData"),
-        );
-      }
+      const foundNew = addedCount > 0 || refreshedCount > 0;
+      if (foundNew) trackCustomEvent("Sync", "BitunixHistory", "Success", addedCount);
+      else trackCustomEvent("Sync", "BitunixHistory", "NoNewData");
+
+      // As stored now: what the trader settled in between is not missing.
+      const unresolvedIds = new Set(unresolved.map((j) => String(j.id)));
+      const named = [
+        ...new Set(
+          journalState
+            .allStoredEntries()
+            .filter((j) => unresolvedIds.has(String(j.id)) && j.unresolvedSince !== undefined && stillAsked(j))
+            .map((j) => j.symbol),
+        ),
+      ];
+      const problems = [
+        ...(named.length > 0
+          ? [get(_)("apiErrors.syncUnresolved", { values: { symbols: named.join(", ") } })]
+          : []),
+        ...(isPartialSync ? [get(_)("apiErrors.syncIncomplete")] : []),
+      ];
+      // Nothing reached the device, so there is no mark to settle either.
+      if (!stored) uiState.showError("journal.saveError");
+      else if (problems.length > 0) uiState.showError(problems.join(" "));
+      else if (foundNew) uiState.showFeedback("save", 2000);
+      else uiState.showError(get(_)("apiErrors.syncNoNewData"));
     } catch (e) {
       console.error("Sync error:", e);
       trackCustomEvent("Sync", "BitunixHistory", "Error");

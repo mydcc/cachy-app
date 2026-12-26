@@ -48,6 +48,7 @@ import {
     type OrderRefusal,
 } from "./orderGate";
 import { confirmationPolicyStore } from "../stores/confirmationPolicy.svelte";
+import { unresolvedMarkTime } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import {
     CLOSED_JOURNAL_STATUSES,
@@ -591,9 +592,8 @@ class RiskManagementService {
             // Its amount is the last one from while it was open, and a status
             // set by hand brings no result, so neither is read.
             if (entry.unresolvedSince !== undefined) {
-                hasSyncedSource = true;
-                const endedBefore = Date.parse(entry.unresolvedSince) < dayStart;
-                if (!endedBefore) markIncomplete("unresolved-position");
+                const markedAt = unresolvedMarkTime(entry);
+                if (markedAt === null || markedAt >= dayStart) markIncomplete("unresolved-position");
                 continue;
             }
             // Provably outside today: neither the sum nor the completeness

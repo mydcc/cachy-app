@@ -131,13 +131,14 @@ export class JournalManager {
     }, delayMs);
   }
 
-  /** Immediately flush any pending debounced save */
-  async flush() {
+  /** Immediately flush any pending debounced save; `false` while a write to the device is failing. */
+  async flush(): Promise<boolean> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
     await this.save();
+    return this.saveRetryCount === 0;
   }
 
   private rebuildIndex(): void {

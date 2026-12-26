@@ -52,6 +52,21 @@ export function normalizeRepairTimeframe(raw?: string): string | undefined {
   return VALID_REPAIR_TIMEFRAMES.has(lower) ? lower : undefined;
 }
 
+const UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+
+/**
+ * BUG-1047 — the moment a synced entry was marked as closed without a result.
+ * `null` for a mark that cannot be that moment: `Date.parse` alone would read
+ * "1" or a day in local time as some earlier day and lift the daily limit.
+ */
+export function unresolvedMarkTime(
+  entry: Pick<JournalEntry, "date" | "unresolvedSince">,
+): number | null {
+  if (!UTC_TIMESTAMP.test(entry.unresolvedSince ?? "")) return null;
+  const at = Date.parse(entry.unresolvedSince ?? "");
+  return Number.isNaN(at) || at < Date.parse(entry.date) ? null : at;
+}
+
 /**
  * Normalizes a plain object into a properly typed JournalEntry with Decimal instances.
  * This is crucial for data loaded from localStorage or imported via CSV.

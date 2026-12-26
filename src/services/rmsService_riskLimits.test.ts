@@ -1063,11 +1063,21 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
             expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(key);
         });
 
-        it("fails closed on a mark it cannot date", () => {
+        // `Date.parse` reads all but the first as some day before today.
+        it.each(["not a date", "1", "2026", "01/02/2026", "2001-01-01T00:00:00.000Z"])(
+            "fails closed on a mark it cannot date (%s)", (mark) => {
             riskState.setLimit("maxDailyLossUsdt", "10000");
-            journal.entries = [unresolved("not a date")];
+            journal.entries = [unresolved(mark)];
 
             expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(key);
+        });
+
+        it("asks for no sync today over an entry marked on an earlier day", () => {
+            riskState.setLimit("maxDailyLossUsdt", "10000");
+            riskState.recordHistorySync(Date.now() - 24 * 3600 * 1000);
+            journal.entries = [unresolved(new Date(Date.now() - 24 * 3600 * 1000).toISOString())];
+
+            expect(orderGate.verify(openIntent()).refusal).toBeNull();
         });
 
         it("does not hold up a later day, and never counts the stale figure", () => {

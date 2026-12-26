@@ -563,6 +563,7 @@
                 {:else}
                     {#each paginatedTrades as item (item.id)}
                         {@const netPnl = getNetPnl(item)}
+                        {@const unresolved = isEntryRow(item) && item.unresolvedSince !== undefined}
                         {@const isGroup = isGroupRow(item)}
                         {@const entryItem = isEntryRow(item) ? item : null}
                         {@const groupSel = isGroup ? (groupSelectionMap.get(item.symbol) ?? null) : null}
@@ -835,10 +836,14 @@
                             {#if visibility.pnl}
                                 <td
                                     class="col-pnl font-mono text-xs font-bold text-right whitespace-nowrap"
-                                    class:text-[var(--success-ink)]={netPnl.gte(0)}
-                                    class:text-[var(--danger-ink)]={netPnl.lt(0)}
+                                    class:text-[var(--success-ink)]={!unresolved && netPnl.gte(0)}
+                                    class:text-[var(--danger-ink)]={!unresolved && netPnl.lt(0)}
                                 >
-                                    {netPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnl, 2, intlTag)} {currency}
+                                    {#if unresolved}
+                                        <span title={$_("journal.unresolved.badge")}>—</span>
+                                    {:else}
+                                        {netPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnl, 2, intlTag)} {currency}
+                                    {/if}
                                 </td>
                             {/if}
                             {#if visibility.action}
@@ -875,6 +880,7 @@
                         {#if isGroup && expandedGroups.has(item.symbol) && (item as JournalGroupSummary).trades}
                             {#each sortedGroupTrades.get(item.symbol) || [] as subTrade (subTrade.id)}
                                 {@const subPnl = subTrade.totalNetProfit || subTrade.realizedPnl || new Decimal(0)}
+                                {@const subUnresolved = subTrade.unresolvedSince !== undefined}
                                 <tr
                                     class="nested-trade-row cursor-pointer transition-colors"
                                     class:selected-row={selectedIds.has(String(subTrade.id))}
@@ -1092,8 +1098,12 @@
                                         </td>
                                     {/if}
                                     {#if visibility.pnl}
-                                        <td class="col-pnl font-mono text-xs font-bold text-right" class:text-[var(--success-ink)]={subPnl.gte(0)} class:text-[var(--danger-ink)]={subPnl.lt(0)}>
-                                            {subPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(subPnl, 2, intlTag)}
+                                        <td class="col-pnl font-mono text-xs font-bold text-right" class:text-[var(--success-ink)]={!subUnresolved && subPnl.gte(0)} class:text-[var(--danger-ink)]={!subUnresolved && subPnl.lt(0)}>
+                                            {#if subUnresolved}
+                                                <span title={$_("journal.unresolved.badge")}>—</span>
+                                            {:else}
+                                                {subPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(subPnl, 2, intlTag)}
+                                            {/if}
                                         </td>
                                     {/if}
                                     {#if visibility.action}

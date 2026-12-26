@@ -22,10 +22,12 @@
 -->
 
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Decimal } from "decimal.js";
   import { _, locale } from "../../../locales/i18n";
   import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
   import { intlTagFor } from "../../../lib/i18n/intlTag";
+  import { unresolvedMarkTime } from "../../../lib/journalEntry";
   import type { JournalEntry } from "../../../stores/types";
   import Button from "../Button.svelte";
 
@@ -38,23 +40,27 @@
   let { trade, currency, onSave }: Props = $props();
 
   /** A mark that cannot be dated still has to be settled: today is the latest day it can mean. */
-  const latestClose = (): Date => {
-    const marked = new Date(trade.unresolvedSince ?? "");
-    const now = new Date();
-    return Number.isNaN(marked.getTime()) || marked > now ? now : marked;
+  const latestCloseOf = (entry: JournalEntry): string => {
+    const now = Date.now();
+    return new Date(Math.min(unresolvedMarkTime(entry) ?? now, now)).toISOString();
   };
-  const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
-
-  const latestDay = dayOf(latestClose());
+  // Read once: the day offered and the moment booked must be the same one.
+  const latestClose = untrack(() => latestCloseOf(trade));
+  const latestDay = latestClose.slice(0, 10);
   let amount = $state("");
   let closedOn = $state(latestDay);
 
-  // One decimal mark and no grouping: "1.200,50" is refused rather than guessed.
-  let result = $derived(
-    /^[+-]?\d+([.,]\d+)?$/.test(amount.trim().replace("−", "-"))
-      ? new Decimal(amount.trim().replace("−", "-").replace(",", "."))
-      : null,
-  );
+  /**
+   * One decimal mark and no grouping. "1.200" is one thousand two hundred in
+   * one language and one point two in another, so it is refused, not guessed.
+   */
+  function amountOf(typed: string): Decimal | null {
+    const text = typed.trim().replace("−", "-");
+    if (!/^[+-]?\d+([.,]\d+)?$/.test(text)) return null;
+    if (/^[+-]?[1-9]\d{0,2}[.,]\d{3}$/.test(text)) return null;
+    return new Decimal(text.replace(",", "."));
+  }
+  let result = $derived(amountOf(amount));
   let openedOn = $derived(trade.date ? trade.date.slice(0, 10) : "");
   let dayValid = $derived(
     /^\d{4}-\d{2}-\d{2}$/.test(closedOn) && closedOn <= latestDay && closedOn >= openedOn,
@@ -66,7 +72,7 @@
   function book(): void {
     if (result === null || !dayValid) return;
     const exitDate =
-      closedOn === latestDay ? latestClose().toISOString() : `${closedOn}T23:59:59.999Z`;
+      closedOn === latestDay ? latestClose : `${closedOn}T23:59:59.999Z`;
     onSave({
       totalNetProfit: result,
       status: result.isNegative() && !result.isZero() ? "Lost" : "Won",
@@ -81,10 +87,6 @@
 <form
   class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] space-y-3 text-sm"
   data-testid="journal-unresolved"
-  onsubmit={(e) => {
-    e.preventDefault();
-    book();
-  }}
 >
   <p>{$_("journal.unresolved.explain")}</p>
   <div class="flex flex-wrap items-end gap-3">
@@ -94,7 +96,7 @@
         id="journal-unresolved-amount"
         type="text"
         inputmode="text"
-        placeholder="-12.50"
+        placeholder={formatDecimalDynamic(new Decimal("-12.5"), 2, intlTagFor($locale))}
         autocomplete="off"
         bind:value={amount}
         aria-invalid={amount !== "" && result === null}
@@ -115,7 +117,18 @@
         class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-[var(--text-primary)]"
       />
     </label>
-    <Button type="submit" variant="accent" size="sm" testid="journal-unresolved-book" disabled={result === null || !dayValid}>
+    <!-- Enter in a field clicks this button too. -->
+    <Button
+      type="submit"
+      variant="accent"
+      size="sm"
+      testid="journal-unresolved-book"
+      disabled={result === null || !dayValid}
+      onClick={(e) => {
+        e.preventDefault();
+        book();
+      }}
+    >
       {$_("journal.unresolved.book")}{written ? `: ${written}` : ""}
     </Button>
   </div>

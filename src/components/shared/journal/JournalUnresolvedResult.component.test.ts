@@ -98,7 +98,7 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         flushSync();
     }
     const submit = () => {
-        host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        button().click();
         flushSync();
     };
 
@@ -133,22 +133,43 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(saved.unresolvedSince).toBeUndefined();
     });
 
-    it("shows the amount it understood before it books it", () => {
+    it.each([
+        ["-1200", "-1,200"],
+        ["\u221212.5", "-12.5"],
+        ["-0.125", "-0.13"],
+        ["-1.2345", "-1.23"],
+    ])("shows how it understood %s before it books it", (typed, shown) => {
         render(marked());
-        enter("-1.200");
-        expect(button().textContent).toContain("-1.2 USDT");
+        enter(typed);
+        expect(button().disabled).toBe(false);
+        expect(button().textContent).toContain(`${shown} USDT`);
     });
 
-    it("books an earlier day where the trader names one", () => {
+    it("shows no amount from while the position was open", () => {
         render(marked());
-        enter("-5", "2026-12-25");
+        expect(host.querySelector('[data-testid="trade-detail-net-pnl"]')!.textContent?.trim()).toBe("—");
+    });
+
+    it("books the moment it offered, also after midnight", () => {
+        render(marked({ unresolvedSince: "someday" }));
+        vi.setSystemTime(NOW + 24 * 3600 * 1000);
+        enter("-5");
         submit();
-        expect(onUpdateTrade.mock.calls[0][1].exitDate.slice(0, 10)).toBe("2026-12-25");
+        expect(onUpdateTrade.mock.calls[0][1].exitDate).toBe(new Date(NOW).toISOString());
+    });
+
+    it.each(["2026-12-25", "2026-12-24"])("books an earlier day where the trader names one (%s)", (day) => {
+        render(marked());
+        enter("-5", day);
+        submit();
+        expect(onUpdateTrade.mock.calls[0][1].exitDate.slice(0, 10)).toBe(day);
     });
 
     it.each([
         ["nothing", "", undefined],
         ["a grouped number", "1.200,50", undefined],
+        ["a number that reads as 1200 or as 1.2", "-1.200", undefined],
+        ["the same with a comma", "-12,345", undefined],
         ["text", "loss", undefined],
         ["a day before it opened", "-5", "2026-12-23"],
         ["a day after the mark", "-5", "2026-12-27"],
@@ -161,8 +182,8 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(onUpdateTrade).not.toHaveBeenCalled();
     });
 
-    it("can be settled when the mark carries no readable date", () => {
-        render(marked({ unresolvedSince: "someday" }));
+    it.each(["someday", "0", "12/26/2026"])("can be settled when the mark carries no usable date (%s)", (mark) => {
+        render(marked({ unresolvedSince: mark }));
         enter("-5");
         submit();
         expect(onUpdateTrade.mock.calls[0][1].exitDate).toBe(new Date(NOW).toISOString());

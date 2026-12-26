@@ -676,7 +676,11 @@ class AiManager {
     const marketData = lookupMarketData(market, symbol);
 
     const recentTrades = Array.isArray(journal)
-      ? journal.slice(0, limit).map(toRecentTradeEntry)
+      ? journal
+          // BUG-1047: a marked trade has no result to reason about yet.
+          .filter((t) => t.unresolvedSince === undefined)
+          .slice(0, limit)
+          .map(toRecentTradeEntry)
       : [];
 
     const technicalsContext =
