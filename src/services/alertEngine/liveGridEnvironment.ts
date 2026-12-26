@@ -340,6 +340,10 @@ export const FILLS_UNREADABLE = "fills-unreadable";
 
 /** How often a placed venue stop is checked at the venue (review #6). */
 export const STOP_VERIFY_MS = 30_000;
+/** BUG-1037 — how often a position that keeps a stop from being placed is read again. */
+export const POSITION_ASK_MS = 5_000;
+/** How long the position channel may trail a fill before the venue is asked. */
+export const POSITION_PUSH_GRACE_MS = 2_000;
 
 const realClock = {
   now: () => Date.now(),
@@ -1346,6 +1350,25 @@ export function createLiveGridEnvironment(
     return (side === "long" ? ticks.ceil() : ticks.floor()).times(step);
   };
 
+  /** When each grid's position may be asked for again. */
+  const positionAsks = new Map<string, number>();
+  /**
+   * BUG-1037 — a stop waits for something only the venue can name: its
+   * position, or that position's entry price. Nothing else would read it, so
+   * the grid would try again against the same gap for as long as it lasts.
+   */
+  const askForPosition = (gridId: string, graceMs: number): void => {
+    const next = positionAsks.get(gridId);
+    if (next === undefined && graceMs > 0) {
+      positionAsks.set(gridId, clock() + graceMs);
+      return;
+    }
+    if (next !== undefined && clock() < next) return;
+    positionAsks.set(gridId, clock() + POSITION_ASK_MS);
+    deps.venue.markGap();
+    void deps.reconcile?.();
+  };
+
   const protect = (grid: GridDocument): void => {
     if (protecting.has(grid.id)) return;
     // N6: an owed book's positions may be gone or replaced; a stop placed on
@@ -1377,13 +1400,16 @@ export function createLiveGridEnvironment(
     // Held, but no stop price to put at the venue: the position stays, the
     // grid adds nothing to it until a stop can be named.
     const unpriced = [...positions.keys()].filter((side) => !priced.has(side));
-    const awaiting = [...[...opened].filter((side) => !positions.has(side)), ...unpriced];
+    const unnamed = [...opened].filter((side) => !positions.has(side));
+    const awaiting = [...unnamed, ...unpriced];
     const due = missingVenueStops(grid, placed, range?.stop, range?.upperStop).filter((stop) =>
       positions.has(stop.side),
     );
     if (due.length === 0) {
       if (awaiting.length > 0) unprotected.add(grid.id);
       else unprotected.delete(grid.id);
+      if (unnamed.length > 0) askForPosition(grid.id, POSITION_PUSH_GRACE_MS);
+      else positionAsks.delete(grid.id);
       return;
     }
     protecting.add(grid.id);
@@ -1412,6 +1438,7 @@ export function createLiveGridEnvironment(
         const entry = deps.venue.positions().find((p) => p.positionId === positionId)?.entryPrice;
         const entryPrice = entry === undefined || entry === "" ? null : new Decimal(entry);
         if (entryPrice === null || !entryPrice.isFinite() || !entryPrice.gt(0)) {
+          askForPosition(grid.id, 0);
           throw new Error("venue-position-entry-unknown");
         }
         const price = atTick(grid, stop.side, stop.price);

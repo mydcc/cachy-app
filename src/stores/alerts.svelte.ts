@@ -1767,7 +1767,7 @@ export async function initAlertEngine(mode: AlertEngineMode = "live"): Promise<v
         // FEAT-0879 (ADR-0031): the live grid wraps the paper environment. It
         // reads the paper book unchanged while paper executes, and acts only
         // in the one tab holding the live lock, for the active account.
-        const { omsService, subscribeOrderTransitions } = await import("../services/omsService");
+        const { omsService, subscribeOrderTransitions, subscribePositionPushes } = await import("../services/omsService");
         const { mountLiveGrid } = await import("./liveGridMount");
         const { onPrivateStreamGap } = await import("../services/bitunixWs");
         // Two overlapping inits both disarmed before either mounted: the one
@@ -1779,6 +1779,7 @@ export async function initAlertEngine(mode: AlertEngineMode = "live"): Promise<v
             oms: {
                 positions: () => omsService.getPositions(),
                 subscribe: subscribeOrderTransitions,
+                subscribePositionPushes,
                 updatePosition: (position) => omsService.updatePosition(position),
                 removePosition: (symbol, side) => omsService.removePosition(symbol, side),
             },

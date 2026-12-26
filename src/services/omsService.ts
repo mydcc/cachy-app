@@ -22,7 +22,8 @@
  * Orchestrates order state across providers and syncs with UI.
  */
 
-import type { OMSOrder, OMSPosition } from "./omsTypes";
+import { Decimal } from "decimal.js";
+import type { OMSOrder, OMSPosition, OMSPositionPush, OMSPositionPushOutcome } from "./omsTypes";
 import { logger } from "./logger";
 
 /**
@@ -52,6 +53,20 @@ export function subscribeOrderTransitions(fn: OrderTransitionObserver): () => vo
     transitionSubscribers.add(fn);
     return () => {
         transitionSubscribers.delete(fn);
+    };
+}
+
+const positionPushSubscribers = new Set<(outcome: OMSPositionPushOutcome) => void>();
+
+/**
+ * BUG-1037 — told after each position push, so whoever needs the whole
+ * position (a live grid's stop) can read the venue at once. The returned
+ * function removes exactly that listener.
+ */
+export function subscribePositionPushes(fn: (outcome: OMSPositionPushOutcome) => void): () => void {
+    positionPushSubscribers.add(fn);
+    return () => {
+        positionPushSubscribers.delete(fn);
     };
 }
 
@@ -255,6 +270,94 @@ class OrderManagementSystem {
                 if (pos.amount.isZero()) {
                     this.positions.delete(key);
                 }
+            }
+        }
+    }
+
+    /**
+     * BUG-1037 — applies a push of the position channel, which states only part
+     * of a position. What it leaves out is kept from the position the OMS holds
+     * if it is the same one: the same `positionId`, or without an id the same
+     * side and size. Nothing is carried over to another position. An unknown
+     * entry price is stored as 0, which every reader treats as unknown.
+     */
+    public applyPositionPush(push: OMSPositionPush): void {
+        const candidates = this.getPositions().filter((p) => push.symbol === "" || p.symbol === push.symbol);
+        const byId =
+            push.positionId === undefined ? undefined : candidates.find((p) => p.positionId === push.positionId);
+        const onSide =
+            push.side === undefined || push.symbol === "" ? undefined : candidates.find((p) => p.side === push.side);
+        const symbol = push.symbol || (byId?.symbol ?? "");
+
+        if (push.closed || push.amount?.isZero()) {
+            const idUnclear = push.positionId === undefined || onSide?.positionId === undefined;
+            const gone = byId ?? (idUnclear ? onSide : undefined);
+            if (gone !== undefined) this.removePosition(gone.symbol, gone.side);
+            // A close that names none of the held positions: one of them may be stale.
+            this.announcePush({ symbol, changed: gone !== undefined, needsRead: !gone && candidates.length > 0 });
+            return;
+        }
+
+        const sameId = byId !== undefined && (push.side === undefined || push.side === byId.side);
+        const sameWithoutId =
+            push.positionId === undefined && onSide !== undefined && push.amount?.eq(onSide.amount) === true;
+        const held = sameId ? byId : sameWithoutId ? onSide : undefined;
+        const side = push.side ?? held?.side;
+        const amount = push.amount ?? held?.amount;
+
+        const unplaceable = symbol === "" || side === undefined || amount === undefined;
+        // Without an id and with another size it may be a different position.
+        const ambiguous = held === undefined && push.positionId === undefined && onSide !== undefined;
+        if (unplaceable || ambiguous) {
+            // The held size is in doubt: no close may be sized off it unread.
+            for (const p of ambiguous ? [onSide] : candidates) {
+                this.positions.set(`${p.symbol}:${p.side}`, { ...p, lastUpdated: 0 });
+            }
+            this.announcePush({ symbol, changed: false, needsRead: true });
+            return;
+        }
+
+        const now = Date.now();
+        const resized = held === undefined || !amount.eq(held.amount);
+        const grew = held === undefined || amount.gt(held.amount);
+        const entryPrice = push.entryPrice ?? held?.entryPrice ?? new Decimal(0);
+        const next: OMSPosition = {
+            symbol,
+            side,
+            amount,
+            size: amount,
+            entryPrice,
+            unrealizedPnl: push.unrealizedPnl ?? held?.unrealizedPnl ?? new Decimal(0),
+            leverage: push.leverage ?? held?.leverage ?? new Decimal(0),
+            marginMode: push.marginMode ?? held?.marginMode ?? "cross",
+            liquidationPrice: push.liquidationPrice ?? held?.liquidationPrice,
+            margin: push.margin ?? held?.margin,
+            markPrice: push.markPrice ?? held?.markPrice,
+            funding: push.funding ?? held?.funding,
+            positionId: push.positionId ?? held?.positionId,
+            positionMode: push.positionMode ?? held?.positionMode,
+            // A push without a size proves nothing about the size it leaves.
+            lastUpdated: push.amount === undefined ? held?.lastUpdated : now,
+            pushedAt: resized ? now : held?.pushedAt,
+        };
+        // The same id on the other side: the position turned.
+        if (byId !== undefined && byId.side !== side) this.positions.delete(`${byId.symbol}:${byId.side}`);
+        this.positions.set(`${symbol}:${side}`, next);
+        logger.log("market", `[OMS] Position Updated: ${symbol} ${side}`);
+        this.announcePush({
+            symbol,
+            changed: resized,
+            // A grown position has a new average entry the push did not name.
+            needsRead: push.entryPrice === undefined && (grew || !entryPrice.gt(0)),
+        });
+    }
+
+    private announcePush(outcome: OMSPositionPushOutcome): void {
+        for (const subscriber of positionPushSubscribers) {
+            try {
+                subscriber(outcome);
+            } catch (e) {
+                logger.error("market", "[OMS] A position push listener failed", e);
             }
         }
     }

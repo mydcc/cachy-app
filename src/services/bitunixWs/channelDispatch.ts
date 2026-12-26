@@ -26,7 +26,7 @@ import { normalizeSymbol } from "../../utils/symbolUtils";
 import { isAllowedChannel } from "../../types/bitunixValidation";
 import { safeTfToMs, getOptimalTimeframe } from "../../utils/timeUtils";
 import { aggregateIntoSyntheticBucket, type SyntheticCandle } from "../../utils/syntheticKlines";
-import { mapToOMSPosition, mapToOMSOrder } from "../mappers";
+import { mapToOMSPositionPush, mapToOMSOrder } from "../mappers";
 import { BitunixPriceDataSchema } from "../../types/bitunixValidation";
 import { logger } from "../logger";
 
@@ -277,13 +277,13 @@ export function dispatchMessage(parsed: ParseOutcome, context: DispatchContext) 
           data.forEach((item: Record<string, unknown>) => {
             if (typeof item.positionId === "number") item.positionId = String(item.positionId);
             accountState.updatePositionFromWs(item);
-            omsService.updatePosition(mapToOMSPosition(item));
+            omsService.applyPositionPush(mapToOMSPositionPush(item));
           });
         } else {
           const item = data as Record<string, unknown>;
           if (typeof item.positionId === "number") item.positionId = String(item.positionId);
           accountState.updatePositionFromWs(item);
-          omsService.updatePosition(mapToOMSPosition(item));
+          omsService.applyPositionPush(mapToOMSPositionPush(item));
         }
       }
     } else if (validatedChannel === "order") {

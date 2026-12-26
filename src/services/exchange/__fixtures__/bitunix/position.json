@@ -1,13 +1,18 @@
 {
     "ch": "position",
-    "data": [{
-        "positionId": "BTCUSDT",
-        "symbol": "BTCUSDT",
-        "qty": "1.5",
-        "side": "long",
-        "averagePrice": "50000",
+    "data": {
+        "event": "OPEN",
+        "positionId": "1234567890123456789",
+        "marginMode": "CROSS",
+        "positionMode": "HEDGE",
+        "side": "LONG",
         "leverage": "10",
+        "margin": "7500",
+        "qty": "1.5",
+        "symbol": "BTCUSDT",
+        "realizedPNL": "0",
         "unrealizedPNL": "100",
-        "marginMode": "cross"
-    }]
+        "funding": "0",
+        "fee": "0"
+    }
 }

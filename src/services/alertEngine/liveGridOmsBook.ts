@@ -96,8 +96,9 @@ export function mapOmsPosition(position: OMSPosition): {
     side: position.side,
     qty: position.amount.toString(),
     ...(position.positionId !== undefined ? { positionId: position.positionId } : {}),
-    entryPrice: position.entryPrice.toString(),
-    leverage: position.leverage.toString(),
+    // BUG-1037: the OMS keeps an unknown one as 0; here it stays absent.
+    ...(position.entryPrice.gt(0) ? { entryPrice: position.entryPrice.toString() } : {}),
+    ...(position.leverage.gt(0) ? { leverage: position.leverage.toString() } : {}),
     // FEAT-0904: absent stays absent, so "not read" never reads as zero.
     ...(position.funding !== undefined ? { funding: position.funding.toString() } : {}),
   };

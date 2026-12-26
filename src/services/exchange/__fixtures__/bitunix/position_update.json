@@ -1,8 +1,9 @@
 {
     "ch": "position",
-    "data": [{
-        "positionId": "BTCUSDT",
+    "data": {
+        "event": "UPDATE",
+        "positionId": "1234567890123456789",
         "symbol": "BTCUSDT",
         "unrealizedPNL": "150"
-    }]
+    }
 }

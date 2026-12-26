@@ -2,7 +2,8 @@
 id: BUG-1037
 title: "A live grid position gets its venue stop almost two minutes after the fill"
 type: bug
-status: specced
+status: in-progress
+assignee: claude
 priority: P1
 milestone: none
 editions: [community, pro, private]

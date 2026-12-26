@@ -201,6 +201,8 @@
     life: GridLifeState;
     /** FEAT-0871 — the grid's open positions: one, or a long and a short on a neutral grid. */
     positions: { position: PaperPosition; pnl: Decimal | null }[];
+    /** BUG-1037 — a live position's entry price is still to be read. */
+    entryDue: boolean;
     /** Unrealised PnL over all of them; null while any is unpriced or none is open. */
     pnl: Decimal | null;
     /** FEAT-0868 — completed cycles and realised result of the current run. */
@@ -466,6 +468,7 @@
         restingOrderCount,
         life,
         positions: ownedPositions.map((position) => ({ position, pnl: null })),
+        entryDue: live && venueBook?.owed === true,
         pnl: null,
         runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
         // A frozen row is not sampled either: its figure stands still.
@@ -1385,7 +1388,9 @@
                 <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-position-facts">
                   {$_("botsList.entry")}
                   <span class="font-mono text-[var(--text-primary)]">
-                    {formatDynamicDecimal(entry.position.entryPrice)}
+                    {row.entryDue || !parseDecimal(entry.position.entryPrice).gt(0)
+                      ? $_("botsList.grid.entryDue")
+                      : formatDynamicDecimal(entry.position.entryPrice)}
                   </span>
                   ·
                   <span class="font-mono text-[var(--text-primary)]">

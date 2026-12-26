@@ -24,7 +24,7 @@ import { Decimal } from "decimal.js";
 import { logger } from "./logger";
 import { parseDecimal, parseTimestamp } from "../utils/utils";
 import { fundingFigure } from "../lib/calculators/gridRunFunding";
-import type { OMSOrder, OMSPosition, OMSOrderSide, OMSOrderStatus } from "./omsTypes";
+import type { OMSOrder, OMSPosition, OMSPositionPush, OMSOrderSide, OMSOrderStatus } from "./omsTypes";
 
 /**
  * `parseDecimal`, for the "field absent means omit it entirely" call sites
@@ -104,6 +104,56 @@ export function mapToOMSPosition(data: any): OMSPosition {
         size: amount,
         lastUpdated: Date.now(),
         positionId: data.positionId !== undefined ? String(data.positionId) : undefined,
+        positionMode: omsPositionMode(data.positionMode),
+    };
+}
+
+/** A number the payload states readably; absent, empty or garbage is `undefined`. */
+function statedDecimal(value: unknown): Decimal | undefined {
+    if (typeof value !== "string" && typeof value !== "number") return undefined;
+    if (value === "") return undefined;
+    try {
+        const parsed = new Decimal(value);
+        return parsed.isFinite() ? parsed : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+const statedPositive = (value: unknown): Decimal | undefined => {
+    const parsed = statedDecimal(value);
+    return parsed?.gt(0) ? parsed : undefined;
+};
+
+/**
+ * BUG-1037 — a push of the position channel, which names no entry price and
+ * may name less. Unlike `mapToOMSPosition`, which reads a whole position,
+ * nothing missing is filled in here: `omsService.applyPositionPush` decides
+ * what may be kept from the position it already holds.
+ */
+export function mapToOMSPositionPush(data: Record<string, unknown>): OMSPositionPush {
+    const rawSide = String(data.side ?? data.positionSide ?? data.holdSide ?? "").toLowerCase();
+    const short = rawSide.includes("sell") || rawSide.includes("short");
+    const long = rawSide.includes("buy") || rawSide.includes("long");
+    const amount = statedDecimal(data.qty ?? data.size ?? data.amount);
+    const rawMargin = typeof data.marginMode === "string" ? data.marginMode.toLowerCase() : "";
+    return {
+        symbol: typeof data.symbol === "string" ? data.symbol : "",
+        closed: data.event === "CLOSE",
+        side: short === long ? undefined : short ? "short" : "long",
+        amount: amount?.isNegative() && !amount.isZero() ? undefined : amount,
+        entryPrice: statedPositive(data.avgOpenPrice ?? data.averagePrice ?? data.entryPrice),
+        unrealizedPnl: statedDecimal(data.unrealizedPNL ?? data.unrealizedPnl),
+        leverage: statedPositive(data.leverage),
+        marginMode: rawMargin.startsWith("isolat") ? "isolated" : rawMargin.startsWith("cross") ? "cross" : undefined,
+        liquidationPrice: statedPositive(data.liquidationPrice ?? data.liqPrice),
+        margin: statedDecimal(data.margin),
+        markPrice: statedPositive(data.markPrice),
+        funding: fundingFigure(data.funding),
+        positionId:
+            data.positionId !== undefined && data.positionId !== null && data.positionId !== ""
+                ? String(data.positionId)
+                : undefined,
         positionMode: omsPositionMode(data.positionMode),
     };
 }

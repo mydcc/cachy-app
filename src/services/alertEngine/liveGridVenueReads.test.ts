@@ -168,6 +168,37 @@ describe("FEAT-0879 review #7 — the account's positions, read from the venue",
     expect(() => omsPositionOf(venuePosition({ size: undefined }), 0)).toThrow();
   });
 
+  describe("a read that contradicts a push made moments ago (BUG-1037)", () => {
+    const pushed = (over: Partial<OMSPosition> = {}) =>
+      ({ symbol: "BTCUSDT", side: "long", amount: new Decimal(1), positionId: "new", pushedAt: 10_000, ...over }) as OMSPosition;
+    const sync = (fresh: OMSPosition[], held: OMSPosition, now: number) => {
+      const update = vi.fn();
+      const remove = vi.fn();
+      const lagging = syncOmsPositions(fresh, [held], { update, remove }, now);
+      return { lagging, updated: update.mock.calls.length, removed: remove.mock.calls.length };
+    };
+
+    it("keeps a new position the read does not list yet, and says it is still open", () => {
+      expect(sync([], pushed(), 11_000)).toEqual({ lagging: ["BTCUSDT"], updated: 0, removed: 0 });
+    });
+
+    it("keeps the pushed size and id over the ones before the fill", () => {
+      const older = omsPositionOf({ ...venuePosition(), positionId: "new", size: "0.5" }, 1);
+      expect(sync([older], pushed(), 11_000)).toEqual({ lagging: ["BTCUSDT"], updated: 0, removed: 0 });
+      const other = omsPositionOf({ ...venuePosition(), positionId: "old", size: "1" }, 1);
+      expect(sync([other], pushed(), 11_000)).toEqual({ lagging: ["BTCUSDT"], updated: 0, removed: 0 });
+    });
+
+    it("takes the read once it agrees", () => {
+      const same = omsPositionOf({ ...venuePosition(), positionId: "new", size: "1" }, 1);
+      expect(sync([same], pushed(), 11_000)).toEqual({ lagging: [], updated: 1, removed: 0 });
+    });
+
+    it("believes the venue's read once the push is old", () => {
+      expect(sync([], pushed(), 15_000)).toEqual({ lagging: [], updated: 0, removed: 1 });
+    });
+  });
+
   it("makes the OMS hold what the venue holds: updates the listed, drops the rest", () => {
     const held = (symbol: string, side: "long" | "short") =>
       ({ symbol, side, amount: new Decimal(1) }) as OMSPosition;

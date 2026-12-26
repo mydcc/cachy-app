@@ -1258,6 +1258,23 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(row()?.querySelector('[data-testid="grid-position-facts"]')?.textContent).toContain("0.02");
         });
 
+        it.each([
+            ["while a read is due", { owed: true }, "41000", true],
+            ["while the venue has not named it", { owed: false }, "0", true],
+            ["once it was read", { owed: false }, "41000", false],
+        ])("BUG-1037: shows no entry price as current %s", (_case, book, entryPrice, due) => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue({
+                ...venueBook([{ ...position, entryPrice }]),
+                ...book,
+            });
+            seedLive("active");
+            render();
+
+            const facts = row()!.querySelector('[data-testid="grid-position-facts"]')!.textContent!;
+            expect(facts.includes(lookup(en, "botsList.grid.entryDue"))).toBe(due);
+            expect(/41.?000/.test(facts)).toBe(!due);
+        });
+
         it("FEAT-0982: keeps focus on the list after a confirmed stop removes the question", async () => {
             vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
             seedLive("active");

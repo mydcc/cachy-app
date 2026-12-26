@@ -31,7 +31,7 @@ import { logger } from "../logger";
 import type { GridDocument } from "../../lib/rules/types";
 import type { NormalizedOrder, NormalizedPosition } from "../../types/exchange";
 import type { JournalEntry } from "../../stores/types";
-import type { OMSOrder, OMSPosition } from "../omsTypes";
+import type { OMSOrder, OMSPosition, OMSPositionPushOutcome } from "../omsTypes";
 import { normalizeMarginMode } from "../../utils/marginMode";
 import type { GridRuntimeEnvironment, LiveGridPorts } from "./gridRuntime";
 import { patchGridState, type GridRuntimeRecord } from "./gridStore";
@@ -90,6 +90,8 @@ export interface LiveGridWiringDeps {
    * whatever it carried in between was missed. Returns the unsubscribe.
    */
   subscribeGaps: (fn: () => void) => () => void;
+  /** BUG-1037 — told after each push of the position channel; returns the unsubscribe. */
+  subscribePositionPushes: (fn: (outcome: OMSPositionPushOutcome) => void) => () => void;
   /** Told each time the book became current, so the runtime can act on it. */
   onBookCurrent?: () => void;
   /** Told when a grid order filled or left the book, so the runtime acts on it. */
@@ -153,6 +155,8 @@ export interface LiveGridWiringDeps {
 
 /** How long a failed read of the venue's book waits before the next try. */
 export const RECONCILE_RETRY_MS = 5_000;
+/** The wait before reading again when the venue's read lagged behind its own push. */
+export const POSITION_LAG_RETRY_MS = 1_000;
 /** The longest wait after refusals in a row; each one doubles it. */
 export const RECONCILE_RETRY_MAX_MS = 60_000;
 /** How long one read of a symbol's settings dates openings, well inside the gate's limit. */
@@ -224,6 +228,14 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   const liveWanted = (): boolean => deps.limits().enabled || runningLiveGrid();
 
   const watchedSymbols = deps.watchedSymbols;
+  /** Whether a symbol concerns a live grid here; one a push did not name may. */
+  const watched = (symbol: string): boolean =>
+    watchedSymbols === undefined || symbol === "" || watchedSymbols().includes(symbol);
+  // BUG-1037: a push left a position's id, size or entry price open, so it may
+  // still lack its stop. Until a read answers it, no long back-off applies.
+  let positionOwed = false;
+  // The last position read lagged behind a push.
+  let positionLagged = false;
   const venue = createOmsVenueBook({
     positions: () => deps.omsPositions(),
     observeOrder: deps.subscribeOrders,
@@ -257,10 +269,16 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
           throw new Error("executing-account-changed");
         }
         const fresh = read.map((p) => omsPositionOf(p, at));
-        syncOmsPositions(fresh, deps.omsPositions(), {
-          update: deps.updateOmsPosition,
-          remove: deps.removeOmsPosition,
-        });
+        const lagging = syncOmsPositions(
+          fresh,
+          deps.omsPositions(),
+          { update: deps.updateOmsPosition, remove: deps.removeOmsPosition },
+          now(),
+        );
+        if (lagging.some(watched)) {
+          positionLagged = true;
+          venue.markGap();
+        }
         return [];
       },
       orderTrades: (orderId, side) =>
@@ -282,8 +300,11 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
   let gapSeen = false;
   // ADR-0031 decision 8: refused or rate-limited requests in a row.
   let refusals = 0;
-  const retryDelay = (): number =>
-    refusals <= 1 ? RECONCILE_RETRY_MS : Math.min(RECONCILE_RETRY_MS * 2 ** (refusals - 1), RECONCILE_RETRY_MAX_MS);
+  const retryDelay = (): number => {
+    if (positionLagged) return POSITION_LAG_RETRY_MS;
+    if (positionOwed || refusals <= 1) return RECONCILE_RETRY_MS;
+    return Math.min(RECONCILE_RETRY_MS * 2 ** (refusals - 1), RECONCILE_RETRY_MAX_MS);
+  };
   // BUG-0884: a failed read and a run of refusals count for the account
   // session they happened in; the next one starts without a back-off.
   let backoffSession = deps.accountSession();
@@ -293,6 +314,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     backoffSession = session;
     failedAt = null;
     refusals = 0;
+    positionOwed = false;
+    positionLagged = false;
   };
   const refused = (): void => {
     enterSession();
@@ -323,11 +346,14 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     const session = deps.accountSession();
     for (let pass = 0; pass < RECONCILE_PASSES; pass++) {
       gapSeen = false;
+      // Cleared here: a read that fails before the positions waits its full back-off.
+      positionLagged = false;
       const ok = await reconciler.ensure();
       publishUnsettled();
       if (!ok) break;
       if (!venue.needsReconcile()) {
         failedAt = null;
+        positionOwed = false;
         try {
           deps.onBookCurrent?.();
         } catch (e) {
@@ -390,6 +416,16 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     deps.onOrderActivity?.();
   });
   const unsubscribeGaps = deps.subscribeGaps(() => {
+    venue.markGap();
+    gapSeen = true;
+    reconcileSoon();
+  });
+
+  const unsubscribePositions = deps.subscribePositionPushes((push) => {
+    // A change during a read may be missing from its answer.
+    if (!push.needsRead && !(push.changed && inFlight !== null)) return;
+    if (!watched(push.symbol)) return;
+    positionOwed = true;
     venue.markGap();
     gapSeen = true;
     reconcileSoon();
@@ -635,6 +671,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       unsubscribe();
       unsubscribeActivity();
       unsubscribeGaps();
+      unsubscribePositions();
       setGridOrderSettler(null);
       setGridJournalPort(null);
       publishUnsettledGridOrders([]);

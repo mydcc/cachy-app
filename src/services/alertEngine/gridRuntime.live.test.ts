@@ -1738,6 +1738,35 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
     expect(readGridState("grid-1")?.status).toBe("closed");
   });
 
+  it("counts a position whose entry the venue has not named at the ladder's top, never as nothing (BUG-1037)", async () => {
+    const h = harness();
+    const notionals: Decimal[] = [];
+    // What the runtime reports to the risk limits, also where the missing stop refuses the opening.
+    gridRuntime.configure({
+      ...h.env,
+      placeGridOrder: (params) => {
+        if (params.leg === "open") notionals.push(new Decimal(params.pendingGridNotional ?? 0));
+        return h.env.placeGridOrder(params);
+      },
+    });
+    const grid = liveGrid();
+    saveGrid(grid);
+    await gridRuntime.startGrid("grid-1");
+    const [first, second] = h.placed;
+    h.fill(first);
+    h.fill(second);
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "1", positionId: "pos-1", entryPrice: "41000" }]);
+    await gridRuntime.reconcileGrid("grid-1");
+
+    notionals.length = 0;
+    h.fill(first.replace(/:open$/, ":close"));
+    h.setPositions([{ symbol: "BTCUSDT", side: "long", qty: "1", positionId: "pos-1" }]);
+    await gridRuntime.reconcileGrid("grid-1");
+
+    expect(notionals.length).toBeGreaterThan(0);
+    expect(notionals[0].gte(grid.upper_price as string)).toBe(true);
+  });
+
   it("closes the slot at a profit, journals it, and lays its opening again", async () => {
     const h = harness();
     saveGrid(liveGrid());

@@ -46,6 +46,37 @@ export interface OMSOrder {
     _isUnconfirmed?: boolean; // Risk management: Order state unknown (Two Generals)
 }
 
+/**
+ * One push of the venue's position channel (BUG-1037). A field the push does
+ * not name, or names unreadably, is `undefined`: unknown, never zero.
+ */
+export interface OMSPositionPush {
+    symbol: string;
+    /** The `CLOSE` event: the position is gone, whatever size it still names. */
+    closed: boolean;
+    side?: "long" | "short";
+    amount?: Decimal;
+    entryPrice?: Decimal;
+    unrealizedPnl?: Decimal;
+    leverage?: Decimal;
+    marginMode?: "cross" | "isolated";
+    liquidationPrice?: Decimal;
+    margin?: Decimal;
+    markPrice?: Decimal;
+    funding?: Decimal;
+    positionId?: string;
+    positionMode?: "one_way" | "hedge";
+}
+
+/** What a position push did to the OMS. */
+export interface OMSPositionPushOutcome {
+    symbol: string;
+    /** A position appeared, went or changed its size. */
+    changed: boolean;
+    /** The push left something open that only a venue read answers. */
+    needsRead: boolean;
+}
+
 export interface OMSPosition {
     symbol: string;
     side: "long" | "short";
@@ -59,6 +90,12 @@ export interface OMSPosition {
     markPrice?: Decimal; // Hardening: Ensure markPrice is optional but typed
     size?: Decimal; // Hardening
     lastUpdated?: number; // Freshness check
+    /**
+     * When a position push last changed this position's size, epoch ms. Unset
+     * once a venue read stated it: a read answered shortly after a push may
+     * still lag behind it (BUG-1037).
+     */
+    pushedAt?: number;
     // Bitunix-only, REST snapshot ("Get Pending Positions") — absent for
     // Bitget, and possibly stale relative to a fresh WS position push (the
     // WS position channel never sends marginRate; see account.svelte.ts).

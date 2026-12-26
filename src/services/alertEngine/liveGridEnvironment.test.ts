@@ -752,6 +752,63 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         ).rejects.toThrow(VENUE_STOP_MISSING);
     });
 
+    describe("BUG-1037 — what only the venue can name is asked for", () => {
+        function asking() {
+            let clock = 10_000;
+            const reconcile = vi.fn(async () => true);
+            const d = deps({ reconcile });
+            const markGap = vi.fn();
+            d.value.venue.markGap = markGap;
+            const env = createLiveGridEnvironment({ ...baseEnv(), now: () => clock }, d.value);
+            const pass = async (at: number) => {
+                clock = at;
+                env.fills();
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            };
+            return { d, env, reconcile, markGap, pass };
+        }
+
+        it("reads again for a missing entry price, every few seconds, and then places the stop", async () => {
+            const { d, reconcile, markGap, pass } = asking();
+            d.positions.push({ ...longPosition, entryPrice: undefined });
+
+            for (let at = 10_000; at < 20_000; at += 1_000) await pass(at);
+            expect(markGap).toHaveBeenCalledTimes(2);
+            expect(reconcile).toHaveBeenCalledTimes(2);
+            expect(d.placePositionStop).not.toHaveBeenCalled();
+
+            d.positions.splice(0, 1, longPosition);
+            await pass(20_000);
+            expect(d.placePositionStop).toHaveBeenCalledTimes(1);
+            await pass(30_000);
+            expect(markGap).toHaveBeenCalledTimes(2);
+        });
+
+        it("reads when a fill's position stays unnamed, not for the channel's usual lag", async () => {
+            const { d, markGap, pass } = asking();
+            d.fills.push(openFill());
+
+            await pass(10_000);
+            await pass(11_000);
+            expect(markGap).not.toHaveBeenCalled();
+            await pass(12_000);
+            expect(markGap).toHaveBeenCalledTimes(1);
+        });
+
+        it("tries a refused first stop again on the next pass, and opens nothing meanwhile", async () => {
+            const { d, env, pass } = asking();
+            d.placePositionStop.mockRejectedValueOnce(new Error("venue refused"));
+            d.fills.push(openFill());
+            d.positions.push(longPosition);
+
+            await pass(10_000);
+            await expect(env.placeGridOrder(anOpening)).rejects.toThrow(VENUE_STOP_MISSING);
+            await pass(11_000);
+            expect(d.placePositionStop).toHaveBeenCalledTimes(2);
+            await expect(env.placeGridOrder(anOpening)).resolves.toBeDefined();
+        });
+    });
+
     it("puts the run's resolved range stop at the venue, not only the grid's own (C2)", async () => {
         const d = deps();
         d.value.grids = () => [live({ stop_out: [] })];
