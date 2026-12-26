@@ -80,6 +80,28 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
                 venue.orders.push({ ...payload, orderId, ...(closes ? { done: true } : {}) });
                 return answer({ orderId, clientId: payload.clientId });
             }
+            if (path === "/api/orders" && payload.type === "cancel-order") {
+                // In place: the tests hold on to the orders they fill.
+                const order = venue.orders.find((o) => o.orderId === payload.orderId);
+                if (order && order.done !== true) Object.assign(order, { done: true, cancelled: true });
+                return answer({ orderId: payload.orderId });
+            }
+            if (path === "/api/orders" && payload.type === "order-detail") {
+                const o = venue.orders.find((order) => order.orderId === payload.orderId);
+                if (!o) throw new Error("Order not found");
+                return answer({
+                    orderId: o.orderId,
+                    clientId: o.clientId,
+                    symbol: o.symbol,
+                    side: o.side,
+                    amount: o.qty,
+                    price: o.price,
+                    filled: o.done === true && o.cancelled !== true ? o.qty : "0",
+                    fee: "0",
+                    status: o.cancelled === true ? "CANCELED" : o.done === true ? "FILLED" : "NEW",
+                    reduceOnly: o.reduceOnly === true,
+                });
+            }
             if (path === "/api/orders" && payload.type === "pending") {
                 venue.pendingReads += 1;
                 if (venue.holdPending) await venue.holdPending;
