@@ -145,4 +145,10 @@ describe("gridBookedResult — an entry only goes for a result the venue confirm
   ])("a grid that booked %s: %s", (_case, booked, rows) => {
     expect(gridBookedResult(rows, closed, "a-1")).toBe(booked);
   });
+
+  it("finds the grid's rows by side and time when the venue's record names no id", () => {
+    const unnamed = { ...closed, positionId: undefined };
+    expect(gridBookedResult([result(-20)], unnamed, "a-1")).toBe(true);
+    expect(gridBookedResult([result(-20, { tradeType: "short" })], unnamed, "a-1")).toBe(false);
+  });
 });

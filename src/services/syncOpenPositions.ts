@@ -119,6 +119,20 @@ const tradedWithin = (row: JournalEntry, from: number, to: number): boolean =>
     return at >= from - GRID_TIME_SLACK_MS && at <= to;
   });
 
+type ClosedPosition = VenuePosition & { side: "long" | "short" };
+
+/** A live grid's rows of this closed position: by its id, or by side and time where either names none. */
+export function gridRowsOf(stored: readonly JournalEntry[], closed: ClosedPosition, accountId: string): JournalEntry[] {
+  const from = parseTimestamp(closed.ctime);
+  const to = parseTimestamp(closed.mtime);
+  return stored.filter((row) => {
+    if (!isGridRow(row)) return false;
+    if (row.venuePositionId && closed.positionId) return row.venuePositionId === String(closed.positionId);
+    if (row.symbol !== closed.symbol || row.tradeType !== closed.side || row.accountId !== accountId) return false;
+    return from > 0 && to > 0 && tradedWithin(row, from, to + GRID_TIME_SLACK_MS);
+  });
+}
+
 /**
  * Whether a live grid's own rows hold the result the venue names for this
  * position. Rows can be missing, deleted or closed by hand, and a grid trades
@@ -128,17 +142,10 @@ const tradedWithin = (row: JournalEntry, from: number, to: number): boolean =>
  */
 export function gridBookedResult(
   stored: readonly JournalEntry[],
-  closed: VenuePosition & { realizedPnl: Decimal; costs: Decimal; side: "long" | "short" },
+  closed: ClosedPosition & { realizedPnl: Decimal; costs: Decimal },
   accountId: string,
 ): boolean {
-  const from = parseTimestamp(closed.ctime);
-  const to = parseTimestamp(closed.mtime);
-  const rows = stored.filter((row) => {
-    if (!isGridRow(row)) return false;
-    if (row.venuePositionId) return row.venuePositionId === String(closed.positionId);
-    if (row.symbol !== closed.symbol || row.tradeType !== closed.side || row.accountId !== accountId) return false;
-    return from > 0 && to > 0 && tradedWithin(row, from, to + GRID_TIME_SLACK_MS);
-  });
+  const rows = gridRowsOf(stored, closed, accountId);
   if (rows.some((row) => row.status === "Open")) return false;
   const results = rows.filter(isGridResult);
   if (results.length === 0) return false;

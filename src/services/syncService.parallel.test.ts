@@ -706,12 +706,12 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         expect(journal()).toHaveLength(2);
 
         Object.assign(journal().find((e) => e.id === grid.id)!, { resultInCloseRow: true });
-        const close = { ...grid, id: "live:exit:POS-1", status: "Lost", exitOrigin: "bot", totalNetProfit: "-5", resultInCloseRow: undefined };
+        const close = { ...grid, id: "live:exit:POS-1", status: "Lost", exitOrigin: "bot", totalNetProfit: "-5", resultInCloseRow: undefined, exitDate: new Date().toISOString() };
         journalEntriesMock.current = [...journal(), close];
         // Only a part is booked: dropping the entry would hide the other 15.
         await sync({ single: [closedPos()] });
         expect(journal()).toHaveLength(3);
-        expect(rmsService.assessDailyLoss().complete).toBe(false);
+        expect(rmsService.assessDailyLoss()).toMatchObject({ complete: false, cause: "unresolved-position" });
 
         Object.assign(journal().find((e) => e.id === close.id)!, { totalNetProfit: "-20" });
         await sync({ single: [closedPos()] });
@@ -928,6 +928,21 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
 
         await sync({ history: [closedPos()] });
         expect(journal().map((e) => e.id)).toEqual([row.id, close.id]);
+    });
+
+    it.each([
+        ["the whole result", "-20", 1, null],
+        ["only a part of it", "-5", 2, "unresolved-position"],
+    ])("imports no record without an id beside grid rows that hold %s", async (_case, amount, left, cause) => {
+        await sync({ pending: [pendingPos({ positionId: undefined })] });
+        const close = { id: "live:exit:POS-1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix", accountId: "acct-active", status: "Lost", exitOrigin: "bot", totalNetProfit: amount, symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", entryDate: new Date(opened + 60_000).toISOString(), exitDate: new Date().toISOString(), date: new Date().toISOString() };
+        journalEntriesMock.current = [...journal(), close];
+
+        await sync({ history: [closedPos({ positionId: undefined })] });
+
+        expect(journal()).toHaveLength(left);
+        expect(journal().filter((e) => e.status === "Lost").map((e) => e.id)).toEqual([close.id]);
+        expect(rmsService.assessDailyLoss()).toMatchObject({ complete: cause === null, cause });
     });
 
     it("opens a listed position again whose status was set while the sync ran", async () => {

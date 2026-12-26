@@ -48,6 +48,7 @@ import {
   isSyncedEntry,
   namesCloseTime,
   gridBookedResult,
+  gridRowsOf,
   openFallbackId,
   openPositionNote,
   readClosedPositions,
@@ -592,6 +593,8 @@ export const syncService = {
           closedAt: parseTimestamp(p.mtime || p.ctime),
         };
         if (anyGridRows.matches(lifetime)) return false;
+        // A record without an id cannot name the grid's position, whose rows may carry one.
+        if (!p.positionId && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0) return false;
         // Track ID to deduplicate within the API response itself
         existingHistoryIds.add(uniqueId);
         return true;
