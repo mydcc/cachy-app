@@ -121,14 +121,37 @@ vi.mock("../../locales/i18n", async () => {
 
 import PositionsSidebar from "./PositionsSidebar.svelte";
 import { accountEpoch } from "../../services/accountEpoch.svelte";
-import { webcrypto } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
 
 // happy-dom ships no `crypto.subtle`, and `signCachyRequest` refuses to run
 // without it (browserSigning.ts — INSECURE_CONTEXT, ADR-0013 failure mode 3),
 // so every signed request would be swallowed by the component's catch. Node's
 // WebCrypto is the same API the browser exposes, so the component signs a real
 // envelope here exactly as it does in production.
-Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+//
+// Only the hash is computed in place. WebCrypto hashes on libuv's threadpool,
+// so two reads could reach `appFetch` in the opposite order to the one they
+// started in. The component ranks reads by start, the mocks below by arrival,
+// and the race tests then called the newer read "stale" and failed at random.
+const subtle = new Proxy(webcrypto.subtle, {
+    get(target, prop) {
+        if (prop === "digest") return hashInPlace;
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+    },
+});
+async function hashInPlace(algorithm: string, data: Uint8Array): Promise<ArrayBuffer> {
+    const hash = createHash(algorithm.replace("-", "")).update(data).digest();
+    return new Uint8Array(hash).buffer;
+}
+Object.defineProperty(globalThis, "crypto", {
+    value: {
+        subtle,
+        getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
+        randomUUID: webcrypto.randomUUID.bind(webcrypto),
+    },
+    configurable: true,
+});
 
 type PendingAccount = { mode: string; resolve: (body: unknown) => void };
 let pendingAccounts: PendingAccount[] = [];
