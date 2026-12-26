@@ -153,6 +153,8 @@ export interface LiveEnvironmentDeps {
    * doubled. `urgent` reads now, whatever back-off is running.
    */
   reconcile?: (urgent?: boolean) => Promise<boolean>;
+  /** BUG-1037 — a stop waits for the venue's positions: reads them within seconds. */
+  readPositionsSoon?: () => void;
   /**
    * The stop-loss prices of the pending TP/SL orders on one position, read at
    * the venue now; throws when unread (review #6).
@@ -1244,6 +1246,7 @@ export function createLiveGridEnvironment(
       // N14: a later run starts with no side awaiting a stop and none refused.
       openedSides.delete(grid.id);
       unprotected.delete(grid.id);
+      positionAsks.delete(grid.id);
       return;
     }
     const askAgainAt = closedByVenue.get(grid.id);
@@ -1353,9 +1356,10 @@ export function createLiveGridEnvironment(
   /** When each grid's position may be asked for again. */
   const positionAsks = new Map<string, number>();
   /**
-   * BUG-1037 — a stop waits for something only the venue can name: its
-   * position, or that position's entry price. Nothing else would read it, so
-   * the grid would try again against the same gap for as long as it lasts.
+   * BUG-1037 — a stop could not be placed: its position or that position's
+   * entry price is unknown, or the venue refused it, maybe because the position
+   * held here is not the one it holds. Nothing else would read it again, so the
+   * grid would try against the same state for as long as it lasts.
    */
   const askForPosition = (gridId: string, graceMs: number): void => {
     const next = positionAsks.get(gridId);
@@ -1365,8 +1369,7 @@ export function createLiveGridEnvironment(
     }
     if (next !== undefined && clock() < next) return;
     positionAsks.set(gridId, clock() + POSITION_ASK_MS);
-    deps.venue.markGap();
-    void deps.reconcile?.();
+    deps.readPositionsSoon?.();
   };
 
   const protect = (grid: GridDocument): void => {
@@ -1382,6 +1385,8 @@ export function createLiveGridEnvironment(
     const positions = ownPositions(grid);
     const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
     openedSides.set(grid.id, opened);
+    // The grid closed it again before a stop went on: nothing is left to protect.
+    for (const side of [...opened]) if (!positions.has(side) && !holdsSide(grid.id, side)) opened.delete(side);
     const range = deps.rangeStops?.(grid.id);
     const wanted = liveGridVenueStops(grid, range?.stop, range?.upperStop);
     const priced = new Set(wanted.map((s) => s.side));
@@ -1420,6 +1425,7 @@ export function createLiveGridEnvironment(
       );
       unprotected.add(grid.id);
       withdraw(grid.id, "open");
+      askForPosition(grid.id, 0);
     };
     // A side without a position is left out here, not failed: there is
     // nothing at the venue to put its stop on yet.
@@ -1438,7 +1444,6 @@ export function createLiveGridEnvironment(
         const entry = deps.venue.positions().find((p) => p.positionId === positionId)?.entryPrice;
         const entryPrice = entry === undefined || entry === "" ? null : new Decimal(entry);
         if (entryPrice === null || !entryPrice.isFinite() || !entryPrice.gt(0)) {
-          askForPosition(grid.id, 0);
           throw new Error("venue-position-entry-unknown");
         }
         const price = atTick(grid, stop.side, stop.price);
@@ -1481,6 +1486,7 @@ export function createLiveGridEnvironment(
     closedByVenue.delete(gridId);
     openedSides.delete(gridId);
     unprotected.delete(gridId);
+    positionAsks.delete(gridId);
   };
   /**
    * BUG-0888 — makes the grid's opening state that of `account`: another

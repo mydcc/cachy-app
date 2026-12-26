@@ -627,14 +627,16 @@ export function reportBotExitRefusal(
  * `unrealised_pnl_percent` keeps FEAT-0303's documented base: a percentage
  * of the position's margin, not percent-from-entry.
  */
-function exitAccountSnapshot(position: PaperPosition): AccountSnapshot {
+export function exitAccountSnapshot(position: PaperPosition): AccountSnapshot {
     const data = marketState.data[position.symbol];
     const mark = data?.markPrice ?? data?.lastPrice;
-    const markPrice =
-        mark instanceof Decimal && mark.gt(0) ? mark : new Decimal(position.entryPrice);
+    const statedEntry = new Decimal(position.entryPrice);
+    const markPrice = mark instanceof Decimal && mark.gt(0) ? mark : statedEntry;
 
     const amount = new Decimal(position.amount);
-    const entry = new Decimal(position.entryPrice);
+    // BUG-1037: an entry the venue has not named yet reads 0. Taken as a price,
+    // it shows a short a loss of its whole value, and a PnL stop would act on it.
+    const entry = statedEntry.gt(0) ? statedEntry : markPrice;
     const leverage = new Decimal(position.leverage);
     const notional = amount.times(entry);
     const margin = leverage.gt(0) ? notional.div(leverage) : notional;

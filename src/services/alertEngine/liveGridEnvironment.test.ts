@@ -755,44 +755,66 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
     describe("BUG-1037 — what only the venue can name is asked for", () => {
         function asking() {
             let clock = 10_000;
-            const reconcile = vi.fn(async () => true);
-            const d = deps({ reconcile });
-            const markGap = vi.fn();
-            d.value.venue.markGap = markGap;
+            const readPositionsSoon = vi.fn();
+            const d = deps({ readPositionsSoon });
             const env = createLiveGridEnvironment({ ...baseEnv(), now: () => clock }, d.value);
             const pass = async (at: number) => {
                 clock = at;
                 env.fills();
                 await new Promise((resolve) => setTimeout(resolve, 0));
             };
-            return { d, env, reconcile, markGap, pass };
+            return { d, env, readPositionsSoon, pass };
         }
 
         it("reads again for a missing entry price, every few seconds, and then places the stop", async () => {
-            const { d, reconcile, markGap, pass } = asking();
+            const { d, readPositionsSoon, pass } = asking();
             d.positions.push({ ...longPosition, entryPrice: undefined });
 
             for (let at = 10_000; at < 20_000; at += 1_000) await pass(at);
-            expect(markGap).toHaveBeenCalledTimes(2);
-            expect(reconcile).toHaveBeenCalledTimes(2);
+            expect(readPositionsSoon).toHaveBeenCalledTimes(2);
             expect(d.placePositionStop).not.toHaveBeenCalled();
 
             d.positions.splice(0, 1, longPosition);
             await pass(20_000);
             expect(d.placePositionStop).toHaveBeenCalledTimes(1);
             await pass(30_000);
-            expect(markGap).toHaveBeenCalledTimes(2);
+            expect(readPositionsSoon).toHaveBeenCalledTimes(2);
         });
 
         it("reads when a fill's position stays unnamed, not for the channel's usual lag", async () => {
-            const { d, markGap, pass } = asking();
+            const { d, readPositionsSoon, pass } = asking();
             d.fills.push(openFill());
 
             await pass(10_000);
             await pass(11_000);
-            expect(markGap).not.toHaveBeenCalled();
+            expect(readPositionsSoon).not.toHaveBeenCalled();
             await pass(12_000);
-            expect(markGap).toHaveBeenCalledTimes(1);
+            expect(readPositionsSoon).toHaveBeenCalledTimes(1);
+        });
+
+        it("awaits no stop for a position the grid closed again before one went on", async () => {
+            const { d, env, readPositionsSoon, pass } = asking();
+            d.fills.push(openFill());
+            await pass(10_000);
+            await expect(env.placeGridOrder(anOpening)).rejects.toThrow(VENUE_STOP_MISSING);
+
+            d.fills.push(openFill({ leg: "close", orderId: "o-2", side: "SELL", price: new Decimal("42000"), at: 2000 }));
+            await pass(11_000);
+            await pass(20_000);
+            await pass(30_000);
+
+            expect(readPositionsSoon).not.toHaveBeenCalled();
+            await expect(env.placeGridOrder(anOpening)).resolves.toBeDefined();
+        });
+
+        it("has the position read again when the venue refuses its stop: the one held may be gone", async () => {
+            const { d, readPositionsSoon, pass } = asking();
+            d.placePositionStop.mockRejectedValue(new Error("position does not exist"));
+            d.positions.push(longPosition);
+
+            for (let at = 10_000; at < 20_000; at += 1_000) await pass(at);
+
+            expect(readPositionsSoon).toHaveBeenCalledTimes(2);
         });
 
         it("tries a refused first stop again on the next pass, and opens nothing meanwhile", async () => {

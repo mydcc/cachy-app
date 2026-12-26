@@ -189,6 +189,16 @@ describe("FEAT-0879 review #7 — the account's positions, read from the venue",
       expect(sync([other], pushed(), 11_000)).toEqual({ lagging: ["BTCUSDT"], updated: 0, removed: 0 });
     });
 
+    it("never holds a turned position on both sides", () => {
+      const before = omsPositionOf({ ...venuePosition(), side: "SHORT", positionId: "new", size: "1" }, 1);
+      expect(sync([before], pushed(), 11_000)).toEqual({ lagging: ["BTCUSDT"], updated: 0, removed: 0 });
+      expect(sync([before], pushed(), 15_000)).toEqual({ lagging: [], updated: 1, removed: 1 });
+    });
+
+    it("keeps a push that came after the read was requested", () => {
+      expect(sync([], pushed(), 9_000)).toEqual({ lagging: ["BTCUSDT"], updated: 0, removed: 0 });
+    });
+
     it("takes the read once it agrees", () => {
       const same = omsPositionOf({ ...venuePosition(), positionId: "new", size: "1" }, 1);
       expect(sync([same], pushed(), 11_000)).toEqual({ lagging: [], updated: 1, removed: 0 });

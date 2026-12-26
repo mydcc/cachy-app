@@ -505,7 +505,7 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             expect(omsService.getPositions().map((p) => p.positionId)).toEqual(["pos-1"]);
             venue.lagPositions = false;
 
-            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 3_000 });
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 5_000 });
         },
         30_000,
     );
@@ -522,7 +522,7 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             await vi.waitFor(() => expect(venue.refuseStops).toBe(0), { timeout: 5_000 });
             expect(venue.stops).toHaveLength(0);
             expect(opensPlaced()).toBe(placedBefore);
-            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 3_000 });
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 5_000 });
         },
         30_000,
     );
@@ -540,7 +540,7 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             pushPosition({ event: "UPDATE", positionId: "pos-1", side: "LONG", qty: grown });
 
             await vi.waitFor(() => expect(omsService.getPositions()[0].entryPrice.toString()).toBe("41500"), {
-                timeout: 3_000,
+                timeout: 5_000,
             });
             expect(venue.stops).toHaveLength(1);
         },

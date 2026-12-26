@@ -273,7 +273,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
           fresh,
           deps.omsPositions(),
           { update: deps.updateOmsPosition, remove: deps.removeOmsPosition },
-          now(),
+          at,
         );
         if (lagging.some(watched)) {
           positionLagged = true;
@@ -421,14 +421,17 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     reconcileSoon();
   });
 
-  const unsubscribePositions = deps.subscribePositionPushes((push) => {
-    // A change during a read may be missing from its answer.
-    if (!push.needsRead && !(push.changed && inFlight !== null)) return;
-    if (!watched(push.symbol)) return;
+  /** BUG-1037 — a stop waits for what this read answers: asked again within seconds. */
+  const readPositionsSoon = (): void => {
     positionOwed = true;
     venue.markGap();
     gapSeen = true;
     reconcileSoon();
+  };
+  const unsubscribePositions = deps.subscribePositionPushes((push) => {
+    // A change during a read may be missing from its answer.
+    if (!push.needsRead && !(push.changed && inFlight !== null)) return;
+    if (watched(push.symbol)) readPositionsSoon();
   });
 
   const ports: LiveGridPorts = {
@@ -588,6 +591,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       nextJournalId: () => deps.nextJournalId(),
       rangeStops: (gridId) => deps.rangeStops(gridId),
       reconcile,
+      readPositionsSoon,
       openingAccountState,
       onPlacementFailed: refused,
       onPlacementAccepted: () => {

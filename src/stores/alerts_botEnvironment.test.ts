@@ -33,7 +33,8 @@ import { Decimal } from "decimal.js";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { accountState } from "./account.svelte";
-import { botOrderEnvironment } from "./alerts.svelte";
+import { botOrderEnvironment, exitAccountSnapshot } from "./alerts.svelte";
+import { marketState } from "./market.svelte";
 import { paperState, type PaperPosition } from "./paperTrading.svelte";
 
 /** Only the three fields the predicate reads; the rest is fill. */
@@ -75,6 +76,26 @@ function environment() {
         () => new Decimal("50000"),
     );
 }
+
+describe("exitAccountSnapshot", () => {
+    it("reads no profit or loss off an entry the venue has not named yet (BUG-1037)", () => {
+        const symbol = "BUG1037USDT";
+        marketState.getOrCreateSymbol(symbol).markPrice = new Decimal(61);
+        try {
+            const short = { ...paperPosition(symbol, "short"), amount: "10", entryPrice: "0", leverage: "5" };
+
+            // Taken as a price, 0 would be a loss of 610 and could fire a PnL stop.
+            expect(exitAccountSnapshot(short)).toMatchObject({
+                unrealised_pnl: "0",
+                unrealised_pnl_percent: "0",
+                exposure: "610",
+            });
+            expect(exitAccountSnapshot({ ...short, entryPrice: "60" })).toMatchObject({ unrealised_pnl: "-10" });
+        } finally {
+            delete marketState.data[symbol];
+        }
+    });
+});
 
 describe("hasOpenPosition", () => {
     beforeEach(() => {

@@ -290,11 +290,12 @@ class OrderManagementSystem {
         const symbol = push.symbol || (byId?.symbol ?? "");
 
         if (push.closed || push.amount?.isZero()) {
-            const idUnclear = push.positionId === undefined || onSide?.positionId === undefined;
-            const gone = byId ?? (idUnclear ? onSide : undefined);
+            const gone = byId ?? (push.positionId === undefined ? onSide : undefined);
             if (gone !== undefined) this.removePosition(gone.symbol, gone.side);
-            // A close that names none of the held positions: one of them may be stale.
-            this.announcePush({ symbol, changed: gone !== undefined, needsRead: !gone && candidates.length > 0 });
+            // It may have been the one held without an id: no close is sized off that unread.
+            else if (onSide !== undefined && onSide.positionId === undefined) this.distrust(onSide);
+            // Only an id says for certain which position closed.
+            this.announcePush({ symbol, changed: gone !== undefined, needsRead: !byId && candidates.length > 0 });
             return;
         }
 
@@ -309,10 +310,9 @@ class OrderManagementSystem {
         // Without an id and with another size it may be a different position.
         const ambiguous = held === undefined && push.positionId === undefined && onSide !== undefined;
         if (unplaceable || ambiguous) {
-            // The held size is in doubt: no close may be sized off it unread.
-            for (const p of ambiguous ? [onSide] : candidates) {
-                this.positions.set(`${p.symbol}:${p.side}`, { ...p, lastUpdated: 0 });
-            }
+            // Without a symbol it says nothing about any one position.
+            if (ambiguous) this.distrust(onSide);
+            else if (symbol !== "") candidates.forEach((p) => this.distrust(p));
             this.announcePush({ symbol, changed: false, needsRead: true });
             return;
         }
@@ -322,6 +322,7 @@ class OrderManagementSystem {
         const grew = held === undefined || amount.gt(held.amount);
         const entryPrice = push.entryPrice ?? held?.entryPrice ?? new Decimal(0);
         const next: OMSPosition = {
+            ...held,
             symbol,
             side,
             amount,
@@ -350,6 +351,11 @@ class OrderManagementSystem {
             // A grown position has a new average entry the push did not name.
             needsRead: push.entryPrice === undefined && (grew || !entryPrice.gt(0)),
         });
+    }
+
+    /** The held size is in doubt: every close reads the venue before it uses it. */
+    private distrust(position: OMSPosition): void {
+        this.positions.set(`${position.symbol}:${position.side}`, { ...position, lastUpdated: 0 });
     }
 
     private announcePush(outcome: OMSPositionPushOutcome): void {

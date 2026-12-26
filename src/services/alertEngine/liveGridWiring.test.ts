@@ -439,7 +439,6 @@ describe("BUG-1037 — a position push that leaves something open is read at onc
   });
 
   it("keeps the book owed while the read lags behind the push, and reads again within seconds", async () => {
-    const pushedAt = Date.now();
     const removeOmsPosition = vi.fn();
     const held: OMSPosition[] = [];
     const { s, readPositions, announce } = await current({ omsPositions: () => held, removeOmsPosition });
@@ -449,7 +448,7 @@ describe("BUG-1037 — a position push that leaves something open is read at onc
       amount: new Decimal(1),
       entryPrice: new Decimal(0),
       positionId: "pos-1",
-      pushedAt,
+      pushedAt: Date.now(),
     } as OMSPosition);
     readPositions.mockClear();
 
@@ -463,6 +462,38 @@ describe("BUG-1037 — a position push that leaves something open is read at onc
       { positionId: "pos-1", symbol: "BTCUSDT", side: "LONG", size: "1", entryPrice: "41000" },
     ] as never);
     await vi.waitFor(() => expect(s.wiring.env.live?.bookOwed()).toBe(false), { timeout: 3_500 });
+  });
+
+  it("does not let earlier refusals delay the read a missing stop waits for", async () => {
+    let at = 1_000;
+    const resting = {
+      orderId: "o-9",
+      clientId: "grid:g-1:s2:open",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      amount: "0.01",
+      price: "41000",
+      filled: "0",
+      fee: "0",
+      status: "NEW",
+    };
+    const { s, announce } = await current({
+      now: () => at,
+      readPendingPage: async () => [resting] as never,
+      cancelOrder: async () => {
+        throw new Error("refused");
+      },
+    });
+    for (let i = 0; i < 3; i++) {
+      s.wiring.env.cancelOrdersOwnedBy("g-1");
+      await s.wiring.env.settleCancels?.("g-1");
+    }
+    at += RECONCILE_RETRY_MS;
+    expect(await s.wiring.reconcile()).toBe(false);
+
+    announce(push());
+
+    expect(await s.wiring.reconcile()).toBe(true);
   });
 
   it("stops listening when torn down", async () => {

@@ -163,8 +163,9 @@ export const POSITION_PUSH_TRUST_MS = 5_000;
  *
  * BUG-1037: a read answered right after a fill may still lag behind the push
  * that announced it. A position pushed moments ago is therefore kept over a
- * read that contradicts it. Returns the symbols that stay open that way; the
- * caller reads again.
+ * read that contradicts it. A read requested later than that is the venue's
+ * word again. Returns the symbols that stay open that way; the caller reads
+ * again.
  */
 export function syncOmsPositions(
   fresh: readonly OMSPosition[],
@@ -173,24 +174,30 @@ export function syncOmsPositions(
     update: (position: OMSPosition) => void;
     remove: (symbol: string, side: "long" | "short") => void;
   },
-  now: number = Date.now(),
+  requestedAt: number = Date.now(),
 ): string[] {
   const keyOf = (p: OMSPosition) => `${p.symbol}:${p.side}`;
   const listed = new Map(fresh.map((p) => [keyOf(p), p]));
   const lagging = new Map<string, string>();
+  const laggingIds = new Set<string>();
   for (const position of current) {
     const read = listed.get(keyOf(position));
     const agrees =
       read !== undefined &&
       read.amount.eq(position.amount) &&
       (position.positionId === undefined || read.positionId === position.positionId);
-    if (!agrees && position.pushedAt !== undefined && now - position.pushedAt < POSITION_PUSH_TRUST_MS) {
+    if (!agrees && position.pushedAt !== undefined && requestedAt - position.pushedAt < POSITION_PUSH_TRUST_MS) {
       lagging.set(keyOf(position), position.symbol);
+      if (position.positionId !== undefined) laggingIds.add(position.positionId);
     } else if (read === undefined) {
       oms.remove(position.symbol, position.side);
     }
   }
-  for (const position of fresh) if (!lagging.has(keyOf(position))) oms.update(position);
+  for (const position of fresh) {
+    // A position that turned is still listed on its old side: never hold both.
+    const outdated = position.positionId !== undefined && laggingIds.has(position.positionId);
+    if (!outdated && !lagging.has(keyOf(position))) oms.update(position);
+  }
   return [...new Set(lagging.values())];
 }
 

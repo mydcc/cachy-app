@@ -134,6 +134,19 @@ describe("BUG-1037 — a push for the position the OMS holds", () => {
     });
 });
 
+describe("BUG-1037 — a push that names no symbol", () => {
+    it("finds its position by the id, and touches none when it cannot", () => {
+        read();
+        push({ symbol: undefined, qty: "5" });
+        expect(only()).toMatchObject({ symbol: "SOLUSDT", amount: new Decimal(5) });
+
+        const before = only();
+        push({ symbol: undefined, positionId: undefined });
+        expect(only()).toEqual(before);
+        expect(outcomes.at(-1)).toMatchObject({ changed: false, needsRead: true });
+    });
+});
+
 describe("BUG-1037 — a push for another position", () => {
     it("never takes over the entry price of the one before", () => {
         read();
@@ -179,16 +192,25 @@ describe("BUG-1037 — a push for another position", () => {
 
 describe("BUG-1037 — a close", () => {
     it.each([
-        ["quantity 0", { qty: "0" }],
-        ["the CLOSE event", { event: "CLOSE" }],
-        ["the CLOSE event without quantity and side", { event: "CLOSE", qty: undefined, side: undefined }],
-        ["quantity 0 without an id", { qty: "0", positionId: undefined }],
-    ])("removes the position on %s", (_name, over) => {
+        ["quantity 0", { qty: "0" }, false],
+        ["the CLOSE event", { event: "CLOSE" }, false],
+        ["the CLOSE event without quantity and side", { event: "CLOSE", qty: undefined, side: undefined }, false],
+        // Without an id it may have been another one: a read settles it.
+        ["quantity 0 without an id", { qty: "0", positionId: undefined }, true],
+    ])("removes the position on %s", (_name, over, needsRead) => {
         read();
         push(over);
 
         expect(omsService.getPositions()).toEqual([]);
-        expect(outcomes.at(-1)).toMatchObject({ changed: true, needsRead: false });
+        expect(outcomes.at(-1)).toMatchObject({ changed: true, needsRead });
+    });
+
+    it("keeps a position held without an id when another id closes, but trusts its size no longer", () => {
+        read({ positionId: undefined });
+        push({ event: "CLOSE", positionId: "p-0" });
+
+        expect(only()).toMatchObject({ amount: new Decimal(10), lastUpdated: 0 });
+        expect(outcomes.at(-1)).toMatchObject({ changed: false, needsRead: true });
     });
 
     it("leaves a new position alone when the one before it reports its close late", () => {
