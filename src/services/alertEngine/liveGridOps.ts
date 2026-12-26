@@ -28,7 +28,7 @@ import type { JournalEntry } from "../../stores/types";
 import { ownedRestingOrders, type LiveBookOrder } from "./liveGridBook";
 import type { LiveSlotFill } from "./liveGridVenue";
 import { missingVenueStops, type LiveVenueStop } from "./liveGridVenue";
-import type { PlacePositionTpSlParams } from "../trade/tpSlService";
+import type { HoldPositionStopParams } from "../trade/tpSlService";
 
 /** Decision 5 — the venue stop on one position, with what the gate checks it against. */
 export interface LivePositionStop {
@@ -40,6 +40,11 @@ export interface LivePositionStop {
   entryPrice: Decimal;
   /** The grid the stop protects. */
   botId: string;
+  /** What a stop already there is judged by (BUG-1039). */
+  mark: HoldPositionStopParams["mark"];
+  own?: Decimal;
+  first?: boolean;
+  restorePassed?: boolean;
 }
 
 /**
@@ -47,14 +52,8 @@ export interface LivePositionStop {
  * TP/SL without the position's side and entry, so both travel with it; a
  * stop on the mark price, as decision 5 asks.
  */
-export function positionStopParams(stop: LivePositionStop): PlacePositionTpSlParams {
-  return {
-    symbol: stop.symbol,
-    positionId: stop.positionId,
-    context: { side: stop.side, entryPrice: stop.entryPrice },
-    stopLoss: { price: stop.price, stopType: "MARK_PRICE" },
-    auditBotId: stop.botId,
-  };
+export function positionStopParams({ botId, ...stop }: LivePositionStop): HoldPositionStopParams {
+  return { ...stop, auditBotId: botId };
 }
 
 /** One order the venue is asked to cancel, named so nothing else can be hit. */

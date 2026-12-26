@@ -113,7 +113,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     readLeverageMarginMode: async () => ({ leverage: new Decimal(5), marginMode: "ISOLATION" }),
     positionMode: () => "HEDGE",
     cancelOrder: async () => undefined,
-    placePositionStop: async () => undefined,
+    placePositionStop: async () => ({ kind: "sent" }),
     grids: () => grids,
     records: () => records,
     rangeStops: () => ({}),
@@ -604,7 +604,7 @@ describe("FEAT-0879 review #7 — the positions in the book come from the venue'
 describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue", () => {
   it("asks the venue for the TP/SL of the position it put the stop on", async () => {
     let clock = 1000;
-    const placePositionStop = vi.fn(async () => undefined);
+    const placePositionStop = vi.fn(async () => ({ kind: "sent" as const }));
     const readPositionTpSl = vi.fn(async () => [{ positionId: "pos-1", slPrice: "38000" }]);
     const stopped = grid({
       stop_out: [
@@ -623,6 +623,7 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
         bookUnreadable: () => false,
         now: () => clock,
         fills: () => [],
+        markPrice: () => null,
       } as unknown as GridRuntimeEnvironment,
       grids: () => [stopped],
       omsPositions: () =>
@@ -854,7 +855,7 @@ describe("FEAT-0879 review 3 R1 — the venue drives the runtime", () => {
     vi.useFakeTimers();
     try {
       const held: unknown[] = [];
-      const placePositionStop = vi.fn(async () => undefined);
+      const placePositionStop = vi.fn(async () => ({ kind: "sent" as const }));
       const s = setup({
         omsPositions: () => held as never,
         readPositions: async () => [],

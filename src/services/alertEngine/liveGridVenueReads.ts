@@ -201,31 +201,6 @@ export function syncOmsPositions(
   return [...new Set(lagging.values())];
 }
 
-/**
- * FEAT-0879 review #6 — the stop-loss prices of a position's pending TP/SL
- * orders (`docs/bitunix-api/06_tp_sl.md`, Get Pending TP/SL Order). An
- * answer that is neither a list nor carries one is unread, not empty. A row
- * that names another position is not this one's stop.
- */
-export function positionStopPricesOf(json: unknown, positionId: string): Decimal[] {
-  const rows = Array.isArray(json)
-    ? json
-    : json !== null && typeof json === "object" && Array.isArray((json as { rows?: unknown }).rows)
-      ? (json as { rows: unknown[] }).rows
-      : null;
-  if (rows === null) throw new Error("position-stops-unreadable");
-  const prices: Decimal[] = [];
-  for (const row of rows) {
-    if (row === null || typeof row !== "object") continue;
-    const named = (row as { positionId?: unknown }).positionId;
-    if (named !== undefined && named !== null && String(named) !== positionId) continue;
-    const sl = optionalDecimal(String((row as { slPrice?: unknown }).slPrice ?? ""));
-    if (sl !== undefined && sl.gt(0)) prices.push(sl);
-  }
-  return prices;
-}
-
-
 /** FEAT-0879 review #3/#5 — one fill as the venue's trade history states it. */
 export interface VenueTrade {
   tradeId: string;

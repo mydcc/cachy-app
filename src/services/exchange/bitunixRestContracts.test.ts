@@ -45,9 +45,9 @@ import {
 } from "../../utils/server/venues/bitunix";
 import {
   liveBookOrderOf,
-  positionStopPricesOf,
   venueTradesOf,
 } from "../alertEngine/liveGridVenueReads";
+import { readPositionStopPlan } from "../trade/positionStopPlan";
 import {
   normalizeTpSlRows,
   resolveTpSlOrderId,
@@ -453,7 +453,8 @@ describe("FEAT-0989 — normalizeTpSlRows and resolveTpSlOrderId against pending
       scopeGuess: "partial",
     });
 
-    expect(positionStopPricesOf(fixture.data, "12345678")).toEqual([new Decimal("70000")]);
+    // The documented row names a quantity: no stop for the whole position.
+    expect(readPositionStopPlan(fixture.data, "12345678")).toEqual({ partialStops: [new Decimal("70000")] });
   });
 
   it("resolves live numeric VenueOrderId via storedRow and stripLegSuffix, and refuses wrong-leg mismatches", () => {

@@ -39,8 +39,11 @@ import { logger } from "../logger";
 import type { GridDocument } from "../../lib/rules/types";
 import type { JournalEntry } from "../../stores/types";
 import type { PaperFill, PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
-import type { GridRuntimeEnvironment } from "./gridRuntime";
+import type { GridRuntimeEnvironment, StopNotice } from "./gridRuntime";
 import type { PlaceGridOrderParams } from "../trade/gridOrder";
+import { atLeastAsTight, judgeStop, type PositionStopPlan, type StopVerdict } from "../trade/positionStopPlan";
+import { TPSL_MODIFY_REFUSALS, TpSlModifyRefusedError } from "../trade/tpSlRestingPlan";
+import type { HeldPositionStop } from "../trade/tpSlService";
 import { mismatch, OrderRefusedError } from "../orderGate";
 import type { VenueOrderMessage } from "./liveVenueBook";
 import type { GridRuntimeRecord } from "./gridStore";
@@ -108,8 +111,11 @@ export interface LiveEnvironmentDeps {
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
   cancelOrders: LiveCancelFn;
-  /** The venue's own stop on one position (decision 5), addressed by its id. */
-  placePositionStop: (stop: LivePositionStop) => Promise<void>;
+  /**
+   * The venue's own stop on one position (decision 5), addressed by its id. It
+   * leaves a stop alone that protects at least as well, and says what it did.
+   */
+  placePositionStop: (stop: LivePositionStop) => Promise<HeldPositionStop>;
   journal: {
     addEntry: (entry: JournalEntry) => boolean;
     /** Whether an entry with this id is already recorded. */
@@ -155,11 +161,8 @@ export interface LiveEnvironmentDeps {
   reconcile?: (urgent?: boolean) => Promise<boolean>;
   /** BUG-1037 — a stop waits for the venue's positions: reads them within seconds. */
   readPositionsSoon?: () => void;
-  /**
-   * The stop-loss prices of the pending TP/SL orders on one position, read at
-   * the venue now; throws when unread (review #6).
-   */
-  readPositionStops?: (symbol: string, positionId: string) => Promise<readonly Decimal[]>;
+  /** The TP/SL plan of one position, read at the venue now; throws when unread (review #6). */
+  readPositionStops?: (symbol: string, positionId: string) => Promise<PositionStopPlan>;
   /**
    * Review #5 — every trade of one venue position, read now; throws when
    * unread. Absent, a position the venue closed on its own is not booked.
@@ -357,6 +360,42 @@ export const POSITION_PUSH_GRACE_MS = 2_000;
  */
 const REPLAYED_FILL_COUNTS_MS = 5 * 60_000;
 
+/** The stop the venue holds on one side, as last sent or read. */
+interface HeldStop {
+  positionId: string;
+  price: Decimal;
+  /** It follows the grid; a closer one set by the trader stays where it is (BUG-1039). */
+  own: boolean;
+  checkedAt: number;
+}
+
+/** BUG-1039 — what is known of the stop on one position while the session lasts. */
+interface StopMemory {
+  positionId: string;
+  /** The price the grid itself last sent. */
+  sent?: Decimal;
+  /** A stop has rested on this position. */
+  hadStop: boolean;
+  /** Why nothing new opens beside it; absent while it protects as it should. */
+  state?: "kept-last" | "unjudged" | "passed" | "unread";
+  /** When the mark price was first seen beyond the stop. */
+  passedAt?: number;
+  /** Not judged again before. */
+  retryAt?: number;
+  /** What the grid last did to the stop, for the trader. */
+  changed?: { from: Decimal | null; to: Decimal };
+  takeProfitMayBeLost?: boolean;
+}
+
+const HELD_BACK_BY: Readonly<Record<StopVerdict, StopMemory["state"]>> = {
+  own: undefined,
+  kept: undefined,
+  insufficient: undefined,
+  "kept-last": "kept-last",
+  unjudged: "unjudged",
+  passed: "passed",
+};
+
 const realClock = {
   now: () => Date.now(),
   sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
@@ -529,17 +568,35 @@ export function createLiveGridEnvironment(
    * price (reviews #4 and #13): a new position on the same side, or a stop
    * that moved, is not covered by the stop that is already there.
    */
-  const stopsPlaced = new Map<
-    string,
-    Map<"long" | "short", { positionId: string; price: Decimal; checkedAt: number }>
-  >();
+  const stopsPlaced = new Map<string, Map<"long" | "short", HeldStop>>();
+  const stopMemories = new Map<string, StopMemory>();
+  /** What is known of the stop on this position; another position starts over. */
+  const stopMemory = (gridId: string, side: "long" | "short", positionId: string): StopMemory => {
+    const key = `${gridId}:${side}`;
+    const known = stopMemories.get(key);
+    if (known?.positionId === positionId) return known;
+    const fresh: StopMemory = { positionId, hadStop: false };
+    stopMemories.set(key, fresh);
+    return fresh;
+  };
   const clock = () => base.now?.() ?? Date.now();
+  /** The state a stop was found in. One that no longer protects takes the openings with it. */
+  const noteStopState = (gridId: string, memory: StopMemory, state: StopMemory["state"]): void => {
+    const entered = memory.state !== state;
+    memory.state = state;
+    if (state !== "passed") memory.passedAt = undefined;
+    if (state === undefined) return;
+    unprotected.add(gridId);
+    // Without a mark price nothing is known to be wrong: the orders stay.
+    if (entered && state !== "unjudged") withdraw(gridId, "open");
+  };
   const verifying = new Set<string>();
   /**
    * Review #6: a stop the venue accepted can still vanish — deleted by hand,
    * or failed when it triggered. Every stop put on a position is checked at
-   * the venue now and then; one that is gone is reported, openings halt, and
-   * the next pass puts it back. A read that fails proves nothing gone.
+   * the venue now and then. One the trader moved closer is kept (BUG-1039);
+   * for one that is gone or further away openings halt, and the next pass puts
+   * it back. A read that fails proves nothing gone.
    */
   const verifyStops = (grid: GridDocument): void => {
     const placedStops = stopsPlaced.get(grid.id);
@@ -548,15 +605,34 @@ export function createLiveGridEnvironment(
       const key = `${grid.id}:${side}`;
       if (verifying.has(key) || clock() - held.checkedAt < STOP_VERIFY_MS) continue;
       verifying.add(key);
+      const memory = stopMemory(grid.id, side, held.positionId);
+      /** Judged again within seconds instead of at the next check. */
+      const soon = () => clock() - STOP_VERIFY_MS + POSITION_ASK_MS;
       void deps
         .readPositionStops(grid.symbol, held.positionId)
         .then(
-          (prices) => {
+          (plan) => {
             held.checkedAt = clock();
-            if (placedStops.get(side) !== held || prices.some((price) => price.eq(held.price))) return;
+            if (placedStops.get(side) !== held) return;
+            // The grid's own stop is where it was sent: one the run has moved
+            // since is moved by the pass, not reported as gone.
+            const wanted = held.own ? held.price : (wantedStop(grid, side) ?? held.price);
+            const verdict = judgeStop(plan, {
+              side,
+              want: wanted,
+              own: memory.sent,
+              mark: base.markPrice(grid.symbol),
+            });
+            if (verdict !== "insufficient" && verdict !== "passed") {
+              held.own = verdict === "own";
+              held.price = plan.stop?.price ?? held.price;
+              noteStopState(grid.id, memory, HELD_BACK_BY[verdict]);
+              if (verdict === "unjudged") held.checkedAt = soon();
+              return;
+            }
             logger.error(
               "alerts",
-              `[LiveGrid] The venue no longer holds the ${side} stop of grid ${grid.id}; openings halted`,
+              `[LiveGrid] The ${side} stop of grid ${grid.id} no longer protects its position; openings halted`,
             );
             placedStops.delete(side);
             unprotected.add(grid.id);
@@ -565,6 +641,12 @@ export function createLiveGridEnvironment(
           (e: unknown) => {
             held.checkedAt = clock();
             logger.warn("alerts", `[LiveGrid] The stops of grid ${grid.id} could not be read`, e);
+            // An answer that cannot be told apart is not a failed read: what
+            // protects the position now is unknown.
+            const answered = e instanceof TpSlModifyRefusedError && e.message !== TPSL_MODIFY_REFUSALS.READ_FAILED;
+            if (!answered || placedStops.get(side) !== held) return;
+            held.checkedAt = soon();
+            noteStopState(grid.id, memory, "unread");
           },
         )
         .finally(() => verifying.delete(key));
@@ -1340,8 +1422,13 @@ export function createLiveGridEnvironment(
    */
   const leftOpen = new Map<string, Decimal>();
   const forgetLeftOpen = (gridId: string): void => {
-    for (const side of ["long", "short"] as const) leftOpen.delete(`${gridId}:${side}`);
+    for (const side of ["long", "short"] as const) {
+      leftOpen.delete(`${gridId}:${side}`);
+      replayedSides.delete(`${gridId}:${side}`);
+    }
   };
+  /** Sides whose fills were handed over again: their position may have had a stop before (BUG-1039). */
+  const replayedSides = new Set<string>();
 
   /**
    * Decision 5 — every position the grid holds carries the venue's stop. It
@@ -1373,6 +1460,13 @@ export function createLiveGridEnvironment(
     }
     const ticks = price.div(step);
     return (side === "long" ? ticks.ceil() : ticks.floor()).times(step);
+  };
+
+  /** Where the grid wants its stop on a side now, as the venue would hold it. */
+  const wantedStop = (grid: GridDocument, side: "long" | "short"): Decimal | undefined => {
+    const range = deps.rangeStops?.(grid.id);
+    const stop = liveGridVenueStops(grid, range?.stop, range?.upperStop).find((s) => s.side === side);
+    return stop === undefined ? undefined : atTick(grid, side, stop.price);
   };
 
   /** FEAT-1052 — per grid, the sides whose position has no stop at the venue. */
@@ -1426,11 +1520,11 @@ export function createLiveGridEnvironment(
     // them addresses the wrong position. The next current read places it.
     if (deps.venue.needsReconcile() || deps.venue.bookUnreadable()) return;
     verifyStops(grid);
-    const placedStops =
-      stopsPlaced.get(grid.id) ??
-      new Map<"long" | "short", { positionId: string; price: Decimal; checkedAt: number }>();
+    const placedStops = stopsPlaced.get(grid.id) ?? new Map<"long" | "short", HeldStop>();
     stopsPlaced.set(grid.id, placedStops);
     const positions = ownPositions(grid);
+    const memoryOf = (side: "long" | "short", positionId: string) => stopMemory(grid.id, side, positionId);
+    const heldBack = () => [...positions].some(([side, id]) => memoryOf(side, id).state !== undefined);
     const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
     openedSides.set(grid.id, opened);
     // The grid closed it again before a stop went on: nothing is left to protect.
@@ -1451,24 +1545,36 @@ export function createLiveGridEnvironment(
         continue;
       }
       const want = wanted.find((stop) => stop.side === side);
-      if (want !== undefined && atTick(grid, side, want.price).eq(held.price)) placed.add(side);
+      if (want === undefined) continue;
+      const price = atTick(grid, side, want.price);
+      // The trader's closer stop holds until the grid's own is the closer one.
+      if (held.own ? price.eq(held.price) : atLeastAsTight(side, held.price, price)) placed.add(side);
     }
     // Held, but no stop price to put at the venue: the position stays, the
     // grid adds nothing to it until a stop can be named.
     const unpriced = [...positions.keys()].filter((side) => !priced.has(side));
     const unnamed = [...opened].filter((side) => !positions.has(side));
     const awaiting = [...unnamed, ...unpriced];
-    const due = missingVenueStops(grid, placed, range?.stop, range?.upperStop).filter((stop) =>
+    const missing = missingVenueStops(grid, placed, range?.stop, range?.upperStop).filter((stop) =>
       positions.has(stop.side),
     );
+    const due = missing.filter((stop) => {
+      const retryAt = memoryOf(stop.side, positions.get(stop.side)!).retryAt;
+      return retryAt === undefined || clock() >= retryAt;
+    });
     // A stop the run has moved still rests at its old price: not without one.
+    // Neither is one the mark has passed, nor a plan nobody could read.
+    const mayRest = (side: "long" | "short") => {
+      const positionId = positions.get(side);
+      return placedStops.has(side) || (positionId !== undefined && memoryOf(side, positionId).state !== undefined);
+    };
     noteStopless(
       grid.id,
-      [...awaiting, ...due.map((stop) => stop.side)].filter((side) => !placedStops.has(side)),
+      [...awaiting, ...missing.map((stop) => stop.side)].filter((side) => !mayRest(side)),
       positions,
     );
     if (due.length === 0) {
-      if (awaiting.length > 0) unprotected.add(grid.id);
+      if (awaiting.length > 0 || missing.length > 0 || heldBack()) unprotected.add(grid.id);
       else unprotected.delete(grid.id);
       if (unnamed.length > 0) askForPosition(grid.id, POSITION_PUSH_GRACE_MS);
       else positionAsks.delete(grid.id);
@@ -1489,10 +1595,9 @@ export function createLiveGridEnvironment(
     };
     // A side without a position is left out here, not failed: there is
     // nothing at the venue to put its stop on yet.
-    const skip = new Set<"long" | "short">([
-      ...placed,
-      ...(["long", "short"] as const).filter((side) => !positions.has(side)),
-    ]);
+    const skip = new Set(
+      (["long", "short"] as const).filter((side) => !due.some((stop) => stop.side === side)),
+    );
     void ensureVenueStops(
       grid,
       skip,
@@ -1501,17 +1606,70 @@ export function createLiveGridEnvironment(
         if (positionId === undefined) throw new Error("venue-position-unknown");
         // N1: the gate checks a stop against its position's entry; without
         // one the stop is unsendable, and is refused here, visibly.
-        const entry = deps.venue.positions().find((p) => p.positionId === positionId)?.entryPrice;
+        const position = deps.venue.positions().find((p) => p.positionId === positionId);
+        const entry = position?.entryPrice;
         const entryPrice = entry === undefined || entry === "" ? null : new Decimal(entry);
         if (entryPrice === null || !entryPrice.isFinite() || !entryPrice.gt(0)) {
           throw new Error("venue-position-entry-unknown");
         }
         const price = atTick(grid, stop.side, stop.price);
-        await deps.placePositionStop({ symbol: grid.symbol, positionId, ...stop, price, entryPrice, botId: grid.id });
-        // The price as sent: the venue's echo is compared with this one.
-        placedStops.set(stop.side, { positionId, price, checkedAt: clock() });
-        opened.delete(stop.side);
-        stopless.get(grid.id)?.delete(stop.side);
+        const { side } = stop;
+        const memory = memoryOf(side, positionId);
+        const sideKey = `${grid.id}:${side}`;
+        // All of it filled in this session and no stop has rested on it yet.
+        const first =
+          opened.has(side) &&
+          !memory.hadStop &&
+          !replayedSides.has(sideKey) &&
+          (leftOpen.get(sideKey)?.gte(position?.qty ?? "Infinity") ?? false);
+        const ask: LivePositionStop = {
+          symbol: grid.symbol,
+          positionId,
+          side,
+          price,
+          entryPrice,
+          botId: grid.id,
+          mark: () => base.markPrice(grid.symbol),
+          own: memory.sent,
+          first,
+          // Nothing is placed on an owed book: the position was read since.
+          restorePassed: memory.passedAt !== undefined && clock() - memory.passedAt >= POSITION_ASK_MS,
+        };
+        const held = await deps.placePositionStop(ask).catch((e: unknown) => {
+          // The plan was read, and the venue refused what it lacks.
+          if (memory.state === "unread") memory.state = undefined;
+          throw e;
+        });
+        memory.retryAt = undefined;
+        if (held.kind === "unread" || held.kind === "passed") {
+          logger.warn("alerts", `[LiveGrid] The ${side} stop of grid ${grid.id} was left as it is: ${held.kind}`);
+          noteStopState(grid.id, memory, held.kind);
+          memory.retryAt = clock() + POSITION_ASK_MS;
+          if (held.kind === "passed") {
+            memory.passedAt ??= clock();
+            positionAsks.delete(grid.id);
+            askForPosition(grid.id, 0);
+          }
+          return;
+        }
+        if (held.kind === "sent") {
+          const from = held.previous ?? null;
+          // A first stop changes nothing; every other one is named.
+          if (from !== null || memory.hadStop || !opened.has(side)) memory.changed = { from, to: price };
+          if (held.takeProfitMayBeLost) memory.takeProfitMayBeLost = true;
+          // The price as sent: the venue's echo is compared with this one.
+          memory.sent = price;
+        }
+        noteStopState(grid.id, memory, held.kind === "kept" ? HELD_BACK_BY[held.verdict] : undefined);
+        memory.hadStop = true;
+        placedStops.set(side, {
+          positionId,
+          price: held.kind === "kept" ? held.price : price,
+          own: held.kind === "sent" || held.verdict === "own",
+          checkedAt: clock(),
+        });
+        opened.delete(side);
+        stopless.get(grid.id)?.delete(side);
       },
       range?.stop,
       range?.upperStop,
@@ -1519,7 +1677,7 @@ export function createLiveGridEnvironment(
       .then(
         (result) => {
           if (result.failed.length > 0) refuse(result.failed);
-          else if (awaiting.length > 0) unprotected.add(grid.id);
+          else if (awaiting.length > 0 || due.length < missing.length || heldBack()) unprotected.add(grid.id);
           else unprotected.delete(grid.id);
         },
         () => refuse(["unknown"]),
@@ -1549,6 +1707,7 @@ export function createLiveGridEnvironment(
     unprotected.delete(gridId);
     positionAsks.delete(gridId);
     stopless.delete(gridId);
+    for (const side of ["long", "short"] as const) stopMemories.delete(`${gridId}:${side}`);
     forgetLeftOpen(gridId);
   };
   /**
@@ -1773,11 +1932,12 @@ export function createLiveGridEnvironment(
         if (!(await read()) && !(await read())) return "unread";
         if (!listed()) return "gone";
         try {
-          const stops =
+          const plan =
             stopsOf === undefined
-              ? []
+              ? undefined
               : await answeredWithin(() => stopsOf(grid.symbol, positionId), CLOSE_CHECK_TIMEOUT_MS);
-          if (stops.length > 0) return "stop-rests";
+          // A stop for part of the position leaves the rest without one.
+          if (plan?.stop !== undefined) return "stop-rests";
         } catch (e) {
           // The trader asked to get out; an unreadable stop list is no reason to stay in.
           logger.warn("alerts", `[LiveGrid] The stops of grid ${grid.id} could not be read before its close`, e);
@@ -1786,6 +1946,18 @@ export function createLiveGridEnvironment(
         return listed() ? "ok" : "gone";
       },
     },
+    stopNotices: (gridId) =>
+      (["long", "short"] as const).flatMap((side): StopNotice[] => {
+        const memory = stopMemories.get(`${gridId}:${side}`);
+        const listed = deps.venue.positions().some((p) => p.positionId === memory?.positionId);
+        if (memory === undefined || !listed) return [];
+        const { state, changed, takeProfitMayBeLost } = memory;
+        return [
+          ...(state !== undefined ? [{ kind: state, side }] : []),
+          ...(changed !== undefined ? [{ kind: "changed" as const, side, ...changed }] : []),
+          ...(takeProfitMayBeLost ? [{ kind: "take-profit-lost" as const, side }] : []),
+        ];
+      }),
     cancelOrdersOwnedBy: (botId) => {
       if (!active()) return base.cancelOrdersOwnedBy(botId);
       noteWithdrawal(botId);
@@ -1962,6 +2134,7 @@ export function createLiveGridEnvironment(
           const replayed = booked === null || fill.delivered === true;
           if (!replayed || clock() - fill.at <= REPLAYED_FILL_COUNTS_MS) {
             const sideKey = `${grid.id}:${direction}`;
+            if (replayed) replayedSides.add(sideKey);
             const change = fill.leg === "open" ? fill.qty : fill.qty.neg();
             leftOpen.set(sideKey, Decimal.max(0, (leftOpen.get(sideKey) ?? new Decimal(0)).plus(change)));
           }

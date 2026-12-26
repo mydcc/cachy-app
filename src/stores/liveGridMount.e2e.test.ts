@@ -47,6 +47,8 @@ const venue = vi.hoisted(() => ({
     unknown: [] as string[],
     /** How many of the next stops the venue refuses. */
     refuseStops: 0,
+    /** Every TP/SL write the venue took. */
+    tpslSent: [] as Array<Record<string, unknown>>,
     /** While set, no TP/SL request gets through, reads included. */
     tpslDown: false,
     /** While set, the positions read still answers from before the fill. */
@@ -104,14 +106,17 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
             if (path === "/api/tpsl") {
                 if (venue.tpslDown) throw new TypeError("Failed to fetch");
                 if (action === "pending") {
-                    return answer(venue.stops.map((s) => ({ id: "s-1", symbol: "BTCUSDT", positionId: s.positionId, slPrice: s.slPrice })));
+                    return answer(venue.stops.map((s) => ({ id: "s-1", symbol: "BTCUSDT", ...s })));
                 }
                 if (venue.refuseStops > 0) {
                     venue.refuseStops -= 1;
                     throw new Error("venue refused the stop");
                 }
                 // The signed transport carries a TP/SL request's body as text.
-                venue.stops.push(typeof request.payload === "string" ? JSON.parse(request.payload) : payload);
+                const sent = typeof request.payload === "string" ? JSON.parse(request.payload) : payload;
+                venue.tpslSent.push({ action, ...sent });
+                // One plan per position; a new one takes the place of the old.
+                venue.stops = [...venue.stops.filter((s) => s.positionId !== sent.positionId), sent];
                 return answer({ orderId: "s-1" });
             }
             if (path === "/api/sync") return answer({ data: venue.trades });
@@ -331,6 +336,7 @@ beforeEach(() => {
         unknown: [],
         holdPending: null,
         refuseStops: 0,
+        tpslSent: [],
         tpslDown: false,
         lagPositions: false,
         pendingReads: 0,
@@ -552,6 +558,118 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
         },
         30_000,
     );
+
+    describe("the trader moves TP and SL at the venue (BUG-1039)", () => {
+        const resting = () => venue.orders.filter((o) => o.tradeSide === "OPEN" && o.done !== true).length;
+        const reads = () =>
+            vi
+                .mocked(exchangeSignedFetch)
+                .mock.calls.filter(([r]) => r.cachyPath.startsWith("/api/tpsl") && r.action === "pending").length;
+        let ahead = 0;
+        let clock: { mockRestore: () => void };
+        beforeEach(() => {
+            const realNow = Date.now.bind(Date);
+            ahead = 0;
+            clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + ahead);
+        });
+        afterEach(() => clock.mockRestore());
+
+        /** Lets the half-minute check come due and waits until it has read the plan. */
+        async function check(): Promise<void> {
+            const before = reads();
+            ahead += 31_000;
+            const entry = marketState.getOrCreateSymbol("BTCUSDT");
+            entry.lastPriceUpdatedAt = Date.now();
+            entry.markPriceUpdatedAt = Date.now();
+            await vi.waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 8_000 });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        async function withStop(): Promise<void> {
+            const openings = await startLiveGrid();
+            openPositionAsPushed(openings[openings.length - 1]);
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 5_000 });
+        }
+        const TP = { tpPrice: "47000", tpStopType: "LAST_PRICE" };
+
+        it(
+            "keeps a tightened stop and the take-profit over two checks",
+            async () => {
+                await withStop();
+                const before = resting();
+                const theirs = { positionId: "pos-1", slPrice: "39000", slStopType: "MARK_PRICE", ...TP };
+                venue.stops = [theirs];
+
+                await check();
+                await check();
+
+                expect(venue.stops).toEqual([theirs]);
+                expect(venue.tpslSent).toHaveLength(1);
+                expect(resting()).toBe(before);
+                expect(gridRuntime.stopNotices("grid-live")).toEqual([]);
+            },
+            30_000,
+        );
+
+        it(
+            "restores a loosened stop in place with the take-profit as it rests, and does not bring a deleted one back",
+            async () => {
+                await withStop();
+                venue.stops = [{ positionId: "pos-1", slPrice: "37000", slStopType: "MARK_PRICE", ...TP }];
+
+                await check();
+                await vi.waitFor(() => expect(venue.tpslSent).toHaveLength(2), { timeout: 8_000 });
+                expect(venue.tpslSent[1]).toMatchObject({
+                    action: "modify-position",
+                    slPrice: "38000",
+                    slStopType: "MARK_PRICE",
+                    ...TP,
+                });
+                expect(gridRuntime.stopNotices("grid-live")).toEqual([
+                    { kind: "changed", side: "long", from: new Decimal(37000), to: new Decimal(38000) },
+                ]);
+
+                venue.stops = [{ positionId: "pos-1", slPrice: "38000", slStopType: "MARK_PRICE" }];
+                await check();
+                await check();
+                expect(venue.tpslSent).toHaveLength(2);
+
+                venue.stops = [];
+                await check();
+                await vi.waitFor(() => expect(venue.tpslSent).toHaveLength(3), { timeout: 8_000 });
+                expect(venue.tpslSent[2]).not.toHaveProperty("tpPrice");
+            },
+            40_000,
+        );
+
+        it(
+            "books the close by a tightened stop at its price and ends the grid",
+            async () => {
+                await withStop();
+                const qty = venue.positions[0].size;
+                venue.stops = [{ positionId: "pos-1", slPrice: "39000", slStopType: "MARK_PRICE" }];
+                await check();
+
+                venue.positions = [];
+                venue.stops = [];
+                venue.trades.unshift({
+                    tradeId: "t-stop",
+                    orderId: "venue-stop",
+                    side: "SELL",
+                    qty,
+                    price: "39000",
+                    fee: "0.1",
+                    ctime: Date.now(),
+                });
+                pushPosition({ event: "CLOSE", positionId: "pos-1", side: "LONG", qty: "0" });
+
+                await vi.waitFor(() => expect(readGridState("grid-live")?.status).toBe("closed"), { timeout: 10_000 });
+                const closes = journalState.entries.filter((e) => e.exitPrice !== undefined);
+                expect(closes.map((e) => [String(e.exitPrice), e.status])).toEqual([["39000", "Lost"]]);
+                expect(venue.tpslSent).toHaveLength(1);
+            },
+            40_000,
+        );
+    });
 
     describe("the venue keeps refusing the stop (FEAT-1052)", () => {
         const opensPlaced = () => venue.orders.filter((o) => o.tradeSide === "OPEN").length;

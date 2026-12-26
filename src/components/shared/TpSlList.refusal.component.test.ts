@@ -230,6 +230,29 @@ describe("FEAT-0229 — the refusal reaches the trader through the toast", () =>
     });
 });
 
+describe("BUG-1039 — looking at the plans changes none", () => {
+    it("sends no TP/SL write when the tab is left, opened again or switched to the history", async () => {
+        settings.apiProvider = "bitunix";
+        for (let i = 0; i < 2; i++) {
+            const { component: mounted } = await renderWithOnePlan(host);
+            component = mounted as never;
+            const tab = (label: string) =>
+                Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes(label))!;
+            tab(en.dashboard.tpslManager.history).click();
+            await settle();
+            tab(en.dashboard.tpslManager.pending).click();
+            await settle();
+            await unmount(component!);
+            component = null;
+        }
+
+        // The history was read, so the clicks reached the component.
+        expect(tradeServiceMock.fetchTpSlOrders).toHaveBeenCalledWith("history");
+        const { fetchTpSlOrders: _read, ...writes } = tradeServiceMock;
+        for (const write of Object.values(writes)) expect(write).not.toHaveBeenCalled();
+    });
+});
+
 describe("BUG-0942 — the pending view names missing API keys", () => {
     it("shows the cause instead of a generic load failure", async () => {
         const { tpSlState } = await import("../../stores/tpsl.svelte");

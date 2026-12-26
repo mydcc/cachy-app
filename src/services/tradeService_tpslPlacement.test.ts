@@ -143,18 +143,25 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
     it("lets a live grid's position stop through the real gate (FEAT-0879 review 2, N1)", async () => {
         const spy = spyRequest();
 
-        await tradeService.placePositionTpSl(
+        spy.mockResolvedValueOnce({ rows: [] } as never);
+        await tradeService.holdPositionStop(
             positionStopParams({
                 symbol: "BTCUSDT",
                 positionId: "pos-1",
                 side: "long",
                 price: new Decimal(55000),
                 entryPrice: new Decimal(60000),
+                botId: "g-1",
+                mark: () => new Decimal(60000),
             }),
         );
 
-        expect(spy).toHaveBeenCalledTimes(1);
-        expect(sentParams(spy)).toMatchObject({ slPrice: "55000", slStopType: "MARK_PRICE" });
+        // The plan is read, then the stop goes out.
+        expect(spy).toHaveBeenCalledTimes(2);
+        expect(spy.mock.calls[1][1]).toMatchObject({
+            action: "place-position",
+            params: { slPrice: "55000", slStopType: "MARK_PRICE" },
+        });
     });
 
     it("refuses a TP on the wrong side of entry before transport", async () => {

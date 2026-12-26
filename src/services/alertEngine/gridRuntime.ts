@@ -220,7 +220,19 @@ export interface GridRuntimeEnvironment {
   live?: LiveGridPorts;
   /** FEAT-1052 — a live grid's positions without a stop at the venue. */
   stopless?: StoplessPorts;
+  /** BUG-1039 — what a live grid has to say about the stops on its positions. */
+  stopNotices?: (gridId: string) => StopNotice[];
 }
+
+/**
+ * BUG-1039 — a stop the grid changed, or one it leaves alone and opens nothing
+ * new beside: a closer one on the last price, one it cannot judge for want of a
+ * mark price, one the mark has passed, or a plan it cannot read.
+ */
+export type StopNotice = { side: "long" | "short" } & (
+  | { kind: "kept-last" | "unjudged" | "passed" | "unread" | "take-profit-lost" }
+  | { kind: "changed"; from: Decimal | null; to: Decimal }
+);
 
 /** A side whose position rests without a venue stop; `positionId` is `null` while the venue lists none. */
 export interface StoplessPosition {
@@ -1215,20 +1227,30 @@ export class GridRuntime {
 
   /** FEAT-1052 — the grid's positions without a venue stop, on its own executing account. */
   public stoplessPositions(gridId: string): StoplessPosition[] {
+    return this.whileExecuting(gridId, (env) => env.stopless?.list(gridId));
+  }
+
+  /** BUG-1039 — what the grid did to its positions' stops, or why it opens nothing beside them. */
+  public stopNotices(gridId: string): StopNotice[] {
+    return this.whileExecuting(gridId, (env) => env.stopNotices?.(gridId));
+  }
+
+  /** What `read` lists, while the grid runs on the account executing now. */
+  private whileExecuting<T>(gridId: string, read: (env: GridRuntimeEnvironment) => T[] | undefined): T[] {
     const env = this.env;
-    if (!env?.stopless || env.paperEnabled()) return [];
-    const open = env.stopless.list(gridId);
+    if (!env || env.paperEnabled()) return [];
+    const listed = read(env) ?? [];
     // The usual case, asked on every refresh of the list: no store read.
-    if (open.length === 0) return [];
+    if (listed.length === 0) return [];
     try {
       const grid = getGrid(gridId);
       const record = readGridState(gridId);
-      // An ended run closed its positions: there is nothing left to warn about.
+      // An ended run closed its positions: there is nothing left to say.
       if (!grid || record?.status === "closed" || this.checkLiveRun(grid, env, record) !== null) return [];
     } catch {
       return [];
     }
-    return open;
+    return listed;
   }
 
   /**

@@ -1275,6 +1275,30 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(/41.?000/.test(facts)).toBe(!due);
         });
 
+        it("BUG-1039: names a stop the grid changed, and one it opens nothing beside", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            const notices = vi.spyOn(gridRuntime, "stopNotices").mockReturnValue([
+                { kind: "changed", side: "long", from: new Decimal(37000), to: new Decimal(38000) },
+                { kind: "kept-last", side: "short" },
+            ]);
+            seedLive("active");
+            render();
+            const said = () => row()!.querySelector('[data-testid="grid-stop-notices"]')?.textContent ?? "";
+
+            expect(said()).toMatch(/LONG stop in BTCUSDT.*37.?000.*38.?000/);
+            expect(said()).toContain("SHORT stop in BTCUSDT: The closer stop on the exchange triggers on the last price");
+
+            notices.mockReturnValue([{ kind: "changed", side: "long", from: null, to: new Decimal(38000) }]);
+            alertState.gridsVersion += 1;
+            flushSync();
+            expect(said()).toMatch(/was missing.*38.?000/);
+
+            notices.mockReturnValue([]);
+            alertState.gridsVersion += 1;
+            flushSync();
+            expect(has("grid-stop-notices")).toBe(false);
+        });
+
         describe("FEAT-1052 — a position without a stop at the venue", () => {
             const button = (id: string) => row()!.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
             const unprotected = (positionId: string | null = "pos-1") => {

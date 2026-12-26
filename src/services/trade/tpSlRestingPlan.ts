@@ -95,7 +95,7 @@ function positive(raw: string | undefined): Decimal | undefined {
  * default is market, but a row that carries a limit price was not placed as
  * one.
  */
-function readLeg(
+export function readLeg(
     row: Record<string, unknown>,
     prefix: "tp" | "sl",
 ): { leg: RestingTpSlLeg; unreadable: boolean } | undefined {
@@ -131,7 +131,11 @@ function text(value: unknown): string {
 
 const rowId = (row: Record<string, unknown>): string => text(row.id) || text(row.orderId);
 
-const isPositionWide = (row: Record<string, unknown>): boolean => {
+/** The position a row names, or "" when it names none. */
+export const rowPositionId = (row: Record<string, unknown>): string => text(row.positionId);
+
+/** No leg names a quantity: the only sign the venue gives of a whole-position plan. */
+export const isPositionWide = (row: Record<string, unknown>): boolean => {
     const legs = [readLeg(row, "tp"), readLeg(row, "sl")]
         .filter((read) => read !== undefined)
         .map((read) => read.leg);
