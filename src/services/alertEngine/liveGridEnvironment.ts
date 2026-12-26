@@ -344,6 +344,10 @@ export const FILLS_UNREADABLE = "fills-unreadable";
 export const STOP_VERIFY_MS = 30_000;
 /** BUG-1037 — how often a position that keeps a stop from being placed is read again. */
 export const POSITION_ASK_MS = 5_000;
+/** FEAT-1052 — how long a position may lack its stop before the trader is told. */
+export const STOPLESS_WARN_MS = 10_000;
+/** FEAT-1052 — how long each venue read before a clicked close may take. */
+export const CLOSE_CHECK_TIMEOUT_MS = 10_000;
 /** How long the position channel may trail a fill before the venue is asked. */
 export const POSITION_PUSH_GRACE_MS = 2_000;
 /**
@@ -505,7 +509,7 @@ export type LiveGridEnvironment = GridRuntimeEnvironment & {
 function answeredWithin<T>(start: () => Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return new Promise<T>((resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("funding-read-timeout")), ms);
+    timer = setTimeout(() => reject(new Error("venue-read-timeout")), ms);
     start().then(resolve, reject);
   }).finally(() => clearTimeout(timer));
 }
@@ -1254,6 +1258,7 @@ export function createLiveGridEnvironment(
       openedSides.delete(grid.id);
       unprotected.delete(grid.id);
       positionAsks.delete(grid.id);
+      stopless.delete(grid.id);
       forgetLeftOpen(grid.id);
       return;
     }
@@ -1370,6 +1375,32 @@ export function createLiveGridEnvironment(
     return (side === "long" ? ticks.ceil() : ticks.floor()).times(step);
   };
 
+  /** FEAT-1052 — per grid, the sides whose position has no stop at the venue. */
+  const stopless = new Map<
+    string,
+    Map<"long" | "short", { positionId: string | null; since: number; refused: boolean }>
+  >();
+  const noteStopless = (
+    gridId: string,
+    sides: readonly ("long" | "short")[],
+    positions: ReadonlyMap<"long" | "short", string>,
+  ): void => {
+    const before = stopless.get(gridId);
+    const after = new Map(
+      sides.map((side) => {
+        const positionId = positions.get(side) ?? null;
+        const known = before?.get(side);
+        // Another position on the side starts over. One the venue only now
+        // lists, or leaves out for a moment, keeps the age of the wait for it.
+        const same = positionId === null || known?.positionId === null || known?.positionId === positionId;
+        const held = same ? known : undefined;
+        return [side, { positionId, since: held?.since ?? clock(), refused: held?.refused ?? false }] as const;
+      }),
+    );
+    if (after.size > 0) stopless.set(gridId, after);
+    else stopless.delete(gridId);
+  };
+
   /** When each grid's position may be asked for again. */
   const positionAsks = new Map<string, number>();
   /**
@@ -1430,6 +1461,12 @@ export function createLiveGridEnvironment(
     const due = missingVenueStops(grid, placed, range?.stop, range?.upperStop).filter((stop) =>
       positions.has(stop.side),
     );
+    // A stop the run has moved still rests at its old price: not without one.
+    noteStopless(
+      grid.id,
+      [...awaiting, ...due.map((stop) => stop.side)].filter((side) => !placedStops.has(side)),
+      positions,
+    );
     if (due.length === 0) {
       if (awaiting.length > 0) unprotected.add(grid.id);
       else unprotected.delete(grid.id);
@@ -1446,6 +1483,9 @@ export function createLiveGridEnvironment(
       unprotected.add(grid.id);
       withdraw(grid.id, "open");
       askForPosition(grid.id, 0);
+      for (const [side, entry] of stopless.get(grid.id) ?? []) {
+        if (sides.includes(side) || sides.includes("unknown")) entry.refused = true;
+      }
     };
     // A side without a position is left out here, not failed: there is
     // nothing at the venue to put its stop on yet.
@@ -1471,6 +1511,7 @@ export function createLiveGridEnvironment(
         // The price as sent: the venue's echo is compared with this one.
         placedStops.set(stop.side, { positionId, price, checkedAt: clock() });
         opened.delete(stop.side);
+        stopless.get(grid.id)?.delete(stop.side);
       },
       range?.stop,
       range?.upperStop,
@@ -1507,6 +1548,7 @@ export function createLiveGridEnvironment(
     openedSides.delete(gridId);
     unprotected.delete(gridId);
     positionAsks.delete(gridId);
+    stopless.delete(gridId);
     forgetLeftOpen(gridId);
   };
   /**
@@ -1704,6 +1746,45 @@ export function createLiveGridEnvironment(
         const owner = liveOrderOwner(order.clientId);
         return owner === null ? [] : [asPaperOrder(order, owner)];
       });
+    },
+    stopless: {
+      list: (gridId) =>
+        [...(stopless.get(gridId) ?? [])]
+          .filter(([, entry]) => entry.refused || clock() - entry.since >= STOPLESS_WARN_MS)
+          .map(([side, entry]) => ({ side, positionId: entry.positionId })),
+      checkClose: async (grid, side, positionId) => {
+        const reading = deps.reconcile;
+        const stopsOf = deps.readPositionStops;
+        const current = () => !deps.venue.needsReconcile() && !deps.venue.bookUnreadable();
+        const listed = () => ownPositions(grid).get(side) === positionId;
+        // The grid's lock is held meanwhile: a venue that never answers must
+        // not keep the grid from being stopped.
+        const read = async () => {
+          if (reading === undefined) return false;
+          try {
+            return (await answeredWithin(() => reading(true), CLOSE_CHECK_TIMEOUT_MS)) && current();
+          } catch (e) {
+            logger.warn("alerts", `[LiveGrid] The venue could not be read before a close of grid ${grid.id}`, e);
+            return false;
+          }
+        };
+        deps.venue.markGap();
+        // A read already under way began before this gap and leaves it owed.
+        if (!(await read()) && !(await read())) return "unread";
+        if (!listed()) return "gone";
+        try {
+          const stops =
+            stopsOf === undefined
+              ? []
+              : await answeredWithin(() => stopsOf(grid.symbol, positionId), CLOSE_CHECK_TIMEOUT_MS);
+          if (stops.length > 0) return "stop-rests";
+        } catch (e) {
+          // The trader asked to get out; an unreadable stop list is no reason to stay in.
+          logger.warn("alerts", `[LiveGrid] The stops of grid ${grid.id} could not be read before its close`, e);
+        }
+        // It may have been closed or replaced while its stops were read.
+        return listed() ? "ok" : "gone";
+      },
     },
     cancelOrdersOwnedBy: (botId) => {
       if (!active()) return base.cancelOrdersOwnedBy(botId);

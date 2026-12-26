@@ -885,6 +885,94 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             await expect(env.placeGridOrder(anOpening)).resolves.toBeDefined();
         });
 
+        it("tells the trader of a missing stop only after placing one had its time (FEAT-1052)", async () => {
+            const { d, env, pass } = asking();
+            d.fills.push(openFill());
+            await pass(10_000);
+            await pass(19_000);
+            expect(env.stopless!.list("g-1")).toEqual([]);
+
+            await pass(20_000);
+            expect(env.stopless!.list("g-1")).toEqual([{ side: "long", positionId: null }]);
+
+            d.positions.push(longPosition);
+            await pass(21_000);
+            expect(env.stopless!.list("g-1")).toEqual([]);
+        });
+
+        it("starts over for a position that replaced the one without a stop (FEAT-1052)", async () => {
+            const { d, env, pass } = asking();
+            d.placePositionStop.mockRejectedValue(new Error("refused"));
+            d.positions.push(longPosition);
+            await pass(10_000);
+            await pass(11_000);
+            expect(env.stopless!.list("g-1")).toHaveLength(1);
+
+            d.placePositionStop.mockImplementation(() => new Promise(() => undefined));
+            d.positions.splice(0, 1, { ...longPosition, positionId: "p-2" });
+            await pass(20_000);
+
+            expect(env.stopless!.list("g-1")).toEqual([]);
+        });
+
+        it("keeps warning while the venue leaves the position out for a moment (FEAT-1052)", async () => {
+            const { d, env, pass } = asking();
+            d.placePositionStop.mockRejectedValue(new Error("refused"));
+            d.fills.push(openFill());
+            d.positions.push(longPosition);
+            await pass(10_000);
+            await pass(11_000);
+            expect(env.stopless!.list("g-1")).toHaveLength(1);
+
+            d.positions.splice(0, 1);
+            await pass(12_000);
+
+            expect(env.stopless!.list("g-1")).toEqual([{ side: "long", positionId: null }]);
+        });
+
+        const checking = (over: Partial<LiveEnvironmentDeps>) => {
+            const d = deps({ reconcile: vi.fn(async () => true), ...over });
+            const env = createLiveGridEnvironment(baseEnv(), d.value);
+            d.positions.push(longPosition);
+            return { d, check: () => env.stopless!.checkClose(live(), "long", longPosition.positionId!) };
+        };
+
+        it("sends no close for a position that went while its stops were read (FEAT-1052)", async () => {
+            const { d, check } = checking({
+                readPositionStops: async () => {
+                    d.positions.splice(0, 1, { ...longPosition, positionId: "p-2" });
+                    return [];
+                },
+            });
+
+            await expect(check()).resolves.toBe("gone");
+        });
+
+        it("gives up on a venue that does not answer the check before a close (FEAT-1052)", async () => {
+            vi.useFakeTimers();
+            try {
+                const silent = () => new Promise<never>(() => undefined);
+                const said: Record<string, string> = {};
+                void checking({ reconcile: silent }).check().then((verdict) => (said.book = verdict));
+                void checking({ readPositionStops: silent }).check().then((verdict) => (said.stops = verdict));
+                await vi.advanceTimersByTimeAsync(30_000);
+
+                expect(said).toEqual({ book: "unread", stops: "ok" });
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it("sends no close on a book it could not read (FEAT-1052)", async () => {
+            const d = deps({ reconcile: vi.fn(async () => false) });
+            const env = createLiveGridEnvironment(baseEnv(), d.value);
+            d.positions.push(longPosition);
+
+            await expect(env.stopless!.checkClose({ id: "g-1", symbol: "BTCUSDT" } as never, "long", "p-1")).resolves.toBe(
+                "unread",
+            );
+        });
+
         it("has the position read again when the venue refuses its stop: the one held may be gone", async () => {
             const { d, readPositionsSoon, pass } = asking();
             d.placePositionStop.mockRejectedValue(new Error("position does not exist"));

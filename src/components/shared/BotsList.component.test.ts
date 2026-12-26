@@ -1275,6 +1275,133 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(/41.?000/.test(facts)).toBe(!due);
         });
 
+        describe("FEAT-1052 — a position without a stop at the venue", () => {
+            const button = (id: string) => row()!.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+            const unprotected = (positionId: string | null = "pos-1") => {
+                vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+                vi.spyOn(gridRuntime, "stoplessPositions").mockReturnValue([{ side: "long", positionId }]);
+                seedLive("active");
+                render();
+            };
+
+            it("says nothing while every position has its stop", () => {
+                vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+                vi.spyOn(gridRuntime, "stoplessPositions").mockReturnValue([]);
+                seedLive("active");
+                render();
+
+                expect(has("grid-stopless")).toBe(false);
+            });
+
+            it("closes only after the question, which names what closes, and only once", () => {
+                const close = vi
+                    .spyOn(gridRuntime, "closeStopless")
+                    .mockReturnValue(new Promise(() => undefined));
+                unprotected();
+                expect(row()!.querySelector('[data-testid="grid-stopless"]')!.textContent).toContain("BTCUSDT");
+
+                button("grid-close-now").click();
+                flushSync();
+                expect(close).not.toHaveBeenCalled();
+                const question = row()!.querySelector('[data-testid="grid-close-confirm"]')!.textContent!;
+                const account = settingsState.accounts.find((a) => a.id === settingsState.activeAccountId)!.name;
+                expect(account).not.toBe("");
+                for (const part of ["LONG", "0.02", "BTCUSDT", account]) expect(question).toContain(part);
+
+                const execute = button("grid-close-confirm-execute");
+                execute.click();
+                execute.click();
+                flushSync();
+
+                expect(close).toHaveBeenCalledTimes(1);
+                expect(close).toHaveBeenCalledWith("grid-live", "long", "pos-1");
+            });
+
+            it("drops the question once the position it asks about is no longer unprotected", () => {
+                const open = vi.fn(() => [{ side: "long" as const, positionId: "pos-1" as string | null }]);
+                vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+                vi.spyOn(gridRuntime, "stoplessPositions").mockImplementation(open);
+                seedLive("active");
+                render();
+                button("grid-close-now").click();
+                flushSync();
+
+                open.mockReturnValue([]);
+                alertState.gridsVersion += 1;
+                flushSync();
+
+                expect(has("grid-close-confirm")).toBe(false);
+            });
+
+            it("says so when the close fails with an error", async () => {
+                vi.spyOn(gridRuntime, "closeStopless").mockRejectedValue(new Error("storage"));
+                unprotected();
+
+                button("grid-close-now").click();
+                flushSync();
+                button("grid-close-confirm-execute").click();
+
+                await vi.waitFor(() => {
+                    flushSync();
+                    expect(row()!.textContent).toContain(lookup(en, "botsList.grid.closeByHand"));
+                });
+            });
+
+            it("does not send the trader to close by hand what a stop now protects", async () => {
+                vi.spyOn(gridRuntime, "closeStopless").mockResolvedValue({
+                    ok: false,
+                    reason: "stopless-close:stop-rests",
+                });
+                unprotected();
+
+                button("grid-close-now").click();
+                flushSync();
+                button("grid-close-confirm-execute").click();
+
+                await vi.waitFor(() => {
+                    flushSync();
+                    expect(row()!.textContent).toContain(lookup(en, "botsList.grid.refusal.stoplessStopRests"));
+                });
+                expect(row()!.textContent).not.toContain(lookup(en, "botsList.grid.closeByHand"));
+            });
+
+            it("does not send the trader to close by hand while the close it sent settles", async () => {
+                vi.spyOn(gridRuntime, "closeStopless").mockResolvedValue({ ok: false, reason: "position-remaining" });
+                unprotected();
+
+                button("grid-close-now").click();
+                flushSync();
+                button("grid-close-confirm-execute").click();
+
+                await vi.waitFor(() => {
+                    flushSync();
+                    expect(row()!.textContent).toContain(lookup(en, "botsList.grid.refusal.liveCloseIncomplete"));
+                });
+                expect(row()!.textContent).not.toContain(lookup(en, "botsList.grid.closeByHand"));
+            });
+
+            it("offers no close for a position the venue does not list yet", () => {
+                unprotected(null);
+
+                expect(has("grid-stopless")).toBe(true);
+                expect(has("grid-close-now")).toBe(false);
+            });
+
+            it("says why nothing was sent, and how to get out", async () => {
+                vi.spyOn(gridRuntime, "closeStopless").mockResolvedValue({ ok: false, reason: "stopless-close:unread" });
+                unprotected();
+
+                button("grid-close-now").click();
+                flushSync();
+                button("grid-close-confirm-execute").click();
+                await vi.waitFor(() => {
+                    flushSync();
+                    expect(row()!.textContent).toContain(lookup(en, "botsList.grid.refusal.stoplessUnread"));
+                });
+                expect(row()!.textContent).toContain(lookup(en, "botsList.grid.closeByHand"));
+            });
+        });
+
         it("FEAT-0982: keeps focus on the list after a confirmed stop removes the question", async () => {
             vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
             seedLive("active");

@@ -47,6 +47,8 @@ const venue = vi.hoisted(() => ({
     unknown: [] as string[],
     /** How many of the next stops the venue refuses. */
     refuseStops: 0,
+    /** While set, no TP/SL request gets through, reads included. */
+    tpslDown: false,
     /** While set, the positions read still answers from before the fill. */
     lagPositions: false,
     /** While set, the pending-orders read does not answer. */
@@ -70,7 +72,10 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
             const action = request.action ?? String(payload.type ?? "");
             if (path === "/api/orders" && payload.type === "place-order") {
                 const orderId = `v-${venue.nextId++}`;
-                venue.orders.push({ ...payload, orderId });
+                // A market close takes the position with it and rests nowhere.
+                const closes = payload.tradeSide === "CLOSE" && payload.orderType === "MARKET";
+                if (closes) venue.positions = venue.positions.filter((p) => p.positionId !== payload.positionId);
+                venue.orders.push({ ...payload, orderId, ...(closes ? { done: true } : {}) });
                 return answer({ orderId, clientId: payload.clientId });
             }
             if (path === "/api/orders" && payload.type === "pending") {
@@ -97,6 +102,7 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
                 return answer({ data: { symbol: "BTCUSDT", marginCoin: "USDT", leverage: "10", marginMode: "ISOLATION" } });
             }
             if (path === "/api/tpsl") {
+                if (venue.tpslDown) throw new TypeError("Failed to fetch");
                 if (action === "pending") {
                     return answer(venue.stops.map((s) => ({ id: "s-1", symbol: "BTCUSDT", positionId: s.positionId, slPrice: s.slPrice })));
                 }
@@ -140,7 +146,7 @@ import type { GridDocument } from "../lib/rules/types";
 import { bitunixWs, onPrivateStreamGap } from "../services/bitunixWs";
 import { dispatchMessage } from "../services/bitunixWs/channelDispatch";
 import { gridRuntime } from "../services/alertEngine/gridRuntime";
-import { readGridState, saveGrid } from "../services/alertEngine/gridStore";
+import { patchGridState, readGridState, saveGrid } from "../services/alertEngine/gridStore";
 import { externalFeedStore } from "../services/alertEngine/externalFeedStore";
 import { omsService, subscribeOrderTransitions, subscribePositionPushes } from "../services/omsService";
 import { orderAuditService } from "../services/orderAuditService";
@@ -222,8 +228,8 @@ function fill(order: Record<string, unknown>, price = String(order.price)): void
 }
 
 /** Starts the grid and returns the openings it laid. */
-async function startLiveGrid(): Promise<Array<Record<string, unknown>>> {
-    saveGrid(liveGrid());
+async function startLiveGrid(over: Partial<GridDocument> = {}): Promise<Array<Record<string, unknown>>> {
+    saveGrid({ ...liveGrid(), ...over });
     // The first ask may come before the venue's book has been read.
     await vi.waitFor(async () => expect(await gridRuntime.startGrid("grid-live")).toEqual({ ok: true }), {
         timeout: 5_000,
@@ -325,6 +331,7 @@ beforeEach(() => {
         unknown: [],
         holdPending: null,
         refuseStops: 0,
+        tpslDown: false,
         lagPositions: false,
         pendingReads: 0,
         nextId: 1,
@@ -545,6 +552,161 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
         },
         30_000,
     );
+
+    describe("the venue keeps refusing the stop (FEAT-1052)", () => {
+        const opensPlaced = () => venue.orders.filter((o) => o.tradeSide === "OPEN").length;
+        const closesSent = () => venue.orders.filter((o) => o.tradeSide === "CLOSE" && o.orderType === "MARKET");
+
+        async function refusedPosition(tpslDown = false): Promise<number> {
+            const openings = await startLiveGrid();
+            const placedBefore = opensPlaced();
+            venue.refuseStops = tpslDown ? 0 : 1_000;
+            venue.tpslDown = tpslDown;
+            openPositionAsPushed(openings[openings.length - 1]);
+            await vi.waitFor(
+                () => expect(gridRuntime.stoplessPositions("grid-live")).toEqual([{ side: "long", positionId: "pos-1" }]),
+                { timeout: 8_000 },
+            );
+            return placedBefore;
+        }
+        const close = () => gridRuntime.closeStopless("grid-live", "long", "pos-1");
+
+        it(
+            "says so, keeps trying, opens nothing and closes nothing by itself",
+            async () => {
+                const placedBefore = await refusedPosition();
+                const triedSoFar = 1_000 - venue.refuseStops;
+
+                await vi.waitFor(() => expect(1_000 - venue.refuseStops).toBeGreaterThan(triedSoFar), { timeout: 8_000 });
+                expect(gridRuntime.stoplessPositions("grid-live")).toHaveLength(1);
+                expect(opensPlaced()).toBe(placedBefore);
+                expect(closesSent()).toHaveLength(0);
+                expect(venue.positions).toHaveLength(1);
+            },
+            30_000,
+        );
+
+        it(
+            "closes the named position once on the trader's word and ends the grid",
+            async () => {
+                const placedBefore = await refusedPosition();
+
+                await Promise.all([close(), close()]);
+
+                expect(closesSent()).toHaveLength(1);
+                expect(closesSent()[0]).toMatchObject({ positionId: "pos-1", side: "BUY", tradeSide: "CLOSE" });
+                await vi.waitFor(() => expect(readGridState("grid-live")?.status).toBe("closed"), { timeout: 8_000 });
+                expect(opensPlaced()).toBe(placedBefore);
+                expect(gridRuntime.stoplessPositions("grid-live")).toEqual([]);
+            },
+            30_000,
+        );
+
+        it(
+            "closes both sides of a neutral grid, the unprotected one first",
+            async () => {
+                const entry = marketState.getOrCreateSymbol("BTCUSDT");
+                entry.lastPrice = new Decimal(42000);
+                entry.markPrice = new Decimal(42000);
+                const [below] = liveGrid().stop_out;
+                const above = { ...below, op: "gt", right: { kind: "constant", value: "46000" } } as typeof below;
+                const openings = await startLiveGrid({ side: "neutral", stop_out: [below, above] });
+                const take = (order: Record<string, unknown>, positionId: string, side: string) => {
+                    venue.positions.push({
+                        positionId,
+                        symbol: "BTCUSDT",
+                        side,
+                        size: order.qty,
+                        entryPrice: order.price,
+                        leverage: "10",
+                        marginMode: "ISOLATION",
+                        unrealizedPnl: "0",
+                    });
+                    pushPosition({ event: "OPEN", positionId, side, qty: order.qty });
+                    fill(order);
+                };
+                take(openings.find((o) => o.side === "BUY")!, "pos-long", "LONG");
+                await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 5_000 });
+                venue.refuseStops = 1_000;
+                take(openings.find((o) => o.side === "SELL")!, "pos-short", "SHORT");
+                await vi.waitFor(
+                    () =>
+                        expect(gridRuntime.stoplessPositions("grid-live")).toEqual([
+                            { side: "short", positionId: "pos-short" },
+                        ]),
+                    { timeout: 8_000 },
+                );
+
+                await gridRuntime.closeStopless("grid-live", "short", "pos-short");
+
+                expect(closesSent().map((o) => o.positionId)).toEqual(["pos-short", "pos-long"]);
+            },
+            30_000,
+        );
+
+        // The manual test blocks this path in the browser (FEAT-1053).
+        it(
+            "closes on the trader's word although no TP/SL request gets through",
+            async () => {
+                await refusedPosition(true);
+
+                await close();
+
+                expect(closesSent()).toHaveLength(1);
+                await vi.waitFor(() => expect(readGridState("grid-live")?.status).toBe("closed"), { timeout: 8_000 });
+            },
+            30_000,
+        );
+
+        it(
+            "puts the stop on and drops the warning once TP/SL requests get through again",
+            async () => {
+                await refusedPosition(true);
+                venue.tpslDown = false;
+
+                await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 8_000 });
+                expect(gridRuntime.stoplessPositions("grid-live")).toEqual([]);
+                expect(closesSent()).toHaveLength(0);
+            },
+            30_000,
+        );
+
+        it(
+            "sends nothing when a stop rests by now",
+            async () => {
+                await refusedPosition();
+                venue.stops.push({ positionId: "pos-1", slPrice: "38000" });
+
+                expect(await close()).toEqual({ ok: false, reason: "stopless-close:stop-rests" });
+                expect(closesSent()).toHaveLength(0);
+            },
+            30_000,
+        );
+
+        it(
+            "sends nothing when the position is gone",
+            async () => {
+                await refusedPosition();
+                venue.positions = [];
+
+                expect(await close()).toEqual({ ok: false, reason: "stopless-close:gone" });
+                expect(closesSent()).toHaveLength(0);
+            },
+            30_000,
+        );
+
+        it(
+            "sends nothing for another account's grid",
+            async () => {
+                await refusedPosition();
+                patchGridState("grid-live", { liveAccountId: "someone-else" });
+
+                expect(await close()).toEqual({ ok: false, reason: "account_unavailable" });
+                expect(closesSent()).toHaveLength(0);
+            },
+            30_000,
+        );
+    });
 
     it(
         "keeps the one stop while the position grows, and reads its new average entry (BUG-1037)",

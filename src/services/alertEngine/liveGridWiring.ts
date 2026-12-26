@@ -607,7 +607,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       readClosedFunding: async (positionId, expected) =>
         closedPositionFundingOf(await deps.readPositionHistory(positionId), positionId, expected),
       readPositionStops: async (symbol, positionId) =>
-        positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId)),
+        positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId), positionId),
     },
   );
   // BUG-0887: what a grid still owes the journal, and the way to book it once
