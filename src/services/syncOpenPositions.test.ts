@@ -1,0 +1,154 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+
+import { Decimal } from "decimal.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JournalEntry } from "../stores/types";
+import { bookedInGrid, gridBookedResult, readClosedPositions } from "./syncOpenPositions";
+
+const NOW = Date.parse("2026-12-26T12:00:00.000Z");
+const entry = (tradeId: string, over: Partial<JournalEntry> = {}) =>
+  ({ id: `e-${tradeId}`, tradeId, symbol: "BTCUSDT", accountId: "a-1", status: "Open", date: "2026-12-26T10:00:00.000Z", ...over }) as JournalEntry;
+
+describe("readClosedPositions — bounded reads (BUG-1047)", () => {
+  let limits: number[];
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    limits = [];
+    // Node's own timer behind `AbortSignal.timeout` is not a fake one.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      limits.push(ms);
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new Error("timeout")), ms);
+      return controller.signal;
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  /** Each read answers after `ms`, or fails when its signal ends it first. */
+  async function run(ids: string[], ms: number) {
+    const starts: Array<[string, number]> = [];
+    const read = (id: string, signal: AbortSignal) =>
+      new Promise<string>((resolve, reject) => {
+        starts.push([id, Date.now() - NOW]);
+        setTimeout(() => resolve(id), ms);
+        signal.addEventListener("abort", () => reject(signal.reason));
+      });
+    const result = readClosedPositions(ids.map((id) => entry(id)), read, { current: () => true, progress: () => {} });
+    await vi.runAllTimersAsync();
+    return { ...(await result), starts, took: Math.max(...starts.map(([, at], i) => at + Math.min(ms, limits[i]))) };
+  }
+
+  it("leaves a pause between two reads", async () => {
+    const { starts, complete } = await run(["A", "B", "C"], 0);
+    expect(starts).toEqual([["A", 0], ["B", 150], ["C", 300]]);
+    expect(complete).toBe(true);
+  });
+
+  it("gives up on a read after ten seconds, and on all after three", async () => {
+    const { closed, complete, starts } = await run(["A", "B", "C", "D"], 3_600_000);
+    expect(limits).toEqual([10_000, 10_000, 10_000]);
+    expect(starts).toHaveLength(3);
+    expect({ closed, complete }).toEqual({ closed: [], complete: false });
+  });
+
+  it("takes a minute at most, also when the last read is still running", async () => {
+    const { closed, complete, took } = await run(["A", "B", "C", "D", "E", "F", "G"], 9_500);
+    expect(closed).toHaveLength(6);
+    expect(complete).toBe(false);
+    expect(took).toBe(60_000);
+  });
+
+  it("asks once for a position two entries hold", async () => {
+    const { starts } = await run(["A", "A", "A", "B"], 3_600_000);
+    expect(starts.map(([id]) => id)).toEqual(["A", "B"]);
+  });
+});
+
+describe("bookedInGrid — a result the grid books itself (BUG-1047)", () => {
+  const marked = entry("POS-1", { unresolvedSince: "2026-12-26T11:00:00.000Z" });
+  const row = (over: Partial<JournalEntry> = {}) =>
+    entry("", { id: "g", tradeId: undefined, origin: "bot", isPaper: false, entryDate: "2026-12-26T10:30:00.000Z", ...over });
+  const byId = { venuePositionId: "POS-1" };
+  const close = { status: "Lost", exitOrigin: "bot", totalNetProfit: new Decimal(-20), exitDate: "2026-12-26T10:50:00.000Z" } as const;
+
+  it.each<[string, "yes" | "maybe" | "no", Array<Partial<JournalEntry>>]>([
+    ["its position, still open", "yes", [byId]],
+    ["its result, until a sync has compared it", "maybe", [{ ...byId, status: "Closed", resultInCloseRow: true }, { ...byId, ...close }]],
+    ["a part of its result, the rest still open", "yes", [{ ...byId, ...close }, byId]],
+    ["its opening closed by hand, without a result", "no", [{ ...byId, status: "Closed" }]],
+    ["another position", "no", [{ venuePositionId: "POS-2" }, { ...close, venuePositionId: "POS-2" }]],
+    ["an open row of the symbol in its lifetime, without an id", "yes", [{}]],
+    ["a result of the symbol in its lifetime, without an id", "maybe", [close]],
+    ["the same from an export without the exit origin", "maybe", [{ ...close, exitOrigin: undefined }]],
+    ["a trade from before", "no", [{ ...close, entryDate: "2026-12-26T09:00:00.000Z", exitDate: "2026-12-26T09:30:00.000Z" }]],
+    ["a trade from after the mark", "no", [{ entryDate: "2026-12-26T11:30:00.000Z" }]],
+    ["another symbol", "no", [{ symbol: "ETHUSDT" }]],
+    ["another account", "no", [{ accountId: "a-2" }]],
+    ["a paper position", "no", [{ ...byId, isPaper: true }]],
+  ])("a grid with %s: %s", (_case, expected, rows) => {
+    expect(bookedInGrid(marked, [marked, ...rows.map(row)])).toBe(expected);
+  });
+
+  it("finds the grid's rows for an entry that never learned its position id or account", () => {
+    const nameless = { ...marked, tradeId: "OPEN-BTCUSDT-1", accountId: undefined };
+    expect(bookedInGrid(nameless, [row(byId)])).toBe("yes");
+    expect(bookedInGrid(nameless, [row({ ...byId, ...close })])).toBe("maybe");
+  });
+
+  it("does not hide the form for good when the mark carries no usable date", () => {
+    expect(bookedInGrid({ ...marked, unresolvedSince: "someday" }, [row()])).toBe("maybe");
+  });
+});
+
+describe("gridBookedResult — an entry only goes for a result the venue confirms (BUG-1047)", () => {
+  const at = (time: string) => Date.parse(`2026-12-26T${time}:00.000Z`);
+  const closed = { positionId: "POS-1", symbol: "BTCUSDT", side: "long", ctime: at("10:00"), mtime: at("11:00"), realizedPnl: new Decimal(-20), costs: new Decimal(1) } as const;
+  const result = (amount: number, over: Partial<JournalEntry> = {}) =>
+    entry("", { id: `g${amount}`, tradeId: undefined, tradeType: "long", origin: "bot", status: "Lost", exitOrigin: "bot", totalNetProfit: new Decimal(amount), venuePositionId: "POS-1", entryDate: "2026-12-26T10:10:00.000Z", exitDate: "2026-12-26T10:50:00.000Z", ...over });
+  const opening = (over: Partial<JournalEntry> = {}) => result(0, { id: "o", status: "Closed", exitOrigin: undefined, ...over });
+  const nameless = { venuePositionId: undefined };
+
+  it.each<[string, boolean, JournalEntry[]]>([
+    ["the whole result in several rows", true, [result(-5), result(-15), opening({ resultInCloseRow: true })]],
+    ["the result up to the fee", true, [result(-21)]],
+    ["the result, with an opening closed by hand", true, [result(-20), opening()]],
+    // The other half was in a row that was deleted: its size could not tell.
+    ["a part of it, whatever rows are left", false, [result(-5), opening({ resultInCloseRow: true })]],
+    ["the result, but a row still open", false, [result(-20), opening({ status: "Open" })]],
+    ["no result", false, [opening()]],
+    ["the result of another position", false, [result(-20, { venuePositionId: "POS-2" })]],
+    ["the result in its lifetime, without an id", true, [result(-20, nameless)]],
+    ["the result of a trade seconds before", false, [result(-7, { ...nameless, entryDate: "2026-12-26T09:00:00.000Z", exitDate: "2026-12-26T09:59:57.000Z" })]],
+    ["the result on the other side", false, [result(-20, { ...nameless, tradeType: "short" })]],
+    ["the result on another account", false, [result(-20, { ...nameless, accountId: "a-2" })]],
+    ["the result on paper", false, [result(-20, { isPaper: true })]],
+  ])("a grid that booked %s: %s", (_case, booked, rows) => {
+    expect(gridBookedResult(rows, closed, "a-1")).toBe(booked);
+  });
+
+  it("finds the grid's rows by side and time when the venue's record names no id", () => {
+    const unnamed = { ...closed, positionId: undefined };
+    expect(gridBookedResult([result(-20)], unnamed, "a-1")).toBe(true);
+    expect(gridBookedResult([result(-20, { tradeType: "short" })], unnamed, "a-1")).toBe(false);
+  });
+});

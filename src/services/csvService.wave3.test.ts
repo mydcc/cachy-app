@@ -146,6 +146,51 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
         ).toThrow(/unclosed quoted field/i);
     });
 
+    it("BUG-1047: keeps the mark of a trade without a result through a round trip", () => {
+        const [marked, plain] = csvService.parseCSVContent(
+            [
+                "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Is Manual,Unresolved Since",
+                "1,2026-12-24,10:00:00,BTCUSDT,long,Open,50000,false,2026-12-26T17:00:00.000Z",
+                "2,2026-12-24,10:00:00,ETHUSDT,long,Open,3000,false,",
+            ].join("\n"),
+            { useUtcDateParsing: true },
+        );
+        expect(marked.unresolvedSince).toBe("2026-12-26T17:00:00.000Z");
+        expect(plain.unresolvedSince).toBeUndefined();
+
+        const again = csvService.parseCSVContent(csvService.generateCSVContent([marked, plain]), {
+            useUtcDateParsing: true,
+        });
+        expect(again.map((e) => [e.status, e.unresolvedSince])).toEqual([
+            ["Open", "2026-12-26T17:00:00.000Z"],
+            ["Open", undefined],
+        ]);
+    });
+
+    it("BUG-1047: keeps what tells a grid's result from its opening, and hides no loss behind it", () => {
+        const head = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Gesamt Netto-Gewinn,Exit Origin,Venue Position ID,Result In Close Row";
+        const parse = (rows: string[]) => csvService.parseCSVContent([head, ...rows].join("\n"), { useUtcDateParsing: true });
+        const entries = parse([
+            "1,2026-12-24,10:00:00,BTCUSDT,long,Closed,50000,0,,POS-1,true",
+            "2,2026-12-24,11:00:00,BTCUSDT,long,Lost,50000,-20,bot,POS-1,",
+            "3,2026-12-24,12:00:00,BTCUSDT,long,Closed,50000,-20,robot,,true",
+            "4,2026-12-24,12:00:00,BTCUSDT,long,Lost,50000,0,,,true",
+            "5,2026-12-24,12:00:00,BTCUSDT,long,Closed,50000,,,,true",
+            "6,2026-12-24,12:00:00,BTCUSDT,long,Closed,50000,n/a,,,true",
+        ]);
+        const again = csvService.parseCSVContent(csvService.generateCSVContent(entries), { useUtcDateParsing: true });
+        for (const list of [entries, again]) {
+            expect(list.map((e) => [e.exitOrigin, e.venuePositionId, e.resultInCloseRow])).toEqual([
+                [undefined, "POS-1", true],
+                ["bot", "POS-1", undefined],
+                [undefined, undefined, undefined],
+                [undefined, undefined, undefined],
+                [undefined, undefined, undefined],
+                [undefined, undefined, undefined],
+            ]);
+        }
+    });
+
     it("round-trips valid Timeframe values and drops unknown timeframe strings fail-closed", () => {
         const csv = [
             "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Timeframe",

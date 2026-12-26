@@ -563,6 +563,7 @@
                 {:else}
                     {#each paginatedTrades as item (item.id)}
                         {@const netPnl = getNetPnl(item)}
+                        {@const unresolved = isEntryRow(item) && item.unresolvedSince !== undefined}
                         {@const isGroup = isGroupRow(item)}
                         {@const entryItem = isEntryRow(item) ? item : null}
                         {@const groupSel = isGroup ? (groupSelectionMap.get(item.symbol) ?? null) : null}
@@ -764,17 +765,23 @@
                                             {(item as JournalGroupSummary).totalTrades} {$_("journal.trades")}
                                         </span>
                                     {:else if entryItem}
-                                        <span
-                                            class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
-                                            class:bg-success-paired={entryItem.status === 'Won'}
-                                            class:bg-danger-paired={entryItem.status === 'Lost'}
-                                            class:bg-[var(--bg-tertiary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
-                                            class:text-[var(--text-secondary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
-                                            class:border={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
-                                            class:border-[var(--border-color)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
-                                        >
-                                            {entryItem.status === 'Won' ? $_("journal.filterWon") : entryItem.status === 'Lost' ? $_("journal.filterLost") : entryItem.status === 'Open' ? $_("journal.filterOpen") : entryItem.status}
-                                        </span>
+                                        {#if entryItem.unresolvedSince !== undefined}
+                                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
+                                                {$_("journal.unresolved.badge")}
+                                            </span>
+                                        {:else}
+                                            <span
+                                                class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
+                                                class:bg-success-paired={entryItem.status === 'Won'}
+                                                class:bg-danger-paired={entryItem.status === 'Lost'}
+                                                class:bg-[var(--bg-tertiary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
+                                                class:text-[var(--text-secondary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
+                                                class:border={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
+                                                class:border-[var(--border-color)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
+                                            >
+                                                {entryItem.status === 'Won' ? $_("journal.filterWon") : entryItem.status === 'Lost' ? $_("journal.filterLost") : entryItem.status === 'Open' ? $_("journal.filterOpen") : entryItem.status}
+                                            </span>
+                                        {/if}
                                     {/if}
                                 </td>
                             {/if}
@@ -829,10 +836,14 @@
                             {#if visibility.pnl}
                                 <td
                                     class="col-pnl font-mono text-xs font-bold text-right whitespace-nowrap"
-                                    class:text-[var(--success-ink)]={netPnl.gte(0)}
-                                    class:text-[var(--danger-ink)]={netPnl.lt(0)}
+                                    class:text-[var(--success-ink)]={!unresolved && netPnl.gte(0)}
+                                    class:text-[var(--danger-ink)]={!unresolved && netPnl.lt(0)}
                                 >
-                                    {netPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnl, 2, intlTag)} {currency}
+                                    {#if unresolved}
+                                        <span title={$_("journal.unresolved.badge")}>—</span>
+                                    {:else}
+                                        {netPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnl, 2, intlTag)} {currency}
+                                    {/if}
                                 </td>
                             {/if}
                             {#if visibility.action}
@@ -869,6 +880,7 @@
                         {#if isGroup && expandedGroups.has(item.symbol) && (item as JournalGroupSummary).trades}
                             {#each sortedGroupTrades.get(item.symbol) || [] as subTrade (subTrade.id)}
                                 {@const subPnl = subTrade.totalNetProfit || subTrade.realizedPnl || new Decimal(0)}
+                                {@const subUnresolved = subTrade.unresolvedSince !== undefined}
                                 <tr
                                     class="nested-trade-row cursor-pointer transition-colors"
                                     class:selected-row={selectedIds.has(String(subTrade.id))}
@@ -1018,17 +1030,23 @@
                                     {/if}
                                     {#if visibility.status}
                                         <td class="text-center whitespace-nowrap">
-                                            <span
-                                                class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
-                                                class:bg-success-paired={subTrade.status === 'Won'}
-                                                class:bg-danger-paired={subTrade.status === 'Lost'}
-                                                class:bg-[var(--bg-tertiary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
-                                                class:text-[var(--text-secondary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
-                                                class:border={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
-                                                class:border-[var(--border-color)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
-                                            >
-                                                {subTrade.status === 'Won' ? $_("journal.filterWon") : subTrade.status === 'Lost' ? $_("journal.filterLost") : subTrade.status === 'Open' ? $_("journal.filterOpen") : subTrade.status}
-                                            </span>
+                                            {#if subTrade.unresolvedSince !== undefined}
+                                                <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
+                                                    {$_("journal.unresolved.badge")}
+                                                </span>
+                                            {:else}
+                                                <span
+                                                    class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
+                                                    class:bg-success-paired={subTrade.status === 'Won'}
+                                                    class:bg-danger-paired={subTrade.status === 'Lost'}
+                                                    class:bg-[var(--bg-tertiary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
+                                                    class:text-[var(--text-secondary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
+                                                    class:border={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
+                                                    class:border-[var(--border-color)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
+                                                >
+                                                    {subTrade.status === 'Won' ? $_("journal.filterWon") : subTrade.status === 'Lost' ? $_("journal.filterLost") : subTrade.status === 'Open' ? $_("journal.filterOpen") : subTrade.status}
+                                                </span>
+                                            {/if}
                                         </td>
                                     {/if}
                                     {#if visibility.screenshot && !groupBySymbol}
@@ -1080,8 +1098,12 @@
                                         </td>
                                     {/if}
                                     {#if visibility.pnl}
-                                        <td class="col-pnl font-mono text-xs font-bold text-right" class:text-[var(--success-ink)]={subPnl.gte(0)} class:text-[var(--danger-ink)]={subPnl.lt(0)}>
-                                            {subPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(subPnl, 2, intlTag)}
+                                        <td class="col-pnl font-mono text-xs font-bold text-right" class:text-[var(--success-ink)]={!subUnresolved && subPnl.gte(0)} class:text-[var(--danger-ink)]={!subUnresolved && subPnl.lt(0)}>
+                                            {#if subUnresolved}
+                                                <span title={$_("journal.unresolved.badge")}>—</span>
+                                            {:else}
+                                                {subPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(subPnl, 2, intlTag)}
+                                            {/if}
                                         </td>
                                     {/if}
                                     {#if visibility.action}

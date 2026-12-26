@@ -14,6 +14,7 @@ import {
   calculateJournalStats,
   calculatePerformanceStats,
   isClosedTradeStatus,
+  isOwnTrade,
 } from "./stats";
 
 export function getJournalContext(journal: JournalEntry[]): JournalContext {
@@ -23,6 +24,7 @@ export function getJournalContext(journal: JournalEntry[]): JournalContext {
 
   // Filter pass
   for (const t of journal) {
+    if (!isOwnTrade(t)) continue;
     if (isClosedTradeStatus(t.status)) {
       closedTrades.push(t);
     } else if (t.status === "Open") {

@@ -1,0 +1,159 @@
+<!--
+  Copyright (C) 2026 MYDCT
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU Affero General Public License for more details.
+
+  You should have received a copy of the GNU Affero General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+
+<!--
+  BUG-1047 — a synced position closed and the exchange named no result. The
+  trader books it here; until then the daily limit holds new orders on the day
+  the entry was marked.
+-->
+
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { Decimal } from "decimal.js";
+  import { _, locale } from "../../../locales/i18n";
+  import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../../lib/i18n/intlTag";
+  import { unresolvedMarkTime } from "../../../lib/journalEntry";
+  import type { JournalEntry } from "../../../stores/types";
+  import { bookedInGrid } from "../../../services/syncOpenPositions";
+  import { journalState } from "../../../stores/journal.svelte";
+  import Button from "../Button.svelte";
+
+  interface Props {
+    trade: JournalEntry;
+    currency: string;
+    onSave: (result: Partial<JournalEntry>) => void;
+  }
+
+  let { trade, currency, onSave }: Props = $props();
+
+  /** A mark that cannot be dated still has to be settled: today is the latest day it can mean. */
+  const latestCloseOf = (entry: JournalEntry): string => {
+    const now = Date.now();
+    return new Date(Math.min(unresolvedMarkTime(entry) ?? now, now)).toISOString();
+  };
+  // Read once: the day offered and the moment booked must be the same one.
+  const latestClose = untrack(() => latestCloseOf(trade));
+  const latestDay = latestClose.slice(0, 10);
+  let inGrid = $derived(bookedInGrid(trade, journalState.allStoredEntries()));
+  let amount = $state("");
+  let closedOn = $state(latestDay);
+
+  /**
+   * One decimal mark and no grouping. "1.200" is one thousand two hundred in
+   * one language and one point two in another, so it is refused, not guessed.
+   */
+  function amountOf(typed: string): Decimal | null {
+    const text = typed.trim().replace("−", "-");
+    if (!/^[+-]?\d+([.,]\d+)?$/.test(text)) return null;
+    if (/^[+-]?[1-9]\d{0,2}[.,]\d{3}$/.test(text)) return null;
+    return new Decimal(text.replace(",", "."));
+  }
+  let result = $derived(amountOf(amount));
+  let openedOn = $derived(trade.date ? trade.date.slice(0, 10) : "");
+  let dayValid = $derived(
+    /^\d{4}-\d{2}-\d{2}$/.test(closedOn) && closedOn <= latestDay && closedOn >= openedOn,
+  );
+  let written = $derived(
+    result && `${formatDecimalDynamic(result, 2, intlTagFor($locale))} ${currency}`,
+  );
+
+  function book(): void {
+    if (inGrid === "yes" || result === null || !dayValid) return;
+    const exitDate =
+      closedOn === latestDay ? latestClose : `${closedOn}T23:59:59.999Z`;
+    onSave({
+      totalNetProfit: result,
+      status: result.isNegative() && !result.isZero() ? "Lost" : "Won",
+      entryDate: trade.entryDate ?? trade.date,
+      date: exitDate,
+      exitDate,
+      unresolvedSince: undefined,
+    });
+  }
+</script>
+
+{#if inGrid === "yes"}
+<p
+  class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] text-sm"
+  data-testid="journal-unresolved-grid"
+>
+  {$_("journal.unresolved.heldByGrid")}
+</p>
+{:else}
+<form
+  class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] space-y-3 text-sm"
+  data-testid="journal-unresolved"
+>
+  <p>{$_("journal.unresolved.explain")}</p>
+  {#if inGrid === "maybe"}
+    <p class="font-semibold text-[var(--warning-ink)]" data-testid="journal-unresolved-grid-maybe">
+      {$_("journal.unresolved.maybeInGrid")}
+    </p>
+  {/if}
+  <div class="flex flex-wrap items-end gap-3">
+    <label class="flex flex-col gap-1 text-xs" for="journal-unresolved-amount">
+      <span class="text-[var(--text-secondary)]">{$_("journal.unresolved.amount")} ({currency})</span>
+      <input
+        id="journal-unresolved-amount"
+        type="text"
+        inputmode="text"
+        placeholder={formatDecimalDynamic(new Decimal("-12.5"), 2, intlTagFor($locale))}
+        autocomplete="off"
+        bind:value={amount}
+        aria-invalid={amount !== "" && result === null}
+        aria-describedby="journal-unresolved-hint"
+        class="w-32 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-[var(--text-primary)]"
+      />
+    </label>
+    <label class="flex flex-col gap-1 text-xs" for="journal-unresolved-day">
+      <span class="text-[var(--text-secondary)]">{$_("journal.unresolved.closedOn")}</span>
+      <input
+        id="journal-unresolved-day"
+        type="date"
+        min={openedOn}
+        max={latestDay}
+        bind:value={closedOn}
+        aria-invalid={!dayValid}
+        aria-describedby="journal-unresolved-hint"
+        class="rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1 text-[var(--text-primary)]"
+      />
+    </label>
+    <!-- Enter in a field clicks this button too. -->
+    <Button
+      type="submit"
+      variant="accent"
+      size="sm"
+      testid="journal-unresolved-book"
+      disabled={result === null || !dayValid}
+      onClick={(e) => {
+        e.preventDefault();
+        book();
+      }}
+    >
+      {$_("journal.unresolved.book")}{written ? `: ${written}` : ""}
+    </Button>
+  </div>
+  <p id="journal-unresolved-hint" class="text-xs text-[var(--danger-ink)]" aria-live="polite">
+    {#if amount !== "" && result === null}
+      {$_("journal.unresolved.invalidAmount")}
+    {:else if !dayValid}
+      {$_("journal.unresolved.invalidDay")}
+    {/if}
+  </p>
+</form>
+{/if}

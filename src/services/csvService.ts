@@ -187,6 +187,10 @@ export const csvService = {
       "Account ID",
       "Provider",
       "Timeframe",
+      "Unresolved Since",
+      "Exit Origin",
+      "Venue Position ID",
+      "Result In Close Row",
       ...Array.from({ length: 5 }, (_, i) => [
         `TP${i + 1} Preis`,
         `TP${i + 1} %`,
@@ -265,6 +269,10 @@ export const csvService = {
         this.quoteCSVField(trade.accountId),
         this.quoteCSVField(trade.provider),
         this.quoteCSVField(trade.timeframe),
+        this.quoteCSVField(trade.unresolvedSince),
+        this.quoteCSVField(trade.exitOrigin),
+        this.quoteCSVField(trade.venuePositionId),
+        trade.resultInCloseRow === true ? "true" : "",
         ...tpData,
       ].join(",");
     });
@@ -406,6 +414,10 @@ export const csvService = {
       "Account ID": "Account ID",
       Provider: "Provider",
       Timeframe: "Timeframe",
+      "Unresolved Since": "Unresolved Since",
+      "Exit Origin": "Exit Origin",
+      "Venue Position ID": "Venue Position ID",
+      "Result In Close Row": "Result In Close Row",
     };
 
     const requiredKeys = [
@@ -607,6 +619,21 @@ export const csvService = {
                 ? entry.Provider
                 : undefined,
             timeframe: normalizeRepairTimeframe(entry.Timeframe),
+            // Kept as written: the daily limit holds on a mark it cannot date.
+            unresolvedSince: entry["Unresolved Since"] || undefined,
+            exitOrigin:
+              entry["Exit Origin"] === "bot" || entry["Exit Origin"] === "manual"
+                ? entry["Exit Origin"]
+                : undefined,
+            venuePositionId: entry["Venue Position ID"] || undefined,
+            // The daily limit skips such a row, so a file must not hide an amount behind it.
+            resultInCloseRow:
+              entry["Result In Close Row"] === "true" &&
+              rowStatus === "Closed" &&
+              // Written out: a missing amount is unknown, not zero.
+              /^-?0+([.,]0+)?$/.test((entry["Gesamt Netto-Gewinn"] ?? "").trim())
+                ? true
+                : undefined,
             calculatedTpDetails: [],
           };
           return normalizeJournalEntry(importedTrade);

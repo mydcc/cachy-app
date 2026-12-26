@@ -1,0 +1,213 @@
+// @vitest-environment happy-dom
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * BUG-1047 — the exchange named no result for a closed synced position: the
+ * trader books it in the trade's details, and only a result settles the mark.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { mount, unmount, flushSync } from "svelte";
+import { Decimal } from "decimal.js";
+import type { JournalEntry } from "../../../stores/types";
+
+vi.mock("../../../services/dataRepairService", () => ({
+    dataRepairService: {
+        getRepairDiagnostic: () => ({ atr: { status: "pending" }, mfeMae: { status: "pending" } }),
+    },
+}));
+vi.mock("../../../locales/i18n", () => {
+    const store = <T>(value: T) => ({
+        subscribe: (run: (v: T) => void) => {
+            run(value);
+            return () => {};
+        },
+    });
+    return { _: store((key: string) => key), locale: store("en") };
+});
+
+import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
+import { journalState } from "../../../stores/journal.svelte";
+
+const NOW = Date.parse("2026-12-26T18:00:00.000Z");
+const MARKED = "2026-12-26T17:00:00.000Z";
+const marked = (over: Partial<JournalEntry> = {}) =>
+    ({
+        id: "t-1",
+        date: "2026-12-24T10:00:00.000Z",
+        symbol: "BTCUSDT",
+        tradeType: "long",
+        status: "Open",
+        entryPrice: new Decimal(50000),
+        stopLossPrice: new Decimal(0),
+        totalNetProfit: new Decimal(7),
+        totalFees: new Decimal(0),
+        notes: "",
+        targets: [],
+        calculatedTpDetails: [],
+        isManual: false,
+        unresolvedSince: MARKED,
+        ...over,
+    }) as JournalEntry;
+
+describe("BUG-1047 — entering the result the exchange did not name", () => {
+    let host: HTMLDivElement;
+    let mounted: ReturnType<typeof mount> | null = null;
+    const onUpdateTrade = vi.fn();
+
+    beforeEach(() => {
+        vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+        onUpdateTrade.mockClear();
+        host = document.createElement("div");
+        document.body.appendChild(host);
+    });
+    afterEach(() => {
+        if (mounted) unmount(mounted);
+        mounted = null;
+        host.remove();
+        journalState.entries = [];
+        vi.useRealTimers();
+    });
+
+    function render(trade: JournalEntry) {
+        mounted = mount(TradeDetailDrawer, { target: host, props: { trade, isOpen: true, onClose: vi.fn(), onUpdateTrade } });
+        flushSync();
+    }
+    const button = () => host.querySelector<HTMLButtonElement>('[data-testid="journal-unresolved-book"]')!;
+    function enter(amount: string, day?: string) {
+        const type = (id: string, value: string) => {
+            const input = host.querySelector<HTMLInputElement>(`#${id}`)!;
+            input.value = value;
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        type("journal-unresolved-amount", amount);
+        if (day !== undefined) type("journal-unresolved-day", day);
+        flushSync();
+    }
+    const submit = () => {
+        button().click();
+        flushSync();
+    };
+
+    it("asks for a result instead of a status, and only on a marked trade", () => {
+        render(marked());
+        expect(button()).not.toBeNull();
+        expect(host.querySelector('[data-testid="trade-detail-status"]')).toBeNull();
+        unmount(mounted!);
+        mounted = null;
+
+        render(marked({ unresolvedSince: undefined }));
+        expect(button()).toBeNull();
+        expect(host.querySelector('[data-testid="trade-detail-status"]')).not.toBeNull();
+    });
+
+    it.each([
+        ["-12,50", "-12.5", "Lost"],
+        ["8.25", "8.25", "Won"],
+        ["0", "0", "Won"],
+    ])("books %s as the result of the day it was marked", (typed, amount, status) => {
+        render(marked());
+        enter(typed);
+        submit();
+
+        expect(onUpdateTrade).toHaveBeenCalledTimes(1);
+        const [id, saved] = onUpdateTrade.mock.calls[0];
+        expect(id).toBe("t-1");
+        expect(String(saved.totalNetProfit)).toBe(amount);
+        expect(saved).toMatchObject({ status, exitDate: MARKED, date: MARKED, entryDate: "2026-12-24T10:00:00.000Z" });
+        // The mark is dropped, not left out: the update is merged into the entry.
+        expect(Object.keys(saved)).toContain("unresolvedSince");
+        expect(saved.unresolvedSince).toBeUndefined();
+    });
+
+    it.each([
+        ["-1200", "-1,200"],
+        ["\u221212.5", "-12.5"],
+        ["-0.125", "-0.13"],
+        ["-1.2345", "-1.23"],
+    ])("shows how it understood %s before it books it", (typed, shown) => {
+        render(marked());
+        enter(typed);
+        expect(button().disabled).toBe(false);
+        expect(button().textContent).toContain(`${shown} USDT`);
+    });
+
+    it("takes no result while a grid has the position open, and warns beside results of a grid", () => {
+        const row = marked({ id: "g-1", origin: "bot", isManual: true, venuePositionId: "POS-1", unresolvedSince: undefined });
+        journalState.entries = [row];
+        render(marked({ tradeId: "POS-1" }));
+        expect(host.querySelector('[data-testid="journal-unresolved-grid"]')).not.toBeNull();
+        expect(button()).toBeNull();
+
+        const close = { ...row, id: "g-2", status: "Lost" as const, exitOrigin: "bot" as const, totalNetProfit: new Decimal(-20) };
+        journalState.entries = [{ ...row, status: "Closed", resultInCloseRow: true }, close];
+        flushSync();
+        const hint = () => host.querySelector('[data-testid="journal-unresolved-grid-maybe"]');
+        expect(button()).not.toBeNull();
+        expect(hint()).not.toBeNull();
+
+        journalState.entries = [];
+        flushSync();
+        expect(button()).not.toBeNull();
+        expect(hint()).toBeNull();
+    });
+
+    it("shows no amount from while the position was open", () => {
+        render(marked());
+        expect(host.querySelector('[data-testid="trade-detail-net-pnl"]')!.textContent?.trim()).toBe("—");
+    });
+
+    it("books the moment it offered, also after midnight", () => {
+        render(marked({ unresolvedSince: "someday" }));
+        vi.setSystemTime(NOW + 24 * 3600 * 1000);
+        enter("-5");
+        submit();
+        expect(onUpdateTrade.mock.calls[0][1].exitDate).toBe(new Date(NOW).toISOString());
+    });
+
+    it.each(["2026-12-25", "2026-12-24"])("books an earlier day where the trader names one (%s)", (day) => {
+        render(marked());
+        enter("-5", day);
+        submit();
+        expect(onUpdateTrade.mock.calls[0][1].exitDate.slice(0, 10)).toBe(day);
+    });
+
+    it.each([
+        ["nothing", "", undefined],
+        ["a grouped number", "1.200,50", undefined],
+        ["a number that reads as 1200 or as 1.2", "-1.200", undefined],
+        ["the same with a comma", "-12,345", undefined],
+        ["text", "loss", undefined],
+        ["a day before it opened", "-5", "2026-12-23"],
+        ["a day after the mark", "-5", "2026-12-27"],
+        ["no day", "-5", ""],
+    ])("books nothing for %s", (_case, amount, day) => {
+        render(marked());
+        enter(amount, day);
+        expect(button().disabled).toBe(true);
+        submit();
+        expect(onUpdateTrade).not.toHaveBeenCalled();
+    });
+
+    it.each(["someday", "0", "12/26/2026"])("can be settled when the mark carries no usable date (%s)", (mark) => {
+        render(marked({ unresolvedSince: mark }));
+        enter("-5");
+        submit();
+        expect(onUpdateTrade.mock.calls[0][1].exitDate).toBe(new Date(NOW).toISOString());
+    });
+});

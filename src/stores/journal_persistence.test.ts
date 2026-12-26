@@ -170,6 +170,20 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
     journal.destroy();
   });
 
+  it("keeps the mark of a missing result across a restart (BUG-1047)", async () => {
+    const unresolvedSince = "2026-08-31T12:00:00.000Z";
+    const journal = new JournalManager();
+    await journal.ready;
+    journal.addEntry({ ...createTestEntry("marked"), status: "Open", exitDate: undefined, unresolvedSince });
+    expect(await journal.flush()).toBe(true);
+    journal.destroy();
+
+    const restarted = new JournalManager();
+    await restarted.ready;
+    expect(restarted.entries.find((e) => e.id === "marked")).toMatchObject({ status: "Open", unresolvedSince });
+    restarted.destroy();
+  });
+
   it("surfaces journal.saveError toast when commitChanges fails", async () => {
     const journal = new JournalManager();
     await journal.ready;
@@ -178,13 +192,14 @@ describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
       .mockRejectedValueOnce(new Error("IDB quota exceeded"));
 
     journal.addEntry(createTestEntry("trade-fail"));
-    await journal.flush();
+    // BUG-1047: a sync must not count as done on this.
+    expect(await journal.flush()).toBe(false);
 
     expect(mockUiState.showError).toHaveBeenCalledWith("journal.saveError");
 
     // H1: failed commit must preserve dirty state so persistNow() writes WAL and retry flush() commits to IDB
     expect(journal.persistNow()).toBe(true);
-    await journal.flush();
+    expect(await journal.flush()).toBe(true);
     const storedAfterRetry = await journalStorageService.exportAllRecords();
     expect(storedAfterRetry.map((e) => e.id)).toContain("trade-fail");
 

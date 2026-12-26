@@ -158,6 +158,13 @@ export interface JournalEntry {
    * is booked in the close's row. Its own zero is not a missing amount.
    */
   resultInCloseRow?: boolean;
+  /**
+   * BUG-1047 — when a sync first found this position closed without the venue
+   * naming its result. Not a status: an unknown one is rewritten on load. The
+   * amount is the last one from while it was open. Cleared by a later sync or
+   * by the trader's own result.
+   */
+  unresolvedSince?: string;
   orderId?: string;
   fundingFee?: Decimal;
   tradingFee?: Decimal;

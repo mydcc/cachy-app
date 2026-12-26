@@ -1030,6 +1030,71 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
         expect(orderGate.verify(openIntent()).approved).toBe(true);
     });
 
+    describe("BUG-1047: a synced position whose result is unknown", () => {
+        const unresolved = (since: string, over: Record<string, unknown> = {}) => ({
+            id: "t-unresolved",
+            symbol: "BTCUSDT",
+            status: "Open",
+            isManual: false,
+            date: new Date(Date.now() - 48 * 3600 * 1000).toISOString(),
+            // The last figure the venue sent while it was open, not a result.
+            totalNetProfit: new Decimal("7"),
+            unresolvedSince: since,
+            ...over,
+        });
+        const key = "orderGate.dailyLossUnmeasurableUnresolvedPosition";
+        beforeEach(() => riskState.recordHistorySync(Date.now()));
+
+        it.each([
+            ["still open", {}],
+            ["set to Lost without a result", { status: "Lost", exitDate: new Date().toISOString() }],
+            ["set to Won without a result", { status: "Won", exitDate: new Date().toISOString() }],
+        ])("refuses with its own reason while it may have closed today (%s)", (_case, over) => {
+            riskState.setLimit("maxDailyLossUsdt", "10000");
+            journal.entries = [unresolved(new Date().toISOString(), over)];
+
+            expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(key);
+        });
+
+        it("refuses too when only the automatic kill switch watches the day", () => {
+            riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "10000");
+            journal.entries = [unresolved(new Date().toISOString())];
+
+            expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(key);
+        });
+
+        // `Date.parse` reads all but the first as some day before today.
+        it.each(["not a date", "1", "2026", "01/02/2026", "2001-01-01T00:00:00.000Z"])(
+            "fails closed on a mark it cannot date (%s)", (mark) => {
+            riskState.setLimit("maxDailyLossUsdt", "10000");
+            journal.entries = [unresolved(mark)];
+
+            expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(key);
+        });
+
+        it("asks for no sync today over an entry marked on an earlier day", () => {
+            riskState.setLimit("maxDailyLossUsdt", "10000");
+            riskState.recordHistorySync(Date.now() - 24 * 3600 * 1000);
+            journal.entries = [unresolved(new Date(Date.now() - 24 * 3600 * 1000).toISOString())];
+
+            expect(orderGate.verify(openIntent()).refusal).toBeNull();
+        });
+
+        it("does not hold up a later day, and never counts the stale figure", () => {
+            riskState.setLimit("maxDailyLossUsdt", "10000");
+            journal.entries = [
+                unresolved(new Date(Date.now() - 24 * 3600 * 1000).toISOString(), {
+                    status: "Won",
+                    exitDate: new Date().toISOString(),
+                }),
+            ];
+
+            const day = rmsService.assessDailyLoss();
+            expect(day.complete).toBe(true);
+            expect(day.loss.toString()).toBe("0");
+        });
+    });
+
     it("fails closed when the journal is still loading from IndexedDB (ADR-0036)", () => {
         riskState.setLimit("maxDailyLossUsdt", "10000");
         journal.hydrationState = "loading";

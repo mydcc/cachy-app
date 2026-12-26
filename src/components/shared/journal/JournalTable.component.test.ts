@@ -101,6 +101,17 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         calculatedTpDetails: [],
     };
 
+    it("shows a missing result as missing, not as a gain (BUG-1047)", () => {
+        component = mount(JournalTable, {
+            target,
+            props: { trades: [{ ...mockTrade, status: "Open", unresolvedSince: "2026-08-23T10:00:00.000Z" }], currency: "USDT" },
+        });
+        flushSync();
+        expect(target.textContent).toContain(en.journal.unresolved.badge);
+        expect(target.querySelector("tbody .col-pnl")!.textContent?.trim()).toBe("—");
+        expect(target.textContent).not.toContain("98.45");
+    });
+
     it("pins only the date column and lets the rest scroll", () => {
         component = mount(JournalTable, {
             target,

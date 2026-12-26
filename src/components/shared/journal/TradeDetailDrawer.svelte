@@ -31,6 +31,7 @@
   import JournalEntryTags from "../JournalEntryTags.svelte";
   import SelectDropdown from "../SelectDropdown.svelte";
   import Button from "../Button.svelte";
+  import JournalUnresolvedResult from "./JournalUnresolvedResult.svelte";
 
   let statusOptions = $derived([
     { value: "Open", label: $_("journal.filterOpen") },
@@ -219,6 +220,8 @@
   let fundingFeeVal = $derived(
     trade?.fundingFee ? new Decimal(trade.fundingFee) : new Decimal(0)
   );
+  /** BUG-1047 — closed without a result: the stored amount is from while it was open. */
+  let unresolved = $derived(trade?.unresolvedSince !== undefined);
   let netPnlVal = $derived(
     trade?.totalNetProfit
       ? new Decimal(trade.totalNetProfit)
@@ -316,16 +319,19 @@
       </div>
 
       <div class="flex items-center gap-2">
-        <div class="w-28">
-          <SelectDropdown
-            id="trade-detail-status"
-            testId="trade-detail-status"
-            label={$_("journal.table.status")}
-            value={trade.status}
-            options={statusOptions}
-            onSelect={(v) => onUpdateTrade?.(trade.id, { status: coerceJournalStatus(v) })}
-          />
-        </div>
+        <!-- BUG-1047: a status is not a result; the form below books both. -->
+        {#if !unresolved}
+          <div class="w-28">
+            <SelectDropdown
+              id="trade-detail-status"
+              testId="trade-detail-status"
+              label={$_("journal.table.status")}
+              value={trade.status}
+              options={statusOptions}
+              onSelect={(v) => onUpdateTrade?.(trade.id, { status: coerceJournalStatus(v) })}
+            />
+          </div>
+        {/if}
         <Button
           id="drawer-close-btn"
           variant="ghost-muted"
@@ -341,6 +347,16 @@
 
     <!-- Content -->
     <div class="flex-1 overflow-y-auto p-5 space-y-6">
+      {#if unresolved}
+        {#key `${trade.id} ${trade.unresolvedSince}`}
+          <JournalUnresolvedResult
+            {trade}
+            {currency}
+            onSave={(result) => onUpdateTrade?.(trade.id, result)}
+          />
+        {/key}
+      {/if}
+
       <!-- PnL Summary Banner -->
       <div class="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
         <div>
@@ -349,10 +365,11 @@
           </span>
           <span
             class="text-base font-bold font-mono"
-            class:text-[var(--success-ink)]={netPnlVal.gte(0)}
-            class:text-[var(--danger-ink)]={netPnlVal.lt(0)}
+            data-testid="trade-detail-net-pnl"
+            class:text-[var(--success-ink)]={!unresolved && netPnlVal.gte(0)}
+            class:text-[var(--danger-ink)]={!unresolved && netPnlVal.lt(0)}
           >
-            {netPnlVal.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnlVal, 2, intlTag)} {currency}
+            {unresolved ? "—" : `${netPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(netPnlVal, 2, intlTag)} ${currency}`}
           </span>
         </div>
         <div>
@@ -381,7 +398,7 @@
             {$_("journal.drawer.grossPnL")}
           </span>
           <span class="text-base font-bold font-mono text-[var(--text-secondary)]">
-            {grossPnlVal.gte(0) ? "+" : ""}{formatDecimalDynamic(grossPnlVal, 2, intlTag)} {currency}
+            {unresolved ? "—" : `${grossPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(grossPnlVal, 2, intlTag)} ${currency}`}
           </span>
         </div>
       </div>

@@ -52,6 +52,19 @@ const createTrade = (overrides: Partial<JournalEntry>): JournalEntry => ({
   ...overrides,
 });
 
+describe("a row whose result another row holds (BUG-1047)", () => {
+    const trades = [
+        createTrade({ id: 1, status: "Won", totalNetProfit: new Decimal(10) }),
+        createTrade({ id: 2, status: "Closed", totalNetProfit: new Decimal(0), resultInCloseRow: true }),
+    ];
+
+    it.each([["with", getJournalContext(trades)], ["without", undefined]])("is no trade of its own (%s context)", (_case, context) => {
+        expect(calculateJournalStats(trades, context).winRate.toString()).toBe("100");
+        expect(calculatePerformanceStats(trades, context)).toMatchObject({ totalTrades: 1, longestLosingStreak: 0 });
+        expect(Object.values(getTagData(trades, context).pnlData)).toHaveLength(1);
+    });
+});
+
 describe("calculatePerformanceStats (Summary)", () => {
     it("returns null if no closed trades", () => {
         const trades = [createTrade({ status: "Open" })];
