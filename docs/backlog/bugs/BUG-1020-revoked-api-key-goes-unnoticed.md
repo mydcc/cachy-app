@@ -41,19 +41,28 @@ telling the user; where it noticed is not recorded.
 Not settled. Candidates: no read happens after the revocation, or a failed
 read or login is only logged.
 
+## Money consequence
+
+The trader sizes a trade by a balance and positions that are no longer true, and
+relies on stops and closes Cachy can no longer send.
+
 ## Fix
 
 Find which path saw the rejection. A rejected key (REST or private socket)
 must mark the account as rejected, show it where the balances are, and mark
-the figures as stale. Check whether order entry is refused in that state
-(ADR-0037).
+the figures as stale. In that state orders that increase risk are refused
+(ADR-0037 rule 2). Closing and cancelling may still be tried; the venue answers.
+The notice names the account, never the key itself.
 
 ## Acceptance criteria
 
 - [ ] A test reproduces a rejected key after a successful load and fails without the fix
 - [ ] The panel names the rejected key and marks balances and positions as stale
 - [ ] A rejected private login raises the same notice
-- [ ] No risk-increasing order can be sent against the stale account, or the reason it can is recorded
+- [ ] With a rejected key, an order that increases risk is refused with that reason
+- [ ] Closes and cancels are not blocked by Cachy
+- [ ] A new, accepted key removes the notice and the block after a successful read
+- [ ] New texts exist in German and English
 
 ## Out of scope
 

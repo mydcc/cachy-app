@@ -26,15 +26,57 @@ Seen again 2026-12-25: after switching from SOLUSDT to LINKUSDT, TP1 stayed 63 a
 entry of 7.99, and the panel showed `+$55.53 R/R: 735.86` with "Place Order"
 enabled (screenshot).
 
+**Demonstrated in a test** (2026-12-26): from SOLUSDT to BTCUSDT, all three ways
+to change the symbol in `src/stores/trade.svelte.ts` (`setSymbol`,
+`applySymbolRefresh`, `update`) keep the target 63, a locked position size of 10,
+a manual stop of 61 and a manual ATR of 0.5.
+
+**Demonstrated in code:** the entry price stays too if the change brings no new
+one, and so does an ATR value that was fetched for the old symbol.
+`applySymbolRefresh` also adopts whatever symbol its answer names, so a late
+answer can switch the form back.
+
+## Cause
+
+No path that changes the symbol clears values that belong to it.
+`applySymbolRefresh` even keeps the stop values on purpose
+([BUG-0556](BUG-0556-symbol-refresh-changes-atr-mode.md)): right for a price
+refresh of the same symbol, wrong for a new one.
+
+## Money consequence
+
+A locked size of 10 SOL becomes 10 BTC, a multiple of the exposure, if balance and
+limits allow the order. A foreign target, stop or entry price is
+attached to a real order.
+
 ## Fix
 
-Decide: clear the targets on symbol change, or block submission while a target belongs to another symbol.
+Decided by the owner, 2026-12-26. When the symbol really changes, clear what
+belongs to the old one: entry price, target prices, manual stop, ATR value (typed
+or fetched), locked position size. The trader's choices stay: stop mode,
+multiplier, target split, risk.
+
+- A refresh of the same symbol clears nothing (BUG-0556).
+- All paths use one function, and the form says that values were cleared.
+- An answer for a symbol that is no longer selected is dropped.
+- Leverage and margin mode read for the old symbol must not count as confirmed
+  for the new one. Check whether they are read again on a change.
+
+**To examine before release (owner):** whether there is something better than
+empty fields, for example a suggested take-profit of at least 2R after fees. If
+so, it becomes its own item and is not built here.
 
 ## Acceptance criteria
 
-- [ ] A test changes the symbol with a target set and fails without the fix
-- [ ] No order can carry a target entered for a different symbol
+- [ ] A test per path changes the symbol with entry price, target, manual stop, ATR and locked size set, and fails without the fix
+- [ ] No order can carry an entry price, target, stop or size entered for a different symbol
+- [ ] A refresh of the same symbol, in any spelling and on every path, keeps all values
+- [ ] A failed change to an invalid symbol clears nothing
+- [ ] Restoring the saved draft on start clears nothing
+- [ ] A late price or ATR answer for the old symbol neither fills the form nor switches the symbol back
+- [ ] Leverage and margin mode of the old symbol are not taken for the new one
+- [ ] New texts exist in German and English
 
 ## Out of scope
 
-Preset loading that sets symbol and targets together.
+Preset loading that sets symbol and targets together; suggested targets.

@@ -7,9 +7,9 @@ priority: P2
 milestone: none
 editions: [community, pro, private]
 area: journal
-data_class: none
+data_class: A
 adr: none
-depends_on: []
+depends_on: [BUG-1014]
 ---
 
 # BUG-1044 — The journal hides a zero funding fee and rounds a small one to 0
@@ -40,4 +40,4 @@ A real cost or income reads as none.
 
 ## Out of scope
 
-The sign and the sums (BUG-1043).
+The sign and the sums (BUG-1014).

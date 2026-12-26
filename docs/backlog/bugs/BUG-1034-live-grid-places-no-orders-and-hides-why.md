@@ -47,8 +47,8 @@ default `logSettings` do not list, so it is only printed in debug mode.
 Later start of the same grid, filter in place: the grid shows "Trend filter not
 read yet (data missing): no new entries". **Demonstrated:** the filter's candle
 is missing for SOLUSDT 1m, which holds back every opening. Why it is missing is
-open, possibly as in
-[BUG-1032](BUG-1032-grid-backtest-reads-a-single-candle.md).
+open. A link to [BUG-1032](BUG-1032-grid-backtest-reads-a-single-candle.md) is
+less likely than first thought, but not ruled out until that cause is tested.
 
 Same session, console (screenshot): "[LiveGrid] The venue's book could not be
 read; placements wait — apiErrors.missingCredentials" from
@@ -75,6 +75,7 @@ repeating the action is safe.
       covers it
 - [ ] A refused placement names its reason at the grid
 - [ ] An active grid without resting orders says why
+- [ ] New texts exist in German and English
 
 ## Out of scope
 

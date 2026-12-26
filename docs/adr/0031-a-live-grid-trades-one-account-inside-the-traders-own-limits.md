@@ -109,6 +109,22 @@ them.
    primary path. A live grid without a price stop is refused. If the venue
    stop cannot be placed or later disappears, the grid stops placing
    openings and says so.
+   The grid's price is the widest the stop may be, not the only one
+   (BUG-1039, owner decision 2026-12-26). A stop the trader moved closer to
+   the price still protects and is kept, if it covers the whole position and
+   the mark price has not passed it. Triggered on mark price it does not halt
+   the openings; triggered on the last price it is kept and named, and the
+   grid opens nothing new. A missing or wider stop is restored, and when the
+   grid's own stop moves, the tighter of the two holds. A write that changes
+   a resting TP/SL plan carries both legs as read right before it, so a
+   take-profit the trader set survives and a deleted one stays deleted. A
+   plan that cannot be read is not written to; the openings stay halted. Only
+   the first stop of a position the grid has just opened is placed even then,
+   because no stop is worse than a lost take-profit; the plan is read back
+   afterwards. The grid names every stop it changes.
+   If the venue keeps refusing the stop, the grid keeps trying, warns, and
+   offers the trader to close the position; it does not close it unasked
+   (BUG-1037, owner decision 2026-12-26).
 
 6. **A live start needs the trader's limits, set.** The start, arming and
    every resume are refused, naming the missing one, unless all of these are
@@ -218,6 +234,9 @@ ADR-0027 applies to a live grid as written.
   or trade service that does not check the stored account against the
   executing one and the readiness of decision 6 at approval time.
 - A live position without a venue stop, or a live grid without a price stop.
+- Widening a stop the trader tightened, or a change to a resting TP/SL plan
+  that omits one of its legs or was not preceded by a fresh read, except the
+  first stop of a new position as described in decision 5.
 - A live start, arming or resume with any limit of decision 6 unset, or a
   default value shipped for one.
 - Changing a venue account setting (leverage, margin mode, position mode)
