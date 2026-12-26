@@ -64,14 +64,12 @@ not document, which hides the defect from the tests.
 - Check the other readers of `omsService.getPositions` (risk limits, TP/SL, close
   paths) for the same 0.
 
-**Open, owner decides before release:** what the grid does if the venue keeps
-refusing the stop.
-
-| Option | Money consequence |
-| --- | --- |
-| A. Warn and keep retrying (ADR-0031 decision 5 as written) | The position stays without a venue stop. The in-app stop works only while Cachy runs. |
-| B. As A, and close at market after a time limit | Realises a loss and fees, possibly for a short venue fault. Ends the exposure. |
-| C. As A, and offer "Close now" at the warning | Exposure lasts until the trader reacts. No unasked close. |
+**If the venue keeps refusing the stop — decided by the owner, 2026-12-26:** the
+grid keeps the openings withdrawn (ADR-0031 decision 5), keeps retrying, warns
+that the position has no venue stop, and offers "Close now" at the warning.
+Nothing closes unasked. The exposure lasts until the trader reacts; the in-app
+stop works only while Cachy runs. Rejected: closing automatically after a time
+limit, because a short venue fault would realise a loss nobody asked for.
 
 ## Money consequence
 
@@ -86,7 +84,8 @@ should run.
 - [ ] A test with a refused first stop shows the retry within seconds
 - [ ] While a position has no venue stop, the grid says so
 - [ ] Fixtures carry only fields the venue documents or demonstrably sends
-- [ ] The behaviour on a lasting refusal is decided here and tested
+- [ ] A test with a lasting refusal keeps retrying, places no opening and closes nothing by itself
+- [ ] The warning offers "Close now"; it closes the position only on the trader's click
 - [ ] Verified live: the stop rests seconds after the first fill
 
 ## Out of scope
