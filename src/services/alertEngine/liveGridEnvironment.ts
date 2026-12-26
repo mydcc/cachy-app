@@ -346,6 +346,12 @@ export const STOP_VERIFY_MS = 30_000;
 export const POSITION_ASK_MS = 5_000;
 /** How long the position channel may trail a fill before the venue is asked. */
 export const POSITION_PUSH_GRACE_MS = 2_000;
+/**
+ * BUG-1037 — how old a fill handed over again after a restart may be and still
+ * count towards what a side holds. By then the venue lists what is left of it;
+ * counting an older one could hold a side that is long closed.
+ */
+const REPLAYED_FILL_COUNTS_MS = 5 * 60_000;
 
 const realClock = {
   now: () => Date.now(),
@@ -1857,14 +1863,23 @@ export function createLiveGridEnvironment(
         notePositions(grid);
         for (const fill of deps.venue.drainFills(grid.id, bound === undefined ? account : undefined)) {
           const booked = bookFill(grid, fill, { id: deps.accountId(), size: deps.accountSize() });
-          if (booked === null) continue;
-          const { id, fee, direction, stored } = booked;
-          if (!fill.delivered) {
+          const slot = `${fill.gridId}:${fill.slotIndex}`;
+          const direction =
+            booked?.direction ??
+            openDirections.get(slot) ??
+            (fill.leg === "open" ? directionOfOpen(fill, grid) : grid.side === "neutral" ? "long" : grid.side);
+          if (booked !== null && !fill.delivered) {
+            const { id, fee, stored } = booked;
             // Readable at once: a fill marked delivered must not be lost to a
             // failure later in this pass.
             history = [...history, asPaperFill(fill, grid, String(id), fee)].slice(-LIVE_FILL_HISTORY);
             // After the hand-over, and after the journal's attempt freed what it could.
             if (!stored) deps.venue.markFillDelivered(fill);
+          }
+          // A fill handed over again after a restart counts too, also one the
+          // journal already held: the count lives only as long as this session.
+          const replayed = booked === null || fill.delivered === true;
+          if (!replayed || clock() - fill.at <= REPLAYED_FILL_COUNTS_MS) {
             const sideKey = `${grid.id}:${direction}`;
             const change = fill.leg === "open" ? fill.qty : fill.qty.neg();
             leftOpen.set(sideKey, Decimal.max(0, (leftOpen.get(sideKey) ?? new Decimal(0)).plus(change)));
