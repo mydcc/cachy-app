@@ -37,7 +37,7 @@ Risk and R statistics of the journal are wrong.
 ## Acceptance criteria
 
 - [ ] A synced position with a TP/SL plan carries its stop
-- [ ] Without a stop, no R value is shown
+- [ ] Without a stop, no R value is shown, and the CSV leaves it blank
 
 ## Out of scope
 

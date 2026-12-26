@@ -36,21 +36,25 @@ the CSV figure. It already includes fee and funding, although
 
 ## Fix
 
-Take `realizedPNL` as net. Keep funding signed (positive = received) and out of
-the fees. Correct gross and the drawer's funding sign. Check open positions, the
-grid's run PnL, CSV import and statistics for the same assumption, and decide
-how already synced entries are repaired.
+Take `realizedPNL` as net. Keep the journal's stored convention (`fundingFee`
+positive = cost) and flip the venue's sign once, at sync, in both the open and
+the closed branch. Keep funding out of `totalFees`. The drawer's gross formula,
+the table colours, the leakage statistics and the CSV round trip then stay as
+they are. Check the grid's run PnL for the same `realizedPNL` assumption.
 
 ## Money consequence
 
-Every synced Bitunix position is understated by its fee, winners can show as
-losers, and all journal statistics inherit the error.
+Every synced Bitunix position is wrong by its fee minus the funding received
+(paid funding adds to the error). Winners can show as losers, and all journal
+statistics inherit it.
 
 ## Acceptance criteria
 
 - [ ] A test with these figures yields net +0.0322, gross 0.0657, fees 0.0368, funding received, and fails without the fix
 - [ ] A paid funding fee is shown as a cost
-- [ ] Already synced entries are repaired or the trader is told
+- [ ] Open positions: funding is not part of the fees and has the right sign
+- [ ] Drawer, table, leakage statistics and CSV export and import agree
+- [ ] Already synced entries are repaired, including status, R/R, efficiency, fees and funding, or the trader is told
 
 ## Out of scope
 

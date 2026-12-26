@@ -36,6 +36,7 @@ The trader cannot check what a trade cost in Cachy.
 ## Acceptance criteria
 
 - [ ] The details open and stay reachable with mouse, touch and keyboard
+- [ ] The details show closed PnL, fees and funding
 - [ ] The redesign is agreed with the trader before implementation
 
 ## Out of scope

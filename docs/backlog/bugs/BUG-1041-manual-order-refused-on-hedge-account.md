@@ -37,8 +37,9 @@ slightly between the two attempts.
 ## Fix
 
 Send `tradeSide: "OPEN"` on a Bitunix open when the account is in hedge mode,
-and omit it in one-way mode. Refuse if the position mode is unknown. Check the
-limit entry and add-to-position, which use the same lane.
+and omit it in one-way mode. Refuse if the position mode is unknown. The limit entry uses the same lane (`placeEntryGroup`). Add-to-position builds
+its own payload and always sends `tradeSide: "OPEN"`; check that this is
+accepted in one-way mode.
 
 ## Money consequence
 
