@@ -1214,6 +1214,7 @@ export function createLiveGridEnvironment(
     if (outcome === "external" && exit !== undefined) {
       // N14: the side holds nothing now; its stop is no longer awaited.
       openedSides.get(grid.id)?.delete(exit.side);
+      leftOpen.delete(`${grid.id}:${exit.side}`);
       // The slots this position grew from are closed with it: their own
       // closes never come.
       for (const slot of openingFills.keys()) {
@@ -1247,6 +1248,7 @@ export function createLiveGridEnvironment(
       openedSides.delete(grid.id);
       unprotected.delete(grid.id);
       positionAsks.delete(grid.id);
+      forgetLeftOpen(grid.id);
       return;
     }
     const askAgainAt = closedByVenue.get(grid.id);
@@ -1320,6 +1322,15 @@ export function createLiveGridEnvironment(
 
   /** Sides that filled an opening since their position last carried a stop. */
   const openedSides = new Map<string, Set<"long" | "short">>();
+  /**
+   * What the grid's own fills left open per `grid:side`, never below zero. A
+   * slot counts as closed from its first partial close, so slots alone do not
+   * say that a side holds nothing (BUG-1037).
+   */
+  const leftOpen = new Map<string, Decimal>();
+  const forgetLeftOpen = (gridId: string): void => {
+    for (const side of ["long", "short"] as const) leftOpen.delete(`${gridId}:${side}`);
+  };
 
   /**
    * Decision 5 — every position the grid holds carries the venue's stop. It
@@ -1386,7 +1397,10 @@ export function createLiveGridEnvironment(
     const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();
     openedSides.set(grid.id, opened);
     // The grid closed it again before a stop went on: nothing is left to protect.
-    for (const side of [...opened]) if (!positions.has(side) && !holdsSide(grid.id, side)) opened.delete(side);
+    for (const side of [...opened]) {
+      const left = leftOpen.get(`${grid.id}:${side}`);
+      if (!positions.has(side) && !holdsSide(grid.id, side) && !left?.gt(0)) opened.delete(side);
+    }
     const range = deps.rangeStops?.(grid.id);
     const wanted = liveGridVenueStops(grid, range?.stop, range?.upperStop);
     const priced = new Set(wanted.map((s) => s.side));
@@ -1487,6 +1501,7 @@ export function createLiveGridEnvironment(
     openedSides.delete(gridId);
     unprotected.delete(gridId);
     positionAsks.delete(gridId);
+    forgetLeftOpen(gridId);
   };
   /**
    * BUG-0888 — makes the grid's opening state that of `account`: another
@@ -1850,6 +1865,9 @@ export function createLiveGridEnvironment(
             history = [...history, asPaperFill(fill, grid, String(id), fee)].slice(-LIVE_FILL_HISTORY);
             // After the hand-over, and after the journal's attempt freed what it could.
             if (!stored) deps.venue.markFillDelivered(fill);
+            const sideKey = `${grid.id}:${direction}`;
+            const change = fill.leg === "open" ? fill.qty : fill.qty.neg();
+            leftOpen.set(sideKey, Decimal.max(0, (leftOpen.get(sideKey) ?? new Decimal(0)).plus(change)));
           }
           if (fill.leg === "open" && fill.slotIndex >= 0) {
             const opened = openedSides.get(grid.id) ?? new Set<"long" | "short">();

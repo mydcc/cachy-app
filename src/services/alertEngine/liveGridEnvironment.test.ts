@@ -807,6 +807,27 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             await expect(env.placeGridOrder(anOpening)).resolves.toBeDefined();
         });
 
+        it("keeps awaiting the stop when the grid closed only part of it", async () => {
+            const { d, env, readPositionsSoon, pass } = asking();
+            d.fills.push(openFill());
+            await pass(10_000);
+            d.fills.push(
+                openFill({
+                    leg: "close",
+                    orderId: "o-2",
+                    side: "SELL",
+                    qty: openFill().qty.div(2),
+                    price: new Decimal("42000"),
+                    at: 2000,
+                }),
+            );
+            await pass(11_000);
+            await pass(20_000);
+
+            expect(readPositionsSoon).toHaveBeenCalled();
+            await expect(env.placeGridOrder(anOpening)).rejects.toThrow(VENUE_STOP_MISSING);
+        });
+
         it("has the position read again when the venue refuses its stop: the one held may be gone", async () => {
             const { d, readPositionsSoon, pass } = asking();
             d.placePositionStop.mockRejectedValue(new Error("position does not exist"));

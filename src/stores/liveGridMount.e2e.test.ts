@@ -272,8 +272,8 @@ function pushPosition(data: Record<string, unknown>): void {
     );
 }
 
-/** The venue fills an opening and says so as it does live: no push names an entry price. */
-function openPositionAsPushed(opened: Record<string, unknown>): void {
+/** The venue holds the position of an opening; nothing has said so yet. */
+function openPositionUnannounced(opened: Record<string, unknown>): void {
     venue.positions.push({
         positionId: "pos-1",
         symbol: "BTCUSDT",
@@ -284,6 +284,11 @@ function openPositionAsPushed(opened: Record<string, unknown>): void {
         marginMode: "ISOLATION",
         unrealizedPnl: "0",
     });
+}
+
+/** The venue fills an opening and says so as it does live: no push names an entry price. */
+function openPositionAsPushed(opened: Record<string, unknown>): void {
+    openPositionUnannounced(opened);
     pushPosition({
         event: "OPEN",
         positionId: "pos-1",
@@ -490,6 +495,20 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             expect(venue.stops[0]).toMatchObject({ positionId: "pos-1", slPrice: "38000" });
             // The other openings stayed: nothing was refused, so nothing was withdrawn.
             expect(resting()).toBe(restingBefore - 1);
+        },
+        30_000,
+    );
+
+    it(
+        "puts the stop on although no push ever names the position (BUG-1037)",
+        async () => {
+            const openings = await startLiveGrid();
+            const opened = openings[openings.length - 1];
+            openPositionUnannounced(opened);
+            fill(opened);
+
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 8_000 });
+            expect(venue.stops[0]).toMatchObject({ positionId: "pos-1", slPrice: "38000" });
         },
         30_000,
     );

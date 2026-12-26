@@ -464,6 +464,38 @@ describe("BUG-1037 — a position push that leaves something open is read at onc
     await vi.waitFor(() => expect(s.wiring.env.live?.bookOwed()).toBe(false), { timeout: 3_500 });
   });
 
+  it("does not take a slow read's old answer for the venue's word on a push", async () => {
+    let at = 1_000;
+    const held: OMSPosition[] = [];
+    const removeOmsPosition = vi.fn();
+    const { s, readPositions, announce } = await current({
+      now: () => at,
+      omsPositions: () => held,
+      removeOmsPosition,
+    });
+    held.push({
+      symbol: "BTCUSDT",
+      side: "long",
+      amount: new Decimal(1),
+      entryPrice: new Decimal(0),
+      positionId: "pos-1",
+      pushedAt: at,
+    } as OMSPosition);
+    readPositions.mockClear();
+    // Asked right after the push, answered much later.
+    readPositions.mockImplementationOnce(async () => {
+      at += 10_000;
+      return [];
+    });
+
+    announce(push());
+
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalledTimes(1));
+    await wait(50);
+    expect(removeOmsPosition).not.toHaveBeenCalled();
+    expect(s.wiring.env.live?.bookOwed()).toBe(true);
+  });
+
   it("does not let earlier refusals delay the read a missing stop waits for", async () => {
     let at = 1_000;
     const resting = {

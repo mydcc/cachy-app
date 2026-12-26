@@ -115,6 +115,13 @@ describe("the OMS order, as the book reads it", () => {
         expect(mapOmsPosition(omsPosition({ funding: new Decimal("-0.2") })).funding).toBe("-0.2");
         expect(mapOmsPosition(omsPosition())).not.toHaveProperty("funding");
     });
+
+    it("leaves out an entry and a leverage the venue has not named, which the OMS keeps as 0 (BUG-1037)", () => {
+        const mapped = mapOmsPosition(omsPosition({ entryPrice: new Decimal(0), leverage: new Decimal(0) }));
+
+        expect(mapped).not.toHaveProperty("entryPrice");
+        expect(mapped).not.toHaveProperty("leverage");
+    });
 });
 
 describe("the OMS-backed book", () => {
