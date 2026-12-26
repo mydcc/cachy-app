@@ -2312,9 +2312,10 @@ export class GridRuntime {
       // grid (ADR-0027 point 14), each only for the grid's share.
       const owned = env
         .positions()
-        .filter((p) => p.origin === "bot" && p.botId === grid.id && gridOwnedAmount(p).gt(0))
-        // The unprotected position goes first, in case the other close fails.
-        .sort((a, b) => Number(b.positionId === closeFirst) - Number(a.positionId === closeFirst));
+        .filter((p) => p.origin === "bot" && p.botId === grid.id && gridOwnedAmount(p).gt(0));
+      // The unprotected position goes first, in case the other close fails.
+      const first = owned.findIndex((p) => p.positionId === closeFirst);
+      if (first > 0) owned.unshift(...owned.splice(first, 1));
       for (const position of owned) {
         // The cancel and each close await the venue: an account switched
         // meanwhile ends the stop here, still `stopping`.
