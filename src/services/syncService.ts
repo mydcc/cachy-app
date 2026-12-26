@@ -45,6 +45,7 @@ import {
   closeOpenEntry,
   closedElsewhere,
   entryOf,
+  fundingCost,
   isSyncedEntry,
   namesCloseTime,
   gridBookedResult,
@@ -484,7 +485,6 @@ export const syncService = {
         }
 
         const funding = new Decimal(p.funding || 0);
-        const fee = new Decimal(0); // Fees usually not final for open pos
 
         const pendingEntry: JournalEntry = {
           id: generateId(),
@@ -500,7 +500,7 @@ export const syncService = {
           exitPrice: new Decimal(0), // Open
           stopLossPrice: new Decimal(0), // Pending
           totalNetProfit: new Decimal(p.unrealizedPNL || 0), // Unrealized
-          totalFees: fee.abs().plus(funding.abs()),
+          totalFees: new Decimal(0), // Fees usually not final for open pos
           notes: openPositionNote(funding.toFixed(4)),
           positionSize: new Decimal(p.qty || p.size || 0),
           isManual: false,
@@ -513,7 +513,8 @@ export const syncService = {
           targets: [],
           calculatedTpDetails: [],
           tags: [],
-          fundingFee: funding,
+          fundingFee: fundingCost(p),
+          resultIsNet: true,
         };
         newEntries.push(pendingEntry);
         addedCount++;
@@ -668,7 +669,8 @@ export const syncService = {
           const uniqueId = String(
             p.positionId || `HIST-${p.symbol}-${p.ctime}`,
           );
-          const realizedPnl = new Decimal(
+          // BUG-1014: already net of fee and funding, whatever the venue's docs say.
+          const netPnl = new Decimal(
             p.realizedPNL || p.realizedPnl || p.pnl || 0,
           );
           const funding = new Decimal(p.funding || 0);
@@ -676,7 +678,6 @@ export const syncService = {
           const entryPrice = new Decimal(p.entryPrice || 0);
           const closePrice = new Decimal(p.closePrice || 0);
           const qty = new Decimal(p.maxQty || p.qty || p.amount || 0);
-          const netPnl = realizedPnl.plus(funding).minus(fee.abs());
           const posTime = parseTimestamp(p.ctime);
           let closeTime = parseTimestamp(p.mtime || p.ctime);
           if (closeTime <= 0) closeTime = Date.now();
@@ -796,7 +797,7 @@ export const syncService = {
             totalRR,
             totalNetProfit: netPnl,
             riskAmount,
-            totalFees: fee.abs().plus(funding.abs()),
+            totalFees: fee.abs(),
             entryFee,
             exitFee,
             entryFeeType: "taker" as const,
@@ -811,7 +812,8 @@ export const syncService = {
             targets: [],
             calculatedTpDetails: [],
             tags: [],
-            fundingFee: funding,
+            fundingFee: fundingCost(p),
+            resultIsNet: true,
             atrValue,
             timeframe: syncedTimeframe,
             exitDate: new Date(closeTime).toISOString(),

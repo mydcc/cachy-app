@@ -135,6 +135,8 @@ vi.mock("./feeRateService", () => ({
 import { syncService } from "./syncService";
 import { rmsService } from "./rmsService";
 import { riskState } from "../stores/riskLimits.svelte";
+import { getLeakageData } from "../lib/calculators/stats";
+import type { JournalEntry } from "../stores/types";
 
 function okResponse(body: unknown) {
     return { ok: true, json: async () => body };
@@ -1056,5 +1058,127 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         });
         expect(only()).toMatchObject({ status: "Lost", totalNetProfit: "-9", unresolvedSince: undefined });
         expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncNoNewData");
+    });
+});
+
+describe("BUG-1014 — the venue's result is net, and its funding is positive when received", () => {
+    type Entry = Record<string, unknown>;
+    const opened = Date.now() - 3_600_000;
+    /** The live example: SOLUSDT short, venue result +0.0657 before costs. */
+    const closed = (over: Entry = {}) => ({
+        ...historyPosition(),
+        positionId: "SOL-1",
+        symbol: "SOLUSDT",
+        side: "SELL",
+        ctime: opened,
+        maxQty: "0.73",
+        entryPrice: "60.12",
+        closePrice: "60.03",
+        realizedPNL: "0.0322276",
+        fee: "0.03683799",
+        funding: "0.00336559",
+        ...over,
+    });
+    const pending = (over: Entry = {}) => ({
+        positionId: "SOL-1",
+        symbol: "SOLUSDT",
+        side: "SELL",
+        qty: "0.73",
+        entryPrice: "60.12",
+        unrealizedPNL: "0.0657",
+        funding: "0.00336559",
+        ctime: opened,
+        ...over,
+    });
+    async function sync(venue: { pending?: unknown[]; history?: unknown[] }): Promise<void> {
+        appFetchMock.mockImplementation(async (url: string) => {
+            if (url === "/api/sync/positions-pending") return okResponse({ data: venue.pending ?? [] });
+            return okResponse({ data: url === "/api/sync/positions-history" ? (venue.history ?? []) : [] });
+        });
+        await syncService.syncBitunixPositions();
+    }
+    const amounts = () =>
+        (journalEntriesMock.current as Entry[]).map((e) => ({
+            status: e.status,
+            net: String(e.totalNetProfit),
+            fees: String(e.totalFees),
+            funding: String(e.fundingFee),
+            marked: e.resultIsNet,
+        }));
+
+    beforeEach(() => {
+        journalBeyondLimitMock.current = [];
+    });
+
+    it("books the live example as the venue states it, and the statistics find its gross", async () => {
+        await sync({ history: [closed()] });
+
+        expect(amounts()).toEqual([
+            { status: "Won", net: "0.0322276", fees: "0.03683799", funding: "-0.00336559", marked: true },
+        ]);
+        const { waterfallData } = getLeakageData(journalEntriesMock.current as JournalEntry[]);
+        expect(waterfallData.grossProfit.toString()).toBe("0.0657");
+        expect(waterfallData.netResult.toString()).toBe("0.0322276");
+    });
+
+    it("books paid funding as a cost", async () => {
+        await sync({ history: [closed({ realizedPNL: "0.01886201", funding: "-0.01" })] });
+
+        expect(amounts()).toEqual([
+            { status: "Won", net: "0.01886201", fees: "0.03683799", funding: "0.01", marked: true },
+        ]);
+    });
+
+    it("counts the venue's loss towards the day, fee and funding once", async () => {
+        await sync({ history: [closed({ realizedPNL: "-20", fee: "1", funding: "3" })] });
+
+        const day = rmsService.assessDailyLoss();
+        expect(day).toMatchObject({ complete: true, cause: null });
+        expect(day.loss.toString()).toBe("-20");
+    });
+
+    it("keeps funding out of the fees of an open position, with the sign of a cost", async () => {
+        await sync({ pending: [pending()] });
+        expect(amounts()).toEqual([
+            { status: "Open", net: "0.0657", fees: "0", funding: "-0.00336559", marked: true },
+        ]);
+    });
+
+    it("rewrites an open entry from an older version, and closes it with the venue's result", async () => {
+        await sync({ pending: [pending()] });
+        const old = journalEntriesMock.current as Entry[];
+        journalEntriesMock.current = [{ ...old[0], totalFees: "0.00336559", fundingFee: "0.00336559", resultIsNet: undefined }];
+
+        await sync({ pending: [pending()] });
+        expect(amounts()).toEqual([
+            { status: "Open", net: "0.0657", fees: "0", funding: "-0.00336559", marked: true },
+        ]);
+
+        journalEntriesMock.current = [{ ...old[0], totalFees: "0.00336559", fundingFee: "0.00336559", resultIsNet: undefined }];
+        await sync({ history: [closed()] });
+        expect(amounts()).toEqual([
+            { status: "Won", net: "0.0322276", fees: "0.03683799", funding: "-0.00336559", marked: true },
+        ]);
+    });
+
+    it("leaves live grid, bot, paper, manual and already closed entries as they are", async () => {
+        const base = { status: "Lost", tradeType: "short", totalNetProfit: "-3", totalFees: "1", fundingFee: "0.5", provider: "bitunix", accountId: "acct-active", entryDate: "2026-01-02T10:00:00.000Z", date: "2026-01-02T11:00:00.000Z", exitDate: "2026-01-02T11:00:00.000Z" };
+        const others = [
+            { ...base, id: "grid", symbol: "ETHUSDT", origin: "bot", botId: "g-1", isManual: true, isPaper: false, exitOrigin: "bot", venuePositionId: "ETH-1" },
+            { ...base, id: "paper", symbol: "SOLUSDT", tradeId: "P-1", isManual: false, isPaper: true, status: "Open" },
+            { ...base, id: "paper-bot", symbol: "SOLUSDT", tradeId: "P-2", origin: "bot", isManual: false, isPaper: true },
+            { ...base, id: "manual", symbol: "SOLUSDT", isManual: true },
+            { ...base, id: "synced-before", symbol: "SOLUSDT", tradeId: "SOL-0", isManual: false },
+        ];
+        journalEntriesMock.current = others;
+
+        await sync({
+            pending: [pending({ positionId: "SOL-2" })],
+            history: [closed(), closed({ positionId: "SOL-0" }), closed({ positionId: "ETH-1", symbol: "ETHUSDT" })],
+        });
+
+        const after = journalEntriesMock.current as Entry[];
+        expect(after).toHaveLength(others.length + 2);
+        for (const entry of others) expect(after.find((e) => e.id === entry.id)).toEqual(entry);
     });
 });

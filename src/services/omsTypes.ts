@@ -100,13 +100,13 @@ export interface OMSPosition {
     // Bitget, and possibly stale relative to a fresh WS position push (the
     // WS position channel never sends marginRate; see account.svelte.ts).
     marginRate?: Decimal;
-    // Cumulative realized PnL for the position while it stays open (fees/
-    // funding excluded) — live via WS on Bitunix, REST-snapshot-only
+    // Cumulative realized PnL for the position while it stays open (net of
+    // fees and funding, BUG-1014) — live via WS on Bitunix, REST-snapshot-only
     // elsewhere.
     realizedPnl?: Decimal;
     // Cumulative funding the venue booked against this position (Bitunix
-    // REST and WS position channel). `realizedPnl` excludes it, so the two are
-    // shown apart.
+    // REST and WS position channel). `realizedPnl` already includes it
+    // (BUG-1014).
     funding?: Decimal;
     // Needed to close a position correctly (BUG-0062/BUG-0063): Bitunix's
     // place_order requires both tradeSide="CLOSE" and positionId

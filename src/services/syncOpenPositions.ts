@@ -44,6 +44,10 @@ interface VenuePosition {
 export const openFallbackId = (position: { symbol: string; ctime?: number }): string =>
   `OPEN-${position.symbol}-${position.ctime}`;
 
+/** The venue states received funding as positive (FEAT-0913); the journal keeps funding as a cost. */
+export const fundingCost = (position: { funding?: string | number }): Decimal =>
+  new Decimal(0).minus(position.funding || 0);
+
 /** The note the sync writes on an open position; the trader's own never matches. */
 export const openPositionNote = (funding: string): string => `Open Position. Funding: ${funding}`;
 const OPEN_POSITION_NOTE = /^Open Position\. Funding: -?[\d.]+$/;
@@ -192,7 +196,6 @@ export const namesCloseTime = (closed: VenuePosition): boolean => parseTimestamp
  * count as its result, and the real one would find the position booked.
  */
 export function refreshOpenEntry(entry: JournalEntry, position: VenuePosition): JournalEntry {
-  const funding = new Decimal(position.funding || 0);
   const openedAt = parseTimestamp(position.ctime);
   return {
     ...entry,
@@ -202,8 +205,9 @@ export function refreshOpenEntry(entry: JournalEntry, position: VenuePosition): 
     leverage: new Decimal(position.leverage || 0),
     totalNetProfit: new Decimal(position.unrealizedPNL || 0),
     positionSize: new Decimal(position.qty || position.size || 0),
-    totalFees: funding.abs(),
-    fundingFee: funding,
+    totalFees: new Decimal(0),
+    fundingFee: fundingCost(position),
+    resultIsNet: true,
     ...(entry.status === "Open" && entry.unresolvedSince === undefined
       ? {}
       : {

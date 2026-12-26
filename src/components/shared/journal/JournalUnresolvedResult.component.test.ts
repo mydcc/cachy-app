@@ -104,6 +104,19 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         flushSync();
     };
 
+    // BUG-1014 — an older version stored the venue's funding sign, and the funding among the fees.
+    it.each([
+        ["an entry from an older version", { totalFees: new Decimal("0.5"), fundingFee: new Decimal("0.5") }],
+        ["an entry of this version", { totalFees: new Decimal(0), fundingFee: new Decimal("-0.5"), resultIsNet: true }],
+    ])("books received funding as income on %s", (_case, over) => {
+        render(marked(over));
+        enter("-12.5");
+        submit();
+
+        const saved = { ...marked(over), ...onUpdateTrade.mock.calls[0][1] };
+        expect([saved.totalNetProfit, saved.totalFees, saved.fundingFee, saved.resultIsNet].map(String)).toEqual(["-12.5", "0", "-0.5", "true"]);
+    });
+
     it("asks for a result instead of a status, and only on a marked trade", () => {
         render(marked());
         expect(button()).not.toBeNull();

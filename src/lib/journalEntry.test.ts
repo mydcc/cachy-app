@@ -36,6 +36,13 @@ describe("normalizeJournalEntry", () => {
     expect(loaded).toMatchObject({ status: "Open", unresolvedSince: stored.unresolvedSince });
   });
 
+  it("keeps the net mark of a synced trade, and marks no older one (BUG-1014)", () => {
+    const stored = { id: "a", date: "2026-12-26T10:00:00.000Z", status: "Won", fundingFee: "-0.00336559", resultIsNet: true };
+    const loaded = normalizeJournalEntry(JSON.parse(JSON.stringify(stored)));
+    expect([loaded.fundingFee?.toString(), loaded.resultIsNet]).toEqual(["-0.00336559", true]);
+    expect(normalizeJournalEntry({ ...stored, resultIsNet: undefined }).resultIsNet).toBeUndefined();
+  });
+
   it("normalizes id, decimal fields, nested targets, and defaults", () => {
     const entry = normalizeJournalEntry({
       id: 42,

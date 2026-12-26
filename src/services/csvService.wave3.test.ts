@@ -167,6 +167,26 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
         ]);
     });
 
+    it("BUG-1014: keeps net, fees, funding and the net mark of a synced trade through a round trip", () => {
+        const [synced, older] = csvService.parseCSVContent(
+            [
+                "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Gesamt Netto-Gewinn,Gesamte Gebuehren,Funding Fee,Is Manual,Result Is Net",
+                "1,2026-12-26,10:00:00,SOLUSDT,short,Won,60.12,0.0322276,0.03683799,-0.00336559,false,true",
+                "2,2026-12-26,10:00:00,SOLUSDT,short,Lost,60.12,-0.001244796,0.04020358,0.00336559,false,",
+            ].join("\n"),
+            { useUtcDateParsing: true },
+        );
+        const again = csvService.parseCSVContent(csvService.generateCSVContent([synced, older]), { useUtcDateParsing: true });
+        for (const list of [[synced, older], again]) {
+            expect(
+                list.map((e) => [e.totalNetProfit, e.totalFees, e.fundingFee, e.resultIsNet].map(String)),
+            ).toEqual([
+                ["0.0322276", "0.03683799", "-0.00336559", "true"],
+                ["-0.001244796", "0.04020358", "0.00336559", "undefined"],
+            ]);
+        }
+    });
+
     it("BUG-1047: keeps what tells a grid's result from its opening, and hides no loss behind it", () => {
         const head = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Gesamt Netto-Gewinn,Exit Origin,Venue Position ID,Result In Close Row";
         const parse = (rows: string[]) => csvService.parseCSVContent([head, ...rows].join("\n"), { useUtcDateParsing: true });

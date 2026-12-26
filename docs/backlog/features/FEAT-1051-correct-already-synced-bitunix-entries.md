@@ -47,6 +47,8 @@ never open ones. The preview lists what it leaves out and why.
 2. If the venue does not answer: `net - fundingFee + totalFees - |fundingFee|`.
    This holds for received and paid funding, but only for the entries named
    above. On an open, manual or already corrected entry it gives a wrong result.
+   It is also wrong for an entry the trader closed by hand (no exit price): the
+   sync never computed that result.
    The preview marks these values as calculated. The formula gives only net,
    fees, funding and status. Direction and stop come from the venue or stay
    unknown.

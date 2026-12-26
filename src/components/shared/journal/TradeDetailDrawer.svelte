@@ -229,8 +229,11 @@
       ? new Decimal(trade.realizedPnl)
       : new Decimal(0)
   );
+  // A synced position's amount is its price result while it is open (BUG-1014).
   let grossPnlVal = $derived(
-    netPnlVal.plus(totalFeesVal).plus(fundingFeeVal)
+    trade?.status === "Open" && trade.resultIsNet === true
+      ? netPnlVal
+      : netPnlVal.plus(totalFeesVal).plus(fundingFeeVal)
   );
 
   let isLong = $derived(trade?.tradeType === "long");
@@ -397,7 +400,7 @@
           <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
             {$_("journal.drawer.grossPnL")}
           </span>
-          <span class="text-base font-bold font-mono text-[var(--text-secondary)]">
+          <span class="text-base font-bold font-mono text-[var(--text-secondary)]" data-testid="trade-detail-gross-pnl">
             {unresolved ? "—" : `${grossPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(grossPnlVal, 2, intlTag)} ${currency}`}
           </span>
         </div>
@@ -594,7 +597,7 @@
           {#if fundingFeeVal.abs().gt(0)}
             <div class="flex items-center justify-between">
               <span>{$_("journal.drawer.fundingFee")}</span>
-              <span class="font-mono font-bold" class:text-[var(--danger-ink)]={fundingFeeVal.gt(0)} class:text-[var(--success-ink)]={fundingFeeVal.lt(0)}>
+              <span class="font-mono font-bold" data-testid="trade-detail-funding" class:text-[var(--danger-ink)]={fundingFeeVal.gt(0)} class:text-[var(--success-ink)]={fundingFeeVal.lt(0)}>
                 {fundingFeeVal.gt(0) ? "-" : "+"}{formatDecimalDynamic(fundingFeeVal.abs(), 4, intlTag)} {currency}
               </span>
             </div>

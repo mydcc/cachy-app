@@ -55,12 +55,20 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/position/get_h
 | > leverage      | int32  | Leverage |
 | > fee           | string | Trading fees deducted during the position |
 | > funding       | string | Total funding fee during the position |
-| > realizedPNL   | string | Realised PnL (excl. funding fee and trading fee) |
+| > realizedPNL   | string | Realised PnL (excl. funding fee and trading fee) — see the note below |
 | > liqPrice      | string | Estimated liquidation price. `<= 0` means low risk, no liquidation price |
 | > ctime         | int64  | Creation timestamp |
 | > mtime         | int64  | Last modification timestamp |
 | > subAccountId  | int64  | Position account ID |
 | total           | int64  | Total count |
+
+> **Observed, not as documented (BUG-1014):** `realizedPNL` is already net of the
+> trading fee and the funding, on open and closed positions. Live, 2026-12-26: a
+> closed SOLUSDT short with a price result of 0.0657, `fee` 0.03683799 and `funding`
+> 0.00336559 gives 0.0322276. `funding` is positive when received; that a payment
+> is negative follows from it but has not been observed. `unrealizedPNL` leaves the
+> fee out (BUG-0060); that it leaves funding out too is inferred, because
+> `realizedPNL` already holds it.
 
 ### Response Example
 ```json
@@ -113,7 +121,7 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/position/get_p
 | leverage        | int32  | Leverage |
 | fee             | string | Trading fees deducted during the position |
 | funding         | string | Total funding fee during the position |
-| realizedPNL     | string | Realised PnL (excl. funding fee and trading fee) |
+| realizedPNL     | string | Realised PnL (excl. funding fee and trading fee) — see the note under history positions |
 | margin          | string | Frozen amount of the position |
 | unrealizedPNL   | string | Unrealised PnL |
 | liqPrice        | string | Estimated liquidation price. `<= 0` means low risk, no liquidation price |

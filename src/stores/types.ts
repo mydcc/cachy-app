@@ -165,7 +165,15 @@ export interface JournalEntry {
    * by the trader's own result.
    */
   unresolvedSince?: string;
+  /**
+   * BUG-1014 — a synced entry whose result is net as the venue states it, with
+   * `fundingFee` as a cost and not part of `totalFees`. Synced entries without
+   * it are from before and count fee and funding twice. While the entry is
+   * open its amount is the price result alone.
+   */
+  resultIsNet?: boolean;
   orderId?: string;
+  /** What funding cost; negative when it was received. */
   fundingFee?: Decimal;
   tradingFee?: Decimal;
   realizedPnl?: Decimal;

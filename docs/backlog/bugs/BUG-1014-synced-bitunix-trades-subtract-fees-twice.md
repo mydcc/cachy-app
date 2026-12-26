@@ -2,7 +2,8 @@
 id: BUG-1014
 title: "A synced Bitunix position counts trading fee and funding twice"
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -68,10 +69,14 @@ Winners can show as losers, and all journal statistics inherit it.
 - Mark every entry written this way as net. The mark survives reload and CSV
   export and import. Without it nobody can later tell a corrected or new entry
   from an old one.
-- An open entry stores the venue's `unrealizedPNL` as its result. Whether that
-  figure includes funding is not known. Record one open position (price move,
-  `unrealizedPNL`, `realizedPNL`, `funding`) before deciding how its gross is
-  shown.
+- An open entry stores the venue's `unrealizedPNL` as its result, and the drawer
+  shows it as the gross. That it excludes the fee is demonstrated (BUG-0060: 9.1
+  pieces, 0.02639, exactly 0.0029 each, with the fee in `realizedPnl`). That it
+  excludes funding is **derived**: `realizedPNL` of the open position already
+  contains the funding, so it would count twice at the venue. Not observed on a
+  position with funding.
+- A result the trader enters by hand (BUG-1047) on an entry from an older version
+  also gets the right funding sign, the fees without funding, and the mark.
 - Live grid entries are computed from their fills (`liveGridOps.ts`), not from
   `realizedPNL`; they must not change.
 
@@ -84,14 +89,14 @@ limit counts only entries with the right net.
 
 ## Acceptance criteria
 
-- [ ] A test with the figures above yields net +0.0322, `Won`, gross 0.0657, fees 0.0368, funding received, and fails without the fix
-- [ ] Paid funding is shown as a cost. Its sign is confirmed on a real closed position; until then the item and the release note call it unproven
-- [ ] Open positions: funding is not part of the fees and has the right sign, and the gross equals the price result
-- [ ] Drawer, table, leakage statistics and CSV export and import agree
-- [ ] The mark is set on every new entry and survives reload and a CSV round trip
-- [ ] A test shows that live grid, bot, paper and manual entries are unchanged
-- [ ] The daily loss uses the right net for entries synced after the fix
-- [ ] `docs/bitunix-api/05_position.md` and `08_websocket.md` record the observed meaning of `realizedPNL`
+- [x] A test with the figures above yields net +0.0322, `Won`, gross 0.0657, fees 0.0368, funding received, and fails without the fix
+- [x] Paid funding is shown as a cost. Its sign is confirmed on a real closed position; until then the item and the release note call it unproven (**still unproven**)
+- [x] Open positions: funding is not part of the fees and has the right sign, and the gross equals the price result
+- [x] Drawer, table, leakage statistics and CSV export and import agree
+- [x] The mark is set on every new entry and survives reload and a CSV round trip
+- [x] A test shows that live grid, bot, paper and manual entries are unchanged
+- [x] The daily loss uses the right net for entries synced after the fix
+- [x] `docs/bitunix-api/05_position.md` and `08_websocket.md` record the observed meaning of `realizedPNL`
 
 ## Out of scope
 

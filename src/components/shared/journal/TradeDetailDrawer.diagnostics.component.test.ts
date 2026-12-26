@@ -128,6 +128,25 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
     expect(host.textContent).toContain("61.500,5");
   });
 
+  // BUG-1014 — the live example, and the same position while it was open.
+  it.each([
+    ["a closed position", { status: "Won", totalNetProfit: "0.0322276", totalFees: "0.03683799", fundingFee: "-0.00336559", resultIsNet: true }, "+0.07 USDT", "+0.0034 USDT"],
+    ["an open position", { status: "Open", totalNetProfit: "0.0657", totalFees: "0", fundingFee: "-0.00336559", resultIsNet: true }, "+0.07 USDT", "+0.0034 USDT"],
+    ["an open paper position, as before", { status: "Open", totalNetProfit: "-0.02", totalFees: "0.02", fundingFee: undefined, isPaper: true }, "+0 USDT", null],
+  ])("states the price result as gross and received funding as income for %s", (_case, over, gross, funding) => {
+    const amounts = Object.fromEntries(
+      Object.entries(over).map(([key, value]) => [key, key.startsWith("total") || key === "fundingFee" ? value && new Decimal(value as string) : value]),
+    );
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: { trade: makeTrade(amounts), isOpen: true, onClose: vi.fn() },
+    });
+    flushSync();
+
+    const shown = (testid: string) => host.querySelector(`[data-testid="${testid}"]`)?.textContent?.trim() ?? null;
+    expect([shown("trade-detail-gross-pnl"), shown("trade-detail-funding")]).toEqual([gross, funding]);
+  });
+
   it("calls repairTradeAtr(id) instead of repairMissingAtr when timeframe changes, and shows loading text", async () => {
     let resolveRepair!: (val: { ok: boolean }) => void;
     repairMocks.repairTradeAtr.mockImplementation(
