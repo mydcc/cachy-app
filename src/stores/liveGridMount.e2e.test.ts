@@ -45,6 +45,10 @@ const venue = vi.hoisted(() => ({
     stops: [] as Array<Record<string, unknown>>,
     trades: [] as Array<Record<string, unknown>>,
     unknown: [] as string[],
+    /** How many of the next stops the venue refuses. */
+    refuseStops: 0,
+    /** While set, the positions read still answers from before the fill. */
+    lagPositions: false,
     /** While set, the pending-orders read does not answer. */
     holdPending: null as Promise<void> | null,
     pendingReads: 0,
@@ -88,13 +92,17 @@ vi.mock("../utils/exchange/browserSigning", async (importOriginal) => {
                     }));
                 return answer({ orders: payload.skip ? [] : orders });
             }
-            if (path === "/api/positions") return answer({ data: { positions: venue.positions } });
+            if (path === "/api/positions") return answer({ data: { positions: venue.lagPositions ? [] : venue.positions } });
             if (path === "/api/leverage-margin-mode") {
                 return answer({ data: { symbol: "BTCUSDT", marginCoin: "USDT", leverage: "10", marginMode: "ISOLATION" } });
             }
             if (path === "/api/tpsl") {
                 if (action === "pending") {
                     return answer(venue.stops.map((s) => ({ id: "s-1", symbol: "BTCUSDT", positionId: s.positionId, slPrice: s.slPrice })));
+                }
+                if (venue.refuseStops > 0) {
+                    venue.refuseStops -= 1;
+                    throw new Error("venue refused the stop");
                 }
                 // The signed transport carries a TP/SL request's body as text.
                 venue.stops.push(typeof request.payload === "string" ? JSON.parse(request.payload) : payload);
@@ -130,10 +138,11 @@ vi.mock("./settings.svelte", async () => {
 import { ruleSchema } from "../lib/rules/ruleSchema";
 import type { GridDocument } from "../lib/rules/types";
 import { bitunixWs, onPrivateStreamGap } from "../services/bitunixWs";
+import { dispatchMessage } from "../services/bitunixWs/channelDispatch";
 import { gridRuntime } from "../services/alertEngine/gridRuntime";
 import { readGridState, saveGrid } from "../services/alertEngine/gridStore";
 import { externalFeedStore } from "../services/alertEngine/externalFeedStore";
-import { omsService, subscribeOrderTransitions } from "../services/omsService";
+import { omsService, subscribeOrderTransitions, subscribePositionPushes } from "../services/omsService";
 import { orderAuditService } from "../services/orderAuditService";
 import { registerLiveGridAdmission } from "../services/orderGate";
 import type { OMSOrder } from "../services/omsTypes";
@@ -249,6 +258,53 @@ function openPosition(opened: Record<string, unknown>): void {
     fill(opened);
 }
 
+/** A push of the private position channel, with the fields the venue documents. */
+function pushPosition(data: Record<string, unknown>): void {
+    dispatchMessage(
+        { type: "validated", message: { ch: "position", data: { symbol: "BTCUSDT", ...data } } } as never,
+        {
+            commitThrottle: () => undefined,
+            safeString: (value: unknown) => (value === undefined ? undefined : String(value)),
+            shouldThrottle: () => false,
+            tradeListeners: new Map(),
+            syntheticSubs: new Map(),
+        } as never,
+    );
+}
+
+/** The venue holds the position of an opening; nothing has said so yet. */
+function openPositionUnannounced(opened: Record<string, unknown>): void {
+    venue.positions.push({
+        positionId: "pos-1",
+        symbol: "BTCUSDT",
+        side: "LONG",
+        size: opened.qty,
+        entryPrice: opened.price,
+        leverage: "10",
+        marginMode: "ISOLATION",
+        unrealizedPnl: "0",
+    });
+}
+
+/** The venue fills an opening and says so as it does live: no push names an entry price. */
+function openPositionAsPushed(opened: Record<string, unknown>): void {
+    openPositionUnannounced(opened);
+    pushPosition({
+        event: "OPEN",
+        positionId: "pos-1",
+        side: "LONG",
+        qty: opened.qty,
+        leverage: "10",
+        marginMode: "ISOLATION",
+        positionMode: "HEDGE",
+        unrealizedPNL: "0",
+        realizedPNL: "0",
+        funding: "0",
+        fee: "0.1",
+    });
+    fill(opened);
+}
+
 const originalNavigator = globalThis.navigator;
 let teardown: () => void = () => undefined;
 
@@ -268,6 +324,8 @@ beforeEach(() => {
         trades: [],
         unknown: [],
         holdPending: null,
+        refuseStops: 0,
+        lagPositions: false,
         pendingReads: 0,
         nextId: 1,
     });
@@ -328,6 +386,7 @@ beforeEach(() => {
         oms: {
             positions: () => omsService.getPositions(),
             subscribe: subscribeOrderTransitions,
+            subscribePositionPushes,
             updatePosition: (position) => omsService.updatePosition(position),
             removePosition: (symbol, side) => omsService.removePosition(symbol, side),
         },
@@ -419,6 +478,90 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             await vi.waitFor(() => expect(venue.orders.some((o) => o.tradeSide === "CLOSE")).toBe(true), {
                 timeout: 8_000,
             });
+        },
+        30_000,
+    );
+
+    it(
+        "puts the stop on a new position whose push names no entry price, within seconds (BUG-1037)",
+        async () => {
+            const openings = await startLiveGrid();
+            const resting = () => venue.orders.filter((o) => o.tradeSide === "OPEN" && o.done !== true).length;
+            const restingBefore = resting();
+
+            openPositionAsPushed(openings[openings.length - 1]);
+
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 5_000 });
+            expect(venue.stops[0]).toMatchObject({ positionId: "pos-1", slPrice: "38000" });
+            // The other openings stayed: nothing was refused, so nothing was withdrawn.
+            expect(resting()).toBe(restingBefore - 1);
+        },
+        30_000,
+    );
+
+    it(
+        "puts the stop on although no push ever names the position (BUG-1037)",
+        async () => {
+            const openings = await startLiveGrid();
+            const opened = openings[openings.length - 1];
+            openPositionUnannounced(opened);
+            fill(opened);
+
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 8_000 });
+            expect(venue.stops[0]).toMatchObject({ positionId: "pos-1", slPrice: "38000" });
+        },
+        30_000,
+    );
+
+    it(
+        "puts the stop on although the venue's read lags behind its own push (BUG-1037)",
+        async () => {
+            const openings = await startLiveGrid();
+            venue.lagPositions = true;
+            openPositionAsPushed(openings[openings.length - 1]);
+
+            await new Promise((resolve) => setTimeout(resolve, 1_500));
+            expect(omsService.getPositions().map((p) => p.positionId)).toEqual(["pos-1"]);
+            venue.lagPositions = false;
+
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 5_000 });
+        },
+        30_000,
+    );
+
+    it(
+        "tries a stop the venue refused again within seconds, and opens nothing meanwhile (BUG-1037)",
+        async () => {
+            const openings = await startLiveGrid();
+            const opensPlaced = () => venue.orders.filter((o) => o.tradeSide === "OPEN").length;
+            const placedBefore = opensPlaced();
+            venue.refuseStops = 2;
+            openPositionAsPushed(openings[openings.length - 1]);
+
+            await vi.waitFor(() => expect(venue.refuseStops).toBe(0), { timeout: 5_000 });
+            expect(venue.stops).toHaveLength(0);
+            expect(opensPlaced()).toBe(placedBefore);
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 5_000 });
+        },
+        30_000,
+    );
+
+    it(
+        "keeps the one stop while the position grows, and reads its new average entry (BUG-1037)",
+        async () => {
+            const openings = await startLiveGrid();
+            const opened = openings[openings.length - 1];
+            openPositionAsPushed(opened);
+            await vi.waitFor(() => expect(venue.stops).toHaveLength(1), { timeout: 5_000 });
+
+            const grown = new Decimal(String(opened.qty)).times(2).toString();
+            Object.assign(venue.positions[0], { size: grown, entryPrice: "41500" });
+            pushPosition({ event: "UPDATE", positionId: "pos-1", side: "LONG", qty: grown });
+
+            await vi.waitFor(() => expect(omsService.getPositions()[0].entryPrice.toString()).toBe("41500"), {
+                timeout: 5_000,
+            });
+            expect(venue.stops).toHaveLength(1);
         },
         30_000,
     );

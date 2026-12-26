@@ -43,7 +43,7 @@ import { toastService } from "../services/toastService.svelte";
 import { get } from "svelte/store";
 import { _ } from "../locales/i18n";
 import { registerLiveGridAdmission, registerLiveGridHold } from "../services/orderGate";
-import type { OMSOrder, OMSPosition } from "../services/omsTypes";
+import type { OMSOrder, OMSPosition, OMSPositionPushOutcome } from "../services/omsTypes";
 import { gridRuntime, type GridRuntimeEnvironment } from "../services/alertEngine/gridRuntime";
 import { gridWatchedSymbols, notifyGridPrice } from "../services/alertEngine/gridBookBus";
 import { readGridStates, readGrids } from "../services/alertEngine/gridStore";
@@ -107,6 +107,7 @@ export interface LiveGridMountDeps {
   oms: {
     positions: () => readonly OMSPosition[];
     subscribe: (fn: (order: OMSOrder) => void) => () => void;
+    subscribePositionPushes: (fn: (outcome: OMSPositionPushOutcome) => void) => () => void;
     updatePosition: (position: OMSPosition) => void;
     removePosition: (symbol: string, side: "long" | "short") => void;
   };
@@ -136,6 +137,7 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     omsPositions: deps.oms.positions,
     subscribeOrders: deps.oms.subscribe,
     subscribeGaps: deps.subscribeGaps,
+    subscribePositionPushes: deps.oms.subscribePositionPushes,
     // A book that just became current may show fills or orders a running
     // grid has not acted on yet.
     onBookCurrent: () => {

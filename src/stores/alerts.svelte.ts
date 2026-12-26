@@ -627,14 +627,16 @@ export function reportBotExitRefusal(
  * `unrealised_pnl_percent` keeps FEAT-0303's documented base: a percentage
  * of the position's margin, not percent-from-entry.
  */
-function exitAccountSnapshot(position: PaperPosition): AccountSnapshot {
+export function exitAccountSnapshot(position: PaperPosition): AccountSnapshot {
     const data = marketState.data[position.symbol];
     const mark = data?.markPrice ?? data?.lastPrice;
-    const markPrice =
-        mark instanceof Decimal && mark.gt(0) ? mark : new Decimal(position.entryPrice);
+    const statedEntry = new Decimal(position.entryPrice);
+    const markPrice = mark instanceof Decimal && mark.gt(0) ? mark : statedEntry;
 
     const amount = new Decimal(position.amount);
-    const entry = new Decimal(position.entryPrice);
+    // BUG-1037: an entry the venue has not named yet reads 0. Taken as a price,
+    // it shows a short a loss of its whole value, and a PnL stop would act on it.
+    const entry = statedEntry.gt(0) ? statedEntry : markPrice;
     const leverage = new Decimal(position.leverage);
     const notional = amount.times(entry);
     const margin = leverage.gt(0) ? notional.div(leverage) : notional;
@@ -1767,7 +1769,7 @@ export async function initAlertEngine(mode: AlertEngineMode = "live"): Promise<v
         // FEAT-0879 (ADR-0031): the live grid wraps the paper environment. It
         // reads the paper book unchanged while paper executes, and acts only
         // in the one tab holding the live lock, for the active account.
-        const { omsService, subscribeOrderTransitions } = await import("../services/omsService");
+        const { omsService, subscribeOrderTransitions, subscribePositionPushes } = await import("../services/omsService");
         const { mountLiveGrid } = await import("./liveGridMount");
         const { onPrivateStreamGap } = await import("../services/bitunixWs");
         // Two overlapping inits both disarmed before either mounted: the one
@@ -1779,6 +1781,7 @@ export async function initAlertEngine(mode: AlertEngineMode = "live"): Promise<v
             oms: {
                 positions: () => omsService.getPositions(),
                 subscribe: subscribeOrderTransitions,
+                subscribePositionPushes,
                 updatePosition: (position) => omsService.updatePosition(position),
                 removePosition: (symbol, side) => omsService.removePosition(symbol, side),
             },

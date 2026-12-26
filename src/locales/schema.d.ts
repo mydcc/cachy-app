@@ -1062,6 +1062,7 @@ export type TranslationKey =
   | "botsList.grid.progress"
   | "botsList.grid.progressLabel"
   | "botsList.grid.pnl"
+  | "botsList.grid.entryDue"
   | "botsList.grid.gridProfit"
   | "botsList.grid.funding"
   | "botsList.grid.fundingHint"

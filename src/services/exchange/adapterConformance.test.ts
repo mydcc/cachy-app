@@ -33,6 +33,12 @@ class MockWebSocket {
     });
 }
 
+/**
+ * The entry price each venue's position push names. Bitunix documents none
+ * (docs/bitunix-api/08_websocket.md): unknown until a read states it (BUG-1037).
+ */
+const PUSHED_ENTRY_PRICE: Record<string, string> = { bitunix: "0", bitget: "50000" };
+
 describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
     beforeEach(() => {
         wsInstances = [];
@@ -128,7 +134,7 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                 expect(accountState.positions[0].side).toBe("long");
                 expect(accountState.positions[0].leverage.toString()).toBe("10");
                 expect(accountState.positions[0].marginMode).toMatch(/^(cross|crossed)$/);
-                expect(accountState.positions[0].entryPrice.toString()).toBe("50000");
+                expect(accountState.positions[0].entryPrice.toString()).toBe(PUSHED_ENTRY_PRICE[adapter.id]);
             });
 
             it("should preserve precision for small prices", async () => {

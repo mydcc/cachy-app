@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
 import type { GridDocument } from "../../lib/rules/types";
-import type { OMSOrder } from "../omsTypes";
+import type { OMSOrder, OMSPosition, OMSPositionPushOutcome } from "../omsTypes";
 import type { GridRuntimeEnvironment } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
 import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
@@ -70,6 +70,7 @@ afterEach(() => {
 function setup(over: Partial<LiveGridWiringDeps> = {}) {
   const listeners = new Set<(order: OMSOrder) => void>();
   const gapListeners = new Set<() => void>();
+  const pushListeners = new Set<(outcome: OMSPositionPushOutcome) => void>();
   const admissions: Array<unknown> = [];
   const holds: Array<((intent: OrderIntent) => boolean) | null> = [];
   let tabHeld = true;
@@ -83,6 +84,10 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     subscribeGaps: (fn) => {
       gapListeners.add(fn);
       return () => gapListeners.delete(fn);
+    },
+    subscribePositionPushes: (fn) => {
+      pushListeners.add(fn);
+      return () => pushListeners.delete(fn);
     },
     limits: readyLimits,
     paperEnabled: () => false,
@@ -133,6 +138,7 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     wiring,
     listeners,
     gapListeners,
+    pushListeners,
     holds,
     admissions,
     released,
@@ -374,6 +380,160 @@ describe("FEAT-0879 review #1 — the venue's book is read without anyone asking
     s.wiring.teardown();
 
     expect(s.gapListeners.size).toBe(0);
+  });
+});
+
+describe("BUG-1037 — a position push that leaves something open is read at once", () => {
+  const push = (over: Partial<OMSPositionPushOutcome> = {}): OMSPositionPushOutcome => ({
+    symbol: "BTCUSDT",
+    changed: true,
+    needsRead: true,
+    ...over,
+  });
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  async function current(over: Partial<LiveGridWiringDeps> = {}) {
+    const readPositions = vi.fn(async (): Promise<never[]> => []);
+    const s = setup({ readPositions, watchedSymbols: () => ["BTCUSDT"], ...over });
+    await vi.waitFor(() => expect(s.wiring.env.live?.bookOwed()).toBe(false));
+    const announce = (outcome: OMSPositionPushOutcome) => {
+      for (const fn of s.pushListeners) fn(outcome);
+    };
+    return { s, readPositions, announce };
+  }
+
+  it("reads the positions once for a burst of pushes", async () => {
+    const { readPositions, announce } = await current();
+    readPositions.mockClear();
+
+    for (let i = 0; i < 10; i++) announce(push());
+
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalledTimes(1));
+    await wait(400);
+    expect(readPositions).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads nothing for a push that leaves nothing open, or on a symbol no live grid trades", async () => {
+    const { s, readPositions, announce } = await current();
+    readPositions.mockClear();
+
+    announce(push({ needsRead: false }));
+    announce(push({ symbol: "ETHUSDT" }));
+
+    await wait(400);
+    expect(readPositions).not.toHaveBeenCalled();
+    expect(s.wiring.env.live?.bookOwed()).toBe(false);
+  });
+
+  it("reads again when a position changed while the read ran", async () => {
+    const { readPositions, announce } = await current();
+    readPositions.mockClear();
+    let answer: (rows: never[]) => void = () => undefined;
+    readPositions.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    announce(push());
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalledTimes(1));
+
+    announce(push({ needsRead: false }));
+    answer([]);
+
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the book owed while the read lags behind the push, and reads again within seconds", async () => {
+    const removeOmsPosition = vi.fn();
+    const held: OMSPosition[] = [];
+    const { s, readPositions, announce } = await current({ omsPositions: () => held, removeOmsPosition });
+    held.push({
+      symbol: "BTCUSDT",
+      side: "long",
+      amount: new Decimal(1),
+      entryPrice: new Decimal(0),
+      positionId: "pos-1",
+      pushedAt: Date.now(),
+    } as OMSPosition);
+    readPositions.mockClear();
+
+    announce(push());
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalledTimes(1));
+    await wait(50);
+    expect(s.wiring.env.live?.bookOwed()).toBe(true);
+    expect(removeOmsPosition).not.toHaveBeenCalled();
+
+    readPositions.mockResolvedValue([
+      { positionId: "pos-1", symbol: "BTCUSDT", side: "LONG", size: "1", entryPrice: "41000" },
+    ] as never);
+    await vi.waitFor(() => expect(s.wiring.env.live?.bookOwed()).toBe(false), { timeout: 3_500 });
+  });
+
+  it("does not take a slow read's old answer for the venue's word on a push", async () => {
+    let at = 1_000;
+    const held: OMSPosition[] = [];
+    const removeOmsPosition = vi.fn();
+    const { s, readPositions, announce } = await current({
+      now: () => at,
+      omsPositions: () => held,
+      removeOmsPosition,
+    });
+    held.push({
+      symbol: "BTCUSDT",
+      side: "long",
+      amount: new Decimal(1),
+      entryPrice: new Decimal(0),
+      positionId: "pos-1",
+      pushedAt: at,
+    } as OMSPosition);
+    readPositions.mockClear();
+    // Asked right after the push, answered much later.
+    readPositions.mockImplementationOnce(async () => {
+      at += 10_000;
+      return [];
+    });
+
+    announce(push());
+
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalledTimes(1));
+    await wait(50);
+    expect(removeOmsPosition).not.toHaveBeenCalled();
+    expect(s.wiring.env.live?.bookOwed()).toBe(true);
+  });
+
+  it("does not let earlier refusals delay the read a missing stop waits for", async () => {
+    let at = 1_000;
+    const resting = {
+      orderId: "o-9",
+      clientId: "grid:g-1:s2:open",
+      symbol: "BTCUSDT",
+      side: "BUY",
+      amount: "0.01",
+      price: "41000",
+      filled: "0",
+      fee: "0",
+      status: "NEW",
+    };
+    const { s, announce } = await current({
+      now: () => at,
+      readPendingPage: async () => [resting] as never,
+      cancelOrder: async () => {
+        throw new Error("refused");
+      },
+    });
+    for (let i = 0; i < 3; i++) {
+      s.wiring.env.cancelOrdersOwnedBy("g-1");
+      await s.wiring.env.settleCancels?.("g-1");
+    }
+    at += RECONCILE_RETRY_MS;
+    expect(await s.wiring.reconcile()).toBe(false);
+
+    announce(push());
+
+    expect(await s.wiring.reconcile()).toBe(true);
+  });
+
+  it("stops listening when torn down", async () => {
+    const { s } = await current();
+
+    s.wiring.teardown();
+
+    expect(s.pushListeners.size).toBe(0);
   });
 });
 

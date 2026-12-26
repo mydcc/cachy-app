@@ -70,6 +70,7 @@ import { settingsState } from "../../stores/settings.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
 import { tradeState } from "../../stores/trade.svelte";
 import { botsState } from "../../stores/botsState.svelte";
+import type { PaperPosition } from "../../stores/paperTrading.svelte";
 import {
   botOrderEnvironment,
   gridRuntimeEnvironment,
@@ -85,6 +86,7 @@ import { RuleEvaluationLoop } from "./ruleEvaluationLoop";
 import { isGridEntryRefused, isGridSlotReservedForOther, setGridBookChangeListener } from "./gridBookBus";
 import {
   combineAccountSnapshots,
+  defaultAccountSnapshot,
   gridRuntime,
   gridSlotCloseClientId,
   gridSlotOpenClientId,
@@ -3004,6 +3006,19 @@ describe("FEAT-0871 — a neutral grid trades both directions around a buffer li
 
     expect((await gridRuntime.stopGrid("grid-1", "manual")).ok).toBe(false);
     expect(recordBotExit.mock.calls.map((c) => c[0])).toEqual(["pos-long"]);
+  });
+
+  it("reads no profit or loss off an entry the venue has not named yet (BUG-1037)", () => {
+    const short = { side: "short", amount: "10", entryPrice: "0", leverage: "5" } as unknown as PaperPosition;
+
+    // Taken as a price, 0 would be a loss of 610 and could fire a PnL stop.
+    expect(defaultAccountSnapshot(makeGrid(), short, new Decimal(9000), [makeCandle(0, "61")])).toEqual({
+      position_size: "-10",
+      unrealised_pnl: "0",
+      unrealised_pnl_percent: "0",
+      exposure: "610",
+      available_balance: "9000",
+    });
   });
 
   it("reads both positions as one account: net size, summed PnL, the worse percentage", () => {

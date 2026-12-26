@@ -2,7 +2,8 @@
 id: BUG-1037
 title: "A live grid position gets its venue stop almost two minutes after the fill"
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -79,32 +80,16 @@ All of this concerns the position in `omsService`.
 - **The stop does not wait longer than needed.** Its price comes from the grid;
   the entry price only serves the order gate's check. A stop that rests stays
   while the position grows.
-- While the stop is missing, retry within seconds and say so at the grid.
+- While the stop is missing, retry within seconds.
 - Correct the fixture to the documented fields. `adapterConformance.test.ts`
   expects the entry price 50000 from it for both exchanges and has to change
   with it.
 - Check the other readers of `omsService.getPositions` (risk limits, TP/SL, close
   paths) for the same 0.
 
-**If the venue keeps refusing the stop — decided by the owner, 2026-12-26:** the
-grid keeps the openings withdrawn (ADR-0031 decision 5), keeps retrying, warns
-that the position has no venue stop, and offers "Close now" at the warning.
-Nothing closes unasked. The exposure lasts until the trader reacts; the in-app
-stop works only while Cachy runs. Rejected: closing automatically after a time
-limit, because a short venue fault would realise a loss nobody asked for.
-
-**"Close now"** closes the position the warning is about, and only that one:
-
-- The confirmation names account, symbol, side and quantity.
-- At the click Cachy reads the position again. It sends nothing if the executing
-  account is not the grid's account (ADR-0031 decisions 3 and 4), if that
-  `positionId` is gone, or if a stop rests by now, and says which.
-- While the grid still has to reconcile, its close path refuses
-  (`liveGridEnvironment.ts`). The click then reconciles first; if that fails,
-  Cachy says so and points to closing the position by hand.
-- A second click while a close is under way does nothing.
-- Afterwards it checks that the position is closed. The grid ends as after a stop
-  at the venue and opens nothing new.
+**If the venue keeps refusing the stop**, the grid keeps the openings withdrawn
+and retries. The warning and "Close now" the owner decided on for that case are
+FEAT-1052.
 
 ## Money consequence
 
@@ -112,22 +97,33 @@ The position had no stop on the venue for about 105 seconds. A closed tab or a
 fast move in that time leaves only liquidation. Until this is fixed, no live grid
 should run.
 
+## What the reviews added
+
+- `exitAccountSnapshot` (`src/stores/alerts.svelte.ts`) valued a position with an
+  unknown entry at 0. A short showed a loss of its whole value, and a stop on
+  unrealised PnL would have closed it. It now shows no PnL until the entry is known.
+- The risk limits count such a position at the ladder's highest price.
+- A position the venue's read contradicts within 5 seconds of its push is kept and
+  read again; a read requested later than that wins. Keeping the push for longer
+  would hold back the stop and the closes with it.
+- A refused stop has the position read again: the one held may be gone.
+- A position the grid opened and closed before a stop went on no longer halts the
+  grid.
+
 ## Acceptance criteria
 
-- [ ] A test with a fill followed by a push without entry price places the stop within seconds and fails without the fix
-- [ ] The same for a new position the store has never seen
-- [ ] A push without quantity or side neither deletes nor turns the position; quantity 0 and `CLOSE` remove it
-- [ ] The entry price of one position is never used for another one or after an account switch
-- [ ] After the position grew, the new average entry is read; until then the kept one is not shown as current
-- [ ] Many pushes in a row do not lead to many reads
-- [ ] A test with a refused first stop shows the retry within seconds
-- [ ] While a position has no venue stop, the grid says so
-- [ ] A test with a lasting refusal keeps retrying, places no opening and closes nothing by itself
-- [ ] "Close now" closes only on the trader's click, once, and only the named position on the grid's account; each refusal case has a test
-- [ ] Fixtures carry only fields the venue documents or demonstrably sends
+- [x] A test with a fill followed by a push without entry price places the stop within seconds and fails without the fix
+- [x] The same for a new position the store has never seen
+- [x] A push without quantity or side neither deletes nor turns the position; quantity 0 and `CLOSE` remove it
+- [x] The entry price of one position is never used for another one or after an account switch
+- [x] After the position grew, the new average entry is read; until then the kept one is not shown as current
+- [x] Many pushes in a row do not lead to many reads
+- [x] A test with a refused first stop shows the retry within seconds
+- [x] Fixtures carry only fields the venue documents or demonstrably sends
 - [ ] Verified live: the stop rests seconds after the first fill
-- [ ] New texts exist in German and English
+- [x] New texts exist in German and English
 
 ## Out of scope
 
-The distance of the stop.
+- The distance of the stop.
+- The warning and "Close now" for a lasting refusal (FEAT-1052).

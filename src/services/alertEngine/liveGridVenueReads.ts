@@ -153,10 +153,19 @@ export function omsPositionOf(position: NormalizedPosition, now: number): OMSPos
   };
 }
 
+/** How long a pushed size outweighs a read that contradicts it (BUG-1037). */
+export const POSITION_PUSH_TRUST_MS = 5_000;
+
 /**
  * Makes the OMS hold what the venue's read holds: every listed position is
  * written, and one the venue no longer lists is dropped. The private stream
  * keeps it current from here; it says nothing about what is gone.
+ *
+ * BUG-1037: a read answered right after a fill may still lag behind the push
+ * that announced it. A position pushed moments ago is therefore kept over a
+ * read that contradicts it. A read requested later than that is the venue's
+ * word again. Returns the symbols that stay open that way; the caller reads
+ * again.
  */
 export function syncOmsPositions(
   fresh: readonly OMSPosition[],
@@ -165,12 +174,31 @@ export function syncOmsPositions(
     update: (position: OMSPosition) => void;
     remove: (symbol: string, side: "long" | "short") => void;
   },
-): void {
-  const listed = new Set(fresh.map((p) => `${p.symbol}:${p.side}`));
+  requestedAt: number = Date.now(),
+): string[] {
+  const keyOf = (p: OMSPosition) => `${p.symbol}:${p.side}`;
+  const listed = new Map(fresh.map((p) => [keyOf(p), p]));
+  const lagging = new Map<string, string>();
+  const laggingIds = new Set<string>();
   for (const position of current) {
-    if (!listed.has(`${position.symbol}:${position.side}`)) oms.remove(position.symbol, position.side);
+    const read = listed.get(keyOf(position));
+    const agrees =
+      read !== undefined &&
+      read.amount.eq(position.amount) &&
+      (position.positionId === undefined || read.positionId === position.positionId);
+    if (!agrees && position.pushedAt !== undefined && requestedAt - position.pushedAt < POSITION_PUSH_TRUST_MS) {
+      lagging.set(keyOf(position), position.symbol);
+      if (position.positionId !== undefined) laggingIds.add(position.positionId);
+    } else if (read === undefined) {
+      oms.remove(position.symbol, position.side);
+    }
   }
-  for (const position of fresh) oms.update(position);
+  for (const position of fresh) {
+    // A position that turned is still listed on its old side: never hold both.
+    const outdated = position.positionId !== undefined && laggingIds.has(position.positionId);
+    if (!outdated && !lagging.has(keyOf(position))) oms.update(position);
+  }
+  return [...new Set(lagging.values())];
 }
 
 /**

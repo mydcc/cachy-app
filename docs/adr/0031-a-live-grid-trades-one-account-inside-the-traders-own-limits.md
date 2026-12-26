@@ -124,7 +124,7 @@ them.
    afterwards. The grid names every stop it changes.
    If the venue keeps refusing the stop, the grid keeps trying, warns, and
    offers the trader to close the position; it does not close it unasked
-   (BUG-1037, owner decision 2026-12-26).
+   (BUG-1037, FEAT-1052, owner decision 2026-12-26).
 
 6. **A live start needs the trader's limits, set.** The start, arming and
    every resume are refused, naming the missing one, unless all of these are

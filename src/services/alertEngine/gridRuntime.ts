@@ -366,7 +366,7 @@ export function gridSlotCloseClientId(gridId: string, slotIndex: number): string
   return `grid:${gridId}:s${slotIndex}:close`;
 }
 
-function defaultAccountSnapshot(
+export function defaultAccountSnapshot(
   grid: GridDocument,
   position: PaperPosition | undefined,
   availableBalance: Decimal,
@@ -382,9 +382,12 @@ function defaultAccountSnapshot(
     };
   }
   const amount = new Decimal(position.amount);
-  const entry = new Decimal(position.entryPrice);
+  const statedEntry = new Decimal(position.entryPrice);
   const leverage = new Decimal(position.leverage);
-  const latestClose = candles.length > 0 ? new Decimal(candles[candles.length - 1].close) : entry;
+  const latestClose = candles.length > 0 ? new Decimal(candles[candles.length - 1].close) : statedEntry;
+  // BUG-1037: an entry the venue has not named yet reads 0. Taken as a price,
+  // it shows a short a huge loss that never happened, and a stop would act on it.
+  const entry = statedEntry.gt(0) ? statedEntry : latestClose;
   const notional = amount.times(entry);
   const margin = leverage.gt(0) ? notional.div(leverage) : notional;
   const unrealised =
@@ -1182,12 +1185,13 @@ export class GridRuntime {
 
   /**
    * FEAT-0879 — the venue book a live grid's row is read against; `null` while
-   * paper executes or no venue runtime exists.
+   * paper executes or no venue runtime exists. `owed` says a read is still
+   * due, so an entry price in it may be from before the last fill (BUG-1037).
    */
-  public liveBook(): GridBook | null {
+  public liveBook(): (GridBook & { owed?: boolean }) | null {
     const env = this.env;
     if (!env?.live || env.paperEnabled()) return null;
-    return this.buildBook(env);
+    return { ...this.buildBook(env), owed: env.live.bookOwed() };
   }
 
   /** BUG-0918 — `liveBook` for a rewrite of a grid: an owed book may miss a fill. */
@@ -2480,9 +2484,13 @@ export class GridRuntime {
     for (const [direction, position] of ownedPositions) {
       const amount = new Decimal(position.amount);
       totalPositionAmount = totalPositionAmount.plus(amount);
-      cumulativeGridNotional = cumulativeGridNotional.plus(
-        amount.times(new Decimal(position.entryPrice)),
-      );
+      // BUG-1037: an unknown entry counts at the ladder's highest price, so the
+      // risk limits see too much rather than nothing.
+      const entry = new Decimal(position.entryPrice);
+      const counted = entry.gt(0)
+        ? entry
+        : Decimal.max(0, ...allSlots.flatMap((slot) => [slot.openPrice, slot.closePrice]));
+      cumulativeGridNotional = cumulativeGridNotional.plus(amount.times(counted));
       remainingCloseQty.set(
         direction,
         Decimal.max(0, amount.minus(allocatedCloseQty.get(direction) ?? new Decimal(0))),
