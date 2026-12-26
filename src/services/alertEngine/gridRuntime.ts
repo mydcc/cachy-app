@@ -218,6 +218,25 @@ export interface GridRuntimeEnvironment {
    * arming, resume and reconcile is then refused with `live-runtime-missing`.
    */
   live?: LiveGridPorts;
+  /** FEAT-1052 — a live grid's positions without a stop at the venue. */
+  stopless?: StoplessPorts;
+}
+
+/** A side whose position rests without a venue stop; `positionId` is `null` while the venue lists none. */
+export interface StoplessPosition {
+  side: "long" | "short";
+  positionId: string | null;
+}
+
+export interface StoplessPorts {
+  /** Refused, or without a stop for longer than placing one takes. */
+  list: (gridId: string) => StoplessPosition[];
+  /** Reads the venue again and says whether the trader's close may still go out. */
+  checkClose: (
+    grid: GridDocument,
+    side: "long" | "short",
+    positionId: string,
+  ) => Promise<"ok" | "unread" | "gone" | "stop-rests">;
 }
 
 /** FEAT-0879 / ADR-0031 — the reads a live grid's checks need. */
@@ -1192,6 +1211,51 @@ export class GridRuntime {
     const env = this.env;
     if (!env?.live || env.paperEnabled()) return null;
     return { ...this.buildBook(env), owed: env.live.bookOwed() };
+  }
+
+  /** FEAT-1052 — the grid's positions without a venue stop, on its own executing account. */
+  public stoplessPositions(gridId: string): StoplessPosition[] {
+    const env = this.env;
+    if (!env?.stopless || env.paperEnabled()) return [];
+    try {
+      const grid = getGrid(gridId);
+      const record = readGridState(gridId);
+      // An ended run closed its positions: there is nothing left to warn about.
+      if (!grid || record?.status === "closed" || this.checkLiveRun(grid, env, record) !== null) return [];
+    } catch {
+      return [];
+    }
+    return env.stopless.list(gridId);
+  }
+
+  /**
+   * FEAT-1052 — "Close now": the trader's close of a position the venue keeps
+   * without a stop. Nothing goes out unless a fresh read still shows that
+   * position, on the grid's account, without one. The grid then ends as after
+   * a stop at the venue.
+   */
+  public async closeStopless(
+    gridId: string,
+    side: "long" | "short",
+    positionId: string,
+  ): Promise<GridActionResult> {
+    const capturedGen = this.generation;
+    return this.withGridLock(gridId, async () => {
+      const env = this.env;
+      if (this.generation !== capturedGen || !env?.stopless) return { ok: false, reason: "not-configured" };
+      const grid = getGrid(gridId);
+      if (!grid) return { ok: false, reason: "grid-not-found" };
+      if (!this.runtimeExecuting(env)) return { ok: false, reason: "paper-trading-off" };
+      const elsewhere = () => this.checkLiveRun(grid, env, readGridState(gridId));
+      const before = elsewhere();
+      if (before !== null) return before;
+      const verdict = await env.stopless.checkClose(grid, side, positionId);
+      // The read awaited the venue: the account may have been switched.
+      const after = elsewhere();
+      if (after !== null) return after;
+      if (verdict !== "ok") return { ok: false, reason: `stopless-close:${verdict}` };
+      return this.stopGridInternal(gridId, "manual", positionId);
+    });
   }
 
   /** BUG-0918 — `liveBook` for a rewrite of a grid: an owed book may miss a fill. */
@@ -2179,6 +2243,7 @@ export class GridRuntime {
   private async stopGridInternal(
     gridId: string,
     reason: GridStopReason,
+    closeFirst?: string,
   ): Promise<GridActionResult> {
     const env = this.env;
     if (!env) return { ok: false, reason: "not-configured" };
@@ -2247,7 +2312,9 @@ export class GridRuntime {
       // grid (ADR-0027 point 14), each only for the grid's share.
       const owned = env
         .positions()
-        .filter((p) => p.origin === "bot" && p.botId === grid.id && gridOwnedAmount(p).gt(0));
+        .filter((p) => p.origin === "bot" && p.botId === grid.id && gridOwnedAmount(p).gt(0))
+        // The unprotected position goes first, in case the other close fails.
+        .sort((a, b) => Number(b.positionId === closeFirst) - Number(a.positionId === closeFirst));
       for (const position of owned) {
         // The cancel and each close await the venue: an account switched
         // meanwhile ends the stop here, still `stopping`.

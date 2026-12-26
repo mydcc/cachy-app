@@ -34,6 +34,9 @@ export function gridRefusalKey(reason: string, live = false): TranslationKey {
       return "botsList.grid.refusal.liveCloseIncomplete";
     }
   }
+  if (reason === "stopless-close:unread") return "botsList.grid.refusal.stoplessUnread";
+  if (reason === "stopless-close:gone") return "botsList.grid.refusal.stoplessGone";
+  if (reason === "stopless-close:stop-rests") return "botsList.grid.refusal.stoplessStopRests";
   if (reason === "grid-not-found") return "botsList.grid.refusal.notFound";
   if (reason === "grid-changed") return "botsList.grid.refusal.changed";
   // A store that cannot be read says nothing about the grid; "the details are

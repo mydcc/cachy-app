@@ -47,7 +47,11 @@
   import type { GridDocument, GridSide, RuleDocument } from "../../lib/rules/types";
   import LiveGridConfirm from "../alerts/bots/LiveGridConfirm.svelte";
   import RowConfirm from "./RowConfirm.svelte";
-  import type { GridActionResult, GridStartOptions } from "../../services/alertEngine/gridRuntime";
+  import type {
+    GridActionResult,
+    GridStartOptions,
+    StoplessPosition,
+  } from "../../services/alertEngine/gridRuntime";
   import { riskState } from "../../stores/riskLimits.svelte";
   import type { BotLifeState } from "../../services/alertEngine/botState";
   import type { GridLifeState, GridLifeStatus } from "../../services/alertEngine/gridState";
@@ -188,6 +192,8 @@
     range: GridRangeView;
     /** FEAT-0872 — steps the run has trailed, of the most it may; null without trailing. */
     trail: { shifts: number; max: number } | null;
+    /** FEAT-1052 — positions the venue holds without a stop. */
+    stopless: StoplessPosition[];
     hasStartTrigger: boolean;
     /** FEAT-0876 — a grid stored before every grid had to state its leverage. */
     leverageMissing: boolean;
@@ -469,6 +475,7 @@
         life,
         positions: ownedPositions.map((position) => ({ position, pnl: null })),
         entryDue: live && venueBook?.owed === true,
+        stopless: live ? gridRuntime.stoplessPositions(grid.id) : [],
         pnl: null,
         runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
         // A frozen row is not sampled either: its figure stands still.
@@ -1002,6 +1009,39 @@
     }
   }
 
+  /** FEAT-1052 — the position "Close now" is being asked about. */
+  let closeAsked: { gridId: string; side: "long" | "short"; positionId: string } | null = $state(null);
+  let closeTrigger: HTMLButtonElement | null = null;
+
+  function askClose(gridId: string, side: "long" | "short", positionId: string, trigger: HTMLButtonElement): void {
+    if (pendingGridIds.has(gridId)) return;
+    closeTrigger = trigger;
+    delete gridErrorById[gridId];
+    closeAsked = { gridId, side, positionId };
+  }
+
+  function cancelClose(): void {
+    closeAsked = null;
+    closeTrigger?.focus();
+  }
+
+  async function confirmClose(): Promise<void> {
+    const asked = closeAsked;
+    closeAsked = null;
+    if (asked === null || pendingGridIds.has(asked.gridId)) return;
+    pendingGridIds.add(asked.gridId);
+    try {
+      const res = await gridRuntime.closeStopless(asked.gridId, asked.side, asked.positionId);
+      alertState.gridsVersion += 1;
+      if (!res.ok) {
+        gridErrorById[asked.gridId] =
+          `${$_(gridRefusalKey(res.reason, true))} ${$_("botsList.grid.closeByHand")}`;
+      }
+    } finally {
+      pendingGridIds.delete(asked.gridId);
+    }
+  }
+
   function cancelStopGrid(): void {
     stopConfirmGridId = null;
     stopTrigger?.focus();
@@ -1281,6 +1321,61 @@
               >
                 {$_(row.live ? "botsList.grid.liveUnavailable" : "botsList.grid.accountUnavailable")}
               </p>
+            {/if}
+
+            {#if row.stopless.length > 0}
+              <div class="flex flex-col gap-1" role="alert" data-testid="grid-stopless">
+                {#each row.stopless as open (open.side)}
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <p class="text-xs text-[var(--danger-ink)]">
+                      {$_("botsList.grid.stoplessWarning", {
+                        values: { side: open.side.toUpperCase(), symbol: row.symbol },
+                      })}
+                      {#if open.positionId === null}
+                        {$_("botsList.grid.stoplessUnlisted")}
+                      {/if}
+                    </p>
+                    {#if open.positionId !== null}
+                      <button
+                        type="button"
+                        class="py-1 px-2 text-xs rounded border border-[var(--border-color)] bg-danger-paired"
+                        data-testid="grid-close-now"
+                        disabled={pendingGridIds.has(row.id)}
+                        onclick={(event) => askClose(row.id, open.side, open.positionId!, event.currentTarget)}
+                      >
+                        {$_("botsList.grid.closeNow")}
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if closeAsked?.gridId === row.id}
+              <RowConfirm
+                oncancel={cancelClose}
+                testid="grid-close-confirm"
+                cancelLabel={$_("botsList.grid.stopConfirmCancel")}
+                cancelTestid="grid-close-confirm-cancel"
+                actionLabel={$_("botsList.grid.closeNowExecute")}
+                actionTestid="grid-close-confirm-execute"
+                onaction={() => void confirmClose()}
+                actionDisabled={pendingGridIds.has(row.id)}
+              >
+                <!-- Every position listed: the grid ends, as after a stop at the venue. -->
+                {$_("botsList.grid.closeNowConfirm", {
+                  values: {
+                    positions: row.positions
+                      .map(
+                        ({ position }) =>
+                          `${position.side.toUpperCase()} ${formatDynamicDecimal(gridOwnedAmount(position).toString())}`,
+                      )
+                      .join(" + "),
+                    symbol: row.symbol,
+                    account: activeAccount()?.name ?? "",
+                  },
+                })}
+              </RowConfirm>
             {/if}
 
             {#if row.trendHint}

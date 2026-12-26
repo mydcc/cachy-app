@@ -883,6 +883,29 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             await pass(3_610_000);
 
             await expect(env.placeGridOrder(anOpening)).resolves.toBeDefined();
+        it("tells the trader of a missing stop only after placing one had its time (FEAT-1052)", async () => {
+            const { d, env, pass } = asking();
+            d.fills.push(openFill());
+            await pass(10_000);
+            await pass(19_000);
+            expect(env.stopless!.list("g-1")).toEqual([]);
+
+            await pass(20_000);
+            expect(env.stopless!.list("g-1")).toEqual([{ side: "long", positionId: null }]);
+
+            d.positions.push(longPosition);
+            await pass(21_000);
+            expect(env.stopless!.list("g-1")).toEqual([]);
+        });
+
+        it("sends no close on a book it could not read (FEAT-1052)", async () => {
+            const d = deps({ reconcile: vi.fn(async () => false) });
+            const env = createLiveGridEnvironment(baseEnv(), d.value);
+            d.positions.push(longPosition);
+
+            await expect(env.stopless!.checkClose({ id: "g-1", symbol: "BTCUSDT" } as never, "long", "p-1")).resolves.toBe(
+                "unread",
+            );
         });
 
         it("has the position read again when the venue refuses its stop: the one held may be gone", async () => {

@@ -2,7 +2,8 @@
 id: FEAT-1052
 title: Warn and offer "Close now" when the venue keeps refusing a live grid's stop
 type: feature
-status: ready
+status: done
+assignee: claude
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -44,12 +45,21 @@ realise a loss nobody asked for.
 - Afterwards it checks that the position is closed. The grid ends as after a stop
   at the venue and opens nothing new.
 
+## As built
+
+- The warning shows right after a refusal, otherwise once a position has had no
+  stop for 10 seconds.
+- A neutral grid holding both sides closes both, the unprotected one first: the
+  grid ends as after a stop at the venue, and the question names every position.
+- A stop list that cannot be read does not block the close: the trader asked to
+  get out. An unreadable position book does.
+
 ## Acceptance criteria
 
-- [ ] While a position has no venue stop, the grid says so
-- [ ] A test with a lasting refusal keeps retrying, places no opening and closes nothing by itself
-- [ ] "Close now" closes only on the trader's click, once, and only the named position on the grid's account; each refusal case has a test
-- [ ] New texts exist in German and English
+- [x] While a position has no venue stop, the grid says so
+- [x] A test with a lasting refusal keeps retrying, places no opening and closes nothing by itself
+- [x] "Close now" closes only on the trader's click, once, and only the named position on the grid's account; each refusal case has a test
+- [x] New texts exist in German and English
 
 ## Out of scope
 
