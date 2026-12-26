@@ -9,7 +9,7 @@ editions: [community, pro, private]
 area: execution
 data_class: none
 adr: ADR-0031
-depends_on: [BUG-1037, FEAT-1052]
+depends_on: [BUG-1037, FEAT-1052, BUG-1039]
 target_date: 2026-12-27
 agent_eligible: false
 ---
@@ -21,17 +21,20 @@ here. Button and field names are the German ones shown in Cachy.
 
 ## Problem
 
-BUG-1037 (the stop came 105 seconds after the fill) and FEAT-1052 (warning and
-"Jetzt schließen") are tested only against a simulated exchange. Nobody has seen
-yet that Bitunix behaves the same way.
+BUG-1037 (the stop came 105 seconds after the fill), FEAT-1052 (warning and
+"Jetzt schließen") and BUG-1039 (the grid reset a stop moved by hand) are tested
+only against a simulated exchange. Nobody has seen yet that Bitunix behaves the
+same way.
 
 ## Proposal
 
-Two parts. Part A is the important one and can be done alone. Part B builds on it.
+Three parts. Part A comes first and can be done alone. Part C continues with the
+position from part A. Part B needs a new grid and is the riskiest.
 
 ### Before you start
 
-- [ ] Cachy runs a version that contains both changes: **1.6.0-beta.734 or later**.
+- [ ] Cachy runs a version that contains all three changes: **1.6.0-beta.735 or
+      later**.
 - [ ] Only one Cachy tab is open, and no other live grid runs.
 - [ ] Bitunix is the active account, paper trading is off.
 - [ ] On Bitunix: hedge mode, isolated margin for the symbol, and the leverage
@@ -43,8 +46,8 @@ Two parts. Part A is the important one and can be done alone. Part B builds on i
 - [ ] Cachy does not ask for a confirmation before each order.
 - [ ] Bitunix is open in a second window, showing the position and its TP/SL.
 
-**Stay at the screen** until the grid is stopped. **Do not move the stop by hand**
-during the test: the grid still resets it (BUG-1039).
+**Stay at the screen** until the grid is stopped. Move the stop by hand only in
+part C.
 
 **Emergency exit, any time:** close the position on Bitunix by hand, then
 "Grid stoppen" in Cachy.
@@ -67,9 +70,33 @@ during the test: the grid still resets it (BUG-1039).
 6. Let a second level fill, if it happens soon. The stop stays and covers the
    larger position.
 7. Reload Cachy. The stop stays on Bitunix, and the grid is "Aktiv" again.
-8. "Grid stoppen". On Bitunix, the grid's orders and the position are gone.
+8. For part C, go on there now. Otherwise: "Grid stoppen". On Bitunix, the grid's orders and the position are gone.
    Cachy may first say that closing was not completed; that should settle within
    seconds. Bitunix is what counts.
+
+### Part C — your own stop and take-profit stay
+
+Continues after step A7, with the grid running and its stop on Bitunix. The
+examples are for a short: its stop is above the price, its take-profit below.
+
+1. On Bitunix, change the stop of the **whole position**: trigger mark price, a
+   price between the current price and the grid's stop, far enough away not to
+   trigger. In the same place, set a take-profit well below the price.
+2. Wait two minutes. Meanwhile switch between the tabs of the TP/SL list in Cachy.
+   **Expected:** both prices on Bitunix stay as you set them, the grid's orders
+   still rest, and the bot list says nothing about the stop.
+   **If the stop jumps back to the grid's price, the test has failed.** The
+   position is still protected by the grid's stop. Write it down and go to step 5.
+3. Delete the take-profit on Bitunix. Wait one minute. **Expected:** it stays gone,
+   and your stop is still there.
+4. Move the stop further away than the grid's. **Expected within about 40 seconds:**
+   it is back at the grid's price, and the bot list says "SHORT-Stop in SOLUSDT: Das
+   Grid hat den Stop auf der Börse von … auf … gesetzt."
+5. One thing only Bitunix can answer: in Cachy press F12 → "Network", filter for
+   `tpsl`, open the TP/SL list, and look at the response of the newest request.
+   Write down whether the row of this stop has an `slQty`, and whether it is
+   empty, 0 or a number. **Do not copy ids or signatures.**
+6. "Grid stoppen". On Bitunix, the orders, the position and its stop are gone.
 
 ### Part B — the stop does not arrive
 
@@ -78,8 +105,8 @@ stop requests. To the grid this looks like an exchange that does not take the
 stop. Closing uses another path and is not blocked.
 
 **The position then really has no stop on the exchange.** Use the smallest size,
-stay at the screen, and keep the Cachy tab open. Skip this part when the market
-moves fast.
+stay at the screen, and keep the Cachy tab open. Do not reload Cachy while the
+block is on. Skip this part when the market moves fast.
 
 **Set the block (Chrome):** in the Cachy tab press F12 → menu ⋮ → "More tools" →
 "Request conditions" (older versions: "Network request blocking"). Turn blocking
@@ -117,6 +144,9 @@ screenshot of both. In part A always the two times from steps 3 and 4.
 | --- | --- | --- | --- | --- |
 | A3 first fill | | | | |
 | A4 stop appears | | | | |
+| C2 own stop and take-profit stay | | | | |
+| C4 wider stop comes back | | | | |
+| C5 `slQty` in the response | | | | |
 | B1 warning appears | | | | |
 | B1 stop after unblocking | | | | |
 | B2 market close | | | | |
@@ -127,6 +157,9 @@ screenshot of both. In part A always the two times from steps 3 and 4.
 - [ ] A: it covers the whole position, on the mark price, at the announced price
 - [ ] A: it is still there after a second fill (if one came) and after a reload
 - [ ] A: stopping the grid leaves neither orders nor a position
+- [ ] C: a closer stop and a take-profit set by hand are unchanged after two minutes
+- [ ] C: a deleted take-profit stays gone, a wider stop is restored and named
+- [ ] C: it is written down whether Bitunix sends an `slQty` for a whole-position stop
 - [ ] B: the warning appears, nothing new opens and nothing closes unasked
 - [ ] B: once requests get through again, the stop is set and the warning is gone
 - [ ] B: "Jetzt schließen" sends exactly one close and ends the grid
@@ -134,7 +167,8 @@ screenshot of both. In part A always the two times from steps 3 and 4.
 
 ## Out of scope
 
-- A stop moved by hand: BUG-1039 has its own live check.
+- A closer stop on the last price, or for part of the position. Tested only
+  against the simulated exchange.
 - A refusal by Bitunix itself. Tested only against the simulated exchange.
 - A neutral grid holding both sides. Also tested only there.
 
@@ -142,4 +176,5 @@ screenshot of both. In part A always the two times from steps 3 and 4.
 
 - [BUG-1037](../bugs/BUG-1037-live-grid-position-gets-its-venue-stop-late.md)
 - [FEAT-1052](FEAT-1052-warn-and-offer-close-when-the-venue-refuses-a-grids-stop.md)
+- [BUG-1039](../bugs/BUG-1039-live-grid-silently-resets-a-manually-set-stop.md)
 - [ADR-0031](../../adr/0031-a-live-grid-trades-one-account-inside-the-traders-own-limits.md), decisions 5 and 8
