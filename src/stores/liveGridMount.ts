@@ -168,7 +168,8 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
     readOrderDetail: (orderId) => tradeService.getOrderDetail(orderId),
     readPositions: () => tradeService.readVenuePositions(),
     readPositionTpSl: (symbol, positionId) => {
-      const params = { symbol, positionId };
+      // The venue lists ten rows unless asked for its maximum.
+      const params = { symbol, positionId, limit: "100" };
       return tradeService.signedRequest<unknown>(
         "/api/tpsl",
         { exchange: "bitunix", action: "pending", params },
@@ -221,7 +222,7 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
       ),
     positionMode: () => accountState.positionMode,
     cancelOrder: (symbol, orderId, botId) => tradeService.cancelOrder(symbol, orderId, botId),
-    placePositionStop: (stop) => tradeService.placePositionTpSl(positionStopParams(stop)),
+    placePositionStop: (stop) => tradeService.holdPositionStop(positionStopParams(stop)),
     grids: () => readGrids(),
     records: () => readGridStates(),
     rangeStops: (gridId) => gridRuntime.runRangeStops(gridId),

@@ -123,6 +123,8 @@ import {
 import { createPairMetaLoader } from "./trade/pairMeta";
 import {
     createTpSlService,
+    type HeldPositionStop,
+    type HoldPositionStopParams,
     type ModifyPositionTpSlParams,
     type ModifyTpSlParams,
     type PlacePositionTpSlParams,
@@ -1643,6 +1645,11 @@ class TradeService {
      */
     public async modifyPositionTpSl(params: ModifyPositionTpSlParams): Promise<unknown> {
         return this.tpSl.modifyPositionTpSl(params);
+    }
+
+    /** BUG-1039 — a bot's stop on its position, unless a closer one rests. */
+    public async holdPositionStop(params: HoldPositionStopParams): Promise<HeldPositionStop> {
+        return this.tpSl.holdPositionStop(params);
     }
 
     /**

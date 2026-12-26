@@ -40,6 +40,13 @@ import {
     TpSlModifyRefusedError,
     type RestingTpSlLeg,
 } from "./tpSlRestingPlan";
+import {
+    judgeStop,
+    namesStop,
+    readPositionStopPlan,
+    type PositionStopPlan,
+    type StopVerdict,
+} from "./positionStopPlan";
 import type { TpSlOrder } from "./tradeParams";
 import type { PartialIntent } from "./payloadCodec";
 import type { SessionPin } from "./dispatchSession";
@@ -50,6 +57,12 @@ const READ_PAGE = 100;
 const READ_MAX_PAGES = 5;
 /** How long a modify waits for the venue's answer to the plan read. */
 const READ_DEADLINE_MS = 10_000;
+
+/**
+ * The same for the first stop of a position just opened: it goes out unread
+ * after that, because no stop is worse than a lost take-profit (ADR-0031).
+ */
+const FIRST_STOP_READ_DEADLINE_MS = 3_000;
 
 /** The venue the UI is configured for; decides the envelope below. */
 export type TpSlVenue = "bitunix" | "bitget";
@@ -108,6 +121,8 @@ export interface PlacePositionTpSlParams {
  * that replaces the plan.
  */
 export interface ModifyPositionTpSlParams {
+    /** The bot protecting its own position, for the audit (BUG-0882). */
+    auditBotId?: string;
     symbol: string;
     positionId: string;
     takeProfit?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
@@ -115,6 +130,40 @@ export interface ModifyPositionTpSlParams {
     context?: TpSlPositionContext;
     tickSize?: Decimal;
 }
+
+/** BUG-1039 — the stop a bot wants on its position, and what it knows of it. */
+export interface HoldPositionStopParams {
+    symbol: string;
+    positionId: string;
+    side: "long" | "short";
+    /** The widest the stop may be, as the venue would hold it. */
+    price: Decimal;
+    entryPrice: Decimal;
+    /** The mark price, asked for when the stop is judged. */
+    mark: () => Decimal | null;
+    /** The price the bot last sent for this position. */
+    own?: Decimal;
+    /** The position was just opened and never had a stop. */
+    first?: boolean;
+    /** The position was read again and is still there: replace a passed stop. */
+    restorePassed?: boolean;
+    auditBotId?: string;
+}
+
+export type HeldPositionStop =
+    /** The venue's stop was left alone. */
+    | { kind: "kept"; price: Decimal; verdict: Exclude<StopVerdict, "passed" | "insufficient"> }
+    /** The mark price is beyond the venue's stop: nothing sent, the position may be closing. */
+    | { kind: "passed" }
+    /** The plan could not be read or told apart: nothing sent. */
+    | { kind: "unread" }
+    | {
+          kind: "sent";
+          /** The stop it replaced; absent when there was none. */
+          previous?: Decimal;
+          /** Sent without reading first, and no take-profit rests now: one may have been lost. */
+          takeProfitMayBeLost?: true;
+      };
 
 export interface PlaceTpSlParams {
     symbol: string;
@@ -167,6 +216,7 @@ export interface TpSlService {
     modifyTpSlOrder(params: ModifyTpSlParams): Promise<unknown>;
     placePositionTpSl(params: PlacePositionTpSlParams): Promise<unknown>;
     modifyPositionTpSl(params: ModifyPositionTpSlParams): Promise<unknown>;
+    holdPositionStop(params: HoldPositionStopParams): Promise<HeldPositionStop>;
     placeTpSlOrder(params: PlaceTpSlParams): Promise<unknown>;
 }
 
@@ -353,9 +403,17 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         });
     }
 
-    /** The venue's resting TP/SL rows for one symbol, read now (BUG-1003). */
-    async function readRestingRows(symbol: string): Promise<unknown[]> {
-        const rows: unknown[] = [];
+    /**
+     * The venue's resting TP/SL rows for one symbol, read now (BUG-1003).
+     * `deadlineMs` is for all pages together; `rows` keeps what was read
+     * before a later page failed.
+     */
+    async function readRestingRows(
+        symbol: string,
+        deadlineMs = READ_DEADLINE_MS,
+        rows: unknown[] = [],
+    ): Promise<unknown[]> {
+        const endsAt = Date.now() + deadlineMs;
         for (let page = 0; page < READ_MAX_PAGES; page++) {
             // The venue lists ten rows unless asked for its maximum.
             const params = {
@@ -370,8 +428,12 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                     undefined,
                     buildTpslReadQueryParams(params),
                 ),
+                Math.max(0, endsAt - Date.now()),
             );
-            const chunk = Array.isArray(data) ? data : Array.isArray(data.rows) ? data.rows : [];
+            const chunk = Array.isArray(data) ? data : data?.rows;
+            // An answer without a list is not "no plan": written over, it could
+            // cost a leg nobody saw (BUG-1039).
+            if (!Array.isArray(chunk)) throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED);
             rows.push(...chunk);
             if (chunk.length < READ_PAGE) return rows;
         }
@@ -384,12 +446,12 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
      * A read that never answers must not hold the queue of its symbol: every
      * later modify would wait behind it and the stop could not be moved.
      */
-    function withDeadline<T>(read: Promise<T>): Promise<T> {
+    function withDeadline<T>(read: Promise<T>, deadlineMs: number): Promise<T> {
         let timer: ReturnType<typeof setTimeout> | undefined;
         const expired = new Promise<never>((_, reject) => {
             timer = setTimeout(
                 () => reject(new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED)),
-                READ_DEADLINE_MS,
+                deadlineMs,
             );
         });
         return Promise.race([read, expired]).finally(() => clearTimeout(timer));
@@ -701,6 +763,72 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 takeProfit: "params.tpPrice",
                 stopLoss: "params.slPrice",
             },
+            auditBotId: params.auditBotId,
+        });
+    }
+
+    /**
+     * BUG-1039 — puts a bot's stop on its position unless the venue already
+     * holds one that protects at least as well (ADR-0031 decision 5).
+     *
+     * The plan is read right before the write and in the symbol's queue, so a
+     * stop tightened since the last check is not widened and a deleted
+     * take-profit does not come back. An existing plan is changed in place with
+     * both legs; only a position without one gets a new plan.
+     */
+    function holdPositionStop(params: HoldPositionStopParams): Promise<HeldPositionStop> {
+        const assertSameSession = ports.pinSession();
+        return serialized(params.symbol, async (): Promise<HeldPositionStop> => {
+            assertSameSession();
+            const { symbol, positionId, side, price, own, first } = params;
+            const rows: unknown[] = [];
+            let plan: PositionStopPlan | undefined;
+            try {
+                await readRestingRows(symbol, first ? FIRST_STOP_READ_DEADLINE_MS : undefined, rows);
+                plan = readPositionStopPlan(rows, positionId);
+            } catch (e) {
+                logger.warn("market", `TP/SL plan of position ${positionId} could not be read`, e, true);
+                // A plan that names a stop protects somehow, also one seen before
+                // the read broke off; only a position without any gets one unread.
+                if (!first || namesStop(rows, positionId)) return { kind: "unread" };
+            }
+            const mark = params.mark();
+            if (plan !== undefined) {
+                const verdict = judgeStop(plan, { side, want: price, own, mark });
+                if (verdict === "passed") {
+                    if (!params.restorePassed) return { kind: "passed" };
+                } else if (verdict !== "insufficient") {
+                    return { kind: "kept", price: plan.stop?.price ?? price, verdict };
+                }
+            }
+            // No await follows before the gate reads the account.
+            assertSameSession();
+            const write = {
+                symbol,
+                positionId,
+                context: { side, entryPrice: params.entryPrice },
+                stopLoss: { price, stopType: "MARK_PRICE" as const },
+                auditBotId: params.auditBotId,
+            };
+            if (plan?.stop !== undefined || plan?.takeProfit !== undefined) {
+                const { takeProfit } = plan;
+                await modifyPositionTpSl({
+                    ...write,
+                    // A plan that rests is judged against the market (BUG-0881);
+                    // without a mark price the entry stands in, so a missing
+                    // feed does not keep the stop from being restored.
+                    context: { ...write.context, referencePrice: mark ?? params.entryPrice },
+                    ...(takeProfit
+                        ? { takeProfit: { price: takeProfit.price, stopType: takeProfit.stopType } }
+                        : {}),
+                });
+                return { kind: "sent", ...(plan.stop ? { previous: plan.stop.price } : {}) };
+            }
+            await placePositionTpSl(write);
+            if (plan !== undefined) return { kind: "sent" };
+            // Sent unread: a new plan replaces the old one, take-profit included.
+            // The caller looks for it: a read here would hold up the next stop.
+            return { kind: "sent", takeProfitMayBeLost: true };
         });
     }
 
@@ -786,6 +914,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         modifyTpSlOrder,
         placePositionTpSl,
         modifyPositionTpSl,
+        holdPositionStop,
         placeTpSlOrder,
     };
 }

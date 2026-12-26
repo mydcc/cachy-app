@@ -67,6 +67,232 @@ function makePorts(overrides: Partial<TpSlPorts> = {}) {
     return { ports, gatedRequest, signedRequest };
 }
 
+describe("holdPositionStop — a bot's stop beside the trader's (BUG-1039)", () => {
+    const TP = { tpPrice: "46000", tpStopType: "LAST_PRICE" };
+    const plan = (over: Record<string, unknown> = {}) => ({
+        id: "1",
+        symbol: "BTCUSDT",
+        positionId: "p1",
+        slPrice: "38000",
+        slStopType: "MARK_PRICE",
+        ...over,
+    });
+    function holding(answers: unknown[], over: Partial<TpSlPorts> = {}) {
+        const made = makePorts(over);
+        const last = answers[answers.length - 1];
+        let reads = 0;
+        made.signedRequest.mockImplementation((async () => {
+            const answer = answers[reads++] ?? last;
+            if (answer instanceof Error) throw answer;
+            return answer;
+        }) as never);
+        const svc = createTpSlService(made.ports);
+        const hold = (ask: Partial<Parameters<TpSlService["holdPositionStop"]>[0]> = {}) =>
+            svc.holdPositionStop({
+                symbol: "BTCUSDT",
+                positionId: "p1",
+                side: "long",
+                price: new Decimal(38000),
+                entryPrice: new Decimal(41000),
+                mark: () => new Decimal(42000),
+                auditBotId: "g-1",
+                ...ask,
+            });
+        const sent = () =>
+            (made.gatedRequest.mock.calls as unknown as [{ auditBotId?: string; payload: Record<string, unknown> }][]).map(
+                ([intent]) => ({ action: intent.payload.action, params: intent.payload.params, bot: intent.auditBotId }),
+            );
+        return { ...made, hold, sent };
+    }
+
+    it.each([
+        ["long", "39000", "38000", "42000"],
+        ["short", "45000", "46000", "42000"],
+    ] as const)("sends nothing over a closer stop on a %s", async (side, theirs, price, mark) => {
+        const { hold, sent } = holding([{ rows: [plan({ slPrice: theirs, ...(side === "long" ? TP : {}) })] }]);
+
+        await expect(hold({ side, price: new Decimal(price), mark: () => new Decimal(mark) })).resolves.toEqual({
+            kind: "kept",
+            price: new Decimal(theirs),
+            verdict: "kept",
+        });
+        expect(sent()).toEqual([]);
+    });
+
+    it("moves a wider stop in place and sends the take-profit back as it rests", async () => {
+        const { hold, sent } = holding([{ rows: [plan({ slPrice: "37000", ...TP })] }]);
+
+        await expect(hold()).resolves.toEqual({ kind: "sent", previous: new Decimal(37000) });
+        expect(sent()).toEqual([
+            {
+                action: "modify-position",
+                params: {
+                    symbol: "BTCUSDT",
+                    positionId: "p1",
+                    slPrice: "38000",
+                    slStopType: "MARK_PRICE",
+                    tpPrice: "46000",
+                    tpStopType: "LAST_PRICE",
+                },
+                bot: "g-1",
+            },
+        ]);
+    });
+
+    it("adds the stop to a plan that carries only a take-profit", async () => {
+        const { hold, sent } = holding([{ rows: [{ id: "1", positionId: "p1", ...TP }] }]);
+
+        await expect(hold()).resolves.toEqual({ kind: "sent" });
+        expect(sent()[0]).toMatchObject({ action: "modify-position", params: { slPrice: "38000", ...TP } });
+    });
+
+    it("places the stop alone where no plan rests: a deleted take-profit does not come back", async () => {
+        const { hold, sent } = holding([{ rows: [plan({ slPrice: "37000", ...TP })] }, { rows: [] }]);
+        await hold();
+        await hold();
+
+        expect(sent()[1]).toEqual({
+            action: "place-position",
+            params: { symbol: "BTCUSDT", positionId: "p1", slPrice: "38000", slStopType: "MARK_PRICE" },
+            bot: "g-1",
+        });
+    });
+
+    it("judges what rests when its turn comes, not when it was asked", async () => {
+        let rests = plan({ slPrice: "37000" });
+        const made = makePorts();
+        made.signedRequest.mockImplementation((async () => ({ rows: [rests] })) as never);
+        let release: () => void = () => undefined;
+        made.gatedRequest.mockImplementationOnce((() => new Promise((resolve) => (release = () => resolve({})))) as never);
+        const svc = createTpSlService(made.ports);
+        const ask = {
+            symbol: "BTCUSDT",
+            positionId: "p1",
+            side: "long" as const,
+            price: new Decimal(38000),
+            entryPrice: new Decimal(41000),
+            mark: () => new Decimal(42000),
+        };
+        const ahead = svc.holdPositionStop(ask);
+        const behind = svc.holdPositionStop(ask);
+        await vi.waitFor(() => expect(made.gatedRequest).toHaveBeenCalledTimes(1));
+
+        // The trader tightens while the first one is still on its way.
+        rests = plan({ slPrice: "40000" });
+        release();
+        await ahead;
+
+        await expect(behind).resolves.toMatchObject({ kind: "kept", price: new Decimal(40000) });
+        expect(made.gatedRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ["a read that fails", new Error("down")],
+        ["an answer without a list", { code: 0 }],
+        ["two plans for the whole position", { rows: [plan(), plan({ id: "2", slPrice: "39000" })] }],
+        ["a plan that names no position", { rows: [plan({ positionId: undefined })] }],
+        ["a row it cannot read at all", { rows: [null] }],
+        ["a quantity that is no number", { rows: [plan({ slPrice: "37000", slQty: "n/a" })] }],
+        ["a take-profit without a trigger type", { rows: [plan({ slPrice: "37000", tpPrice: "46000" })] }],
+    ])("sends nothing on %s", async (_case, answer) => {
+        const { hold, sent } = holding([answer]);
+
+        await expect(hold()).resolves.toEqual({ kind: "unread" });
+        expect(sent()).toEqual([]);
+    });
+
+    it("places the first stop of a new position unread, and says a take-profit may be lost", async () => {
+        const { hold, sent } = holding([new Error("down"), { rows: [plan()] }]);
+
+        await expect(hold({ first: true })).resolves.toEqual({ kind: "sent", takeProfitMayBeLost: true });
+        expect(sent().map((s) => s.action)).toEqual(["place-position"]);
+    });
+
+    it("hands the queue on once an unread first stop is out, without reading again", async () => {
+        const { hold, signedRequest } = holding([new Error("down")]);
+        await hold({ first: true });
+
+        expect(signedRequest).toHaveBeenCalledTimes(1);
+    });
+
+    const elsewhere = (count: number) =>
+        Array.from({ length: count }, (_, i) => ({ id: `x${i}`, positionId: `q${i}`, slPrice: "1", slQty: "1" }));
+
+    it("does not place even the first stop over one it saw before the read broke off", async () => {
+        const { hold, sent } = holding([{ rows: [plan({ slPrice: "40000" }), ...elsewhere(99)] }, new Error("down")]);
+
+        await expect(hold({ first: true })).resolves.toEqual({ kind: "unread" });
+        expect(sent()).toEqual([]);
+    });
+
+    it("waits three seconds for the first stop's read in all, not for every page", async () => {
+        vi.useFakeTimers();
+        try {
+            const { hold, signedRequest, sent } = holding([]);
+            signedRequest.mockImplementation((() =>
+                new Promise((resolve) => setTimeout(() => resolve({ rows: elsewhere(100) }), 2_000))) as never);
+            void hold({ first: true });
+            await vi.advanceTimersByTimeAsync(3_100);
+
+            expect(sent().map((s) => s.action)).toEqual(["place-position"]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("names the stop it read when the trader moves it during the write", async () => {
+        let rests = "37000";
+        const made = holding([]);
+        made.signedRequest.mockImplementation((async () => ({ rows: [plan({ slPrice: rests })] })) as never);
+        made.gatedRequest.mockImplementation((async () => {
+            rests = "40000";
+            return {};
+        }) as never);
+
+        await expect(made.hold()).resolves.toEqual({ kind: "sent", previous: new Decimal(37000) });
+        expect(made.sent()).toHaveLength(1);
+    });
+
+    it("does not place even the first stop over one it saw but could not tell apart", async () => {
+        const { hold, sent } = holding([{ rows: [plan(), plan({ id: "2", slPrice: "39000" })] }]);
+
+        await expect(hold({ first: true })).resolves.toEqual({ kind: "unread" });
+        expect(sent()).toEqual([]);
+    });
+
+    it("leaves a stop the mark has passed, and restores its own only when told the position is still there", async () => {
+        const { hold, sent } = holding([{ rows: [plan({ slPrice: "42500", ...TP })] }]);
+
+        await expect(hold()).resolves.toEqual({ kind: "passed" });
+        expect(sent()).toEqual([]);
+        await expect(hold({ restorePassed: true })).resolves.toEqual({ kind: "sent", previous: new Decimal(42500) });
+        expect(sent()[0]).toMatchObject({ action: "modify-position", params: { slPrice: "38000", ...TP } });
+    });
+
+    it("sets its own stop beside one for part of the position", async () => {
+        const { hold, sent } = holding([{ rows: [plan({ slPrice: "40000", slQty: "0.001" })] }]);
+
+        await expect(hold()).resolves.toEqual({ kind: "sent" });
+        expect(sent()[0].action).toBe("place-position");
+    });
+
+    it("sends nothing when the account changed during the read", async () => {
+        let switched = false;
+        const made = holding([{ rows: [] }], {
+            pinSession: () => () => {
+                if (switched) throw new Error("account switched");
+            },
+        });
+        made.signedRequest.mockImplementation((async () => {
+            switched = true;
+            return { rows: [] };
+        }) as never);
+
+        await expect(made.hold()).rejects.toThrow("account switched");
+        expect(made.sent()).toEqual([]);
+    });
+});
+
 describe("createTpSlService — write ports", () => {
     let svc: TpSlService;
     let gatedRequest: ReturnType<typeof vi.fn>;

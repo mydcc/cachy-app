@@ -48,6 +48,16 @@ import type { VenueTrade } from "./liveGridVenueReads";
 import { OrderRefusedError } from "../orderGate";
 import type { LiveBookOrder, LiveBookPosition } from "./liveGridBook";
 import type { LiveSlotFill } from "./liveGridVenue";
+import type { LivePositionStop } from "./liveGridOps";
+import type { PositionStopPlan } from "../trade/positionStopPlan";
+import type { HeldPositionStop } from "../trade/tpSlService";
+import { TPSL_MODIFY_REFUSALS, TpSlModifyRefusedError } from "../trade/tpSlRestingPlan";
+
+/** What the venue holds for the whole position: a stop on the mark price, if any. */
+const planAt = (price?: Decimal.Value): PositionStopPlan => ({
+    ...(price !== undefined ? { stop: { price: new Decimal(price), stopType: "MARK_PRICE" as const } } : {}),
+    partialStops: [],
+});
 
 function live(over: Partial<GridDocument> = {}): GridDocument {
     return {
@@ -115,7 +125,7 @@ function deps(over: Partial<LiveEnvironmentDeps> = {}) {
     const positions: LiveBookPosition[] = [];
     const fills: LiveSlotFill[] = [];
     const cancelOrders = vi.fn(async () => ({ failed: [] as string[] }));
-    const placePositionStop = vi.fn(async () => undefined);
+    const placePositionStop = vi.fn(async (_stop: LivePositionStop): Promise<HeldPositionStop> => ({ kind: "sent" }));
     const addEntry = vi.fn((_e: JournalEntry) => true);
     const complete = vi.fn((_id: string) => undefined);
     const journalEntries: JournalEntry[] = [];
@@ -722,14 +732,16 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         // (docs/bitunix-api/06_tp_sl.md, Place Position TP/SL Order).
         // The gate checks a stop against the position's side and entry, so
         // both go with it (review 2, N1).
-        expect(d.placePositionStop).toHaveBeenCalledWith({
-            symbol: "BTCUSDT",
-            positionId: "pos-1",
-            side: "long",
-            price: new Decimal(38000),
-            entryPrice: new Decimal(41000),
-            botId: "g-1",
-        });
+        expect(d.placePositionStop).toHaveBeenCalledWith(
+            expect.objectContaining({
+                symbol: "BTCUSDT",
+                positionId: "pos-1",
+                side: "long",
+                price: new Decimal(38000),
+                entryPrice: new Decimal(41000),
+                botId: "g-1",
+            }),
+        );
 
         d.fills.push(openFill({ slotIndex: 1, orderId: "o-2" }));
         env.fills();
@@ -941,7 +953,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             const { d, check } = checking({
                 readPositionStops: async () => {
                     d.positions.splice(0, 1, { ...longPosition, positionId: "p-2" });
-                    return [];
+                    return planAt();
                 },
             });
 
@@ -961,6 +973,13 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             } finally {
                 vi.useRealTimers();
             }
+        });
+
+        it("lets the trader close a position with a stop for only part of it (BUG-1039)", async () => {
+            const partial = { partialStops: [new Decimal(39000)] };
+
+            await expect(checking({ readPositionStops: async () => partial }).check()).resolves.toBe("ok");
+            await expect(checking({ readPositionStops: async () => planAt(39000) }).check()).resolves.toBe("stop-rests");
         });
 
         it("sends no close on a book it could not read (FEAT-1052)", async () => {
@@ -1145,6 +1164,403 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(d.placePositionStop).toHaveBeenCalledTimes(2);
     });
 
+    describe("BUG-1039 — a stop the trader moved", () => {
+        const shortPosition = { ...longPosition, side: "short" as const, positionId: "pos-s", entryPrice: "43000" };
+        const [below] = live().stop_out;
+        const above = { ...below, op: "gt", right: { kind: "constant", value: "46000" } } as typeof below;
+        const sides = {
+            long: { grid: live(), position: longPosition, tighter: 39500, wider: 37000, own: 38000 },
+            short: {
+                grid: live({ side: "short", stop_out: [above] }),
+                position: shortPosition,
+                tighter: 44500,
+                wider: 47000,
+                own: 46000,
+            },
+        };
+
+        /** A grid whose own stop rests, checked again half a minute later on every `check`. */
+        async function resting(over: {
+            grid?: GridDocument;
+            positions?: LiveBookPosition[];
+            rangeStops?: LiveEnvironmentDeps["rangeStops"];
+        } = {}) {
+            let clock = 1_000;
+            let mark: Decimal | null = new Decimal(42000);
+            const plans: Record<string, PositionStopPlan | Error> = {};
+            const readPositionsSoon = vi.fn();
+            const d = deps({
+                grids: () => [over.grid ?? live()],
+                readPositionsSoon,
+                ...(over.rangeStops ? { rangeStops: over.rangeStops } : {}),
+                readPositionStops: async (_symbol, id) => {
+                    const plan = plans[id] ?? planAt();
+                    if (plan instanceof Error) throw plan;
+                    return plan;
+                },
+            });
+            d.positions.push(...(over.positions ?? [longPosition]));
+            d.positions.forEach(({ side }, slotIndex) =>
+                d.fills.push(openFill({ slotIndex, orderId: `o-${side}`, side: side === "long" ? "BUY" : "SELL" })),
+            );
+            const env = createLiveGridEnvironment({ ...baseEnv(), now: () => clock, markPrice: () => mark }, d.value);
+            const pass = async (ms = 0) => {
+                clock += ms;
+                env.fills();
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            };
+            await pass();
+            d.placePositionStop.mockClear();
+            return {
+                d,
+                env,
+                plans,
+                pass,
+                readPositionsSoon,
+                setMark: (price: number | null) => (mark = price === null ? null : new Decimal(price)),
+                check: () => pass(31_000),
+                opens: () => env.placeGridOrder(anOpening).then(
+                    () => true,
+                    (e: Error) => {
+                        expect(e.message).toBe(VENUE_STOP_MISSING);
+                        return false;
+                    },
+                ),
+            };
+        }
+
+        it.each(["long", "short"] as const)("keeps a closer one on a %s and goes on trading", async (side) => {
+            const { grid, position, tighter } = sides[side];
+            const g = await resting({ grid, positions: [position] });
+            g.plans[position.positionId] = planAt(tighter);
+
+            await g.check();
+            await g.check();
+
+            expect(g.d.placePositionStop).not.toHaveBeenCalled();
+            expect(g.d.cancelOrders).not.toHaveBeenCalled();
+            expect(await g.opens()).toBe(true);
+            expect(g.env.stopNotices!("g-1")).toEqual([]);
+        });
+
+        it("keeps a closer one on one side of a neutral grid and restores the other's", async () => {
+            const g = await resting({
+                grid: live({ side: "neutral", stop_out: [below, above] }),
+                positions: [longPosition, shortPosition],
+            });
+            g.plans["pos-1"] = planAt(39500);
+            g.plans["pos-s"] = planAt(47000);
+
+            await g.check();
+            await g.pass();
+
+            expect(g.d.placePositionStop.mock.calls.map(([stop]) => [stop.side, stop.price.toString()])).toEqual([
+                ["short", "46000"],
+            ]);
+        });
+
+        it.each(["long", "short"] as const)("restores one moved further away on a %s, and says so", async (side) => {
+            const { grid, position, wider, own } = sides[side];
+            const g = await resting({ grid, positions: [position] });
+            g.plans[position.positionId] = planAt(wider);
+            g.d.placePositionStop.mockResolvedValue({ kind: "sent", previous: new Decimal(wider) });
+
+            await g.check();
+            expect(await g.opens()).toBe(false);
+            await g.pass();
+
+            expect(g.d.placePositionStop).toHaveBeenCalledTimes(1);
+            expect(g.d.placePositionStop.mock.calls[0][0]).toMatchObject({ side, own: new Decimal(own), first: false });
+            expect(await g.opens()).toBe(true);
+            expect(g.env.stopNotices!("g-1")).toEqual([
+                { kind: "changed", side, from: new Decimal(wider), to: new Decimal(own) },
+            ]);
+        });
+
+        it("restores a deleted one, and says it was missing", async () => {
+            const g = await resting();
+
+            await g.check();
+            await g.pass();
+
+            expect(g.d.placePositionStop).toHaveBeenCalledTimes(1);
+            expect(g.env.stopNotices!("g-1")).toContainEqual({
+                kind: "changed",
+                side: "long",
+                from: null,
+                to: new Decimal(38000),
+            });
+        });
+
+        it("keeps a closer one on the last price, says so, and opens nothing beside it", async () => {
+            const g = await resting();
+            g.d.orders.push({
+                orderId: "o-1",
+                clientId: "grid:g-1:s0:open",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                tradeSide: "OPEN",
+                qty: "0.01",
+                price: "41000",
+                status: "NEW",
+            });
+            g.plans["pos-1"] = { stop: { price: new Decimal(39500), stopType: "LAST_PRICE" }, partialStops: [] };
+
+            await g.check();
+            await g.check();
+
+            expect(g.d.placePositionStop).not.toHaveBeenCalled();
+            expect(g.d.cancelOrders).toHaveBeenCalledTimes(1);
+            expect(await g.opens()).toBe(false);
+            expect(g.env.stopNotices!("g-1")).toEqual([{ kind: "kept-last", side: "long" }]);
+
+            g.plans["pos-1"] = planAt(39500);
+            await g.check();
+            await g.pass();
+            expect(await g.opens()).toBe(true);
+            expect(g.env.stopNotices!("g-1")).toEqual([]);
+        });
+
+        it("takes no stop for part of the position for its protection", async () => {
+            const g = await resting();
+            g.plans["pos-1"] = { partialStops: [new Decimal(39500)] };
+
+            await g.check();
+            expect(await g.opens()).toBe(false);
+            await g.pass();
+
+            expect(g.d.placePositionStop).toHaveBeenCalledTimes(1);
+            expect(await g.opens()).toBe(true);
+        });
+
+        it("reads the position again when the mark has passed the stop, and only then restores its own", async () => {
+            const g = await resting();
+            g.plans["pos-1"] = planAt(42500);
+            g.d.placePositionStop.mockResolvedValue({ kind: "passed" });
+
+            await g.check();
+            await g.pass();
+            expect(g.d.placePositionStop.mock.calls[0][0].restorePassed).toBe(false);
+            expect(g.readPositionsSoon).toHaveBeenCalledTimes(1);
+            expect(await g.opens()).toBe(false);
+            expect(g.env.stopNotices!("g-1")).toEqual([{ kind: "passed", side: "long" }]);
+            // A stop rests: "no stop on the exchange" would be wrong.
+            await g.pass(1_000);
+            expect(g.d.placePositionStop).toHaveBeenCalledTimes(1);
+            expect(g.env.stopless!.list("g-1")).toEqual([]);
+
+            g.d.placePositionStop.mockResolvedValue({ kind: "sent", previous: new Decimal(42500) });
+            await g.pass(4_000);
+            expect(g.d.placePositionStop.mock.calls[1][0].restorePassed).toBe(true);
+            expect(await g.opens()).toBe(true);
+        });
+
+        it("opens nothing beside a closer one it has no mark price for, and leaves the resting orders", async () => {
+            const g = await resting();
+            g.plans["pos-1"] = planAt(39500);
+            g.setMark(null);
+
+            await g.check();
+            expect(await g.opens()).toBe(false);
+            expect(g.d.cancelOrders).not.toHaveBeenCalled();
+
+            g.setMark(42000);
+            await g.pass(5_000);
+            await g.pass();
+            expect(await g.opens()).toBe(true);
+            expect(g.d.placePositionStop).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["long", 38000, 39500, 39000, 40000],
+            ["short", 46000, 44500, 45000, 44000],
+        ] as const)("lets the closer of the two hold when the grid's own moves on a %s", async (side, start, theirs, short, past) => {
+            let own = new Decimal(start);
+            const g = await resting({
+                grid: live({ side, stop_out: [] }),
+                positions: [sides[side].position],
+                rangeStops: () => ({ stop: own }),
+            });
+            g.plans[sides[side].position.positionId] = planAt(theirs);
+            await g.check();
+
+            own = new Decimal(short);
+            await g.pass();
+            expect(g.d.placePositionStop).not.toHaveBeenCalled();
+
+            own = new Decimal(past);
+            await g.pass();
+            expect(g.d.placePositionStop).toHaveBeenCalledTimes(1);
+            expect(g.d.placePositionStop.mock.calls[0][0].price).toEqual(new Decimal(past));
+        });
+
+        it("says why it opens nothing when the plan cannot be read, and tries again within seconds", async () => {
+            const g = await resting();
+            g.d.placePositionStop.mockResolvedValue({ kind: "unread" });
+            await g.check();
+            await g.pass();
+            await g.pass(1_000);
+
+            expect(g.d.placePositionStop).toHaveBeenCalledTimes(1);
+            expect(await g.opens()).toBe(false);
+            expect(g.env.stopNotices!("g-1")).toEqual([{ kind: "unread", side: "long" }]);
+            // Longer than the wait for a missing stop: one may rest, so none is reported missing.
+            await g.pass(11_000);
+            await g.pass(11_000);
+            expect(g.env.stopless!.list("g-1")).toEqual([]);
+
+            g.d.placePositionStop.mockResolvedValue({ kind: "sent" });
+            await g.pass(5_000);
+            expect(await g.opens()).toBe(true);
+        });
+
+        it("holds back beside a plan the check could not tell apart; a failed read proves nothing", async () => {
+            const g = await resting();
+            g.plans["pos-1"] = new Error("down");
+            await g.check();
+            expect(await g.opens()).toBe(true);
+
+            g.plans["pos-1"] = new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.PLAN_AMBIGUOUS);
+            await g.check();
+            expect(await g.opens()).toBe(false);
+            expect(g.d.placePositionStop).not.toHaveBeenCalled();
+            expect(g.env.stopNotices!("g-1")).toEqual([{ kind: "unread", side: "long" }]);
+        });
+
+        it("asks for an unread stop only on a position this session's own fills opened", async () => {
+            const firstOf = async (fills: LiveSlotFill[], qty = "0.01") => {
+                const d = deps();
+                d.fills.push(...fills);
+                d.positions.push({ ...longPosition, qty });
+                createLiveGridEnvironment(baseEnv(), d.value).fills();
+                await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalled());
+                return d.placePositionStop.mock.calls[0][0].first;
+            };
+
+            expect(await firstOf([openFill()])).toBe(true);
+            // Found after a reload, larger than what was filled, or filled before the restart.
+            expect(await firstOf([])).toBe(false);
+            expect(await firstOf([openFill()], "0.05")).toBe(false);
+            expect(await firstOf([openFill({ delivered: true })])).toBe(false);
+        });
+
+        it("treats a position opened after the replayed one closed as new", async () => {
+            const d = deps();
+            const env = createLiveGridEnvironment(baseEnv(), d.value);
+            const pass = async () => {
+                env.fills();
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            };
+            d.fills.push(openFill({ delivered: true }));
+            d.positions.push(longPosition);
+            await pass();
+            d.positions.length = 0;
+            d.fills.push(openFill({ leg: "close", orderId: "o-2", side: "SELL", price: new Decimal(42000), at: 2000 }));
+            await pass();
+            d.fills.push(openFill({ slotIndex: 1, orderId: "o-3", at: 3000 }));
+            d.positions.push({ ...longPosition, positionId: "pos-2" });
+            await pass();
+
+            expect(d.placePositionStop.mock.calls.map(([stop]) => [stop.positionId, stop.first])).toEqual([
+                ["pos-1", false],
+                ["pos-2", true],
+            ]);
+        });
+
+        it("says so when a position from before the restart was found without its stop", async () => {
+            const d = deps();
+            d.fills.push(openFill({ delivered: true }));
+            d.positions.push(longPosition);
+            const env = createLiveGridEnvironment(baseEnv(), d.value);
+            env.fills();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+
+            expect(env.stopNotices!("g-1")).toEqual([
+                { kind: "changed", side: "long", from: null, to: new Decimal(38000) },
+            ]);
+        });
+
+        it("asks to check the take-profit after an unread first stop until one is seen resting", async () => {
+            const g = await resting();
+            g.d.placePositionStop.mockResolvedValue({ kind: "sent", takeProfitMayBeLost: true });
+            g.d.positions.splice(0, 1, { ...longPosition, positionId: "pos-2" });
+            g.plans["pos-2"] = planAt(38000);
+            const lost = { kind: "take-profit-lost", side: "long" };
+            await g.pass();
+            expect(g.env.stopNotices!("g-1")).toContainEqual(lost);
+            await g.pass(5_000);
+            expect(g.env.stopNotices!("g-1")).toContainEqual(lost);
+
+            g.plans["pos-2"] = {
+                ...planAt(38000),
+                takeProfit: { price: new Decimal(46000), stopType: "MARK_PRICE" },
+            };
+            await g.check();
+            expect(g.env.stopNotices!("g-1")).not.toContainEqual(lost);
+        });
+
+        it("looks for the take-profit within seconds of an unread first stop", async () => {
+            const g = await resting();
+            g.d.placePositionStop.mockResolvedValue({ kind: "sent", takeProfitMayBeLost: true });
+            g.d.positions.splice(0, 1, { ...longPosition, positionId: "pos-2" });
+            g.plans["pos-2"] = {
+                ...planAt(38000),
+                takeProfit: { price: new Decimal(46000), stopType: "MARK_PRICE" },
+            };
+            await g.pass();
+            await g.pass(5_000);
+
+            expect(g.env.stopNotices!("g-1").map((n) => n.kind)).not.toContain("take-profit-lost");
+        });
+
+        it("retries a refused stop on every pass at first, then every few seconds", async () => {
+            const g = await resting();
+            g.d.placePositionStop.mockRejectedValue(new Error("refused"));
+            await g.check();
+            const triedAt: number[] = [];
+            for (let second = 1; second <= 16; second++) {
+                const before = g.d.placePositionStop.mock.calls.length;
+                await g.pass(1_000);
+                if (g.d.placePositionStop.mock.calls.length > before) triedAt.push(second);
+            }
+
+            expect(triedAt).toEqual([1, 2, 3, 4, 5, 6, 11, 16]);
+        });
+
+        it("still awaits the first stop of a position that took the side while the last one's was on its way", async () => {
+            const g = await resting();
+            g.d.positions.splice(0, 1, { ...longPosition, positionId: "pos-2" });
+            g.d.fills.push(openFill({ slotIndex: 2, orderId: "o-5" }));
+            g.d.placePositionStop.mockImplementationOnce(async () => {
+                g.d.positions.splice(0, 1, { ...longPosition, positionId: "pos-3" });
+                return { kind: "sent" };
+            });
+            await g.pass();
+            expect(await g.opens()).toBe(false);
+            await g.pass();
+
+            expect(g.d.placePositionStop.mock.calls.map(([stop]) => [stop.positionId, stop.first])).toEqual([
+                ["pos-2", true],
+                ["pos-3", true],
+            ]);
+        });
+
+        it("starts a later run without what it knew of the last one's stop", async () => {
+            let status = "active";
+            const d = deps({ records: () => ({ "g-1": { status, liveAccountId: "acc-1" } }) as never });
+            d.positions.push(longPosition);
+            d.placePositionStop.mockResolvedValue({ kind: "unread" });
+            const env = createLiveGridEnvironment(baseEnv(), d.value);
+            env.fills();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            expect(env.stopNotices!("g-1")).toEqual([{ kind: "unread", side: "long" }]);
+
+            status = "stopped";
+            env.fills();
+            expect(env.stopNotices!("g-1")).toEqual([]);
+        });
+    });
+
     describe("review #6 — a venue stop that vanished is noticed", () => {
         async function protectedGrid(readPositionStops: LiveEnvironmentDeps["readPositionStops"]) {
             let clock = 1000;
@@ -1166,8 +1582,25 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
         };
 
+        it("checks again after a check the venue never answered", async () => {
+            const read = vi.fn(() => new Promise<PositionStopPlan>(() => undefined));
+            const { env, advance } = await protectedGrid(read);
+            vi.useFakeTimers();
+            try {
+                advance(31_000);
+                env.fills();
+                await vi.advanceTimersByTimeAsync(11_000);
+                advance(31_000);
+                env.fills();
+
+                expect(read).toHaveBeenCalledTimes(2);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         it("halts openings and puts the stop back when the venue no longer holds it", async () => {
-            const read = vi.fn(async () => [] as Decimal[]);
+            const read = vi.fn(async () => planAt());
             const { d, env, advance } = await protectedGrid(read);
 
             advance(60_000);
@@ -1180,8 +1613,8 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             await vi.waitFor(() => expect(d.placePositionStop).toHaveBeenCalledTimes(2));
         });
 
-        it("reads a stop at another price as not the grid's: it is put back at the grid's", async () => {
-            const read = vi.fn(async () => [new Decimal(37000)]);
+        it("puts a stop back that was moved further away than the grid's", async () => {
+            const read = vi.fn(async () => planAt(37000));
             const { d, env, advance } = await protectedGrid(read);
 
             advance(60_000);
@@ -1204,7 +1637,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             // the venue keeps it at its tick, and an exact comparison with the
             // unrounded price read every check as a vanished stop.
             let clock = 1000;
-            const read = vi.fn(async () => [new Decimal("38000.1")]);
+            const read = vi.fn(async () => planAt("38000.1"));
             const d = deps({
                 grids: () => [live({ stop_out: [] })],
                 rangeStops: () => ({ stop: new Decimal("38000.04") }),
@@ -1230,7 +1663,7 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         });
 
         it("leaves a grid alone whose stop the venue still holds at its price", async () => {
-            const read = vi.fn(async () => [new Decimal(38000)]);
+            const read = vi.fn(async () => planAt(38000));
             const { d, env, advance } = await protectedGrid(read);
 
             advance(60_000);

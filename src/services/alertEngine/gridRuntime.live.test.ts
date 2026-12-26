@@ -1326,7 +1326,7 @@ describe("FEAT-0879 — a live grid runs a cycle on the venue's book", () => {
           hooks.onCancel?.();
           return { failed: [] };
         },
-        placePositionStop: async () => undefined,
+        placePositionStop: async () => ({ kind: "sent" }),
         reconcile: async () => (hooks.reconcile ? hooks.reconcile() : false),
         journal: {
           addEntry: (entry) => {

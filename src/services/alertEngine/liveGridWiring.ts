@@ -56,6 +56,8 @@ import {
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
+import { readPositionStopPlan } from "../trade/positionStopPlan";
+import type { HeldPositionStop } from "../trade/tpSlService";
 import type { ClientCycleStore } from "./liveGridClientIds";
 import { gridClientIdOf, type FillMarksStore } from "./liveGridVenue";
 import {
@@ -63,7 +65,6 @@ import {
   closedPositionFundingOf,
   liveBookOrderOf,
   omsPositionOf,
-  positionStopPricesOf,
   readAllPendingOrders,
   syncOmsPositions,
 } from "./liveGridVenueReads";
@@ -127,7 +128,7 @@ export interface LiveGridWiringDeps {
   /** The account-wide position mode as last read, or `undefined`. */
   positionMode: () => string | undefined;
   cancelOrder: (symbol: string, orderId: string, botId: string) => Promise<unknown>;
-  placePositionStop: (stop: LivePositionStop) => Promise<unknown>;
+  placePositionStop: (stop: LivePositionStop) => Promise<HeldPositionStop>;
   grids: () => readonly GridDocument[];
   records: () => Readonly<Record<string, GridRuntimeRecord>>;
   rangeStops: (gridId: string) => { stop?: Decimal; upperStop?: Decimal };
@@ -577,9 +578,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
         }
         return { failed };
       },
-      placePositionStop: async (stop) => {
-        await deps.placePositionStop(stop);
-      },
+      placePositionStop: (stop) => deps.placePositionStop(stop),
       journal: deps.journal,
       openings: deps.openings,
       clientCycles: deps.clientCycles,
@@ -607,7 +606,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       readClosedFunding: async (positionId, expected) =>
         closedPositionFundingOf(await deps.readPositionHistory(positionId), positionId, expected),
       readPositionStops: async (symbol, positionId) =>
-        positionStopPricesOf(await deps.readPositionTpSl(symbol, positionId), positionId),
+        readPositionStopPlan(await deps.readPositionTpSl(symbol, positionId), positionId),
     },
   );
   // BUG-0887: what a grid still owes the journal, and the way to book it once

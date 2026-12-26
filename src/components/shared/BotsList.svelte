@@ -51,6 +51,7 @@
   import type {
     GridActionResult,
     GridStartOptions,
+    StopNotice,
     StoplessPosition,
   } from "../../services/alertEngine/gridRuntime";
   import { riskState } from "../../stores/riskLimits.svelte";
@@ -195,6 +196,8 @@
     trail: { shifts: number; max: number } | null;
     /** FEAT-1052 — positions the venue holds without a stop. */
     stopless: StoplessPosition[];
+    /** BUG-1039 — stops the grid changed, or opens nothing new beside. */
+    stopNotices: StopNotice[];
     hasStartTrigger: boolean;
     /** FEAT-0876 — a grid stored before every grid had to state its leverage. */
     leverageMissing: boolean;
@@ -477,6 +480,7 @@
         positions: ownedPositions.map((position) => ({ position, pnl: null })),
         entryDue: live && venueBook?.owed === true,
         stopless: live ? gridRuntime.stoplessPositions(grid.id) : [],
+        stopNotices: live ? gridRuntime.stopNotices(grid.id) : [],
         pnl: null,
         runPnl: runPnlOf(grid, runtimeRecords[grid.id]),
         // A frozen row is not sampled either: its figure stands still.
@@ -1054,6 +1058,22 @@
     "book-unreadable",
     "internal-error",
   ]);
+  /** BUG-1039 — why the grid holds back beside a stop; a changed one has its own text. */
+  const STOP_NOTICE_KEYS = {
+    "kept-last": "botsList.grid.stopKeptLast",
+    unjudged: "botsList.grid.stopUnjudged",
+    passed: "botsList.grid.stopPassed",
+    unread: "botsList.grid.stopUnread",
+    "take-profit-lost": "botsList.grid.stopTakeProfitLost",
+  } as const satisfies Record<Exclude<StopNotice["kind"], "changed">, TranslationKey>;
+  function stopNoticeText(notice: StopNotice, symbol: string): string {
+    const values = { side: notice.side.toUpperCase(), symbol };
+    if (notice.kind !== "changed") return $_(STOP_NOTICE_KEYS[notice.kind], { values });
+    const to = formatDynamicDecimal(notice.to);
+    if (notice.from === null) return $_("botsList.grid.stopRestored", { values: { ...values, to } });
+    return $_("botsList.grid.stopChanged", { values: { ...values, from: formatDynamicDecimal(notice.from), to } });
+  }
+
   function showCloseFailure(gridId: string, reason: string): void {
     const said = $_(gridRefusalKey(reason, true));
     gridErrorById[gridId] = CLOSE_BY_HAND.has(reason) ? `${said} ${$_("botsList.grid.closeByHand")}` : said;
@@ -1382,6 +1402,14 @@
                       </button>
                     {/if}
                   </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if row.stopNotices.length > 0}
+              <div class="flex flex-col gap-1" role="status" data-testid="grid-stop-notices">
+                {#each row.stopNotices as notice (notice.side + notice.kind)}
+                  <p class="text-xs text-[var(--warning-ink)]">{stopNoticeText(notice, row.symbol)}</p>
                 {/each}
               </div>
             {/if}
