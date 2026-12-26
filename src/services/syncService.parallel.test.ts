@@ -679,7 +679,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
 
     it("drops the open entry when a live grid has booked that position itself", async () => {
         await sync({ pending: [pendingPos()] });
-        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, status: "Lost", exitOrigin: "bot", symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", date: new Date().toISOString() };
+        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, status: "Lost", exitOrigin: "bot", totalNetProfit: "-20", symbol: "BTCUSDT", tradeType: "long", venuePositionId: "POS-1", date: new Date().toISOString() };
         journalEntriesMock.current = [...journal(), grid];
 
         await sync({ history: [closedPos()] });
@@ -706,9 +706,15 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         expect(journal()).toHaveLength(2);
 
         Object.assign(journal().find((e) => e.id === grid.id)!, { resultInCloseRow: true });
-        const close = { ...grid, id: "live:exit:POS-1", status: "Lost", exitOrigin: "bot", resultInCloseRow: undefined };
+        const close = { ...grid, id: "live:exit:POS-1", status: "Lost", exitOrigin: "bot", totalNetProfit: "-5", resultInCloseRow: undefined };
         journalEntriesMock.current = [...journal(), close];
-        await sync({});
+        // Only a part is booked: dropping the entry would hide the other 15.
+        await sync({ single: [closedPos()] });
+        expect(journal()).toHaveLength(3);
+        expect(rmsService.assessDailyLoss().complete).toBe(false);
+
+        Object.assign(journal().find((e) => e.id === close.id)!, { totalNetProfit: "-20" });
+        await sync({ single: [closedPos()] });
         expect(journal().map((e) => e.id)).toEqual([grid.id, close.id]);
     });
 
@@ -875,7 +881,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         ["Open", 2],
     ])("leaves the result to a grid row that never learned the position id (%s)", async (status, left) => {
         await sync({ pending: [pendingPos()] });
-        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix", accountId: "acct-active", status, exitOrigin: status === "Lost" ? "bot" : undefined, symbol: "BTCUSDT", tradeType: "long", entryDate: new Date(opened + 60_000).toISOString(), date: new Date().toISOString() };
+        const grid = { id: "live:o-1:0.1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix", accountId: "acct-active", status, exitOrigin: status === "Lost" ? "bot" : undefined, totalNetProfit: status === "Lost" ? "-20" : "0", symbol: "BTCUSDT", tradeType: "long", entryDate: new Date(opened + 60_000).toISOString(), date: new Date().toISOString() };
         journalEntriesMock.current = [...journal(), grid];
 
         await sync({ history: [closedPos()] });

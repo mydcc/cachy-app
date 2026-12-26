@@ -175,12 +175,16 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
             "2,2026-12-24,11:00:00,BTCUSDT,long,Lost,50000,-20,bot,POS-1,",
             "3,2026-12-24,12:00:00,BTCUSDT,long,Closed,50000,-20,robot,,true",
             "4,2026-12-24,12:00:00,BTCUSDT,long,Lost,50000,0,,,true",
+            "5,2026-12-24,12:00:00,BTCUSDT,long,Closed,50000,,,,true",
+            "6,2026-12-24,12:00:00,BTCUSDT,long,Closed,50000,n/a,,,true",
         ]);
         const again = csvService.parseCSVContent(csvService.generateCSVContent(entries), { useUtcDateParsing: true });
         for (const list of [entries, again]) {
             expect(list.map((e) => [e.exitOrigin, e.venuePositionId, e.resultInCloseRow])).toEqual([
                 [undefined, "POS-1", true],
                 ["bot", "POS-1", undefined],
+                [undefined, undefined, undefined],
+                [undefined, undefined, undefined],
                 [undefined, undefined, undefined],
                 [undefined, undefined, undefined],
             ]);

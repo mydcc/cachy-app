@@ -630,7 +630,8 @@ export const csvService = {
             resultInCloseRow:
               entry["Result In Close Row"] === "true" &&
               rowStatus === "Closed" &&
-              parseDecimal(entry["Gesamt Netto-Gewinn"] || "0").isZero()
+              // Written out: a missing amount is unknown, not zero.
+              /^-?0+([.,]0+)?$/.test((entry["Gesamt Netto-Gewinn"] ?? "").trim())
                 ? true
                 : undefined,
             calculatedTpDetails: [],

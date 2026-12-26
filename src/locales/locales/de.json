@@ -1551,8 +1551,8 @@
     },
     "unresolved": {
       "badge": "Ergebnis fehlt",
-      "heldByGrid": "Das Ergebnis dieser Position bucht ein Grid in seinen eigenen Einträgen; hier eingetragen würde es doppelt zählen. Hat das Grid die Position schon geschlossen, synchronisiere erneut, dann verschwindet dieser Eintrag. Läuft das Grid nicht mehr und seine Einträge zu dieser Position sind noch offen, lösche sie und synchronisiere erneut.",
-      "maybeInGrid": "Im selben Zeitraum hat ein Grid auf diesem Symbol gehandelt. Prüfe zuerst dessen Einträge: Steht das Ergebnis dieser Position schon dort, lösche diesen Eintrag. Trage hier nur ein, was dort fehlt.",
+      "heldByGrid": "Ein Grid hat diese Position im Journal noch offen und bucht ihr Ergebnis selbst; hier eingetragen würde es doppelt zählen. Synchronisiere erneut, sobald das Grid sie geschlossen hat. Läuft das Grid nicht mehr, lösche seine offenen Einträge zu dieser Position und synchronisiere erneut.",
+      "maybeInGrid": "Ein Grid hat zu dieser Position oder im selben Zeitraum auf diesem Symbol Ergebnisse gebucht. Synchronisiere zuerst erneut: Passen sie zum Ergebnis der Börse, verschwindet dieser Eintrag. Bleibt er, vergleiche die Einträge des Grids mit deiner Börse und trage hier nur ein, was dort fehlt. Fehlt nichts, lösche diesen Eintrag.",
       "explain": "Diese Position ist geschlossen, aber die Börse hat kein Ergebnis geliefert. Synchronisiere erneut oder trage das Ergebnis aus deiner Börse ein. Bis dahin sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch am Tag der Markierung (UTC) Orders, die das Risiko erhöhen.",
       "amount": "Ergebnis nach Gebühren",
       "closedOn": "Geschlossen am (UTC)",

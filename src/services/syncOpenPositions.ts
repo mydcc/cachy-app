@@ -110,59 +110,70 @@ export const isGridResult = (row: JournalEntry): boolean =>
   row.resultInCloseRow !== true &&
   (row.exitOrigin !== undefined || !new Decimal(row.totalNetProfit ?? 0).isZero());
 
-/** A live grid's opening whose result no row carries yet, also when it was closed by hand. */
-export const isGridOpening = (row: JournalEntry): boolean =>
-  isGridRow(row) && row.resultInCloseRow !== true && !isGridResult(row);
+const GRID_TIME_SLACK_MS = 5_000;
+
+/** Whether a grid row opened or closed within this time; rows that never learned a position id are told apart by it. */
+const tradedWithin = (row: JournalEntry, from: number, to: number): boolean =>
+  [row.entryDate ?? row.date, row.exitDate].some((iso) => {
+    const at = Date.parse(iso ?? "");
+    return at >= from - GRID_TIME_SLACK_MS && at <= to;
+  });
 
 /**
- * What the grid rows of one position say about its result: still "open",
- * booked as a "whole", or only in "part". An opening closed by hand carries
- * no result, so there the closed size has to reach the opened one.
+ * Whether a live grid's own rows hold the result the venue names for this
+ * position. Rows can be missing, deleted or closed by hand, and a grid trades
+ * more than once within a position, so neither their number nor their size
+ * tells. The amounts do: they have to agree up to the fee and the funding,
+ * which one side can include and the other not.
  */
-export function gridResultOf(rows: readonly JournalEntry[]): "open" | "whole" | "part" | "none" {
-  if (rows.some((row) => isGridOpening(row) && row.status === "Open")) return "open";
+export function gridBookedResult(
+  stored: readonly JournalEntry[],
+  closed: VenuePosition & { realizedPnl: Decimal; costs: Decimal; side: "long" | "short" },
+  accountId: string,
+): boolean {
+  const from = parseTimestamp(closed.ctime);
+  const to = parseTimestamp(closed.mtime);
+  const rows = stored.filter((row) => {
+    if (!isGridRow(row)) return false;
+    if (row.venuePositionId) return row.venuePositionId === String(closed.positionId);
+    if (row.symbol !== closed.symbol || row.tradeType !== closed.side || row.accountId !== accountId) return false;
+    return from > 0 && to > 0 && tradedWithin(row, from, to + GRID_TIME_SLACK_MS);
+  });
+  if (rows.some((row) => row.status === "Open")) return false;
   const results = rows.filter(isGridResult);
-  if (results.length === 0) return "none";
-  if (!rows.some(isGridOpening)) return "whole";
-  const size = (of: readonly JournalEntry[]) =>
-    of.reduce((sum, row) => sum.plus(row.positionSize ?? 0), new Decimal(0));
-  const opened = size(rows.filter((row) => !isGridResult(row)));
-  return opened.gt(0) && size(results).gte(opened) ? "whole" : "part";
+  if (results.length === 0) return false;
+  const booked = results.reduce((sum, row) => sum.plus(row.totalNetProfit ?? 0), new Decimal(0));
+  return booked.minus(closed.realizedPnl).abs().lte(closed.costs.plus("0.01"));
 }
-
-const GRID_TIME_SLACK_MS = 5_000;
 
 /**
  * Whether a live grid books the result of this marked entry in rows of its
- * own, where one entered here would count twice. "yes" while the grid has the
- * position open, and until the next sync drops the entry for the booked
- * result. "maybe" when a grid result could be this position's, but no id says
- * so; the trader decides. The side is not compared: the sync does not always
+ * own, where one entered here would count twice: "yes" while it has the
+ * position open. "maybe" when results of a grid are booked that could be this
+ * position's; the next sync compares them with the venue, and where it cannot
+ * tell the trader decides. The side is not compared: the sync does not always
  * know it (BUG-1048).
  */
 export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[]): "yes" | "maybe" | "no" {
-  const grid = stored.filter(isGridRow);
   const id = String(entry.tradeId);
-  const own = gridResultOf(grid.filter((row) => row.venuePositionId === id));
-  if (own === "open" || own === "whole") return "yes";
-  if (own === "part") return "maybe";
-
   const markedAt = unresolvedMarkTime(entry);
-  const from = Date.parse(entry.entryDate ?? entry.date) - GRID_TIME_SLACK_MS;
-  const near = grid.filter((row) => {
-    // A position with another id is another one, unless this entry never learned its own.
-    if (row.venuePositionId && !id.startsWith("OPEN-")) return false;
-    if (row.symbol !== entry.symbol) return false;
-    // Entries from before accounts were recorded count as the synced account's.
-    if (entry.accountId !== undefined && row.accountId !== entry.accountId) return false;
-    return [row.entryDate ?? row.date, row.exitDate].some((iso) => {
-      const at = Date.parse(iso ?? "");
-      return at >= from && at <= (markedAt ?? Infinity);
-    });
-  });
-  // Without a usable mark any later grid trade is "near"; that must not hide the form for good.
-  if (markedAt !== null && gridResultOf(near) === "open") return "yes";
-  return near.some((row) => isGridResult(row) || row.status === "Open") ? "maybe" : "no";
+  let answer: "maybe" | "no" = "no";
+  for (const row of stored) {
+    if (!isGridRow(row) || (row.status !== "Open" && !isGridResult(row))) continue;
+    const own = row.venuePositionId === id;
+    if (!own) {
+      // A position with another id is another one, unless this entry never learned its own.
+      if (row.venuePositionId && !id.startsWith("OPEN-")) continue;
+      if (row.symbol !== entry.symbol) continue;
+      // Entries from before accounts were recorded count as the synced account's.
+      if (entry.accountId !== undefined && row.accountId !== entry.accountId) continue;
+      if (!tradedWithin(row, Date.parse(entry.entryDate ?? entry.date), markedAt ?? Infinity)) continue;
+    }
+    // Without a usable mark any later grid trade is in time; that must not hide the form for good.
+    if (row.status === "Open" && (own || markedAt !== null)) return "yes";
+    answer = "maybe";
+  }
+  return answer;
 }
 
 /** Whether the venue says when it closed. A guessed day could move a loss out of today's limit. */

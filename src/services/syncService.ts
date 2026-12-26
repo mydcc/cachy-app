@@ -47,9 +47,7 @@ import {
   entryOf,
   isSyncedEntry,
   namesCloseTime,
-  gridResultOf,
-  isGridOpening,
-  isGridResult,
+  gridBookedResult,
   openFallbackId,
   openPositionNote,
   readClosedPositions,
@@ -523,20 +521,16 @@ export const syncService = {
       // --- Process History (Optimized Parallel Batching) ---
       const existingHistoryIds = journalState.allStoredTradeIds();
 
-      // BUG-1047: entries of positions the venue no longer lists as open. One
-      // a live grid booked itself goes; the rest wait for their result, so
-      // their ids must not hide it.
+      // BUG-1047: entries of positions the venue no longer lists as open wait
+      // for their result, so their ids must not hide it. One whose result a
+      // live grid booked itself goes.
       const awaiting = synced.filter(awaitsResult);
       const noLongerOpen = openPositionsRead
         ? awaiting.filter(
             (j) => !stillOpenIds.has(String(j.tradeId)) && !refreshes.some(({ known }) => known === j),
           )
         : [];
-      // The entry only goes once the grid's own rows carry the whole result.
-      const wholeInGrid = (positionId: string): boolean =>
-        gridPositionIds.has(positionId) &&
-        gridResultOf(allStoredJournal.filter((j) => j.venuePositionId === positionId)) === "whole";
-      const bookedByGrid = noLongerOpen.filter(({ tradeId }) => wholeInGrid(String(tradeId)));
+      const bookedByGrid: JournalEntry[] = [];
       const bookedIds = new Set(
         allStoredJournal
           .filter((j) => !awaitsResult(j) && j.isPaper !== true)
@@ -545,7 +539,6 @@ export const syncService = {
       const unresolved: JournalEntry[] = [];
       const duplicates: JournalEntry[] = [];
       for (const j of noLongerOpen) {
-        if (bookedByGrid.includes(j)) continue;
         if (bookedIds.has(String(j.tradeId))) duplicates.push(j);
         else {
           unresolved.push(j);
@@ -561,42 +554,44 @@ export const syncService = {
       for (const id of stillOpenIds) existingHistoryIds.add(id);
       for (const id of gridPositionIds) existingHistoryIds.add(id);
 
-      const gridRows = (test: (row: JournalEntry) => boolean) =>
-        createLiveGridJournalIndex(allStoredJournal.filter(test), settingsState.activeAccountId ?? undefined);
-      const anyGridRows = gridRows(() => true);
-      const openGridRows = gridRows(isGridOpening);
-      const gridResults = gridRows(isGridResult);
+      const anyGridRows = createLiveGridJournalIndex(
+        allStoredJournal,
+        settingsState.activeAccountId ?? undefined,
+      );
       const isUnbooked = (p: RawSyncPosition): boolean => {
-        const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
-        if (existingHistoryIds.has(uniqueId)) {
-          // An entry that never learned its id is known by its opening time.
-          const nameless = entryOf(unresolved, p);
-          if (nameless !== undefined && wholeInGrid(uniqueId)) {
-            take(nameless);
-            bookedByGrid.push(nameless);
-          }
-          return false;
+        const side = directionOf(p.side || "");
+        // An entry only goes for a result the grid has booked and the venue confirms.
+        let held = entryOf(unresolved, p);
+        const inGrid =
+          held !== undefined &&
+          gridBookedResult(
+            allStoredJournal,
+            {
+              ...p,
+              side,
+              realizedPnl: new Decimal(p.realizedPNL || p.realizedPnl || p.pnl || 0),
+              costs: new Decimal(p.fee || 0).abs().plus(new Decimal(p.funding || 0).abs()),
+            },
+            syncAccountId,
+          );
+        while (inGrid && held !== undefined) {
+          take(held);
+          bookedByGrid.push(held);
+          held = entryOf(unresolved, p);
         }
+        const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
+        if (existingHistoryIds.has(uniqueId)) return false;
         // Listed as open, not known to be closed, or without a close day: an
         // entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);
         if (open !== undefined && (!unresolved.includes(open) || !namesCloseTime(p))) return false;
         const lifetime = {
           symbol: p.symbol,
-          side: directionOf(p.side || ""),
+          side,
           openedAt: parseTimestamp(p.ctime),
           closedAt: parseTimestamp(p.mtime || p.ctime),
         };
-        if (anyGridRows.matches(lifetime)) {
-          // The entry only goes for a result within the position's own
-          // lifetime: a grid trade seconds before or after is another
-          // position, and this one's result would be lost with the entry.
-          if (open !== undefined && !openGridRows.matches(lifetime) && gridResults.matches(lifetime, 0)) {
-            take(open);
-            bookedByGrid.push(open);
-          }
-          return false;
-        }
+        if (anyGridRows.matches(lifetime)) return false;
         // Track ID to deduplicate within the API response itself
         existingHistoryIds.add(uniqueId);
         return true;
@@ -619,7 +614,11 @@ export const syncService = {
 
       // The page holds the latest positions only; the rest are asked for by id.
       const byId = await readClosedPositions(
-        unresolved.filter(({ tradeId }) => !gridPositionIds.has(String(tradeId))),
+        // A grid that still has the position open has not booked its result yet.
+        unresolved.filter(
+          ({ tradeId }) =>
+            !allStoredJournal.some((j) => j.status === "Open" && j.venuePositionId === String(tradeId)),
+        ),
         readClosedPosition,
         {
           current: () => accountEpoch.isCurrent(session),

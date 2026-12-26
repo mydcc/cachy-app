@@ -147,22 +147,17 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(button().textContent).toContain(`${shown} USDT`);
     });
 
-    it("takes no result while a grid books it, and warns where it only might", () => {
+    it("takes no result while a grid has the position open, and warns beside results of a grid", () => {
         const row = marked({ id: "g-1", origin: "bot", isManual: true, venuePositionId: "POS-1", unresolvedSince: undefined });
         journalState.entries = [row];
         render(marked({ tradeId: "POS-1" }));
         expect(host.querySelector('[data-testid="journal-unresolved-grid"]')).not.toBeNull();
         expect(button()).toBeNull();
 
-        // Closed by the grid: booked there, until the next sync drops this entry.
         const close = { ...row, id: "g-2", status: "Lost" as const, exitOrigin: "bot" as const, totalNetProfit: new Decimal(-20) };
         journalState.entries = [{ ...row, status: "Closed", resultInCloseRow: true }, close];
         flushSync();
-        expect(button()).toBeNull();
-
         const hint = () => host.querySelector('[data-testid="journal-unresolved-grid-maybe"]');
-        journalState.entries = [{ ...close, venuePositionId: undefined }];
-        flushSync();
         expect(button()).not.toBeNull();
         expect(hint()).not.toBeNull();
 
