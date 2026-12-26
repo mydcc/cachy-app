@@ -43,36 +43,59 @@ position from part A. Part B needs a new grid and is the riskiest.
 - [ ] Einstellungen → "Risiko & Kill Switch": "Live-Grids erlauben" is on, and
       Max. Hebel, Max. Verlust pro Tag, the automatic kill switch and both
       live-grid budgets are set, as low as the test allows.
-- [ ] Cachy does not ask for a confirmation before each order.
-- [ ] Bitunix is open in a second window, showing the position and its TP/SL.
+- [ ] The same page says "Kill Switch ist aus". While it is on, no order opens.
+- [ ] Confirmations are off for "Order aufgeben" and "Order stornieren".
+- [ ] Bitunix is open in a second window or in its app, showing positions, TP/SL
+      and open orders.
 
-**Stay at the screen** until the grid is stopped. Move the stop by hand only in
-part C.
+**Stay at the screen, with the Cachy tab open,** until the grid is stopped and
+Bitunix shows no order and no position. Cachy sets stops only while its tab runs.
+Move the stop by hand only in part C.
 
-**Emergency exit, any time:** close the position on Bitunix by hand, then
-"Grid stoppen" in Cachy.
+### Stopping, and the emergency exit
+
+**Stopping:** "Stopp" → "Grid stoppen" in Cachy. It cancels the grid's orders
+first and closes the position after that. Then check Bitunix: **no order and no
+position within 30 seconds.** If Cachy says that closing was not completed, or
+the grid stays on "Wird gestoppt", stop it once more. It does not retry by
+itself.
+
+**Emergency exit, any time:** stop the grid as above. If Cachy refuses, does not
+react within 30 seconds or is not available, use Bitunix, in this order:
+
+1. Cancel all of the grid's orders on the symbol. An order left there can open a
+   new position after you closed.
+2. Close the position.
+3. Check that no order and no position is left.
+4. Remove the block from part B, if it is set. Only then reload Cachy, and stop
+   the grid there if it still runs.
+
+**The position vanishes in the middle of a step, or the grid says
+"Abgeschlossen":** a stop or the take-profit fired. Check that Bitunix shows
+neither order nor position, and stop the grid if it still runs. Write down time
+and price. That part has no result; it did not fail.
 
 ### Part A — the stop arrives within seconds
 
 1. Automatisierung → "Grid-Bot erstellen". SOLUSDT, short (the case of BUG-1037),
-   "Relativ zum Start", the smallest budget Cachy accepts, a stop above the range,
-   "Position beim Start eröffnen" off. Keep the range narrow so that a level fills
-   soon.
+   **"Feste Preise"** with a narrow range around the current price, the smallest
+   budget Cachy accepts, a stop above the range, "Position beim Start eröffnen"
+   off. Fixed prices matter: with "Relativ zum Start" the question in step 2 shows
+   only a percentage.
 2. "Live schalten". Write down the price at **"Börsen-Stop (Mark-Preis)"** from the
    question, then confirm.
-3. Wait for the first fill. Write down its time.
+3. Wait for the first fill and write down its time. **No fill after 10 minutes:**
+   stop the grid and start again with a range closer to the price.
 4. Watch the position on Bitunix. Write down when the stop appears.
-   **Expected: within about 5 seconds.**
-   **If there is none after 30 seconds: set one by hand on Bitunix, then
-   "Grid stoppen". The test has failed.**
+   **Expected: within about 5 to 10 seconds.** Later than that but within 30 is a
+   deviation to write down.
+   **If there is none after 30 seconds: emergency exit. The test has failed.**
 5. Check the stop on Bitunix: whole position, mark price, the price from step 2.
-   With a relative range, the price follows from the start price.
-6. Let a second level fill, if it happens soon. The stop stays and covers the
-   larger position.
+   One price step of difference is rounding.
+6. If a second level fills within 5 minutes: the stop stays and covers the larger
+   position. Otherwise go on.
 7. Reload Cachy. The stop stays on Bitunix, and the grid is "Aktiv" again.
-8. For part C, go on there now. Otherwise: "Grid stoppen". On Bitunix, the grid's orders and the position are gone.
-   Cachy may first say that closing was not completed; that should settle within
-   seconds. Bitunix is what counts.
+8. For part C, go on there now. Otherwise stop the grid.
 
 ### Part C — your own stop and take-profit stay
 
@@ -80,33 +103,44 @@ Continues after step A7, with the grid running and its stop on Bitunix. The
 examples are for a short: its stop is above the price, its take-profit below.
 
 1. On Bitunix, change the stop of the **whole position**: trigger mark price, a
-   price between the current price and the grid's stop, far enough away not to
-   trigger. In the same place, set a take-profit well below the price.
+   price between the current mark price and the grid's stop, with clear distance
+   to the mark price. In the same place, set a take-profit well below the price.
 2. Wait two minutes. Meanwhile switch between the tabs of the TP/SL list in Cachy.
    **Expected:** both prices on Bitunix stay as you set them, the grid's orders
    still rest, and the bot list says nothing about the stop.
    **If the stop jumps back to the grid's price, the test has failed.** The
    position is still protected by the grid's stop. Write it down and go to step 5.
-3. Delete the take-profit on Bitunix. Wait one minute. **Expected:** it stays gone,
-   and your stop is still there.
-4. Move the stop further away than the grid's. **Expected within about 40 seconds:**
-   it is back at the grid's price, and the bot list says "SHORT-Stop in SOLUSDT: Das
-   Grid hat den Stop auf der Börse von … auf … gesetzt."
-5. One thing only Bitunix can answer: in Cachy press F12 → "Network", filter for
-   `tpsl`, open the TP/SL list, and look at the response of the newest request.
-   Write down whether the row of this stop has an `slQty`, and whether it is
-   empty, 0 or a number. **Do not copy ids or signatures.**
-6. "Grid stoppen". On Bitunix, the orders, the position and its stop are gone.
+3. Delete only the take-profit on Bitunix. Wait one minute. **Expected:** it stays
+   gone, and your stop is still there. If Bitunix offers to delete only both
+   together, skip this step and write that down.
+4. Move the stop further away than the grid's. **Expected within 60 seconds:** it
+   is back at the grid's price. The bot list says "SHORT-Stop in SOLUSDT: Das Grid
+   hat den Stop auf der Börse von … auf … gesetzt. …" If it says instead "Auf der
+   Börse fehlte der Stop. …", write that down, because it belongs to step 5.
+   **If the stop is not back after 60 seconds, the test has failed.** Your wider
+   stop still protects the position. Stop the grid after step 5.
+5. One thing only Bitunix can answer: in Cachy press F12 → "Network" and filter
+   for `action=pending`. Cachy reads the list about every 30 seconds. Open the
+   newest `tpsl` request and its response. Write down whether the row of this stop
+   has an `slQty`, and whether it is empty, 0 or a number. **Do not copy or
+   photograph ids, signatures or headers.**
+6. Stop the grid. The position's stop is gone as well.
 
 ### Part B — the stop does not arrive
 
 Bitunix cannot be made to refuse a stop safely. Instead, the browser blocks the
 stop requests. To the grid this looks like an exchange that does not take the
-stop. Closing uses another path and is not blocked.
+stop. Cancelling and closing use other paths and are not blocked.
 
-**The position then really has no stop on the exchange.** Use the smallest size,
-stay at the screen, and keep the Cachy tab open. Do not reload Cachy while the
-block is on. Skip this part when the market moves fast.
+**The position then really has no stop on the exchange.** Skip this part when the
+market moves fast. Use the smallest size, and do not reload Cachy while the block
+is on.
+
+**Limits for both runs.** Write down the stop price from the question and the time
+of the fill. End the run with the emergency exit
+
+- as soon as the mark price reaches that stop price, or
+- **90 seconds after the fill**, if the position has no stop and is still open.
 
 **Set the block (Chrome):** in the Cachy tab press F12 → menu ⋮ → "More tools" →
 "Request conditions" (older versions: "Network request blocking"). Turn blocking
@@ -115,24 +149,35 @@ the block.
 
 First run, the stop comes back:
 
-1. Start the grid as in part A. Set the block **before** the first fill.
-2. Wait for the fill. **Expected within about 15 seconds** in the bot list:
+1. Create the grid as in part A. **Set the block, then "Live schalten".** No fill
+   after 10 minutes: stop the grid, then remove the block.
+2. After the fill, **expected within about 15 seconds** in the bot list:
    "SHORT-Position in SOLUSDT: kein Stop auf der Börse. Cachy versucht es weiter
-   und eröffnet nichts Neues."
-3. Wait 30 seconds. Nothing is closed, and no new opening order appears on Bitunix.
+   und eröffnet nichts Neues." For a moment it may add "Die Börse führt die
+   Position noch nicht auf. …" and show no button.
+   **No warning after 30 seconds:** look at Bitunix. With a stop there, the block
+   did not work: stop the grid, the run has no result. Without a stop: emergency
+   exit, the test has failed.
+3. Watch for 20 seconds. Nothing is closed, and no new opening order appears on
+   Bitunix.
 4. Click "Jetzt schließen". The question names side, quantity, symbol and account.
-   Cancel it. Bitunix shows no new order.
-5. Remove the block. **Expected: the stop is on Bitunix within seconds, and the
-   warning disappears.** If not, use the emergency exit.
-6. "Grid stoppen".
+   Cancel it with "Weiterlaufen lassen". Bitunix shows no new order. If you confirmed by
+   mistake, the grid closes and ends: check Bitunix and go on with the second run.
+5. Remove the block. **Expected: the stop is on Bitunix within about 10 seconds,
+   and the warning disappears.** If not, use the emergency exit.
+6. Stop the grid.
 
 Second run, you close:
 
-1. Start again, set the block before the first fill, wait for the warning.
+1. Start a new grid the same way, with the block set first. Wait for the warning.
 2. "Jetzt schließen" → "Zum Marktpreis schließen".
-3. **Expected:** exactly one market close on Bitunix, the position is gone, and
-   the grid ends as "Abgeschlossen". Cachy may first say that closing was not
-   completed.
+3. **Expected:** exactly one market close on Bitunix, no order and no position
+   left, and the grid ends as "Abgeschlossen". Cachy may also answer:
+   - closing was not completed: check Bitunix, then stop the grid once more
+   - the exchange could not be read, nothing was sent: try once more, then use the
+     emergency exit
+   - a stop rests by now, nothing was sent: the block did not work. Stop the grid,
+     the run has no result
 4. **Remove the block.** Otherwise Cachy cannot set any TP/SL from this tab.
 
 ### What to note
@@ -153,7 +198,7 @@ screenshot of both. In part A always the two times from steps 3 and 4.
 
 ## Acceptance criteria
 
-- [ ] A: the stop is on Bitunix within about 5 seconds of the first fill
+- [ ] A: the stop is on Bitunix within about 5 to 10 seconds of the first fill
 - [ ] A: it covers the whole position, on the mark price, at the announced price
 - [ ] A: it is still there after a second fill (if one came) and after a reload
 - [ ] A: stopping the grid leaves neither orders nor a position
