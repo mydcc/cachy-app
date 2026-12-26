@@ -26,7 +26,7 @@
  * the first fill of a direction, and every fill is journalled at once.
  */
 
-import { createLiveFillBook } from "./liveGridVenue";
+import { createLiveFillBook, liveFillId } from "./liveGridVenue";
 import { describe, expect, it, vi } from "vitest";
 import { Decimal } from "decimal.js";
 import { BitunixApiError } from "../trade/tradeErrors";
@@ -846,6 +846,43 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
             await pass(20_000);
 
             await expect(env.placeGridOrder(anOpening)).rejects.toThrow(VENUE_STOP_MISSING);
+        });
+
+        const partlyClosed = (delivered: true): LiveSlotFill[] => [
+            openFill({ delivered, cumulative: openFill().qty }),
+            openFill({
+                delivered,
+                leg: "close",
+                orderId: "o-2",
+                side: "SELL",
+                qty: openFill().qty.div(2),
+                cumulative: openFill().qty.div(2),
+                price: new Decimal("42000"),
+                at: 2000,
+            }),
+        ];
+        const booked = (d: ReturnType<typeof deps>, fills: LiveSlotFill[]) =>
+            fills.forEach((f) => d.journalEntries.push({ id: liveFillId(f) } as never));
+
+        it("counts fills the journal already holds after a restart, too", async () => {
+            const { d, env, pass } = asking();
+            booked(d, partlyClosed(true));
+            d.fills.push(...partlyClosed(true));
+            await pass(10_000);
+            await pass(20_000);
+
+            await expect(env.placeGridOrder(anOpening)).rejects.toThrow(VENUE_STOP_MISSING);
+        });
+
+        it("does not hold a side for an old fill handed over again: the venue lists what is left of it", async () => {
+            const { d, env, pass } = asking();
+            const old = openFill({ delivered: true, cumulative: openFill().qty });
+            booked(d, [old]);
+            d.fills.push(old);
+            await pass(3_600_000);
+            await pass(3_610_000);
+
+            await expect(env.placeGridOrder(anOpening)).resolves.toBeDefined();
         });
 
         it("has the position read again when the venue refuses its stop: the one held may be gone", async () => {
