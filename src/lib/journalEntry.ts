@@ -68,6 +68,23 @@ export function unresolvedMarkTime(
 }
 
 /**
+ * BUG-1014 — a synced position closed by its status alone still holds the
+ * unrealised amount from while it was open. Taken as its result, that figure
+ * would count towards the day and keep the real one out, so the entry waits
+ * for a result instead. A sync opens it again if the venue still lists it.
+ */
+export function withResultAsked(
+  trade: JournalEntry,
+  updates: Partial<JournalEntry>,
+  now = Date.now(),
+): Partial<JournalEntry> {
+  const closes = updates.status !== undefined && updates.status !== "Open";
+  if (trade.status !== "Open" || trade.resultIsNet !== true) return updates;
+  if (!closes || updates.totalNetProfit !== undefined) return updates;
+  return { ...updates, status: "Open", unresolvedSince: trade.unresolvedSince ?? new Date(now).toISOString() };
+}
+
+/**
  * Normalizes a plain object into a properly typed JournalEntry with Decimal instances.
  * This is crucial for data loaded from localStorage or imported via CSV.
  *

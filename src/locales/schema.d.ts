@@ -1351,6 +1351,8 @@ export type TranslationKey =
   | "journal.unresolved.book"
   | "journal.unresolved.invalidAmount"
   | "journal.unresolved.invalidDay"
+  | "journal.unresolved.askTitle"
+  | "journal.unresolved.askMessage"
   | "journal.bulkTimeframe.selectPage"
   | "journal.bulkTimeframe.selectTrade"
   | "journal.bulkTimeframe.selectGroup"

@@ -1553,12 +1553,14 @@
       "badge": "Result missing",
       "heldByGrid": "A grid still has this position open in the journal and books its result itself; entered here it would count twice. Sync again once the grid has closed it. If the grid no longer runs, delete its open entries for this position and sync again.",
       "maybeInGrid": "A grid booked results for this position, or on this symbol in the same period. Sync again first: if they match the exchange's result, this entry goes away. If it stays, compare the grid's entries with your exchange and enter only what is missing there. If nothing is missing, delete this entry.",
-      "explain": "This position has closed, but the exchange gave no result. Sync again, or enter the result from your exchange. Until then, a daily loss limit you set or the automatic kill switch refuses orders that increase risk on the day the trade was marked (UTC).",
+      "explain": "This position is closed, but its result from the exchange is still missing. Sync again, or enter the result from your exchange. Until then, a daily loss limit you set or the automatic kill switch refuses orders that increase risk on the day the trade was marked (UTC).",
       "amount": "Result after fees",
       "closedOn": "Closed on (UTC)",
       "book": "Book",
       "invalidAmount": "Only a number without a thousands separator, a loss with a minus, for example -12.50. 1,200 and 12.345 are ambiguous, because the comma or point can also separate thousands there: write 1200 or 12.3450.",
-      "invalidDay": "Choose a day from the opening to the mark, both included."
+      "invalidDay": "Choose a day from the opening to the mark, both included.",
+      "askTitle": "Mark this position as closed?",
+      "askMessage": "The entry then waits for its result. Until you enter it or a sync finds it, a daily loss limit you set or the automatic kill switch refuses orders that increase risk today (UTC). If the exchange still lists the position as open, the next sync opens the entry again."
     },
     "bulkTimeframe": {
       "selectPage": "Select all visible trades on this page",
@@ -3754,7 +3756,7 @@
     "marginRate": "Margin Rate",
     "realizedPnl": "Realized PnL",
     "funding": "Funding",
-    "fundingHint": "Cumulative funding the exchange booked against this position. It is not part of the realized PnL above.",
+    "fundingHint": "Cumulative funding the exchange booked against this position. It is already included in the realized PnL above.",
     "unrealizedPnl": "Unrealized PnL",
     "pnlToggleHint": "Unrealized PnL for this position. Click to switch between value, percent (ROI) and bar view.",
     "stalePriceBadge": "Stale",

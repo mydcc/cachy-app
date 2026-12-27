@@ -38,6 +38,8 @@ A real cost or income reads as none.
 
 - [ ] Zero, unknown and 0.0034 are distinguishable in drawer and table
 
+The table is done with BUG-1014 (four decimals, "—" for unknown). The drawer is open.
+
 ## Out of scope
 
 The sign and the sums (BUG-1014).

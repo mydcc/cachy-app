@@ -191,6 +191,7 @@ export const csvService = {
       "Exit Origin",
       "Venue Position ID",
       "Result In Close Row",
+      "Result Is Net",
       ...Array.from({ length: 5 }, (_, i) => [
         `TP${i + 1} Preis`,
         `TP${i + 1} %`,
@@ -273,6 +274,7 @@ export const csvService = {
         this.quoteCSVField(trade.exitOrigin),
         this.quoteCSVField(trade.venuePositionId),
         trade.resultInCloseRow === true ? "true" : "",
+        trade.resultIsNet === true ? "true" : "",
         ...tpData,
       ].join(",");
     });
@@ -418,6 +420,7 @@ export const csvService = {
       "Exit Origin": "Exit Origin",
       "Venue Position ID": "Venue Position ID",
       "Result In Close Row": "Result In Close Row",
+      "Result Is Net": "Result Is Net",
     };
 
     const requiredKeys = [
@@ -634,6 +637,7 @@ export const csvService = {
               /^-?0+([.,]0+)?$/.test((entry["Gesamt Netto-Gewinn"] ?? "").trim())
                 ? true
                 : undefined,
+            resultIsNet: entry["Result Is Net"] === "true" ? true : undefined,
             calculatedTpDetails: [],
           };
           return normalizeJournalEntry(importedTrade);

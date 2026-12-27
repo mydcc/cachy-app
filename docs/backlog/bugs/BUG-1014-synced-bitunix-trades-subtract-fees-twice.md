@@ -2,7 +2,8 @@
 id: BUG-1014
 title: "A synced Bitunix position counts trading fee and funding twice"
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -68,10 +69,26 @@ Winners can show as losers, and all journal statistics inherit it.
 - Mark every entry written this way as net. The mark survives reload and CSV
   export and import. Without it nobody can later tell a corrected or new entry
   from an old one.
-- An open entry stores the venue's `unrealizedPNL` as its result. Whether that
-  figure includes funding is not known. Record one open position (price move,
-  `unrealizedPNL`, `realizedPNL`, `funding`) before deciding how its gross is
-  shown.
+- An open entry stores the venue's `unrealizedPNL` as its result, and the drawer
+  shows it as the gross. That it excludes the fee is demonstrated (BUG-0060: 9.1
+  pieces, 0.02639, exactly 0.0029 each, with the fee in `realizedPnl`). That it
+  excludes funding is **derived**: `realizedPNL` of the open position already
+  contains the funding, so it would count twice at the venue. Not observed on a
+  position with funding.
+- A result the trader enters by hand (BUG-1047) on an entry from an older version
+  also gets the right funding sign, the fees without funding, and the mark.
+- A closed position whose result the venue does not name, or names unreadably, is
+  kept as an entry without a result (the mark of BUG-1047) instead of a measured
+  zero. It holds the day it closed until the result is known. The costs and the exit
+  price the venue does name are kept, also on an entry synced while it was open.
+- Setting a synced open position to Won, Lost or Closed by hand asks for the result.
+  Before, the last unrealised amount stayed as the result, and the mark would have
+  called it right. The drawer asks first, because only a sync or a result lifts the hold.
+  An open entry from an older version is covered once a sync has refreshed it.
+- The table shows funding like the drawer: received with a plus, paid with a minus,
+  four decimals. The fee chart draws only costs, so received funding has no slice,
+  and it finds the trading fee of a synced trade.
+- The position card said funding is not part of the realized PnL; it now says it is.
 - Live grid entries are computed from their fills (`liveGridOps.ts`), not from
   `realizedPNL`; they must not change.
 
@@ -84,14 +101,15 @@ limit counts only entries with the right net.
 
 ## Acceptance criteria
 
-- [ ] A test with the figures above yields net +0.0322, `Won`, gross 0.0657, fees 0.0368, funding received, and fails without the fix
-- [ ] Paid funding is shown as a cost. Its sign is confirmed on a real closed position; until then the item and the release note call it unproven
-- [ ] Open positions: funding is not part of the fees and has the right sign, and the gross equals the price result
-- [ ] Drawer, table, leakage statistics and CSV export and import agree
-- [ ] The mark is set on every new entry and survives reload and a CSV round trip
-- [ ] A test shows that live grid, bot, paper and manual entries are unchanged
-- [ ] The daily loss uses the right net for entries synced after the fix
-- [ ] `docs/bitunix-api/05_position.md` and `08_websocket.md` record the observed meaning of `realizedPNL`
+- [x] A test with the figures above yields net +0.0322, `Won`, gross 0.0657, fees 0.0368, funding received, and fails without the fix
+- [x] Paid funding (negative at the venue) is shown as a cost, by test
+- [ ] That sign is confirmed on a real closed position. **Still unproven;** the release note says so. The net does not depend on it
+- [x] Open positions: funding is not part of the fees and has the right sign, and the gross equals the price result (that the venue's `unrealizedPNL` is one is derived, see Fix)
+- [x] Drawer, table, leakage statistics and CSV export and import use the same sign and sums
+- [x] The mark is set on every new entry and survives reload and a CSV round trip
+- [x] A test shows that live grid, bot, paper and manual entries are unchanged
+- [x] The daily loss uses the right net for entries synced after the fix
+- [x] `docs/bitunix-api/05_position.md` and `08_websocket.md` record the observed meaning of `realizedPNL`
 
 ## Out of scope
 

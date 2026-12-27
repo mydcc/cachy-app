@@ -72,11 +72,23 @@
     result && `${formatDecimalDynamic(result, 2, intlTagFor($locale))} ${currency}`,
   );
 
+  /** BUG-1014: an entry from an older version holds the venue's funding sign, and the funding as a fee. */
+  function netCosts(): Partial<JournalEntry> {
+    if (trade.resultIsNet === true) return {};
+    const funding = new Decimal(trade.fundingFee ?? 0);
+    return {
+      fundingFee: new Decimal(0).minus(funding),
+      totalFees: Decimal.max(0, new Decimal(trade.totalFees ?? 0).minus(funding.abs())),
+      resultIsNet: true,
+    };
+  }
+
   function book(): void {
     if (inGrid === "yes" || result === null || !dayValid) return;
     const exitDate =
       closedOn === latestDay ? latestClose : `${closedOn}T23:59:59.999Z`;
     onSave({
+      ...netCosts(),
       totalNetProfit: result,
       status: result.isNegative() && !result.isZero() ? "Lost" : "Won",
       entryDate: trade.entryDate ?? trade.date,

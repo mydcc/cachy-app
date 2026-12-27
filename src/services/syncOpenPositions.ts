@@ -44,6 +44,37 @@ interface VenuePosition {
 export const openFallbackId = (position: { symbol: string; ctime?: number }): string =>
   `OPEN-${position.symbol}-${position.ctime}`;
 
+/** An amount as the venue wrote it; `null` when it is absent or no number. */
+export function venueAmount(raw: unknown): Decimal | null {
+  if (typeof raw !== "string" && typeof raw !== "number") return null;
+  try {
+    const amount = new Decimal(raw);
+    return amount.isFinite() ? amount : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the venue wrote something in place of an amount that is none; an absent one is just absent. */
+export const isUnreadable = (raw: unknown): boolean =>
+  raw !== undefined && raw !== null && raw !== "" && venueAmount(raw) === null;
+
+/** The venue states received funding as positive (FEAT-0913); the journal keeps funding as a cost. */
+export const fundingCost = (position: { funding?: string | number }): Decimal =>
+  new Decimal(0).minus(venueAmount(position.funding) ?? 0);
+
+/**
+ * BUG-1014 — what a closed position made, net of fee and funding whatever the
+ * venue's docs say. `null` when the venue names none: a zero in its place
+ * would count as a measured result and hide a loss from the daily limit.
+ */
+export const venueResult = (closed: {
+  realizedPNL?: string | number;
+  realizedPnl?: string | number;
+  pnl?: string | number;
+}): Decimal | null =>
+  venueAmount(closed.realizedPNL) ?? venueAmount(closed.realizedPnl) ?? venueAmount(closed.pnl);
+
 /** The note the sync writes on an open position; the trader's own never matches. */
 export const openPositionNote = (funding: string): string => `Open Position. Funding: ${funding}`;
 const OPEN_POSITION_NOTE = /^Open Position\. Funding: -?[\d.]+$/;
@@ -70,7 +101,7 @@ export function entryOf(entries: readonly JournalEntry[], position: VenuePositio
   const openedAt = parseTimestamp(position.ctime);
   const ids = [
     ...(position.positionId ? [String(position.positionId)] : []),
-    ...(openedAt > 0 ? [openFallbackId(position)] : []),
+    ...(openedAt > 0 || !position.positionId ? [openFallbackId(position)] : []),
   ];
   return (
     entries.find(({ tradeId }) => ids.includes(String(tradeId))) ??
@@ -94,6 +125,10 @@ export const closedElsewhere = (entry: JournalEntry): JournalEntry => ({
   ...entry,
   status: "Closed",
   totalNetProfit: new Decimal(0),
+  totalFees: new Decimal(0),
+  fundingFee: new Decimal(0),
+  entryFee: undefined,
+  exitFee: undefined,
   resultInCloseRow: true,
   unresolvedSince: undefined,
 });
@@ -183,6 +218,40 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
   return answer;
 }
 
+/** The mark of a position without a result: when it closed where the venue says so, to hold that day only. */
+export const markFor = (closed: VenuePosition | undefined): string =>
+  new Date(closed && namesCloseTime(closed) ? parseTimestamp(closed.mtime) : Date.now()).toISOString();
+
+/** A closed position without a result, as an entry that waits for one. */
+export function withoutResult(entry: JournalEntry, closed: VenuePosition): JournalEntry {
+  return {
+    ...entry,
+    tradeId: closed.positionId ? String(closed.positionId) : openFallbackId(closed),
+    status: "Open",
+    date: entry.entryDate ?? entry.date,
+    exitDate: undefined,
+    // Both would measure a result that is not there.
+    totalRR: new Decimal(0),
+    efficiency: undefined,
+    unresolvedSince: markFor(closed),
+  };
+}
+
+/** Whether an entry without a result already has every price and cost this record names, so it is not written again. */
+export function holdsFiguresOf(
+  entry: JournalEntry,
+  closed: { closePrice?: string | number; fee?: string | number; funding?: string | number },
+): boolean {
+  const holds = (own: Decimal | undefined, venue: Decimal | undefined) =>
+    venue === undefined || new Decimal(own ?? 0).eq(venue);
+  return (
+    entry.unresolvedSince !== undefined &&
+    holds(entry.exitPrice, venueAmount(closed.closePrice) ?? undefined) &&
+    holds(entry.totalFees, venueAmount(closed.fee)?.abs()) &&
+    holds(entry.fundingFee, venueAmount(closed.funding) === null ? undefined : fundingCost(closed))
+  );
+}
+
 /** Whether the venue says when it closed. A guessed day could move a loss out of today's limit. */
 export const namesCloseTime = (closed: VenuePosition): boolean => parseTimestamp(closed.mtime) > 0;
 
@@ -192,7 +261,6 @@ export const namesCloseTime = (closed: VenuePosition): boolean => parseTimestamp
  * count as its result, and the real one would find the position booked.
  */
 export function refreshOpenEntry(entry: JournalEntry, position: VenuePosition): JournalEntry {
-  const funding = new Decimal(position.funding || 0);
   const openedAt = parseTimestamp(position.ctime);
   return {
     ...entry,
@@ -202,8 +270,9 @@ export function refreshOpenEntry(entry: JournalEntry, position: VenuePosition): 
     leverage: new Decimal(position.leverage || 0),
     totalNetProfit: new Decimal(position.unrealizedPNL || 0),
     positionSize: new Decimal(position.qty || position.size || 0),
-    totalFees: funding.abs(),
-    fundingFee: funding,
+    totalFees: new Decimal(0),
+    fundingFee: fundingCost(position),
+    resultIsNet: true,
     ...(entry.status === "Open" && entry.unresolvedSince === undefined
       ? {}
       : {
@@ -273,7 +342,10 @@ export async function readClosedPositions<T>(
   return { closed, complete: failed === 0 };
 }
 
-/** The open entry as the closed trade: the venue's figures, the trader's own words and settings. */
+/**
+ * The open entry as the closed trade: the venue's figures, the trader's own
+ * words and settings. One still without a result keeps its opening and its mark.
+ */
 export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): JournalEntry {
   const ownTimeframe = open.timeframe !== undefined && open.timeframe !== closed.timeframe;
   return {
@@ -290,6 +362,12 @@ export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): Journa
     maxPotentialProfit: open.maxPotentialProfit,
     // An ATR belongs to its timeframe (ADR-0034): the sync's own is dropped with it.
     ...(ownTimeframe ? { timeframe: open.timeframe, atrValue: open.atrValue } : {}),
-    unresolvedSince: undefined,
+    ...(closed.unresolvedSince === undefined
+      ? { unresolvedSince: undefined }
+      : {
+          date: open.date,
+          entryDate: open.entryDate,
+          unresolvedSince: open.unresolvedSince ?? closed.unresolvedSince,
+        }),
   };
 }

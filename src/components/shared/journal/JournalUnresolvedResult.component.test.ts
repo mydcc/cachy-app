@@ -43,6 +43,8 @@ vi.mock("../../../locales/i18n", () => {
 
 import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
 import { journalState } from "../../../stores/journal.svelte";
+import { modalState } from "../../../stores/modal.svelte";
+import { windowManager } from "../../../lib/windows/WindowManager.svelte";
 
 const NOW = Date.parse("2026-12-26T18:00:00.000Z");
 const MARKED = "2026-12-26T17:00:00.000Z";
@@ -69,10 +71,12 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
     let host: HTMLDivElement;
     let mounted: ReturnType<typeof mount> | null = null;
     const onUpdateTrade = vi.fn();
+    const onClose = vi.fn();
 
     beforeEach(() => {
         vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
         onUpdateTrade.mockClear();
+        onClose.mockClear();
         host = document.createElement("div");
         document.body.appendChild(host);
     });
@@ -85,7 +89,7 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
     });
 
     function render(trade: JournalEntry) {
-        mounted = mount(TradeDetailDrawer, { target: host, props: { trade, isOpen: true, onClose: vi.fn(), onUpdateTrade } });
+        mounted = mount(TradeDetailDrawer, { target: host, props: { trade, isOpen: true, onClose, onUpdateTrade } });
         flushSync();
     }
     const button = () => host.querySelector<HTMLButtonElement>('[data-testid="journal-unresolved-book"]')!;
@@ -103,6 +107,19 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         button().click();
         flushSync();
     };
+
+    // BUG-1014 — an older version stored the venue's funding sign, and the funding among the fees.
+    it.each([
+        ["an entry from an older version", { totalFees: new Decimal("0.5"), fundingFee: new Decimal("0.5") }],
+        ["an entry of this version", { totalFees: new Decimal(0), fundingFee: new Decimal("-0.5"), resultIsNet: true }],
+    ])("books received funding as income on %s", (_case, over) => {
+        render(marked(over));
+        enter("-12.5");
+        submit();
+
+        const saved = { ...marked(over), ...onUpdateTrade.mock.calls[0][1] };
+        expect([saved.totalNetProfit, saved.totalFees, saved.fundingFee, saved.resultIsNet].map(String)).toEqual(["-12.5", "0", "-0.5", "true"]);
+    });
 
     it("asks for a result instead of a status, and only on a marked trade", () => {
         render(marked());
@@ -209,5 +226,81 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         enter("-5");
         submit();
         expect(onUpdateTrade.mock.calls[0][1].exitDate).toBe(new Date(NOW).toISOString());
+    });
+
+    describe("a status set by hand (BUG-1014)", () => {
+        const open = (over: Partial<JournalEntry> = {}) => marked({ unresolvedSince: undefined, resultIsNet: true, ...over });
+        function choose(status: string) {
+            host.querySelector<HTMLButtonElement>('[data-testid="trade-detail-status"]')!.click();
+            flushSync();
+            const option = [...host.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === status);
+            expect(option).toBeDefined();
+            option!.click();
+        }
+        async function pick(status: string, answer: boolean | string = true, meanwhile = () => {}) {
+            const asked = vi.spyOn(modalState, "show").mockImplementation(async () => {
+                meanwhile();
+                return answer;
+            });
+            choose(status);
+            // Until the answer has been acted on; earlier, "changed nothing" would always hold.
+            await new Promise((r) => setTimeout(r, 0));
+            const calls = asked.mock.calls.length;
+            asked.mockRestore();
+            return calls;
+        }
+
+        it("asks before it closes a synced open position", async () => {
+            render(open());
+            expect(await pick("journal.filterClosed")).toBe(1);
+            expect(onUpdateTrade).toHaveBeenCalledWith("t-1", { status: "Closed" });
+        });
+
+        it("changes nothing when the trader declines", async () => {
+            render(open());
+            expect(await pick("journal.filterLost", false)).toBe(1);
+            expect(onUpdateTrade).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["marked", { unresolvedSince: MARKED }],
+            ["closed", { status: "Won" as const }],
+            // The drawer reads the trade it shows; another id is another trade.
+            ["replaced", { id: "t-2" }],
+        ])("changes nothing on a trade a sync %s while the question stood", async (_case, over) => {
+            const trade = open();
+            render(trade);
+            expect(await pick("journal.filterLost", true, () => Object.assign(trade, over))).toBe(1);
+            expect(onUpdateTrade).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["a click beside it", () => host.querySelector<HTMLElement>(".drawer-backdrop")!.click()],
+            ["the close button", () => host.querySelector<HTMLElement>("#drawer-close-btn")!.click()],
+            ["Escape", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))],
+        ])("takes %s as a no to the question, and closes only after it", async (_case, leave) => {
+            const questions = () => windowManager.windows.filter((w) => w.windowType === "dialog").length;
+            render(open());
+            choose("journal.filterLost");
+            expect(questions()).toBe(1);
+
+            leave();
+            await new Promise((r) => setTimeout(r, 0));
+            expect(questions()).toBe(0);
+            expect(onClose).not.toHaveBeenCalled();
+            expect(onUpdateTrade).not.toHaveBeenCalled();
+
+            leave();
+            expect(onClose).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+            ["a trade of the trader's own", { isManual: true, resultIsNet: undefined }],
+            ["a closed synced trade", { status: "Won" as const }],
+        ])("does not ask for %s", async (_case, over) => {
+            render(open(over));
+            expect(await pick("journal.filterLost")).toBe(0);
+            expect(onUpdateTrade).toHaveBeenCalledWith("t-1", { status: "Lost" });
+        });
     });
 });

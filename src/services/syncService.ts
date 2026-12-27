@@ -45,6 +45,12 @@ import {
   closeOpenEntry,
   closedElsewhere,
   entryOf,
+  fundingCost,
+  holdsFiguresOf,
+  isUnreadable,
+  venueAmount,
+  venueResult,
+  withoutResult,
   isSyncedEntry,
   namesCloseTime,
   gridBookedResult,
@@ -474,6 +480,11 @@ export const syncService = {
         if (gridPositionIds.has(uniqueId)) continue;
         if (heldByLiveGrid(p.symbol, p.side || "")) continue;
 
+        if (isUnreadable(p.funding)) {
+          console.warn(`[Sync] Funding of the open ${p.symbol} position could not be read`);
+          isPartialSync = true;
+        }
+
         const existingEntry = entryOf(synced, p);
         if (existingEntry) {
           // Written further down, on the entry as it is stored by then, so the
@@ -483,8 +494,7 @@ export const syncService = {
           continue;
         }
 
-        const funding = new Decimal(p.funding || 0);
-        const fee = new Decimal(0); // Fees usually not final for open pos
+        const funding = venueAmount(p.funding) ?? new Decimal(0);
 
         const pendingEntry: JournalEntry = {
           id: generateId(),
@@ -500,7 +510,7 @@ export const syncService = {
           exitPrice: new Decimal(0), // Open
           stopLossPrice: new Decimal(0), // Pending
           totalNetProfit: new Decimal(p.unrealizedPNL || 0), // Unrealized
-          totalFees: fee.abs().plus(funding.abs()),
+          totalFees: new Decimal(0), // Fees usually not final for open pos
           notes: openPositionNote(funding.toFixed(4)),
           positionSize: new Decimal(p.qty || p.size || 0),
           isManual: false,
@@ -513,7 +523,8 @@ export const syncService = {
           targets: [],
           calculatedTpDetails: [],
           tags: [],
-          fundingFee: funding,
+          fundingFee: fundingCost(p),
+          resultIsNet: true,
         };
         newEntries.push(pendingEntry);
         addedCount++;
@@ -559,22 +570,26 @@ export const syncService = {
         allStoredJournal,
         settingsState.activeAccountId ?? undefined,
       );
+      // Waiting entries whose position the venue lists as closed, without a result or a close time.
+      const closedUnnamed = new Map<JournalEntry, RawSyncPosition>();
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const side = directionOf(p.side || "");
         // An entry only goes for a result the grid has booked and the venue confirms.
+        const result = venueResult(p);
         let held = entryOf(unresolved, p);
         // A record without an id cannot name the grid's position, whose rows may carry one.
         const besideGrid =
           !p.positionId && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0;
         const inGrid =
+          result !== null &&
           (held !== undefined || besideGrid) &&
           gridBookedResult(
             allStoredJournal,
             {
               ...p,
               side,
-              realizedPnl: new Decimal(p.realizedPNL || p.realizedPnl || p.pnl || 0),
-              costs: new Decimal(p.fee || 0).abs().plus(new Decimal(p.funding || 0).abs()),
+              realizedPnl: result,
+              costs: (venueAmount(p.fee) ?? new Decimal(0)).abs().plus(fundingCost(p).abs()),
             },
             syncAccountId,
           );
@@ -585,10 +600,14 @@ export const syncService = {
         }
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
         if (existingHistoryIds.has(uniqueId)) return false;
-        // Listed as open, not known to be closed, or without a close day: an
-        // entry waits for this result, and importing it beside would count it twice.
+        // The entry of a position without an id goes by the id it was written with.
+        if (!p.positionId && existingHistoryIds.has(openFallbackId(p))) return false;
+        // Listed as open, not known to be closed, without a close day or a
+        // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);
-        if (open !== undefined && (!unresolved.includes(open) || !namesCloseTime(p))) return false;
+        if (open !== undefined && (result === null || !namesCloseTime(p))) closedUnnamed.set(open, p);
+        if (open !== undefined && (!unresolved.includes(open) || !namesCloseTime(p) || result === null))
+          return false;
         const lifetime = {
           symbol: p.symbol,
           side,
@@ -639,6 +658,23 @@ export const syncService = {
         filteredHistory.push(closed);
         settle(closed);
       }
+      const reportUnreadable = (p: RawSyncPosition): void => {
+        const { openFee, entryFee, closeFee, exitFee } = p as unknown as Record<string, unknown>;
+        const figures = [p.fee, p.funding, p.entryPrice, p.closePrice, openFee ?? entryFee, closeFee ?? exitFee];
+        if (!figures.some(isUnreadable)) return;
+        console.warn(`[Sync] A price or cost of ${p.symbol} could not be read; its entry stands without it`);
+        isPartialSync = true;
+      };
+      // What the venue does name of the others, its costs and exit price, is kept once.
+      for (const [open, closed] of closedUnnamed) {
+        if (!unresolved.includes(open)) continue;
+        if (holdsFiguresOf(open, closed)) {
+          reportUnreadable(closed);
+          continue;
+        }
+        filteredHistory.push(closed);
+        settle(closed);
+      }
 
       const totalItems = filteredHistory.length;
       let processedItems = 0;
@@ -668,15 +704,21 @@ export const syncService = {
           const uniqueId = String(
             p.positionId || `HIST-${p.symbol}-${p.ctime}`,
           );
-          const realizedPnl = new Decimal(
-            p.realizedPNL || p.realizedPnl || p.pnl || 0,
-          );
-          const funding = new Decimal(p.funding || 0);
-          const fee = new Decimal(p.fee || 0);
-          const entryPrice = new Decimal(p.entryPrice || 0);
-          const closePrice = new Decimal(p.closePrice || 0);
+          const result = venueResult(p);
+          const netPnl = result ?? new Decimal(0);
+          const rawPos = p as unknown as Record<string, unknown>;
+          const rawEntryFee = rawPos.openFee ?? rawPos.entryFee;
+          const rawExitFee = rawPos.closeFee ?? rawPos.exitFee;
+          reportUnreadable(p);
+          // What the record does not name is not zero: the entry that waited may
+          // know it. One from an older version holds its costs differently (BUG-1014).
+          const waited = settles.get(p);
+          const known = waited?.resultIsNet === true ? waited : undefined;
+          const fee = venueAmount(p.fee) ?? new Decimal(known?.totalFees ?? 0);
+          const fundingFee = venueAmount(p.funding) === null ? new Decimal(known?.fundingFee ?? 0) : fundingCost(p);
+          const entryPrice = venueAmount(p.entryPrice) ?? new Decimal(waited?.entryPrice ?? 0);
+          const closePrice = venueAmount(p.closePrice) ?? new Decimal(waited?.exitPrice ?? 0);
           const qty = new Decimal(p.maxQty || p.qty || p.amount || 0);
-          const netPnl = realizedPnl.plus(funding).minus(fee.abs());
           const posTime = parseTimestamp(p.ctime);
           let closeTime = parseTimestamp(p.mtime || p.ctime);
           if (closeTime <= 0) closeTime = Date.now();
@@ -724,6 +766,11 @@ export const syncService = {
                   (p.side || "").toLowerCase().includes("short");
 
                 if (minLow.isFinite() && maxHigh.gt(0)) {
+                  // ATR calculation using the same klines
+                  // Note: calculateATR expects Kline[] which matches
+                  atrValue = calculator.calculateATR(klines, 14);
+                }
+                if (minLow.isFinite() && maxHigh.gt(0) && entryPrice.gt(0)) {
                   if (isShort) {
                     mae = Decimal.max(0, maxHigh.minus(entryPrice));
                     mfe = Decimal.max(0, entryPrice.minus(minLow));
@@ -731,10 +778,6 @@ export const syncService = {
                     mae = Decimal.max(0, entryPrice.minus(minLow));
                     mfe = Decimal.max(0, maxHigh.minus(entryPrice));
                   }
-
-                  // ATR calculation using the same klines
-                  // Note: calculateATR expects Kline[] which matches
-                  atrValue = calculator.calculateATR(klines, 14);
 
                   if (mfe.gt(0) && qty.gt(0)) {
                     efficiency = netPnl.div(mfe.times(qty));
@@ -755,16 +798,13 @@ export const syncService = {
             if (riskAmount.gt(0)) totalRR = netPnl.div(riskAmount);
           }
 
-          const rawPos = p as unknown as Record<string, unknown>;
-          const rawEntryFee = rawPos.openFee ?? rawPos.entryFee;
-          const rawExitFee = rawPos.closeFee ?? rawPos.exitFee;
-          let entryFee = rawEntryFee !== undefined ? new Decimal(rawEntryFee as string | number).abs() : undefined;
-          let exitFee = rawExitFee !== undefined ? new Decimal(rawExitFee as string | number).abs() : undefined;
+          let entryFee = venueAmount(rawEntryFee)?.abs();
+          let exitFee = venueAmount(rawExitFee)?.abs();
           if (!entryFee && !exitFee && fee.abs().gt(0)) {
             const entryNotional = entryPrice.times(qty);
             const exitNotional = closePrice.times(qty);
             const totalNotional = entryNotional.plus(exitNotional);
-            if (totalNotional.gt(0)) {
+            if (entryNotional.gt(0) && exitNotional.gt(0)) {
               entryFee = fee.abs().times(entryNotional).div(totalNotional);
               exitFee = fee.abs().minus(entryFee);
             } else {
@@ -772,8 +812,6 @@ export const syncService = {
               exitFee = fee.abs().minus(entryFee);
             }
           }
-
-          addedCount++;
 
           const closedEntry: JournalEntry = {
             id: generateId(),
@@ -796,12 +834,12 @@ export const syncService = {
             totalRR,
             totalNetProfit: netPnl,
             riskAmount,
-            totalFees: fee.abs().plus(funding.abs()),
+            totalFees: fee.abs(),
             entryFee,
             exitFee,
             entryFeeType: "taker" as const,
             exitFeeType: "taker" as const,
-            notes: `Synced Position. Funding: ${funding.toFixed(4)}`,
+            notes: `Synced Position. Funding: ${new Decimal(0).minus(fundingFee).toFixed(4)}`,
             isManual: false,
             positionSize: qty,
             accountSize: new Decimal(0),
@@ -811,14 +849,17 @@ export const syncService = {
             targets: [],
             calculatedTpDetails: [],
             tags: [],
-            fundingFee: funding,
+            fundingFee,
+            resultIsNet: true,
             atrValue,
             timeframe: syncedTimeframe,
             exitDate: new Date(closeTime).toISOString(),
           };
-          const open = settles.get(p);
-          if (open !== undefined) settledBy.set(closedEntry, open);
-          return closedEntry;
+          const waits = result === null || (waited !== undefined && !namesCloseTime(p));
+          const entry = waits ? withoutResult(closedEntry, p) : closedEntry;
+          if (waited !== undefined) settledBy.set(entry, waited);
+          if (waited === undefined || !waits) addedCount++;
+          return entry;
         });
 
         const batchResults = await Promise.all(batchPromises);
@@ -855,11 +896,10 @@ export const syncService = {
           if (before && open && settledByHand(before, open)) return [];
           return [{ ...(open ? closeOpenEntry(open, entry) : entry), accountId: syncAccountId }];
         });
-        const unresolvedSince = new Date().toISOString();
         const marked = unresolved.flatMap((before) => {
           const open = storedNow.get(String(before.id));
           return open !== undefined && open.unresolvedSince === undefined && !settledByHand(before, open)
-            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince }]
+            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince: new Date().toISOString() }]
             : [];
         });
         const emptied = duplicates.flatMap((before) => {
@@ -898,12 +938,27 @@ export const syncService = {
       else trackCustomEvent("Sync", "BitunixHistory", "NoNewData");
 
       // As stored now: what the trader settled in between is not missing.
-      const unresolvedIds = new Set(unresolved.map((j) => String(j.id)));
+      // One marked just now is named however long ago it closed. It carries its
+      // own id where the entry it belonged to was deleted during the sync.
+      const writtenIds = new Set(
+        newEntries
+          .filter((j) => j.unresolvedSince !== undefined)
+          .flatMap((j) => {
+            const before = settledBy.get(j);
+            return before && (before.unresolvedSince === undefined || stillAsked(before)) ? [j, before] : [j];
+          })
+          .map((j) => String(j.id)),
+      );
+      const waitingIds = new Set(unresolved.map((j) => String(j.id)));
       const named = [
         ...new Set(
           journalState
             .allStoredEntries()
-            .filter((j) => unresolvedIds.has(String(j.id)) && j.unresolvedSince !== undefined && stillAsked(j))
+            .filter(
+              (j) =>
+                j.unresolvedSince !== undefined &&
+                (writtenIds.has(String(j.id)) || (waitingIds.has(String(j.id)) && stillAsked(j))),
+            )
             .map((j) => j.symbol),
         ),
       ];

@@ -80,7 +80,7 @@ export interface NormalizedPosition {
   /**
    * Bitunix-only (`funding` on Get Pending Positions, docs/bitunix-api/
    * 05_position.md): the funding fee the venue has booked against this
-   * position so far, in quote. `realizedPNL` excludes it.
+   * position so far, in quote. `realizedPNL` already includes it (BUG-1014).
    */
   funding?: string;
   /**

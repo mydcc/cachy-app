@@ -76,8 +76,8 @@ describe("POST /api/positions includes positionId in the normalized response", (
     const body = await response.json();
     expect(body.data.positions).toHaveLength(1);
     expect(body.data.positions[0].positionId).toBe("12345678");
-    // FEAT-0904: the venue's cumulative funding rides along; realizedPnl
-    // excludes it, so this is the only copy of the figure.
+    // FEAT-0904: the venue's cumulative funding rides along on its own;
+    // realizedPnl only holds it netted with the rest (BUG-1014).
     expect(body.data.positions[0].funding).toBe("-0.2");
   });
 });

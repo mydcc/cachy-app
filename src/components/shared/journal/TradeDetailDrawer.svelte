@@ -22,6 +22,9 @@
   import { Decimal } from "decimal.js";
   import type { JournalEntry } from "../../../stores/types";
   import { coerceJournalStatus } from "../../../lib/journalStatus";
+  import { withResultAsked } from "../../../lib/journalEntry";
+  import { modalState } from "../../../stores/modal.svelte";
+  import { windowManager } from "../../../lib/windows/WindowManager.svelte";
   import { isClosedTradeStatus, calculateTradeRMultiple } from "../../../lib/calculators/stats";
   import {
     dataRepairService,
@@ -65,6 +68,34 @@
     onUpdateTrade,
     onUploadScreenshot,
   }: Props = $props();
+
+  /**
+   * BUG-1014: closing a synced open position by its status holds the daily
+   * limit until its result is known, and only a sync or a result lifts that.
+   */
+  let asking = $state(false);
+  async function setStatus(value: string): Promise<void> {
+    if (!trade) return;
+    const { id } = trade;
+    const update = { status: coerceJournalStatus(value) };
+    if (withResultAsked(trade, update) !== update) {
+      asking = true;
+      const confirmed = await modalState
+        .show($_("journal.unresolved.askTitle"), $_("journal.unresolved.askMessage"), "confirm")
+        .finally(() => (asking = false));
+      // A sync may have closed or marked the trade while the question stood.
+      if (confirmed !== true || trade?.id !== id) return;
+      if (trade.status !== "Open" || trade.unresolvedSince !== undefined) return;
+    }
+    onUpdateTrade?.(id, update);
+  }
+
+  /** While the question stands, closing means "no" to it: nothing changes, and its trade stays in view. */
+  function close(): void {
+    if (!asking) return onClose();
+    const question = windowManager.windows.find((w) => w.windowType === "dialog");
+    if (question) windowManager.close(question.id);
+  }
 
   let localNotes = $state("");
   let showScreenshotModal = $state(false);
@@ -229,8 +260,12 @@
       ? new Decimal(trade.realizedPnl)
       : new Decimal(0)
   );
+  // While a synced position is open its amount is taken as the price result; that
+  // the venue leaves funding out of it is inferred, not observed (BUG-1014).
   let grossPnlVal = $derived(
-    netPnlVal.plus(totalFeesVal).plus(fundingFeeVal)
+    trade?.status === "Open" && trade.resultIsNet === true
+      ? netPnlVal
+      : netPnlVal.plus(totalFeesVal).plus(fundingFeeVal)
   );
 
   let isLong = $derived(trade?.tradeType === "long");
@@ -270,7 +305,7 @@
       if (showScreenshotModal) {
         showScreenshotModal = false;
       } else {
-        onClose();
+        close();
       }
     }
   }
@@ -283,7 +318,7 @@
   <div
     class="drawer-backdrop fixed inset-0 bg-black/50 backdrop-blur-sm z-50 transition-opacity"
     role="presentation"
-    onclick={onClose}
+    onclick={close}
   ></div>
 
   <!-- Drawer Panel -->
@@ -328,7 +363,7 @@
               label={$_("journal.table.status")}
               value={trade.status}
               options={statusOptions}
-              onSelect={(v) => onUpdateTrade?.(trade.id, { status: coerceJournalStatus(v) })}
+              onSelect={setStatus}
             />
           </div>
         {/if}
@@ -337,7 +372,7 @@
           variant="ghost-muted"
           size="xs"
           extraClasses=""
-          onClick={onClose}
+          onClick={close}
           ariaLabel={$_("journal.drawer.close")}
         >
           ✕
@@ -397,7 +432,7 @@
           <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
             {$_("journal.drawer.grossPnL")}
           </span>
-          <span class="text-base font-bold font-mono text-[var(--text-secondary)]">
+          <span class="text-base font-bold font-mono text-[var(--text-secondary)]" data-testid="trade-detail-gross-pnl">
             {unresolved ? "—" : `${grossPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(grossPnlVal, 2, intlTag)} ${currency}`}
           </span>
         </div>
@@ -594,7 +629,7 @@
           {#if fundingFeeVal.abs().gt(0)}
             <div class="flex items-center justify-between">
               <span>{$_("journal.drawer.fundingFee")}</span>
-              <span class="font-mono font-bold" class:text-[var(--danger-ink)]={fundingFeeVal.gt(0)} class:text-[var(--success-ink)]={fundingFeeVal.lt(0)}>
+              <span class="font-mono font-bold" data-testid="trade-detail-funding" class:text-[var(--danger-ink)]={fundingFeeVal.gt(0)} class:text-[var(--success-ink)]={fundingFeeVal.lt(0)}>
                 {fundingFeeVal.gt(0) ? "-" : "+"}{formatDecimalDynamic(fundingFeeVal.abs(), 4, intlTag)} {currency}
               </span>
             </div>

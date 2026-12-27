@@ -9,12 +9,14 @@ const {
     mockJournalSet,
     mockJournalFlush,
     mockEntries,
+    mockUpdateEntry,
 } = vi.hoisted(() => ({
     mockShowToast: vi.fn(),
     mockModalShow: vi.fn(async () => true),
     mockJournalSet: vi.fn(),
     mockJournalFlush: vi.fn(async () => {}),
     mockEntries: [] as JournalEntry[],
+    mockUpdateEntry: vi.fn(),
 }));
 
 vi.mock("$app/env", () => ({ browser: true }));
@@ -56,6 +58,7 @@ vi.mock("../stores/journal.svelte", () => ({
         },
         allStoredEntries: () => mockEntries,
         set: mockJournalSet,
+        updateEntry: mockUpdateEntry,
         flush: mockJournalFlush,
     },
 }));
@@ -266,5 +269,20 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
                 prevAllStored;
             realManager.destroy();
         }
+    });
+});
+
+describe("BUG-1014 — a status set by hand on a synced open position", () => {
+    it.each(["updateTrade", "updateTradeStatus"] as const)("asks for the result: %s", async (write) => {
+        mockUpdateEntry.mockClear();
+        mockEntries.length = 0;
+        mockEntries.push({ id: "s-1", status: "Open", resultIsNet: true, totalNetProfit: new Decimal(7) } as JournalEntry);
+
+        if (write === "updateTrade") await app.updateTrade("s-1", { status: "Won" });
+        else await app.updateTradeStatus("s-1", "Won");
+
+        expect(mockUpdateEntry).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ id: "s-1", status: "Open", unresolvedSince: expect.any(String) }),
+        );
     });
 });

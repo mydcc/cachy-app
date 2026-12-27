@@ -665,7 +665,7 @@
               {/if}
 
               <!-- Funding the venue booked against this position: its own
-                   line, never folded into the realized PnL above. Hidden
+                   line, already part of the realized PnL above (BUG-1014). Hidden
                    while the venue's figure has not been read. -->
               {#if pos.funding !== undefined}
                 <div

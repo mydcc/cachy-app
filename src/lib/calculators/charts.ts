@@ -336,8 +336,10 @@ export function getCostData(journal: JournalEntry[], context?: JournalContext) {
   let sumTrading = new Decimal(0);
   let sumFunding = new Decimal(0);
   closedTrades.forEach((t) => {
-    sumTrading = sumTrading.plus(t.tradingFee || t.fees || 0); // fallback to fees if tradingFee not set
-    sumFunding = sumFunding.plus(t.fundingFee || 0);
+    // Fallback to fees if tradingFee is not set; a synced trade holds it in totalFees.
+    sumTrading = sumTrading.plus(t.tradingFee || (t.resultIsNet === true ? t.totalFees : t.fees) || 0);
+    // Received funding is no cost, so it has no slice.
+    sumFunding = sumFunding.plus(Decimal.max(0, t.fundingFee || 0));
   });
 
   return {

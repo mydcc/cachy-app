@@ -36,7 +36,8 @@ export interface Position {
   // every push (docs/bitunix-api/08_websocket.md:287) — kept live there.
   realizedPnl: Decimal;
   // Cumulative funding the venue booked against this position, from REST and
-  // the WS position channel. Absent means not read. `realizedPnl` excludes it.
+  // the WS position channel. Absent means not read.
+  // `realizedPnl` already includes it (BUG-1014).
   funding?: Decimal;
 }
 

@@ -227,3 +227,20 @@ describe("Decimal precision (BUG-0595)", () => {
         }
     });
 });
+
+describe("getCostData — a synced trade (BUG-1014)", () => {
+  const synced = (over: Partial<JournalEntry>) =>
+    createTrade({ fees: new Decimal(0), totalNetProfit: new Decimal("0.0322276"), totalFees: new Decimal("0.03683799"), resultIsNet: true, ...over });
+
+  it("draws the trading fee, and received funding as no cost", () => {
+    const data = getCostData([synced({ fundingFee: new Decimal("-0.00336559") })]);
+    expect(data.gross.toString()).toBe("0.0657");
+    expect(data.feeStructure.trading.toString()).toBe("0.03683799");
+    expect(data.feeStructure.funding.toString()).toBe("0");
+  });
+
+  it("draws what was paid for funding, also beside received funding", () => {
+    const data = getCostData([synced({ fundingFee: new Decimal("0.02") }), synced({ fundingFee: new Decimal("-0.05") })]);
+    expect(data.feeStructure.funding.toString()).toBe("0.02");
+  });
+});

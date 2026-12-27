@@ -331,7 +331,7 @@ Subscribes to the position channel. Data is pushed on the following events:
 | > ctime         | String | Creation timestamp |
 | > qty           | String | Position size |
 | > symbol        | String | Symbol |
-| > realizedPNL   | String | Realised PnL (excl. funding fee and trading fee) |
+| > realizedPNL   | String | Realised PnL (excl. funding fee and trading fee). Inferred from the REST figures: already net of both, see [`05_position.md`](05_position.md) |
 | > unrealizedPNL | String | Unrealised PnL |
 | > funding       | String | Total funding fee during the position |
 | > fee           | String | Deducted trading fees |

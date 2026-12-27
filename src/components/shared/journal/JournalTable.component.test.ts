@@ -112,6 +112,22 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         expect(target.textContent).not.toContain("98.45");
     });
 
+    // BUG-1014 — the same sign as in the trade's details: a cost with a minus.
+    it.each([
+        ["received", "-0.00336559", "+0.0034", "success"],
+        ["paid", "0.5", "-0.5", "danger"],
+        ["no", "0", "0", null],
+    ])("shows %s funding with its sign and colour", (_case, fundingFee, text, colour) => {
+        component = mount(JournalTable, {
+            target,
+            props: { trades: [{ ...mockTrade, fundingFee: new Decimal(fundingFee) }], currency: "USDT", columnVisibility: { funding: true } },
+        });
+        flushSync();
+        const cell = target.querySelector('[data-testid="journal-funding"]')!;
+        expect(cell.textContent?.trim()).toBe(text);
+        expect(["success", "danger"].find((name) => cell.classList.contains(`text-[var(--${name}-ink)]`)) ?? null).toBe(colour);
+    });
+
     it("pins only the date column and lets the rest scroll", () => {
         component = mount(JournalTable, {
             target,
