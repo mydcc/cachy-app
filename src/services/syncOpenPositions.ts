@@ -310,7 +310,8 @@ const laterMark = (own: string | undefined, other: string): string =>
 
 /**
  * A closed position without a result, as an entry that waits for one. Without
- * a close time, the mark of the entry that already waited stays.
+ * a close time, the mark of the entry that already waited stays, unless it lies
+ * before the opening.
  */
 export function withoutResult(entry: JournalEntry, closed: VenuePosition, waited?: JournalEntry): JournalEntry {
   const date = entry.entryDate ?? entry.date;
