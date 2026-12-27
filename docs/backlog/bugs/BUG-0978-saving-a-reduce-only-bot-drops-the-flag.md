@@ -2,7 +2,8 @@
 id: BUG-0978
 title: Saving a reduce-only bot in the inspector drops the reduce-only flag
 type: bug
-status: ready
+status: done
+assignee: opencode
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -52,10 +53,14 @@ surface, contradicts Out of scope).
 
 ## Acceptance criteria
 
-- [ ] A test in the `saveBotEdit` suite saves a stored reduce-only bot with an unchanged form and finds `reduce_only: true` on the stored order; it fails without the fix
-- [ ] The same save with a stop typed is refused by the core and the stored bot is unchanged
-- [ ] A bot stored without `reduce_only` is saved without it (no flag appears)
-- [ ] A reduce-only bot saved while armed and exposed (derived version) keeps the flag on the derived document too
+- [x] A test in the `saveBotEdit` suite saves a stored reduce-only bot with an unchanged form and finds `reduce_only: true` on the stored order; it fails without the fix
+- [x] The same save with a stop typed is refused by the core and the stored bot is unchanged
+- [x] A bot stored without `reduce_only` is saved without it (no flag appears)
+- [x] A reduce-only bot saved while armed and exposed (derived version) keeps the flag on the derived document too
+
+## Done
+
+On branch `fix/bug-0978-editbot-reduce-only`.
 
 ## Out of scope
 

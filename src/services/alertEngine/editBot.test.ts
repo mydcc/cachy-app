@@ -329,3 +329,59 @@ describe("saving a bot edited in the inspector (FEAT-0846)", () => {
     expect(stored()).toEqual([snapshot]);
   });
 });
+
+describe("saving a reduce-only bot (BUG-0978)", () => {
+  const reduceOnly = (): RuleDocument => {
+    const bot = storedBot();
+    // No stop: the core refuses one on a reduce-only order.
+    const order: OrderIntent = { side: "sell", size_basis: "percent_of_equity", size: "1", reduce_only: true };
+    delete bot.take_profit;
+    return { ...bot, action: { ...bot.action, order } };
+  };
+  const form: OrderIntent = { side: "sell", size_basis: "percent_of_equity", size: "1" };
+
+  it("keeps the flag the form does not carry", () => {
+    const snapshot = seed(reduceOnly());
+
+    saveBotEdit({ snapshot, edited: snapshot, order: form, layer: {}, exposed: false }, NOW);
+
+    expect(stored()[0].action.order).toEqual({ ...form, reduce_only: true });
+  });
+
+  it("keeps it on the derived version of an exposed bot", () => {
+    const snapshot = seed(reduceOnly());
+    const edited = { ...snapshot, conditions: compare("60000") };
+
+    const saved = saveBotEdit({ snapshot, edited, order: form, layer: {}, exposed: true }, NOW);
+
+    expect(saved.derived).toBe(true);
+    expect(saved.bot.action.order?.reduce_only).toBe(true);
+  });
+
+  it("is refused with a stop typed, and writes nothing", () => {
+    const snapshot = seed(reduceOnly());
+    const before = stored();
+
+    expect(() =>
+      saveBotEdit(
+        {
+          snapshot,
+          edited: snapshot,
+          order: { ...form, stop: { basis: "percent_of_entry", distance: "2" } },
+          layer: {},
+          exposed: false,
+        },
+        NOW,
+      ),
+    ).toThrow();
+    expect(stored()).toEqual(before);
+  });
+
+  it("adds no flag to a bot stored without one", () => {
+    const snapshot = seed();
+
+    saveBotEdit({ snapshot, edited: snapshot, order: ORDER, layer: {}, exposed: false }, NOW);
+
+    expect(stored()[0].action.order?.reduce_only).toBeFalsy();
+  });
+});
