@@ -58,11 +58,14 @@ in full instead could count the grid's part twice.
   day of the sync. A later mark it already carries stays.
 - A grid row opened before the position is not part of its result, even if it ended as
   the position opened and holds the same amount. The trade details follow the same rule.
-- A row that only knows its close counts by that close, except within five seconds of the
-  position's opening, where it can be the end of an earlier trade.
-- A paper row that names the position no longer hides it. Only an edited import has one.
-- A mark set without a close time is never before the opening, also when the device clock
-  is behind. No mark before the opening counts as a date, so it would hold every day.
+- A row that only knows its close counts by that close, except up to five seconds after
+  the position's opening, where it can be the end of an earlier trade. The trade details
+  ask to compare it, as nobody but the trader can tell.
+- A paper row no longer hides a position, whichever of its ids names it. Only an edited
+  import has one.
+- A mark set without a close time, by the sync or by hand, is never before the opening,
+  also when the device clock is behind. No mark before the opening counts as a date, so it
+  would hold every day. The next sync sets one that is there already again.
 - Symbols are compared without regard to case, as a grid keeps what the trader typed.
 - A closed record without a close time was booked on the day the position opened, which
   hid the loss from the day it was made. It is kept without a result, marked today.
@@ -96,6 +99,11 @@ An entry from an earlier day holds only that day, not today.
   five seconds before, counts as part of it: the venue holds one position per symbol and
   side. If it was another trade after all and made the same amount up to the costs,
   nothing tells the two apart and the position is left out.
+- A grid's close without a known opening, up to five seconds after the position opened,
+  leaves the position without a result even if the grid booked it all: also every such
+  close of a position shorter than that. The trader then enters 0.
+- An entry whose opening is ahead of the device clock's day can be settled once the clock
+  has reached that day. Until then its day is not measured.
 - A row that names the position counts whatever its account: one exchange account can be
   set up twice in the app, and the daily loss counts all accounts.
 - A grid's position the sync sees before the grid wrote any row of it:

@@ -1215,13 +1215,15 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
             await sync({ history: [closedPos({ positionId: undefined })] });
             expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
             expect(rmsService.assessDailyLoss()).toMatchObject(held);
+            expect(journal()).toHaveLength(2);
+            expect(journal()[1]).toMatchObject({ tradeId: `OPEN-BTCUSDT-${opened}`, status: "Open", unresolvedSince: expect.any(String) });
         });
 
-        it("books a position that only a paper row names", async () => {
-            const paper = gridRow({ venuePositionId: "POS-1", isPaper: true, totalNetProfit: "-20" });
-            journalEntriesMock.current = [paper];
+        it.each(["venuePositionId", "tradeId", "id"])("books a position that only a paper row names as %s", async (field) => {
+            journalEntriesMock.current = [gridRow({ [field]: "POS-1", isPaper: true, totalNetProfit: "-20" })];
             await sync({ history: [closedPos()] });
-            expect(own()).toMatchObject({ status: "Lost" });
+            expect(journal()).toHaveLength(2);
+            expect(journal().find((entry) => entry.isPaper !== true)).toMatchObject({ tradeId: "POS-1", status: "Lost" });
             expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
             expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
         });
@@ -1231,6 +1233,15 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
             journalEntriesMock.current = [synced("POS-1", { date: at(ahead) })];
             await sync({});
             expect(only()).toMatchObject({ unresolvedSince: at(ahead) });
+        });
+
+        it.each([
+            ["not listed", {}],
+            ["closed at a time the venue does not name", { history: [closedPos({ mtime: undefined })] }],
+        ])("sets a mark from before the opening again when the position is %s", async (_case, venue) => {
+            journalEntriesMock.current = [synced("POS-1", { unresolvedSince: at(opened - 60_000) })];
+            await sync(venue);
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: at(Date.now()) });
         });
 
         it("does not stop at an imported row without a symbol", async () => {

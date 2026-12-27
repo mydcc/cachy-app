@@ -114,6 +114,8 @@ describe("bookedInGrid — a result the grid books itself (BUG-1047)", () => {
     ["a trade from before", "no", [{ ...close, entryDate: "2026-12-26T09:00:00.000Z", exitDate: "2026-12-26T09:30:00.000Z" }]],
     ["a trade that only ended as it opened", "no", [{ ...close, entryDate: "2026-12-26T09:00:00.000Z", exitDate: "2026-12-26T10:00:02.000Z" }]],
     ["a close as it opened, the opening unknown", "maybe", [{ ...close, entryDate: "2026-12-26T10:00:02.000Z", exitDate: "2026-12-26T10:00:02.000Z" }]],
+    ["a close seconds after the mark, the opening unknown", "maybe", [{ ...close, entryDate: undefined, date: "2026-12-26T11:00:03.000Z", exitDate: "2026-12-26T11:00:03.000Z" }]],
+    ["a close later after the mark, the opening unknown", "no", [{ ...close, entryDate: undefined, date: "2026-12-26T11:00:06.000Z", exitDate: "2026-12-26T11:00:06.000Z" }]],
     ["a trade from after the mark", "no", [{ entryDate: "2026-12-26T11:30:00.000Z" }]],
     ["another symbol", "no", [{ symbol: "ETHUSDT" }]],
     ["another account", "no", [{ accountId: "a-2" }]],

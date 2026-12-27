@@ -16,7 +16,7 @@
  */
 
 import { Decimal } from "decimal.js";
-import { unresolvedMarkTime } from "../lib/journalEntry";
+import { markNow, markOf, unresolvedMarkTime } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import { parseTimestamp } from "../utils/utils";
 import { directionOfSide, type TradeDirection } from "../lib/tradeDirection";
@@ -295,12 +295,6 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
   return answer;
 }
 
-/**
- * The mark of a position whose close time is not known: now. A clock behind the
- * venue's must not put it before the opening, where no mark counts as a date.
- */
-export const markNow = (openedAt: number): string => new Date(Math.max(Date.now(), openedAt || 0)).toISOString();
-
 /** The mark of a position without a result: when it closed where the venue says so, to hold that day only. */
 export const markFor = (closed: VenuePosition | undefined): string =>
   closed && namesCloseTime(closed)
@@ -319,16 +313,17 @@ const laterMark = (own: string | undefined, other: string): string =>
  * a close time, the mark of the entry that already waited stays.
  */
 export function withoutResult(entry: JournalEntry, closed: VenuePosition, waited?: JournalEntry): JournalEntry {
+  const date = entry.entryDate ?? entry.date;
   return {
     ...entry,
     tradeId: closed.positionId ? String(closed.positionId) : openFallbackId(closed),
     status: "Open",
-    date: entry.entryDate ?? entry.date,
+    date,
     exitDate: undefined,
     // Both would measure a result that is not there.
     totalRR: new Decimal(0),
     efficiency: undefined,
-    unresolvedSince: namesCloseTime(closed) ? markFor(closed) : (waited?.unresolvedSince ?? markFor(closed)),
+    unresolvedSince: namesCloseTime(closed) ? markFor(closed) : markOf(waited?.unresolvedSince, Date.parse(date)),
   };
 }
 

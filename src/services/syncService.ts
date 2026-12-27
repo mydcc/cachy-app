@@ -26,6 +26,7 @@ import { keysForActiveAccount } from "../stores/settings/accounts";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { apiService } from "./apiService";
 import type { JournalEntry } from "../stores/types";
+import { markOf } from "../lib/journalEntry";
 import { UNKNOWN_DIRECTION, directionOfSide, type TradeDirection } from "../lib/tradeDirection";
 import { Decimal } from "decimal.js";
 import { get } from "svelte/store";
@@ -58,7 +59,6 @@ import {
   namesCloseTime,
   gridBookedResult,
   hasGridRowsBeside,
-  markNow,
   isGridRow,
   openFallbackId,
   settledWithoutId,
@@ -509,13 +509,17 @@ export const syncService = {
       // --- Process History (Optimized Parallel Batching) ---
       const existingHistoryIds = journalState.allStoredTradeIds();
       // BUG-1054: a grid's row names a position without holding its result for
-      // certain. Those are compared below; only an entry's own id hides a record.
+      // certain. Those are compared below. An entry's own id hides a record, but
+      // not a paper row's; a row that names a position without being a grid's
+      // hides it again further down.
       // Rows of every account: one exchange account can be set up twice in the
       // app, and the daily loss counts them all.
       const gridRows = allStoredJournal.filter(isGridRow);
       const namedByGrid = new Set(gridRows.flatMap((j) => (j.venuePositionId ? [j.venuePositionId] : [])));
-      const ownIds = new Set(allStoredJournal.flatMap((j) => [String(j.tradeId), String(j.id)]));
-      for (const { venuePositionId: id } of allStoredJournal) if (id && !ownIds.has(id)) existingHistoryIds.delete(id);
+      const ownIds = new Set(
+        allStoredJournal.filter((j) => j.isPaper !== true).flatMap((j) => [String(j.tradeId), String(j.id)]),
+      );
+      for (const id of existingHistoryIds) if (!ownIds.has(id)) existingHistoryIds.delete(id);
 
       // BUG-1047: entries of positions the venue no longer lists as open wait
       // for their result, so their ids must not hide it. One whose result a
@@ -890,9 +894,10 @@ export const syncService = {
         });
         const marked = unresolved.flatMap((before) => {
           const open = storedNow.get(String(before.id));
-          return open !== undefined && open.unresolvedSince === undefined && !settledByHand(before, open)
-            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince: markNow(Date.parse(open.date)) }]
-            : [];
+          if (open === undefined || settledByHand(before, open)) return [];
+          const unresolvedSince = markOf(open.unresolvedSince, Date.parse(open.date));
+          if (unresolvedSince === open.unresolvedSince) return [];
+          return [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince }];
         });
         const emptied = duplicates.flatMap((before) => {
           const open = storedNow.get(String(before.id));
