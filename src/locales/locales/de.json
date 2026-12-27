@@ -5559,7 +5559,9 @@
     "botOwner": "Bot",
     "botOwnerHint": "Diese Position wurde von einem Bot eröffnet. Der Klick wechselt zum Tab „Bots“.",
     "botOwnerHintName": "Diese Position wurde vom Bot „{name}“ eröffnet. Der Klick wechselt zum Tab „Bots“.",
-    "markPrice": "Markpreis"
+    "markPrice": "Markpreis",
+    "tpslMore": "+{count} weitere",
+    "tpslLevels": "{count} Stufen"
   },
   "trade": {
     "apiError": "API-Fehler: {error}",
@@ -5829,7 +5831,9 @@
       "gridBuyLimit": "Grid-Kauf",
       "gridSellLimit": "Grid-Verkauf",
       "gridLevel": "Grid",
-      "gridLevelFilled": "Grid (gefüllt)"
+      "gridLevelFilled": "Grid (gefüllt)",
+      "long": "Long",
+      "short": "Short"
     },
     "pane": {
       "collapse": "Pane einklappen",

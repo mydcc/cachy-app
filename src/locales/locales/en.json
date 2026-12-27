@@ -3840,7 +3840,9 @@
     "botOwner": "Bot",
     "botOwnerHint": "This position was opened by a bot. Click to open the Bots tab.",
     "botOwnerHintName": "This position was opened by the bot “{name}”. Click to open the Bots tab.",
-    "markPrice": "Mark price"
+    "markPrice": "Mark price",
+    "tpslMore": "+{count} more",
+    "tpslLevels": "{count} levels"
   },
   "symbolPicker": {
     "title": "Select Symbol",
@@ -5829,7 +5831,9 @@
       "gridBuyLimit": "Grid Buy Limit",
       "gridSellLimit": "Grid Sell Limit",
       "gridLevel": "Grid",
-      "gridLevelFilled": "Grid (filled)"
+      "gridLevelFilled": "Grid (filled)",
+      "long": "Long",
+      "short": "Short"
     },
     "pane": {
       "collapse": "Collapse pane",
