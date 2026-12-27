@@ -195,7 +195,7 @@ export interface OpenOrdersRead {
   pushes: RawWsOrder[];
 }
 
-/** How long the venue's list may still name an order after the push that ended it. */
+/** How long the venue's list or an older push may still name an order after the push that ended it. */
 const ENDED_ORDER_LAG_MS = 10_000;
 
 const ENDED_ORDER = ["FILLED", "CANCELED", "PART_FILLED_CANCELED", "EXPIRED", "REJECTED"];
@@ -551,6 +551,14 @@ class AccountManager {
     }
   }
 
+  #endedLately(orderId: string): boolean {
+    const endedAt = this.#endedOrders.get(orderId);
+    if (endedAt === undefined) return false;
+    if (Date.now() - endedAt <= ENDED_ORDER_LAG_MS) return true; // audit: safe — epoch-ms age
+    this.#endedOrders.delete(orderId);
+    return false;
+  }
+
   updateOrderFromWs(data: RawWsOrder) {
     // BUG-0565: same rule as updatePositionFromWs — a live push must not land
     // in the paper book.
@@ -569,6 +577,8 @@ class AccountManager {
         this.openOrders.splice(index, 1);
         this.orderCloseCallback?.();
       }
+    } else if (this.#endedLately(String(data.orderId))) {
+      return;
     } else if (index !== -1) {
       this.openOrders[index] = updatedOrder(this.openOrders[index], data);
     } else {
@@ -772,9 +782,8 @@ class AccountManager {
         if (known) orders.set(orderId, known);
       }
     }
-    for (const [orderId, endedAt] of this.#endedOrders) {
-      if (Date.now() - endedAt > ENDED_ORDER_LAG_MS) this.#endedOrders.delete(orderId); // audit: safe — epoch-ms age
-      else orders.delete(orderId);
+    for (const orderId of this.#endedOrders.keys()) {
+      if (this.#endedLately(orderId)) orders.delete(orderId);
     }
     this.openOrders = [...orders.values()];
     this.notifyListeners();

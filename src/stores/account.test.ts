@@ -491,6 +491,25 @@ describe('AccountManager', () => {
             expect(ids()).toEqual([]);
         });
 
+        it('does not list an ended order again for an older push of it', () => {
+            push('1', 'NEW');
+            push('1', 'FILLED');
+            push('1', 'PART_FILLED', { dealAmount: '1' });
+            expect(ids()).toEqual([]);
+        });
+
+        it('lists an order again that is pushed more than ten seconds after its end', () => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            try {
+                push('1', 'CANCELED');
+                vi.advanceTimersByTime(10_001);
+                push('1', 'NEW');
+                expect(ids()).toEqual(['1']);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         it('knows no ended orders after a reset', () => {
             push('1', 'CANCELED');
             accountState.reset();

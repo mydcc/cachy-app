@@ -58,9 +58,12 @@ an hour late. Which order it named was not captured, so this is unverified.
 - One read at a time, with a pause of 250 ms after it, so that a burst of cancels leaves
   the venue's request limit to the grid. A read asked for meanwhile runs after the pause.
 - An answer that comes late does not undo a push (BUG-1035). An order a push ended stays
-  out for ten more seconds, because the venue's list can lag behind its own push.
+  out for ten more seconds, because the venue's list or an older push can still name it.
 - A check in the background that fails keeps the list. So does an answer without a list.
-- On Bitunix every page of the list is read, not only the first 100 orders.
+- On Bitunix every page of the list is read, not only the first 100 orders. Each page
+  repeats ten orders of the one before. If it repeats none, orders ended in between and
+  one may be missing, so the list is read again, at most three times. The live grid reads
+  its book the same way.
 
 ## Money consequence
 
@@ -69,7 +72,9 @@ distrust a display that could also be right.
 
 ## Acceptance criteria
 
-- [x] A test that stops a grid without the Orders tab open fails without the fix
+- [x] A test that stops a grid without the Orders tab open fails without the fix. Two tests
+  cover it: a stop asks for a sync after its last cancel, and a sync on the Positions tab
+  reads the orders; the second fails without the fix.
 - [x] Count and chart lines drop as soon as the venue confirms the cancels
 - [x] A late REST answer does not restore a cancelled or filled order
 - [x] After a reload on any tab, count and chart lines match the venue
@@ -79,5 +84,8 @@ distrust a display that could also be right.
 
 - Venue latency that Cachy cannot influence.
 - With the side panel switched off, only pushes update the chart's order lines after the
-  first read.
+  first read, and that read takes the newest 100 orders.
+- A venue list that names an ended order for more than ten seconds shows it again until
+  the list is right.
+- An order the venue wrongly reports as ended stays hidden for ten seconds.
 - The late browser notification of a cancelled order.

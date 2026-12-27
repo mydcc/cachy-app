@@ -341,6 +341,7 @@ describe("BUG-1036 — open orders are kept current whatever tab is open", () =>
     let venueOrders: string[] = [];
     let mode: "up" | "down" | "malformed" | "refused" = "up";
     let skips: string[] = [];
+    let startedAt: number[] = [];
     let holdRead: Promise<void> | null = null;
     const reads = () => skips.length;
 
@@ -361,6 +362,7 @@ describe("BUG-1036 — open orders are kept current whatever tab is open", () =>
         venueOrders = [];
         mode = "up";
         skips = [];
+        startedAt = [];
         holdRead = null;
         routeFetch();
         const base = appFetchMock.getMockImplementation()!;
@@ -368,6 +370,7 @@ describe("BUG-1036 — open orders are kept current whatever tab is open", () =>
             if (!String(url).startsWith("/api/orders")) return base(url, init);
             const skip = Number(JSON.parse(String(init?.body)).skip ?? 0);
             skips.push(String(skip));
+            startedAt.push(performance.now());
             const answer = venueOrders.slice(skip, skip + 100).map((orderId) => ({
                 orderId, symbol: "BTCUSDT", side: "sell", type: "limit",
                 price: "42000", amount: "2", filled: "0", status: "NEW", time: 1,
@@ -406,6 +409,24 @@ describe("BUG-1036 — open orders are kept current whatever tab is open", () =>
         await renderWith(["1", "2"]);
         expect(count()).toContain("2");
         expect(reads()).toBe(1);
+    });
+
+    it("reads once the keys are ready, though they were not at the load", async () => {
+        const { accounts } = settings;
+        const stored = writable<typeof accounts>([]);
+        const current = fromStore(stored);
+        Object.defineProperty(settings, "accounts", { get: () => current.current, configurable: true });
+        try {
+            venueOrders = ["1"];
+            render();
+            await settle();
+            expect(reads()).toBe(0);
+
+            stored.set(accounts);
+            await settleUntil(() => ids().join() === "1");
+        } finally {
+            Object.defineProperty(settings, "accounts", { value: accounts, writable: true, configurable: true, enumerable: true });
+        }
     });
 
     it("drops cancelled orders on the sync that follows a cancel, though no push came", async () => {
@@ -494,11 +515,33 @@ describe("BUG-1036 — open orders are kept current whatever tab is open", () =>
         expect(spinner()).not.toBeNull();
 
         releaseFirst();
+        const releaseSecond = holdReads();
         await settle(100);
         expect(spinner()).not.toBeNull();
         mode = "refused";
+        releaseSecond();
         await settleUntil(() => host.textContent!.includes("venue said no"));
         expect(spinner()).toBeNull();
+    });
+
+    it("stops the spinner when a read it waits for cannot run any more", async () => {
+        await renderWith(["1"]);
+        const release = holdReads();
+        const before = reads();
+        accountState.requestSync("orders");
+        await settleUntil(() => reads() === before + 1);
+        host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
+        await settle();
+        expect(host.querySelector('[role="status"]')).not.toBeNull();
+
+        const { accounts } = settings;
+        settings.accounts = [];
+        try {
+            release();
+            await settleUntil(() => host.querySelector('[role="status"]') === null);
+        } finally {
+            settings.accounts = accounts;
+        }
     });
 
     it("answers a burst of cancels with two reads, the last one after the last cancel", async () => {
@@ -521,11 +564,10 @@ describe("BUG-1036 — open orders are kept current whatever tab is open", () =>
         const before = reads();
         accountState.requestSync("orders");
         await settleUntil(() => reads() === before + 1);
-        await settle(50);
         accountState.requestSync("orders");
-        await settle(50);
-        expect(reads()).toBe(before + 1);
         await settleUntil(() => reads() === before + 2);
+        // A timer may fire a moment early.
+        expect(startedAt[before + 1] - startedAt[before]).toBeGreaterThan(240);
     });
 
     it("does not wait for the previous account's read", async () => {
@@ -594,11 +636,11 @@ describe("BUG-1036 — open orders are kept current whatever tab is open", () =>
 
     it("reads every page of the venue's list", async () => {
         await renderWith(rows(150));
-        expect(skips).toEqual(["0", "100"]);
+        expect(skips).toEqual(["0", "90"]);
         expect(ids()).toEqual(rows(150));
     });
 
-    it("reads Bitget's list once, which takes no page", async () => {
+    it("reads Bitget's list once, which takes no page, and keeps it where an answer has none", async () => {
         const account = settings.accounts[0] as { exchange: string; keys: Record<string, string> };
         const before = { ...account };
         Object.assign(account, { exchange: "bitget", keys: { ...account.keys, passphrase: "test-passphrase" } });
@@ -606,6 +648,12 @@ describe("BUG-1036 — open orders are kept current whatever tab is open", () =>
         try {
             await renderWith(rows(100));
             expect(skips).toEqual(["0"]);
+
+            mode = "malformed";
+            vi.advanceTimersByTime(5_000);
+            await settleUntil(() => reads() === 2);
+            await settle();
+            expect(ids()).toEqual(rows(100));
         } finally {
             Object.assign(account, before);
         }

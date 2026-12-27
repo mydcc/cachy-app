@@ -634,6 +634,8 @@
           ordersRead = null;
           const queued = ordersReadQueued;
           ordersReadQueued = null;
+          // The queued read sets it again, unless it cannot run any more.
+          loadingOrders = false;
           if (queued) void fetchPendingOrders(queued);
         }, ORDERS_READ_PAUSE_MS);
       }
@@ -971,11 +973,12 @@
     // first read on API keys is why a paper account with none started empty.
     const provider = settingsState.apiProvider || "bitunix";
     const keys = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, provider);
-    if (paperAccountFeed() || (keys?.key && keys?.secret)) {
+    const paper = paperAccountFeed();
+    if (paper || (keys?.key && keys?.secret)) {
       fetchAccount("mount");
       fetchPositions();
       // The key effect below reads the venue's orders.
-      if (paperAccountFeed()) fetchPendingOrders();
+      if (paper) fetchPendingOrders();
     }
   });
 

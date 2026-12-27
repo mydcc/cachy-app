@@ -115,16 +115,65 @@ describe("FEAT-0879 — a venue order as the live book reads it", () => {
 });
 
 describe("FEAT-0879 — every pending order, not the first page", () => {
+  const listOf = (n: number) => Array.from({ length: n }, (_, i) => rest({ orderId: `a-${i}` }));
+
   it("reads page after page until one comes back short", async () => {
-    const full = Array.from({ length: 100 }, (_, i) => rest({ orderId: `a-${i}` }));
-    const readPage = vi.fn(async (skip: number) =>
-      skip === 0 ? full : skip === 100 ? [rest({ orderId: "b-0" })] : [],
-    );
+    const venue = listOf(191);
+    const readPage = vi.fn(async (skip: number) => venue.slice(skip, skip + 100));
 
     const orders = await readAllPendingOrders(readPage);
 
-    expect(readPage.mock.calls.map(([skip]) => skip)).toEqual([0, 100]);
-    expect(orders).toHaveLength(101);
+    expect(readPage.mock.calls.map(([skip]) => skip)).toEqual([0, 90, 180]);
+    expect(orders).toEqual(venue);
+  });
+
+  // BUG-1036: the list moves up when an order ends between two pages.
+  it.each([
+    ["one before the page ended", 0, 1, 2],
+    ["nine before the page ended", 0, 9, 2],
+    ["the last one read ended", 99, 1, 2],
+    ["ten ended, so nothing joins the pages and all is read again", 0, 10, 4],
+    ["fifty ended", 20, 50, 4],
+  ])("misses no order when %s", async (_case, from, ended, pages) => {
+    const venue = listOf(170);
+    const stillResting = venue.filter((_, i) => i < from || i >= from + ended);
+    let list = venue;
+    const readPage = vi.fn(async (skip: number) => {
+      const page = list.slice(skip, skip + 100);
+      list = stillResting;
+      return page;
+    });
+
+    const ids = (await readAllPendingOrders(readPage)).map((o) => o.orderId);
+
+    expect(ids).toEqual(expect.arrayContaining(stillResting.map((o) => o.orderId)));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(readPage).toHaveBeenCalledTimes(pages);
+  });
+
+  it("takes each order once when new ones came meanwhile, as the later page has it", async () => {
+    let list = listOf(120);
+    const readPage = async (skip: number) => {
+      const page = list.slice(skip, skip + 100);
+      list = [rest({ orderId: "new" }), ...list.map((o) => ({ ...o, filled: "1" }))];
+      return page;
+    };
+
+    const orders = await readAllPendingOrders(readPage);
+
+    expect(orders).toHaveLength(120);
+    expect(orders.find((o) => o.orderId === "a-95")?.filled).toBe("1");
+  });
+
+  it("refuses a list that keeps moving", async () => {
+    let round = 0;
+    const readPage = vi.fn(async () => {
+      round += 1;
+      return Array.from({ length: 100 }, (_, i) => rest({ orderId: `${round}-${i}` }));
+    });
+
+    await expect(readAllPendingOrders(readPage)).rejects.toThrow("pending-orders-moved");
+    expect(readPage).toHaveBeenCalledTimes(6);
   });
 
   it("refuses an account whose pending list does not end: a partial book is no book", async () => {

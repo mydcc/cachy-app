@@ -876,7 +876,7 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
         30_000,
     );
 
-    // BUG-1036: the panel reads the open orders again on this, whatever tab is open.
+    // BUG-1036: the panel reads the open orders on this sync; its own tests cover that half.
     it("asks for a sync once the last cancel of a stop is answered", async () => {
         await startLiveGrid();
         const resting = () => venue.orders.filter((o) => o.done !== true).length;
