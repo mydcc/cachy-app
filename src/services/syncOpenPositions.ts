@@ -129,15 +129,16 @@ export function entryOf(entries: readonly JournalEntry[], position: VenuePositio
  */
 export function settledWithoutId(synced: readonly JournalEntry[], closed: VenuePosition): boolean {
   const openedAt = parseTimestamp(closed.ctime);
-  if (!closed.positionId || openedAt <= 0) return false;
+  // On a full second the time may be rounded, and two positions can follow within
+  // one. A missing time reads as 0.
+  if (!closed.positionId || openedAt % 1000 === 0) return false;
   const side = directionOfSide(closed.side);
   const prefix = `OPEN-${closed.symbol}-`;
   return synced.some((entry) => {
     const id = String(entry.tradeId);
     if (awaitsResult(entry) || !id.startsWith(prefix)) return false;
     if (parseTimestamp(id.slice(prefix.length)) !== openedAt) return false;
-    // On a full second the time may be rounded, and two positions can follow within one.
-    if (closed.positionMode === "ONE_WAY" && openedAt % 1000 !== 0) return true;
+    if (closed.positionMode === "ONE_WAY") return true;
     return side !== undefined && side === directionOfSide(entry.tradeType);
   });
 }

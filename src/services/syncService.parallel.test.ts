@@ -1491,7 +1491,8 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
 
 describe("BUG-1048 — side and entry price as the venue names them", () => {
     type Entry = Record<string, unknown> & { id: string };
-    const opened = Date.now() - 3_600_000;
+    // Not on a full second: such a time may be rounded.
+    const opened = Date.now() - 3_600_000 + 123;
     // One record names one close time, however often it is read.
     const closedAt = Date.now();
     const base = { positionId: "POS-1", symbol: "BTCUSDT", side: "SHORT", ctime: opened };
@@ -1680,7 +1681,7 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
     // The form tells the trader to enter 0 where the grid booked it all.
     it.each(["POS-1", undefined])("stays settled at 0 beside a grid's row, also once the venue names the id: entry of %s", async (positionId) => {
         const row = gridRow();
-        const oneWay = { positionMode: "ONE_WAY", ctime: opened + 123 };
+        const oneWay = { positionMode: "ONE_WAY" };
         await sync({ pending: [pending({ ...oneWay, side: "?", positionId })] });
         await sync({ history: [] });
         const settled = { ...settledAt(only(), "0"), status: "Closed", resultInCloseRow: true };
@@ -1708,6 +1709,9 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
             ...settledAt({ id: "other" }, "-5"), symbol: "BTCUSDT", tradeType: "short", isManual: false, accountId: "acct-active",
             tradeId: `OPEN-BTCUSDT-${opened}`, entryDate: new Date(opened).toISOString(), ...over,
         });
+        const second = opened - 123;
+        const inSecond = (over: Record<string, unknown> = {}) =>
+            settled({ tradeId: `OPEN-BTCUSDT-${second}`, entryDate: new Date(second).toISOString(), ...over });
         const booked = () => journal().find((e) => e.tradeId === "POS-1");
         const twin = closed({ positionId: "POS-2", side: "LONG", realizedPNL: "-5" });
 
@@ -1715,13 +1719,14 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
             ["a paper trade", settled({ isPaper: true }), {}],
             ["an open paper trade", settled({ isPaper: true, status: "Open", exitDate: undefined }), {}],
             ["another account's", settled({ accountId: "acct-other" }), {}],
-            ["one that still waits", settled({ status: "Open", exitDate: undefined }), { ctime: opened / 1000 }],
+            ["one that still waits, its time written differently", settled({ status: "Open", exitDate: undefined, tradeId: `OPEN-BTCUSDT-${opened}.0` }), {}],
             ["the other side", settled({ tradeType: "long" }), {}],
-            ["the other side of a hedge", settled({ tradeType: "long", tradeId: `OPEN-BTCUSDT-${opened + 123}` }), { positionMode: "HEDGE", ctime: opened + 123 }],
+            ["the other side of a hedge", settled({ tradeType: "long" }), { positionMode: "HEDGE" }],
             // Two positions, one after the other, can share a time that only names the second.
-            ["the other side, one position at a time, time in seconds", settled({ tradeType: "long" }), { positionMode: "ONE_WAY", ctime: opened / 1000 }],
-            ["no side, one position at a time, time rounded to seconds", settled({ tradeType: "unknown" }), { positionMode: "ONE_WAY" }],
-            ["the other side, opening time in seconds", settled({ tradeType: "long", tradeId: `OPEN-BTCUSDT-${opened / 1000}` }), {}],
+            ["the same side, time in seconds", inSecond(), { ctime: second / 1000 }],
+            ["the same side, time rounded to seconds", inSecond(), { ctime: second }],
+            ["the other side, one position at a time, time in seconds", inSecond({ tradeType: "long" }), { positionMode: "ONE_WAY", ctime: second / 1000 }],
+            ["no side, one position at a time, time rounded to seconds", inSecond({ tradeType: "unknown" }), { positionMode: "ONE_WAY", ctime: second }],
         ])("books the loss: %s", async (_case, entry, over) => {
             journalEntriesMock.current = [entry];
             await sync({ history: [closed(over)] });
@@ -1731,20 +1736,18 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
 
         // The other of two positions may have closed long ago, or its list may not be readable.
         it.each(["HEDGE", undefined, "?"])("hides no loss where a side is unknown and there can be two positions: mode %s", async (positionMode) => {
-            const exact = { positionMode, ctime: opened + 123 };
-            const tradeId = `OPEN-BTCUSDT-${opened + 123}`;
-            const unknown = settled({ tradeType: "unknown", tradeId });
+            const unknown = settled({ tradeType: "unknown" });
             journalEntriesMock.current = [unknown];
-            await sync({ history: [closed(exact)] });
+            await sync({ history: [closed({ positionMode })] });
             expect(booked()).toMatchObject({ status: "Lost" });
 
             journalEntriesMock.current = [unknown];
-            await sync({ history: [closed({ ...exact, side: "?" })] });
+            await sync({ history: [closed({ positionMode, side: "?" })] });
             expect(booked()).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
             expect(rmsService.assessDailyLoss()).toMatchObject(held);
 
-            journalEntriesMock.current = [settled({ tradeId })];
-            await sync({ history: [closed({ ...exact, side: "?" })] });
+            journalEntriesMock.current = [settled()];
+            await sync({ history: [closed({ positionMode, side: "?" })] });
             expect(booked()).toMatchObject({ status: "Open" });
         });
 
@@ -1757,12 +1760,11 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
 
         it.each([
             ["the same side", settled(), {}],
-            ["no side, but one position at a time", settled({ tradeType: "unknown", tradeId: `OPEN-BTCUSDT-${opened + 123}` }), { positionMode: "ONE_WAY", ctime: opened + 123 }],
+            ["no side, but one position at a time", settled({ tradeType: "unknown" }), { positionMode: "ONE_WAY" }],
             // An older version stored every short as long.
-            ["a wrong side, but one position at a time", settled({ tradeType: "long", tradeId: `OPEN-BTCUSDT-${opened + 123}` }), { positionMode: "ONE_WAY", ctime: opened + 123 }],
+            ["a wrong side, but one position at a time", settled({ tradeType: "long" }), { positionMode: "ONE_WAY" }],
             ["the same side beside its opposite", settled(), { twin: true }],
-            ["the venue's time in seconds", settled(), { ctime: opened / 1000 }],
-        ])("does not book it again: %s", async (_case, entry, { twin: both, ...over }: { twin?: boolean; ctime?: number; positionMode?: string }) => {
+        ])("does not book it again: %s", async (_case, entry, { twin: both, ...over }: { twin?: boolean; positionMode?: string }) => {
             journalEntriesMock.current = [entry];
             await sync({ history: [closed(over), ...(both ? [twin] : [])] });
             expect(booked()).toBeUndefined();
