@@ -65,17 +65,32 @@ function makeFakeSeries() {
     return { series, lines };
 }
 
-function baseInput(overrides: Partial<Parameters<PriceLineManager["update"]>[0]> = {}) {
+type PlanSpec = { orderId: string; triggerPrice: Decimal } | null;
+type Overrides = Partial<Parameters<PriceLineManager["update"]>[0]> & { takeProfit?: PlanSpec; stopLoss?: PlanSpec };
+
+/** One take-profit and one stop of the position, each closing all of it. */
+function baseInput(overrides: Overrides = {}) {
+    const { takeProfit, stopLoss, levels, ...rest } = rawInput(overrides);
+    const owner = rest.position ? { side: rest.position.side, entryPrice: rest.position.entryPrice } : null;
+    const level = (kind: "takeProfit" | "stopLoss", plan: PlanSpec) =>
+        plan ? [{ ...plan, kind, owner, quantity: owner ? new Decimal(1) : null }] : [];
+    return {
+        ...rest,
+        levels: levels ?? [...level("takeProfit", takeProfit ?? null), ...level("stopLoss", stopLoss ?? null)],
+    };
+}
+
+function rawInput(overrides: Overrides) {
     return {
         position: {
             side: "long" as const,
             entryPrice: new Decimal(100),
             liquidationPrice: new Decimal(80),
             breakEvenPrice: new Decimal(101),
-            size: new Decimal(1),
         },
-        takeProfit: { orderId: "tp-1", triggerPrice: new Decimal(120) },
-        stopLoss: { orderId: "sl-1", triggerPrice: new Decimal(90) },
+        levels: undefined as Parameters<PriceLineManager["update"]>[0]["levels"] | undefined,
+        takeProfit: { orderId: "tp-1", triggerPrice: new Decimal(120) } as PlanSpec,
+        stopLoss: { orderId: "sl-1", triggerPrice: new Decimal(90) } as PlanSpec,
         tickSize: new Decimal(1),
         readOnly: false,
         labels: {
@@ -273,7 +288,6 @@ describe("PriceLineManager — rendering", () => {
                     entryPrice: new Decimal(100),
                     liquidationPrice: new Decimal(80),
                     breakEvenPrice: new Decimal("100.0005"),
-                    size: new Decimal(1),
                 },
                 takeProfit: { orderId: "tp-micro", triggerPrice: new Decimal("100.001") },
             }),
@@ -709,5 +723,108 @@ describe("PriceLineManager — pending (unfilled) orders", () => {
         window.dispatchEvent(mouseEvent("mouseup", 125));
         manager.restoreLine("takeProfit");
         expect([...lines.values()].find((l) => l.title.startsWith("TP"))).toBeUndefined();
+    });
+});
+
+describe("PriceLineManager — several levels on a symbol (BUG-1058 / BUG-1059)", () => {
+    const owner = { side: "long" as const, entryPrice: new Decimal(100) };
+    const level = (orderId: string, kind: "takeProfit" | "stopLoss", price: number, quantity: number | null = 1) => ({
+        orderId,
+        kind,
+        triggerPrice: new Decimal(price),
+        owner,
+        quantity: quantity === null ? null : new Decimal(quantity),
+    });
+    const four = [
+        level("tp-a", "takeProfit", 120),
+        level("tp-b", "takeProfit", 140),
+        level("sl-a", "stopLoss", 90),
+        level("sl-b", "stopLoss", 60),
+    ];
+
+    function setup(levels: Parameters<PriceLineManager["update"]>[0]["levels"]) {
+        const { series, lines } = makeFakeSeries();
+        const onDrop = vi.fn();
+        const manager = new PriceLineManager(series, { onDrop });
+        const container = document.createElement("div");
+        document.body.appendChild(container);
+        manager.attach(container);
+        onTestFinished(() => {
+            manager.destroy();
+            container.remove();
+        });
+        manager.update(baseInput({ position: null, levels }));
+        const titles = () => [...lines.values()].map((l) => l.title).sort();
+        const mouse = (type: string, y: number) =>
+            (type === "mouseup" ? window : container).dispatchEvent(new MouseEvent(type, { clientY: y }));
+        const drag = (from: number, to: number) => {
+            mouse("mousedown", from);
+            mouse("mousemove", to);
+            mouse("mouseup", to);
+        };
+        return { manager, lines, onDrop, titles, drag, mouse };
+    }
+
+    it("draws every level as its own line", () => {
+        expect(setup(four).titles()).toEqual([
+            "SL: 60 (-40.00% / -40.00)",
+            "SL: 90 (-10.00% / -10.00)",
+            "TP: 120 (+20.00% / +20.00)",
+            "TP: 140 (+40.00% / +40.00)",
+        ]);
+    });
+
+    it("changes only the plan of the dragged line", () => {
+        const { drag, onDrop, titles } = setup(four);
+
+        drag(140, 150);
+
+        expect(onDrop).toHaveBeenCalledTimes(1);
+        expect(onDrop).toHaveBeenCalledWith("takeProfit", "tp-b", new Decimal(150));
+        expect(titles()).toContain("TP: 120 (+20.00% / +20.00)");
+    });
+
+    it("removes the line of a removed plan and keeps the others", () => {
+        const { manager, titles } = setup(four);
+
+        manager.update(baseInput({ position: null, levels: four.slice(1) }));
+
+        expect(titles()).toHaveLength(3);
+        expect(titles().join()).not.toContain("TP: 120");
+    });
+
+    it("names both levels at one price and sends nothing on a drag there", () => {
+        const { drag, onDrop, titles } = setup([
+            level("tp-a", "takeProfit", 120),
+            level("tp-b", "takeProfit", 120, 0.5),
+            level("sl-a", "stopLoss", 117),
+        ]);
+        expect(titles()).toContain("TP: 120 (+20.00% / +20.00) · TP: 120 (+20.00% / +10.00)");
+
+        // The stop 3 px away must not be taken instead.
+        drag(120, 130);
+
+        expect(onDrop).not.toHaveBeenCalled();
+    });
+
+    it("shows the price alone where the amount is unknown", () => {
+        const unknown = { ...level("sl-a", "stopLoss", 90), owner: null };
+
+        expect(setup([unknown, level("tp-a", "takeProfit", 120, null)]).titles()).toEqual(["SL: 90", "TP: 120"]);
+    });
+
+    it("moves percentage and amount with the dragged line, and back on Escape", () => {
+        const { mouse, titles } = setup([level("tp-a", "takeProfit", 120, 0.5)]);
+
+        mouse("mousedown", 120);
+        mouse("mousemove", 130);
+        expect(titles()).toEqual(["TP: 130 (+30.00% / +15.00)"]);
+
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        expect(titles()).toEqual(["TP: 120 (+20.00% / +10.00)"]);
+    });
+
+    it("names the side of a level where given", () => {
+        expect(setup([{ ...level("sl-a", "stopLoss", 90), sideName: "Short" }]).titles()[0]).toContain("SL Short: 90");
     });
 });

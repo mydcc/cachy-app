@@ -2,7 +2,8 @@
 id: BUG-1058
 title: "Chart and position card show only one take-profit and one stop per symbol"
 type: bug
-status: ready
+status: done
+assignee: opencode
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -72,16 +73,23 @@ take-profit is gone and places another one.
 
 ## Acceptance criteria
 
-- [ ] Two take-profits and two stops on one position are drawn as four lines; a test fails without the fix
-- [ ] Dragging one line changes only the plan it belongs to
-- [ ] A removed plan loses its line, the others stay
-- [ ] The card names the stop and the take-profit that fire first, for a long and for a short; a test fails without the fix
-- [ ] With last and mark apart, the card names the first level by each one's own trigger price; a test fails without the fix
-- [ ] The card says how many more levels exist, in German and English
-- [ ] On a hedge account both sides are drawn and named, and a card shows no level of the other side
-- [ ] Two levels at the same price are both named, a drag there sends nothing, and both can be changed in the tab
-- [ ] The existing tests for dragging coexisting plans stay green
-- [ ] Paper mode shows the same
+- [x] Two take-profits and two stops on one position are drawn as four lines; a test fails without the fix
+- [x] Dragging one line changes only the plan it belongs to
+- [x] A removed plan loses its line, the others stay
+- [x] The card names the stop and the take-profit that fire first, for a long and for a short; a test fails without the fix
+- [x] With last and mark apart, the card names the first level by each one's own trigger price; a test fails without the fix
+- [x] The card says how many more levels exist, in German and English
+- [x] On a hedge account both sides are drawn and named, and a card shows no level of the other side
+- [x] Two levels at the same price are both named, a drag there sends nothing, and both can be changed in the tab
+- [x] The existing tests for dragging coexisting plans stay green
+- [x] Paper mode shows the same
+
+## Done
+
+On branch `fix/bug-1058-all-tpsl-plans`. Chart and card share
+`services/chart/tpSlLevels.ts`. A level that names a position which is not
+open, or that names none on a symbol with two positions, is drawn without
+amount and appears on no card; the TP/SL tab still lists it.
 
 ## Out of scope
 

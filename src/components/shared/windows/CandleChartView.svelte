@@ -95,6 +95,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         type GridLevelLineInput,
         type TpSlKind,
     } from "../../../services/chart/priceLineManager";
+  import { levelKindOf, levelQuantity, ownerOf, triggerOf } from "../../../services/chart/tpSlLevels";
     import { parseGridOrderClientId } from "../../../lib/calculators/gridEditorPreview";
     import {
         resolveTpSlOrderId,
@@ -945,14 +946,10 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             return;
         }
         const baseId = resolvedId.orderId;
-        // BUG-0385: `plansFor()` is keyed by symbol alone, so when a position
-        // plan and a pending bracket coexist it can return the *other* plan —
-        // and the store can even shift between mousedown and mouseup. Only
-        // trust a plan that actually owns the dragged line; otherwise the base
-        // id recovered from the dragged line is authoritative.
-        const plans = tpSlState.plansFor(normalizedSymbol);
-        const plan = kind === "takeProfit" ? plans.profit : plans.loss;
         /*
+         * BUG-0385 / BUG-1058: several plans can rest on one symbol, so only the
+         * stored row of the dragged line speaks for it.
+         *
          * BUG-0662: the validation context is resolved from the **plan**, never
          * from "the symbol's only position". The previous order — try the
          * single candidate first, consult the plan only when the symbol was
@@ -968,14 +965,13 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
          * wrong context checks itself.
          */
         const candidates = accountState.positions.filter((p) => p.symbol === normalizedSymbol);
-        const owningPlan = plan?.sourceOrderId === baseId ? plan : undefined;
         let position: (typeof candidates)[number] | undefined;
-        if (owningPlan?.positionId !== undefined && owningPlan.positionId !== null) {
+        if (storedRow?.positionId) {
             // Proof: the plan names its position. If that position is gone the
             // plan is stale and there is nothing to validate against — the
             // pre-check below refuses with the invalidTpSl toast rather than
             // measuring the drop against some other position.
-            const wanted = String(owningPlan.positionId);
+            const wanted = String(storedRow.positionId);
             position = candidates.find((p) => String(p.positionId) === wanted);
         } else if (candidates.length === 1) {
             // No positionId to go on — the venue does not always return one —
@@ -1667,7 +1663,28 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
         const normalized = normalizeSymbol(symbol, "bitunix");
         const position = accountState.positions.find((p) => p.symbol === normalized);
-        const plans = tpSlState.plansFor(normalized);
+        const symbolPositions = accountState.positions.filter((p) => p.symbol === normalized);
+        const symbolPlans = tpSlState.ordersFor(normalized);
+        // Both sides can hold levels only on a hedge account.
+        const nameSides =
+            accountState.positionMode === "HEDGE" || new Set(symbolPositions.map((p) => p.side)).size > 1;
+        const sideNames = { long: $_("chart.lines.long"), short: $_("chart.lines.short") };
+        const levels = symbolPlans.flatMap((plan) => {
+            const kind = levelKindOf(plan);
+            const triggerPrice = triggerOf(plan);
+            if (!kind || !triggerPrice) return [];
+            const owner = ownerOf(plan, symbolPositions) ?? null;
+            return [
+                {
+                    orderId: plan.orderId,
+                    kind,
+                    triggerPrice,
+                    owner,
+                    quantity: owner ? levelQuantity(plan, symbolPlans, owner.size) : null,
+                    ...(owner && nameSides ? { sideName: sideNames[owner.side] } : {}),
+                },
+            ];
+        });
         // FEAT-0820 — track grid store updates and read paper grid levels via the
         // paperAccountFeed seam so no extra uphill module edges are introduced.
         void gridOverlayTick;
@@ -1783,15 +1800,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                           entryPrice: position.entryPrice,
                           liquidationPrice: position.liquidationPrice,
                           breakEvenPrice: position.breakEvenPrice,
-                          size: position.size,
                       }
                     : null,
-                takeProfit: plans.profit
-                    ? { orderId: plans.profit.orderId, triggerPrice: new Decimal(plans.profit.triggerPrice) }
-                    : null,
-                stopLoss: plans.loss
-                    ? { orderId: plans.loss.orderId, triggerPrice: new Decimal(plans.loss.triggerPrice) }
-                    : null,
+                levels,
                 pendingOrders,
                 gridLevels,
                 tickSize,
