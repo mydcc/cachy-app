@@ -88,8 +88,9 @@ After that a sync books the position in the same entry.
 - Fills that cannot be read, or that wait for the trader's decision, hold every closed
   position that may be the grid's until the trader settles them or enters the result.
 - A position opened at the exchange just before a grid started, while the app did not know
-  it yet: the start is not refused then, and a sync books the position.
-- A fill the app learns of only after the sync began still counts beside a booked position when
+  it yet: the start is not refused then. A sync books the position if it opened more than
+  five minutes before the start and the grid neither owes a fill nor has rows beside it.
+- A fill the app learns of only after the sync read the grids still counts beside a booked position when
   the grid ended more than ten minutes before, was armed or started again, or its end was
   not recorded. So does one when the clocks differ by more than five minutes, or when the
   same exchange account is set up twice and the sync runs on the other one.
