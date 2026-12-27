@@ -51,8 +51,8 @@ neither if the trader has moved on.
 - The venue returns 10 rows unless asked (`limit`, at most 100). Read with 100 and page
   with `skip` until `total` rows are there. Fewer rows than `total`, also an empty list
   with a `total` above 0, is an incomplete read.
-- An empty `orderList` means "no orders". An answer without it counts as a failed read
-  of that symbol. The rows of the other symbols stay, with a notice that the list is
+- An empty `orderList` with a `total` of 0 means "no orders". An answer without the
+  list counts as a failed read of that symbol. The rows of the other symbols stay, with a notice that the list is
   incomplete.
 - The history also covers symbols whose position was closed in this session.
 - The status is shown once per row. A row with two levels that fired does not say which

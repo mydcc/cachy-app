@@ -43,7 +43,8 @@ the open TP/SL list 57 s later. A tab switch showed it at once.
   arrived within the last second, whatever else the socket carries: one read at a time,
   at most one per second, slower after a rate-limit answer. All reads of that list together stay below the documented 10 requests per
   second and account, also with several symbols (one list read is one request per
-  symbol).
+  symbol). All reads of the pending list, whoever asks, share one budget of at most 9
+  requests per second and are spread out, never sent in one burst.
 - The existing 5 s read of positions and open orders stays as it is.
 - A list that could not be refreshed says so and names the time of its data.
 

@@ -52,10 +52,10 @@ to read all plans (`ordersFor`), and left the card on one pair. This item change
   be dragged by itself, and the drag addresses the plan it belongs to
   ([BUG-0385](BUG-0385-tpsl-drag-coexisting-plan-and-bracket-misattribution.md)).
 - The card names the level that fires first and says in words how many more there are.
-  Each level is measured against the price that triggers it (last or mark). For a long
-  that is the stop and the take-profit closest to that price from their side, for a
-  short likewise. If that price is unknown, the card makes no claim about which one
-  fires first.
+  Each level is compared only with the price of its own trigger type (mark or last).
+  The stop closest to its price fires first, and so does the closest take-profit. A level already past its
+  trigger comes first. If a level's trigger type or price is unknown, the card makes no
+  such claim for that kind.
 - On a hedge account the lines of both sides are drawn and named Long or Short. A card
   shows only the levels of its own position.
 - Two levels at the same price share a place in the chart. Both are named. A drag there
@@ -76,6 +76,7 @@ take-profit is gone and places another one.
 - [ ] Dragging one line changes only the plan it belongs to
 - [ ] A removed plan loses its line, the others stay
 - [ ] The card names the stop and the take-profit that fire first, for a long and for a short; a test fails without the fix
+- [ ] With last and mark apart, the card names the first level by each one's own trigger price; a test fails without the fix
 - [ ] The card says how many more levels exist, in German and English
 - [ ] On a hedge account both sides are drawn and named, and a card shows no level of the other side
 - [ ] Two levels at the same price are both named, a drag there sends nothing, and both can be changed in the tab

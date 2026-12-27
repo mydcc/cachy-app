@@ -89,6 +89,7 @@ counts; null, empty and `"0"` mean "none".
 | Both prices, equal quantities, equal to the position size | position |
 | Both prices, equal quantities below the position size | partial |
 | Both prices, equal quantities, size not known or smaller than the quantity | unknown |
+| A quantity that is present but no number above or equal to 0 | unknown, never read as "none" |
 
 - **Unknown sends nothing** and says why. A row of this kind also blocks placing a
   new plan while no position plan is found.
@@ -96,7 +97,8 @@ counts; null, empty and `"0"` mean "none".
   screen.
 - The window reads the plan again right before it sends, in the per-symbol queue that
   the chart drag and the grid use. If the resting levels differ from the form in any
-  way (added, removed, moved, or another kind), nothing is sent and the form says so.
+  way (added, removed, moved, or another kind) from the levels the form was opened with,
+  nothing is sent and the form says so.
 - An existing position plan is changed with **both** levels (`modify-position`), never
   replaced. `place-position` is only used when no row of this position can be its plan.
 - After a new plan was placed, the levels that rested before are read again. A level
@@ -115,7 +117,7 @@ plan was placed beside it. Refusing would block the most common case. The deform
 shape in the last row of the first table comes from Cachy's old partial change, which
 this item ends. Should a level be lost all the same, the read after placing names it.
 
-**Decided trade-off:** a partial plan with both levels over the full size looks exactly
+**Decided trade-off:** a partial plan with both levels equal to the position size looks exactly
 like a position plan. It is treated as one, because `modify-position` names both
 levels: no stop is lost, at worst the old levels stay as well and are visible.
 Refusing would block the most common case, both levels set together on Bitunix.
@@ -136,7 +138,10 @@ runs unprotected.
 - [ ] A level that was added, moved or removed on the exchange after the form opened stops the request; the test fails without the fix
 - [ ] An unreadable plan sends nothing from the window, the chart and the tab; the grid exception above is unchanged; the test fails without the fix
 - [ ] A level that a new plan removed is named to the trader; the test fails without the fix
-- [ ] An unknown kind sends nothing and names the reason; the test fails without the fix
+- [ ] An unknown kind sends nothing and names the reason; with such a row and no position plan, saving places no new plan either; the test fails without the fix
+- [ ] A change of kind at unchanged prices stops the window request, and a save that starts during a chart drag of the symbol waits and reads after it; the test fails without the fix
+- [ ] What is sent is decided with the size read from the exchange, also when the size on the screen differs; the test fails without the fix
+- [ ] An unreadable quantity or trigger type on a leg that would be rewritten sends nothing
 - [ ] Each row of the table above has a test, including a quantity of `"0"` and an unknown position size
 - [ ] Both levels of a position plan can be moved in the chart and in the tab; the other one keeps its price
 - [ ] A partial level never becomes one for the whole position, apart from the two full-size cases decided above; the test fails without the fix

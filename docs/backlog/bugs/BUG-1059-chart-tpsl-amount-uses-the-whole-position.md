@@ -36,7 +36,9 @@ not its quantity. While a line is dragged only the line moves, its label does no
 Size, entry price and side come from the position the plan belongs to (`positionId`),
 not from the first position of the symbol. Use the plan's quantity when it has one, but
 never more than that size, since a TP/SL cannot close more than there is. Without a
-quantity, or with 0, use the position size. If the plan's position is not known, the
+quantity, or with 0, use the position size; but if the other level of the same row has a
+price and a quantity and this one has none, the amount is unknown and only the price is
+shown. If the plan's position is not known, the
 label shows the price without amount and percentage. This needs no decision about the
 kind of plan. The label is calculated again when
 the line, the plan or the position size changes. The percentage does not depend on the
