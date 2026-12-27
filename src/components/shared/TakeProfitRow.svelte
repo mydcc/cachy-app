@@ -101,7 +101,9 @@
     if (currentTargets[index]) {
       currentTargets[index].percent = newPercent;
       tradeState.update((s) => ({ ...s, targets: currentTargets }));
-      app.adjustTpPercentages(index);
+      // BUG-1028 — nothing was entered: the other rows keep their shares, and
+      // this one is not filled with a number over the text.
+      if (!unreadable) app.adjustTpPercentages(index);
     }
   }
 

@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
+import { app } from "../../services/app";
 import type { Writable } from "svelte/store";
 
 const settingsStateMock = vi.hoisted(() => ({ showTooltips: true }));
@@ -122,5 +123,21 @@ describe("TakeProfitRow figures", () => {
 
         render("12.345", "1");
         expect(header()).toContain("+$12,35");
+    });
+});
+
+describe("BUG-1028 — an unreadable share changes no other row", () => {
+    it("keeps the text and redistributes nothing", () => {
+        tradeStateMock.targets = [{ price: "70000", percent: "30", isLocked: false }];
+        render("1", "1");
+        const input = Array.from(host.querySelectorAll("input")).find((i) => i.value === "30")!;
+        vi.mocked(app.adjustTpPercentages).mockClear();
+
+        input.value = "3..0";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        flushSync();
+
+        expect(app.adjustTpPercentages).not.toHaveBeenCalled();
+        expect(input.value).toBe("3..0");
     });
 });

@@ -123,3 +123,16 @@ describe("BUG-1028 — a field that takes its value on change", () => {
         expect(taken.at(-1)).toBe(read);
     });
 });
+
+describe("BUG-1028 — arrow keys keep unreadable text", () => {
+    it.each(["ArrowUp", "ArrowDown"])("%s leaves 1.000,5 as typed", (key) => {
+        const node = document.createElement("input");
+        const action = numberInput(node, {});
+        node.value = "1.000,5";
+
+        node.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+        action.destroy();
+
+        expect(node.value).toBe("1.000,5");
+    });
+});

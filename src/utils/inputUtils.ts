@@ -223,6 +223,9 @@ export function numberInput(
     }
     event.preventDefault();
 
+    // BUG-1028 — a step must not replace text no number can be read from.
+    if (readNumberText(node.value) === null && !PARTIAL_NUMBER.test(node.value.trim())) return;
+
     const operation = event.key === "ArrowUp" ? "add" : "sub";
     const rawValue = node.value.replace(",", ".");
     const cursorPosition = node.selectionStart ?? rawValue.length;

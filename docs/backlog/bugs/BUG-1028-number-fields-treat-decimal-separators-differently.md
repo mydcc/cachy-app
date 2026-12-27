@@ -93,6 +93,7 @@ Deviations outside the shared rule:
 - Add to position, partial close and TP/SL price fields: a comma shows an
   inline error; the TP/SL price field then shows the previous value again.
 - Margin and leverage dialogs: a comma is not converted.
+- Fee fields: an unreadable fee is marked and the previous fee stays in force.
 - Native `type="number"` fields (indicator settings, AI, system and layout
   settings, TP/SL dialogs): the browser decides.
 
