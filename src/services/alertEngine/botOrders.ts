@@ -139,6 +139,27 @@ export function riskPercentageFor(
   return quantity.times(entryPrice.minus(stopPrice).abs()).div(equity).times(100);
 }
 
+/**
+ * BUG-0963 — entry and stop as the venue can carry them (ADR-0035).
+ *
+ * The entry moves against the trader (a buy up, a sell down) and the stop
+ * towards the entry, so rounding never enlarges the loss the size is computed
+ * from beyond what the rounded pair itself shows. Null when the two no longer
+ * differ by a tick in the right direction.
+ */
+export function pricesAtPrecision(
+  livePrice: Decimal,
+  side: OrderIntent["side"],
+  stop: StopDistance,
+  precision: number,
+): { entryPrice: Decimal; stopPrice: Decimal } | null {
+  const rounding = side === "buy" ? Decimal.ROUND_UP : Decimal.ROUND_DOWN;
+  const entryPrice = livePrice.toDecimalPlaces(precision, rounding);
+  const stopPrice = stopPriceFor(entryPrice, side, stop).toDecimalPlaces(precision, rounding);
+  const beyondEntry = side === "buy" ? stopPrice.lt(entryPrice) : stopPrice.gt(entryPrice);
+  return entryPrice.gt(0) && stopPrice.gt(0) && beyondEntry ? { entryPrice, stopPrice } : null;
+}
+
 /** Why a bot that fired did not submit. Developer-facing English. */
 export type BotOrderRefusal =
   | "paper-trading-off"
@@ -149,6 +170,8 @@ export type BotOrderRefusal =
   | "no-live-price"
   | "stale-anchor-price"
   | "no-equity"
+  | "no-price-precision"
+  | "stop-inside-tick"
   | "size-not-positive"
   | "book-unreadable"
   | "level-not-supported"
@@ -197,6 +220,13 @@ export type PositionSide = "long" | "short";
  * exhaustively, and testing it should not require a paper account to exist.
  */
 export interface BotOrderEnvironment {
+  /**
+   * BUG-0963 — how many decimal places the venue's prices of this symbol
+   * carry, or undefined when that cannot be learned. No default: an unknown
+   * precision refuses the order (ADR-0035). A promise only when it has to be
+   * read first, so a known one costs no turn of the event loop.
+   */
+  quotePrecision: (symbol: string) => number | undefined | Promise<number | undefined>;
   paperEnabled: () => boolean;
   equity: () => Decimal;
   exchange: () => string;
@@ -366,6 +396,11 @@ export async function submitBotOrder(
 
   if (!order.stop) return "no-stop";
 
+  // BUG-0963 — learned here, before any book is read: every read below then
+  // runs in one turn up to `env.place`, as it did before. Judged further down.
+  const known = env.quotePrecision(firing.rule.symbol);
+  const precision = known instanceof Promise ? await known : known;
+
   // FEAT-0822 — the document's own limits, checked before any market state:
   // these are facts about the bot, not about the market it is entering. The
   // pure function answers for both the enforcement question and the row's
@@ -424,17 +459,22 @@ export async function submitBotOrder(
   const anchorClose = env.closeAt(firing.rule.symbol, firing.rule.trigger_timeframe, firing.anchorMs);
   if (!anchorClose || anchorClose.lte(0)) return "no-entry-price";
 
-  const entryPrice = env.livePrice(firing.rule.symbol, firing.rule.trigger_timeframe);
-  if (!entryPrice || entryPrice.lte(0)) return "no-live-price";
+  const livePrice = env.livePrice(firing.rule.symbol, firing.rule.trigger_timeframe);
+  if (!livePrice || livePrice.lte(0)) return "no-live-price";
 
-  if (entryPrice.minus(anchorClose).abs().div(anchorClose).gt(MAX_ANCHOR_PRICE_DRIFT)) {
+  if (livePrice.minus(anchorClose).abs().div(anchorClose).gt(MAX_ANCHOR_PRICE_DRIFT)) {
     return "stale-anchor-price";
   }
 
   const equity = env.equity();
   if (equity.lte(0)) return "no-equity";
 
-  const stopPrice = stopPriceFor(entryPrice, order.side, order.stop);
+  if (precision === undefined || !Number.isInteger(precision) || precision < 0 || precision > 18) {
+    return "no-price-precision";
+  }
+  const prices = pricesAtPrecision(livePrice, order.side, order.stop, precision);
+  if (!prices) return "stop-inside-tick";
+  const { entryPrice, stopPrice } = prices;
   const quantity = quantityFor(order, equity, entryPrice, stopPrice);
   if (!quantity.isFinite() || quantity.lte(0)) return "size-not-positive";
 

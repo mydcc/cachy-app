@@ -3757,7 +3757,9 @@
         "barLiquidation": "Liq.",
         "barBuffer": "Puffer",
         "tileAtLeverage": "bei {leverage}x"
-      }
+      },
+      "orderRefusedNoPricePrecision": "„{name}“ hat ausgelöst, aber nichts platziert: Die Preisgenauigkeit des Symbols ist unbekannt.",
+      "orderRefusedStopInsideTick": "„{name}“ hat ausgelöst, aber nichts platziert: Der Stop liegt näher am Einstieg als eine Preisstufe."
     },
     "densityTitle": "Dichte",
     "densityLabel": "Steuerungsdichte",

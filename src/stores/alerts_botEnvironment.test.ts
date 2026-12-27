@@ -160,3 +160,26 @@ describe("hasOpenPosition", () => {
         expect(environment().hasOpenPosition("BTCUSDT", "long")).toBe(false);
     });
 });
+
+describe("BUG-0963 — the price precision a bot order rounds to", () => {
+    const environment = () =>
+        botOrderEnvironment(
+            () => new Decimal("50000"),
+            () => new Decimal("50000"),
+        );
+
+    beforeEach(() => marketState.reset());
+
+    it("answers a known precision at once", () => {
+        marketState.setSymbolMeta("BTCUSDT", { venue: "bitunix", quotePrecision: 3 } as never);
+
+        expect(environment().quotePrecision("BTCUSDT")).toBe(3);
+    });
+
+    it("does not take the other venue's precision", async () => {
+        marketState.setSymbolMeta("BTCUSDT", { venue: "bitget", quotePrecision: 3 } as never);
+        marketState.noteMetaFetch("BTCUSDT", false, "bitunix");
+
+        await expect(Promise.resolve(environment().quotePrecision("BTCUSDT"))).resolves.toBeUndefined();
+    });
+});
