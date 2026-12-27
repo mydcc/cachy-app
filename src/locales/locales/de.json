@@ -4442,6 +4442,12 @@
     "missingCredentials": "API keys missing or incomplete",
     "invalidAmount": "Invalid order amount",
     "syncIncomplete": "Synchronisierung unvollständig: Einige Daten der Börse fehlen oder waren nicht lesbar.",
+    "syncOrdersIncomplete": "Orderverlauf unvollständig: {lists}. Bei jetzt importierten Trades kann der Stop-Loss fehlen, eine spätere Synchronisierung ergänzt ihn nicht.",
+    "syncOrderLists": {
+      "trade": "Orders",
+      "tpsl": "TP/SL-Orders",
+      "plan": "Trigger-Orders"
+    },
     "syncNoNewData": "No new positions found.",
     "syncUnresolved": "Geschlossen, aber noch ohne gebuchtes Ergebnis: {symbols}. Synchronisiere später erneut oder trage das Ergebnis im Journal in den Details des Trades ein.",
     "syncFailed": "Sync failed: {error}",

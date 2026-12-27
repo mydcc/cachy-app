@@ -108,8 +108,13 @@ export function buildSyncQueryParams(input: {
   return params;
 }
 
+/** The three order lists Bitunix keeps apart and a journal wants together. */
+export const SYNC_ORDER_SOURCES = ["trade", "tpsl", "plan"] as const;
+export type SyncOrderSource = (typeof SYNC_ORDER_SOURCES)[number];
+
 /**
- * One page of order history, walked by `endTime`.
+ * One page of one order list (`SYNC_ORDER_SOURCES`), walked by `endTime`. The
+ * list is a path at the venue, so it is not part of the signed query.
  *
  * Pagination is the caller's: each page carries a different `endTime` derived
  * from the previous response, so each page is a different signed query and no

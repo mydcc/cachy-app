@@ -2,7 +2,8 @@
 id: BUG-1049
 title: "The order sync can skip orders and hides a list that failed to load"
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -44,15 +45,25 @@ missing stop, and since known positions are not synced again, it stays missing.
   request is signed on the device, so client, signature and route change together.
 - The answer names a list that failed. The sync is then partial and says so.
 - A walk that ends at the page limit is partial too.
+- The end time is inclusive, so orders of one moment that a page splits are read
+  again on the next page and kept once. Before, the walk went on one millisecond
+  earlier and lost the rest of them.
+- An answer without a known list is a failure, not an empty list.
+- Where a list is incomplete, no stop is taken from before the time it was read
+  back to: a missing order could be the later stop. The stop stays empty.
+- **Decision:** a position imported in a partial sync does not get its stop later
+  through this item, and the message says so. The present match goes by symbol
+  and time and could fill in another trade's stop. BUG-1045 matches by position
+  id and fills an empty stop at the next complete read.
 
 ## Acceptance criteria
 
-- [ ] A test with one dense and two sparse lists returns every order and fails without the fix
-- [ ] A test with one failing list reports a partial sync and names the list
-- [ ] Reaching the page limit reports a partial sync
-- [ ] No order is returned twice
-- [ ] The API secret still never leaves the device
-- [ ] It is decided here whether positions imported in a partial sync get their stop later
+- [x] A test with one dense and two sparse lists returns every order and fails without the fix
+- [x] A test with one failing list reports a partial sync and names the list
+- [x] Reaching the page limit reports a partial sync
+- [x] No order is returned twice
+- [x] The API secret still never leaves the device
+- [x] It is decided here whether positions imported in a partial sync get their stop later
 
 ## Out of scope
 

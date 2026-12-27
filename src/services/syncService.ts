@@ -39,7 +39,9 @@ import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
 import {
   buildPositionsHistoryQueryParams,
   buildSyncOrdersQueryParams,
+  type SyncOrderSource,
 } from "../utils/exchange/venueQueries";
+import { ORDERS_PAGE_SIZE, readOrderHistory } from "./syncOrderHistory";
 import type { Kline } from "./technicalsTypes";
 import {
   awaitsResult,
@@ -65,16 +67,6 @@ import {
   settledByHand,
   stillAsked,
 } from "./syncOpenPositions";
-
-/** Page size for the order-history walk; the venue's own ceiling is lower. */
-const ORDERS_PAGE_SIZE = 100;
-/**
- * A walk bound, not a target: a corrupt cursor could otherwise keep the loop
- * asking for pages forever. 50 pages is five thousand orders, well past what
- * a journal wants in one sync, and a page that stops yielding a cursor ends
- * the walk long before this.
- */
-const ORDERS_MAX_PAGES = 50;
 
 // Raw Bitunix position payload as returned by /api/sync/positions-history and
 // /api/sync/positions-pending, before it is normalized into a JournalEntry.
@@ -252,47 +244,21 @@ export const syncService = {
       };
 
       /**
-       * The order history, one signed page at a time.
-       *
-       * Bitunix derives the next page's `endTime` from the page it just
-       * returned, so only a caller holding that response can sign the next
-       * request. That caller is this loop now; `/api/sync/orders` answers one
-       * page plus the cursor and keeps no state between calls.
+       * One signed page of an order list. Bitunix derives the next page's
+       * `endTime` from the page it just returned, so only the caller holding
+       * that response can sign the next request.
        */
-      const fetchOrderPages = async (): Promise<RawSyncOrder[]> => {
-        const collected: RawSyncOrder[] = [];
-        let endTime: number | undefined;
-
-        for (let page = 0; page < ORDERS_MAX_PAGES; page++) {
-          const body = endTime === undefined
-            ? { limit: ORDERS_PAGE_SIZE }
-            : { limit: ORDERS_PAGE_SIZE, endTime };
-
-          const response = await exchangeSignedFetch({
-            cachyPath: "/api/sync/orders",
-            keys: signingKeys,
-            fetchFn: appFetch,
-            payload: body,
-            queryParams: buildSyncOrdersQueryParams(body),
-          });
-          if (!response.ok) throw new Error("apiErrors.fetchFailed");
-
-          const result = (await response.json()) as {
-            data?: RawSyncOrder[];
-            nextEndTime?: number | null;
-          };
-          if (Array.isArray(result.data)) collected.push(...result.data);
-
-          // `null` is the venue saying there is nothing older; a missing
-          // cursor is a route that predates FEAT-0405, and continuing from a
-          // cursor we do not have would just refetch the same page.
-          if (result.nextEndTime === null || result.nextEndTime === undefined) {
-            break;
-          }
-          endTime = result.nextEndTime;
-        }
-
-        return collected;
+      const readOrderPage = async (source: SyncOrderSource, endTime: number | undefined) => {
+        const query = { limit: ORDERS_PAGE_SIZE, ...(endTime === undefined ? {} : { endTime }) };
+        const response = await exchangeSignedFetch({
+          cachyPath: "/api/sync/orders",
+          keys: signingKeys,
+          fetchFn: appFetch,
+          payload: { source, ...query },
+          queryParams: buildSyncOrdersQueryParams(query),
+        });
+        if (!response.ok) throw new Error("apiErrors.fetchFailed");
+        return (await response.json()) as { data?: RawSyncOrder[]; nextEndTime?: number | null };
       };
 
       /** One closed position by its id; `undefined` when the venue lists none, throws when it cannot be read. */
@@ -321,10 +287,7 @@ export const syncService = {
       // FEAT-0370 — the endpoints are independent, so dispatch them
       // concurrently and settle them as one batch: total sync time drops
       // from the sum of turnarounds to roughly the slowest single one.
-      const ordersPromise = fetchOrderPages().then(
-        (data) => ({ ok: true as const, data }),
-        (reason: unknown) => ({ ok: false as const, reason }),
-      );
+      const ordersPromise = readOrderHistory(readOrderPage);
 
       const [historySettled, pendingSettled] = await Promise.allSettled([
         // 1. History Positions — ask for what the venue serves: the shared
@@ -396,12 +359,7 @@ export const syncService = {
       const pendingPositions = (openPositionsRead ? pendingResult?.data : []) as RawSyncPosition[];
 
       // 3. Orders (non-critical) — the walk ran alongside the batch above.
-      const ordersResult = await ordersPromise;
-      if (!ordersResult.ok) {
-        console.warn("Order sync failed (non-critical):", ordersResult.reason);
-        isPartialSync = true;
-      }
-      const orders: RawSyncOrder[] = ordersResult.ok ? ordersResult.data : [];
+      const { orders, incomplete: incompleteLists, completeFrom } = await ordersPromise;
 
       // FEAT-0253 — learn this account's real maker/taker rates from the fills
       // the broker actually charged it. Awaited so the calculator has the
@@ -424,10 +382,13 @@ export const syncService = {
           o.type === "TAKE_PROFIT_MARKET" ||
           o.type === "STOP_LIMIT"
         ) {
+          const ctime = parseTimestamp(o.createTime || o.updateTime);
+          // A missing order could be the later stop (BUG-1049).
+          if (ctime < completeFrom) return;
           if (!symbolSlMap[o.symbol]) symbolSlMap[o.symbol] = [];
           symbolSlMap[o.symbol].push({
             slPrice: new Decimal(o.stopPrice || o.triggerPrice || 0),
-            ctime: parseTimestamp(o.createTime || o.updateTime),
+            ctime,
           });
         }
       });
@@ -977,6 +938,13 @@ export const syncService = {
           ? [get(_)("apiErrors.syncUnresolved", { values: { symbols: named.join(", ") } })]
           : []),
         ...(isPartialSync ? [get(_)("apiErrors.syncIncomplete")] : []),
+        ...(incompleteLists.length > 0
+          ? [
+              get(_)("apiErrors.syncOrdersIncomplete", {
+                values: { lists: incompleteLists.map((list) => get(_)(`apiErrors.syncOrderLists.${list}`)).join(", ") },
+              }),
+            ]
+          : []),
       ];
       // Nothing reached the device, so there is no mark to settle either.
       if (!stored) uiState.showError("journal.saveError");
