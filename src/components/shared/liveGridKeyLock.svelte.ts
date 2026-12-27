@@ -20,7 +20,8 @@ import { createSubscriber } from "svelte/reactivity";
 import { liveGridLocksKeys } from "../../services/alertEngine/liveGrid";
 import { readGrids, readGridStates, subscribeGridStore } from "../../services/alertEngine/gridStore";
 
-const watchGrids = createSubscriber((update) => {
+/** Makes what reads the grids run again when they change, in this tab or another. */
+export const watchGrids = createSubscriber((update) => {
   const off = subscribeGridStore(update);
   // Another tab's grids arrive as storage events, not through the store.
   window.addEventListener("storage", update);

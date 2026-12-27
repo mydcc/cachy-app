@@ -139,6 +139,7 @@ import { rmsService } from "./rmsService";
 import { riskState } from "../stores/riskLimits.svelte";
 import { getLeakageData } from "../lib/calculators/stats";
 import type { JournalEntry } from "../stores/types";
+import { CONSTANTS } from "../lib/constants";
 
 // The day's limit is read against the clock: a run across midnight UTC would
 // put the fixtures' close times on the day before.
@@ -1073,7 +1074,16 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         afterEach(() => {
             gridStoreMock.grids = [];
             gridStoreMock.states = {};
+            localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY);
         });
+        /** A fill the grid has not journalled yet, as the engine keeps it on the device. */
+        const owe = (gridId = "g-1") => {
+            const fill = { gridId, slotIndex: 0, leg: "open", orderId: "o-1", qty: "0.1", price: "50000", at: opened, cumulative: "0.1" };
+            localStorage.setItem(
+                CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY,
+                JSON.stringify({ "o-1": { cum: "0.1", notional: "5000", fee: "0", feeThrough: "0", queued: [fill] } }),
+            );
+        };
 
         it("counts the result once when the grid writes it after the sync", async () => {
             useGrid();
@@ -1092,6 +1102,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         it("neither doubles nor books it while the grid has written nothing", async () => {
             useGrid();
             await sync({ history: [position()] });
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: at(closed) });
             const before = JSON.stringify(journal());
             await sync({ history: [position()], single: [position()] });
             expect(JSON.stringify(journal())).toBe(before);
@@ -1102,8 +1113,8 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
             ["is stopping", { status: "stopping" }, {}],
             ["holds both sides", {}, { side: "neutral" }],
             ["names no start", { startedAt: undefined }, {}],
-            ["started within the clock difference after the close", { startedAt: closed + 3_000 }, {}],
-            ["ended a moment ago", { status: "closed", endedAt: NOON - MINUTE }, {}],
+            ["started after it opened, but within the clock difference", { startedAt: opened + 5 * MINUTE }, {}],
+            ["ended ten minutes ago", { status: "closed", endedAt: NOON - 10 * MINUTE }, {}],
         ])("waits when the grid %s", async (_case, state, grid) => {
             useGrid(state, grid);
             await sync({ history: [position()] });
@@ -1118,11 +1129,12 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
 
         it.each([
             ["started after the close", { startedAt: closed + MINUTE }, {}],
+            ["started while it was open", { startedAt: opened + 5 * MINUTE + 1 }, {}],
             ["runs on another account", { liveAccountId: "acct-other" }, {}],
             ["holds the other side", {}, { side: "short" }],
             ["trades another symbol", {}, { symbol: "ETHUSDT" }],
             ["is a paper grid", {}, { consequence_level: "paper" }],
-            ["ended long ago", { status: "closed", endedAt: NOON - 11 * MINUTE }, {}],
+            ["ended more than ten minutes ago", { status: "closed", endedAt: NOON - 10 * MINUTE - 1 }, {}],
             ["ended at a time nobody recorded", { status: "closed" }, {}],
             ["is only armed", { status: "armed" }, {}],
         ])("books it at once when the grid %s", async (_case, state, grid) => {
@@ -1133,12 +1145,72 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         });
 
         it.each([
-            ["before it opened", NOON - 5 * MINUTE, "Lost"],
-            ["while it was open", NOON - 3 * MINUTE, "Open"],
+            ["before it opened", NOON - 8 * MINUTE - 1, "Lost"],
+            ["before it opened, but within the clock difference", NOON - 8 * MINUTE, "Open"],
         ])("tells a position of a grid that ended a moment ago %s", async (_case, endedAt, status) => {
             useGrid({ status: "closed", endedAt });
-            await sync({ history: [closedPos({ ctime: NOON - 4 * MINUTE, mtime: NOON - 2 * MINUTE })] });
+            await sync({ history: [closedPos({ ctime: NOON - 3 * MINUTE, mtime: NOON - 2 * MINUTE })] });
             expect(only()).toMatchObject({ tradeId: "POS-1", status });
+        });
+
+        // Its fills reach the journal whatever became of its run since.
+        it.each([
+            ["ended long ago", { status: "closed", endedAt: NOON - 24 * 60 * MINUTE }],
+            ["ended at a time nobody recorded", { status: "closed" }],
+            ["is armed again", { status: "armed" }],
+            ["was started again after the close", { startedAt: closed + 10 * MINUTE }],
+        ])("waits when a grid that still owes the journal a fill %s", async (_case, state) => {
+            useGrid(state);
+            owe();
+            await sync({ history: [position()] });
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: at(closed) });
+        });
+
+        it("waits when the state of a grid that owes a fill is gone", async () => {
+            useGrid();
+            gridStoreMock.states = {};
+            owe();
+            await sync({ history: [position()] });
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: at(closed) });
+        });
+
+        it.each([
+            ["another grid", "g-2", {}],
+            ["a grid on another account", "g-1", { liveAccountId: "acct-other" }],
+        ])("books it when the owed fill is of %s", async (_case, gridId, state) => {
+            useGrid({ status: "closed", ...state });
+            owe(gridId);
+            await sync({ history: [position()] });
+            expect(only()).toMatchObject({ status: "Lost" });
+        });
+
+        it("books it when the grid never ran", async () => {
+            useGrid();
+            gridStoreMock.states = {};
+            await sync({ history: [position()] });
+            expect(only()).toMatchObject({ status: "Lost" });
+        });
+
+        it("waits with a position whose opening time cannot be read", async () => {
+            useGrid();
+            await sync({ history: [closedPos({ ctime: "", mtime: closed })] });
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: at(closed) });
+        });
+
+        it("waits for any grid on the symbol when the venue names no side, whatever the entry says", async () => {
+            await sync({ pending: [pendingPos()] });
+            useGrid({}, { side: "short" });
+            await sync({ history: [closedPos({ side: undefined, mtime: closed })] });
+            expect(only()).toMatchObject({ status: "Open", tradeType: "long", unresolvedSince: at(closed) });
+        });
+
+        it("holds the day an entry synced while open closed, not the day of the sync", async () => {
+            const day = 24 * 60 * MINUTE;
+            await sync({ pending: [pendingPos({ ctime: opened - day })] });
+            useGrid({ startedAt: opened - day });
+            await sync({ history: [closedPos({ ctime: opened - day, mtime: closed - day })] });
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: at(closed - day) });
+            expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
         });
 
         it("waits with a position without a symbol, and goes on with the others", async () => {

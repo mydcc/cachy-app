@@ -376,6 +376,6 @@ export interface ClosedPositionExpectation {
 }
 
 /** How far the venue's and the device's clocks may differ. */
-const CLOCK_SKEW_MS = 5 * 60_000;
+export const CLOCK_SKEW_MS = 5 * 60_000;
 /** Tighter after a run's end: what the venue changes later is not the run's. */
 const END_SKEW_MS = 60_000;

@@ -35,6 +35,7 @@ import { isGridPaperOnly, isLiveGrid } from "./botAccount";
 import type { GridLifecycleStatus, GridRuntimeRecord } from "./gridStore";
 import type { JournalEntry } from "../../stores/types";
 import { liveGridReadiness, type LiveGridLimits, type LiveGridRefusal } from "./liveGridReadiness";
+import { CLOCK_SKEW_MS } from "./liveGridVenueReads";
 
 /** Decision 3 — the only venue a live grid trades until another passes the conformance tests. */
 export const LIVE_GRID_VENUE = "bitunix";
@@ -297,32 +298,45 @@ const symbolKey = (symbol: string | undefined): string => String(symbol ?? "").t
 /** How long after a grid's end a read it began before can still write a row. */
 const LATE_ROW_MS = 10 * 60_000;
 
+/** A closed position as `liveGridMayBook` reads it; a time that cannot be read is 0 or NaN. */
+export interface ClosedVenuePosition {
+  symbol: string | undefined;
+  side: "long" | "short" | undefined;
+  /** Venue clock. */
+  openedAt: number;
+}
+
 /**
- * BUG-1055 — whether a live grid may still journal this closed position itself:
- * it held the side while the position was open, and it runs or ended only just
- * now. A run without a recorded start may have begun before any position, and
- * a position without a symbol or side may be any grid's.
+ * BUG-1055 — whether a live grid may still journal this closed position itself.
+ * One that owes the journal a fill (`owing`) may, whatever became of its run
+ * since. Otherwise it runs or ended only just now, and the position opened
+ * during that run: a start refuses a position already on the grid's side.
+ * Whatever is not known, the account included, counts as the grid's.
  */
 export function liveGridMayBook(
   grids: readonly GridDocument[],
   records: Readonly<Record<string, GridRuntimeRecord>>,
+  owing: ReadonlySet<string>,
   accountId: string | undefined,
-  position: { symbol: string; side: "long" | "short" | undefined; openedAt: number; closedAt: number },
+  position: ClosedVenuePosition,
   now = Date.now(),
 ): boolean {
-  if (accountId === undefined) return false;
   const symbol = symbolKey(position.symbol);
   return grids.some((grid) => {
-    const record = records[grid.id];
-    if (!isLiveGrid(grid) || record?.liveAccountId !== accountId) return false;
+    if (!isLiveGrid(grid)) return false;
     if (symbol !== "" && symbolKey(grid.symbol) !== symbol) return false;
     if (position.side !== undefined && grid.side !== "neutral" && grid.side !== position.side) return false;
+    const record = records[grid.id];
+    const boundTo = record?.liveAccountId;
+    if (accountId !== undefined && boundTo !== undefined && boundTo !== accountId) return false;
+    if (owing.has(grid.id)) return true;
+    if (record === undefined) return false;
+    const { startedAt, endedAt } = record;
     if (!LIVE_GRID_RUNNING.has(record.status)) {
-      if (record.endedAt === undefined) return false;
-      if (now - record.endedAt > LATE_ROW_MS) return false;
-      if (position.openedAt > record.endedAt + POSITION_TIME_SLACK_MS) return false;
+      if (endedAt === undefined || now - endedAt > LATE_ROW_MS) return false;
+      if (position.openedAt > endedAt + CLOCK_SKEW_MS) return false;
     }
-    return record.startedAt === undefined || position.closedAt >= record.startedAt - POSITION_TIME_SLACK_MS;
+    return startedAt === undefined || !(position.openedAt > 0) || position.openedAt >= startedAt - CLOCK_SKEW_MS;
   });
 }
 

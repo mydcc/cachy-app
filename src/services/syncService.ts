@@ -18,7 +18,13 @@
 import { parseTimestamp, generateId } from "../utils/utils";
 import { journalState } from "../stores/journal.svelte";
 import { readGridStates, readGrids } from "./alertEngine/gridStore";
-import { createLiveGridJournalIndex, liveGridHeldSides, liveGridMayBook } from "./alertEngine/liveGrid";
+import {
+  createLiveGridJournalIndex,
+  liveGridHeldSides,
+  liveGridMayBook,
+  type ClosedVenuePosition,
+} from "./alertEngine/liveGrid";
+import { gridsOwingFills } from "./alertEngine/liveGridFillHold";
 import { riskState } from "../stores/riskLimits.svelte";
 import { uiState } from "../stores/ui.svelte";
 import { settingsState } from "../stores/settings.svelte";
@@ -426,13 +432,13 @@ export const syncService = {
       let liveHeld = new Set<string>();
       // BUG-1055: a grid can also write a closed position's rows after this
       // sync. Grids that cannot be read may book any of them.
-      let gridMayBook: (position: Parameters<typeof liveGridMayBook>[3]) => boolean = () => true;
+      let gridMayBook: (position: ClosedVenuePosition) => boolean = () => true;
       try {
         const grids = readGrids();
         const states = readGridStates();
-        const account = settingsState.activeAccountId;
-        liveHeld = liveGridHeldSides(grids, states, account);
-        gridMayBook = (position) => liveGridMayBook(grids, states, account, position);
+        const owing = gridsOwingFills(grids);
+        liveHeld = liveGridHeldSides(grids, states, syncAccountId);
+        gridMayBook = (position) => liveGridMayBook(grids, states, owing, syncAccountId, position);
       } catch (e) {
         console.warn("[Sync] Live grids could not be read; their positions are left alone", e);
         liveHeld = new Set(["*"]);
@@ -610,8 +616,10 @@ export const syncService = {
         // The entry of a position without an id goes by the id it was written with.
         if (!p.positionId && existingHistoryIds.has(openFallbackId(p))) return false;
         // Closed beside grid rows that do not hold this result, or before a grid
-        // wrote them: kept without one.
-        if (!inGrid && (besideGrid || gridMayBook({ ...lifetime, side }))) besideOtherResult.add(p);
+        // wrote them: kept without one. Only the venue's own side rules a grid out.
+        if (!inGrid && (besideGrid || gridMayBook({ ...lifetime, side: directionOfSide(p.side) }))) {
+          besideOtherResult.add(p);
+        }
         // Listed as open, not known to be closed, without a close day, a side or a
         // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);

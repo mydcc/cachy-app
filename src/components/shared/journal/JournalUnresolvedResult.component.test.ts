@@ -26,6 +26,7 @@ import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
 import { calculatePerformanceStats } from "../../../lib/calculators/stats";
 import type { JournalEntry } from "../../../stores/types";
+import { CONSTANTS } from "../../../lib/constants";
 
 vi.mock("../../../services/dataRepairService", () => ({
     dataRepairService: {
@@ -256,24 +257,95 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(host.querySelector('[data-testid="journal-unresolved"] p')?.textContent).toBe("journal.unresolved.explainGrid");
     });
 
-    // The grid's own row would come on top of what the trader enters now.
-    it.each([
-        ["may still book it", {}, "long", true],
-        ["may still book it, the direction unknown", {}, "unknown", true],
-        ["holds the other side", {}, "short", false],
-        ["runs on another account", { liveAccountId: "a-2" }, "long", false],
-        ["started after it closed", { startedAt: Date.parse(MARKED) + 60_000 }, "long", false],
-    ])("warns about counting twice only when a live grid %s (BUG-1055)", (_case, state, tradeType, warns) => {
-        gridStore.grids = [{ id: "g-1", symbol: "BTCUSDT", side: "long", consequence_level: "send" }];
-        gridStore.states = { "g-1": { status: "active", liveAccountId: "a-1", startedAt: Date.parse("2026-12-24T09:00:00.000Z"), ...state } };
-        render(marked({ tradeId: "POS-1", accountId: "a-1", tradeType }));
-        const hint = host.querySelector('[data-testid="journal-unresolved-grid-running"]');
-        expect(hint?.textContent?.trim()).toBe(warns ? "journal.unresolved.gridMayBook" : undefined);
-        // The trader still decides.
-        enter("-5");
-        expect(button().disabled).toBe(false);
-        gridStore.grids = [];
-        gridStore.states = {};
+    describe("BUG-1055 — a live grid may still book it", () => {
+        const RUNNING = { status: "active", liveAccountId: "a-1", startedAt: Date.parse("2026-12-24T09:00:00.000Z") };
+        const useGrid = (state: Record<string, unknown> = {}, grid: Record<string, unknown> = {}) => {
+            gridStore.grids = [{ id: "g-1", symbol: "BTCUSDT", side: "long", consequence_level: "send", ...grid }];
+            gridStore.states = { "g-1": { ...RUNNING, ...state } };
+        };
+        const show = (over: Partial<JournalEntry> = {}) => render(marked({ tradeId: "POS-1", accountId: "a-1", ...over }));
+        const warning = () => host.querySelector('[data-testid="journal-unresolved-grid-running"]');
+        const changed = () => {
+            window.dispatchEvent(new Event("storage"));
+            flushSync();
+        };
+        afterEach(() => {
+            gridStore.grids = [];
+            gridStore.states = {};
+            localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY);
+        });
+
+        // The grid's own row would come on top of what the trader enters now.
+        it.each<[string, Record<string, unknown>, Record<string, unknown>, Partial<JournalEntry>, boolean]>([
+            ["runs", {}, {}, {}, true],
+            ["runs, the direction unknown", {}, {}, { tradeType: "unknown" }, true],
+            ["runs, the entry's account unknown", {}, {}, { accountId: undefined }, true],
+            ["holds the other side", {}, {}, { tradeType: "short" }, false],
+            ["trades another symbol", {}, { symbol: "ETHUSDT" }, {}, false],
+            ["runs on another account", { liveAccountId: "a-2" }, {}, {}, false],
+            ["started after it opened", { startedAt: Date.parse("2026-12-24T10:06:00.000Z") }, {}, {}, false],
+        ])("warns about counting twice only where it applies: the grid %s", (_case, state, grid, trade, warns) => {
+            useGrid(state, grid);
+            show(trade);
+            expect(warning()?.textContent?.trim()).toBe(warns ? "journal.unresolved.gridMayBook" : undefined);
+            const described = host.querySelector("#journal-unresolved-amount")!.getAttribute("aria-describedby");
+            expect(described?.split(" ").includes("journal-unresolved-grid-hint")).toBe(warns);
+            // The trader still decides.
+            enter("-5");
+            expect(button().disabled).toBe(false);
+        });
+
+        it("warns when the grids cannot be read", () => {
+            gridStore.grids = null as never;
+            show();
+            expect(warning()).not.toBeNull();
+        });
+
+        it("warns while a grid that ended long ago owes the journal a fill", () => {
+            useGrid({ status: "closed" });
+            const fill = { gridId: "g-1", slotIndex: 0, leg: "open", orderId: "o-1", qty: "0.1", price: "50000", at: 1, cumulative: "0.1" };
+            localStorage.setItem(
+                CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY,
+                JSON.stringify({ "o-1": { cum: "0.1", notional: "5000", fee: "0", feeThrough: "0", queued: [fill] } }),
+            );
+            show();
+            expect(warning()).not.toBeNull();
+        });
+
+        it.each(["long", "unknown"])("asks for nothing else beside the warning, direction %s", (tradeType) => {
+            const texts = () => [...host.querySelectorAll('[data-testid="journal-unresolved"] > p')].map((p) => p.textContent?.trim()).filter(Boolean);
+            const entry = marked({ tradeId: "POS-1", accountId: "a-1", tradeType });
+            useGrid();
+            render(entry);
+            expect(texts()).toEqual(["journal.unresolved.explainGrid", "journal.unresolved.gridMayBook"]);
+            journalState.entries = [gridClose(entry)];
+            flushSync();
+            expect(texts()).toEqual(["journal.unresolved.explainGrid", "journal.unresolved.gridMayBook"]);
+        });
+
+        it("warns as soon as a grid starts while the details are open, and stops when it is gone", () => {
+            show();
+            expect(warning()).toBeNull();
+            useGrid();
+            changed();
+            expect(warning()).not.toBeNull();
+            gridStore.grids = [];
+            changed();
+            expect(warning()).toBeNull();
+        });
+
+        it("stops warning once the grid has been over for more than ten minutes", () => {
+            vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval"] });
+            useGrid({ status: "closed", endedAt: NOW - 60_000 });
+            show();
+            expect(warning()).not.toBeNull();
+            vi.advanceTimersByTime(9 * 60_000);
+            flushSync();
+            expect(warning()).not.toBeNull();
+            vi.advanceTimersByTime(60_000);
+            flushSync();
+            expect(warning()).toBeNull();
+        });
     });
 
     it("shows no amount from while the position was open", () => {
