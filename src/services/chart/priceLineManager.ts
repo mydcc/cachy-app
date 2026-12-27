@@ -537,23 +537,20 @@ export class PriceLineManager {
     }
 
     /**
-     * The level under the mouse, or null. Null as well where the nearest line
-     * carries several levels: a drag cannot tell which one is meant.
+     * The level under the mouse, or null. Null as well where the mouse is in
+     * reach of more than one level, on one line or on two close ones: a drag
+     * cannot tell which one is meant.
      */
     private draggableAt(mouseY: number): { line: PriceLineHandle; level: TpSlLineInput } | null {
         if (!this.lastInput || this.lastInput.readOnly) return null;
-        let best: { line: PriceLineHandle; levels: TpSlLineInput[] } | null = null;
-        let bestDist = HIT_TEST_PX;
-        for (const entry of this.levelLines.values()) {
+        const inReach = [...this.levelLines.values()].filter((entry) => {
             const y = this.series.priceToCoordinate(entry.line.options().price);
-            if (y === null) continue;
-            const d = Math.abs(y - mouseY);
-            if (d <= bestDist) {
-                best = entry;
-                bestDist = d;
-            }
-        }
-        return best && best.levels.length === 1 ? { line: best.line, level: best.levels[0] } : null;
+            return y !== null && Math.abs(y - mouseY) <= HIT_TEST_PX;
+        });
+        const [only] = inReach;
+        return inReach.length === 1 && only.levels.length === 1
+            ? { line: only.line, level: only.levels[0] }
+            : null;
     }
 
     private relativeY(e: MouseEvent): number {

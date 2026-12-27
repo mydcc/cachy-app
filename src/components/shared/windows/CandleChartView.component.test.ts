@@ -2152,7 +2152,7 @@ describe("BUG-0660 — paper TP/SL drag addresses the plan row, not the syntheti
                 orderId: "paper-tpsl-4-tp",
                 symbol: "BTCUSDT",
                 planType: "PROFIT",
-                triggerPrice: "125",
+                triggerPrice: "140",
                 status: "NEW",
                 sourceOrderId: "paper-tpsl-4",
                 positionId: "paper-1",

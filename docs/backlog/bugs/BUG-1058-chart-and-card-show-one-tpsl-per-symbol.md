@@ -89,7 +89,8 @@ take-profit is gone and places another one.
 On branch `fix/bug-1058-all-tpsl-plans`. Chart and card share
 `services/chart/tpSlLevels.ts`. A level that names a position which is not
 open, or that names none on a symbol with two positions, is drawn without
-amount and appears on no card; the TP/SL tab still lists it.
+amount and appears on no card; the TP/SL tab still lists it. A drag also sends
+nothing where the mouse is within reach of two lines.
 
 ## Out of scope
 

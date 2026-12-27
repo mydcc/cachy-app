@@ -807,6 +807,17 @@ describe("PriceLineManager — several levels on a symbol (BUG-1058 / BUG-1059)"
         expect(onDrop).not.toHaveBeenCalled();
     });
 
+    it("takes neither of two lines the mouse is in reach of", () => {
+        const { drag, onDrop } = setup([level("sl-a", "stopLoss", 90), level("sl-b", "stopLoss", 94)]);
+
+        drag(91, 80);
+        expect(onDrop).not.toHaveBeenCalled();
+
+        // Out of the other line's reach, the line can be dragged as usual.
+        drag(86, 80);
+        expect(onDrop).toHaveBeenCalledWith("stopLoss", "sl-a", new Decimal(80));
+    });
+
     it("shows the price alone where the amount is unknown", () => {
         const unknown = { ...level("sl-a", "stopLoss", 90), owner: null };
 
