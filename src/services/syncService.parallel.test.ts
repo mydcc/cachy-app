@@ -1048,6 +1048,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
             return;
         }
         // Booked in full it would count the grid's part twice.
+        expect(journal()).toHaveLength(2);
         expect(journal().find((e) => e.id !== row.id)).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
         expect(day.loss.toString()).toBe(counted);
         expect(day).toMatchObject({ complete: false, cause: "unresolved-position" });
@@ -1071,6 +1072,9 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
             ["a part of its result, by its id", { venuePositionId: "POS-1" }],
             ["a row that is still open, by its id", { ...open, venuePositionId: "POS-1" }],
             ["a symbol written differently, and another result", { symbol: "btcusdt" }],
+            ["a row closed without a result, by its id", { status: "Closed", resultInCloseRow: true, exitOrigin: undefined, totalNetProfit: "0", venuePositionId: "POS-1" }],
+            // It ended as this one opened, so the same amount is another loss.
+            ["the same amount of a trade from before it opened", { entryDate: at(opened - 60_000), date: at(opened - 2_000), exitDate: at(opened - 2_000), totalNetProfit: "-20" }],
         ])("holds the day beside %s, and does not count it", async (_case, over) => {
             const row = gridRow(over);
             journalEntriesMock.current = [row];
@@ -1178,10 +1182,32 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         it("holds only the day the position closed", async () => {
             const day = 86_400_000;
             const ctime = opened - 3 * day;
+            const mtime = opened - day;
             journalEntriesMock.current = [gridRow({ entryDate: at(ctime + 1000), date: at(ctime + 1000), exitDate: at(ctime + 2000) })];
-            await sync({ history: [closedPos({ ctime, mtime: ctime + 60_000 })] });
-            expect(own()).toMatchObject({ status: "Open" });
+            await sync({ history: [closedPos({ ctime, mtime })] });
+            expect(own()).toMatchObject({ status: "Open", unresolvedSince: at(mtime) });
+            expect(journal()).toHaveLength(2);
             expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
+            expect(rmsService.assessDailyLoss(mtime + 1000)).toMatchObject(held);
+        });
+
+        it("does not date a loss by its opening when the venue names no close time", async () => {
+            await sync({ history: [closedPos({ ctime: opened - 86_400_000, mtime: undefined })] });
+            expect(only()).toMatchObject({ tradeId: "POS-1", status: "Open", unresolvedSince: at(Date.now()) });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+        });
+
+        it("counts it once when the record names neither an id nor a close time", async () => {
+            journalEntriesMock.current = [gridRow({ venuePositionId: "POS-1", totalNetProfit: "-20" })];
+            await sync({ history: [closedPos({ positionId: undefined, mtime: undefined })] });
+            expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+        });
+
+        it("does not stop at an imported row without a symbol", async () => {
+            journalEntriesMock.current = [gridRow({ id: "imported", botId: undefined, symbol: undefined }), gridRow()];
+            await sync({ history: [closedPos()] });
+            expect(own()).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
         });
     });
 

@@ -507,9 +507,10 @@ export const syncService = {
       const existingHistoryIds = journalState.allStoredTradeIds();
       // BUG-1054: a grid's row names a position without holding its result for
       // certain. Those are compared below; only an entry's own id hides a record.
-      const namedByGrid = new Set(
-        allStoredJournal.flatMap((j) => (isGridRow(j) && j.venuePositionId ? [j.venuePositionId] : [])),
-      );
+      // Rows of every account: one exchange account can be set up twice in the
+      // app, and the daily loss counts them all.
+      const gridRows = allStoredJournal.filter(isGridRow);
+      const namedByGrid = new Set(gridRows.flatMap((j) => (j.venuePositionId ? [j.venuePositionId] : [])));
       const ownIds = new Set(allStoredJournal.flatMap((j) => [String(j.tradeId), String(j.id)]));
       for (const id of namedByGrid) if (!ownIds.has(id)) existingHistoryIds.delete(id);
 
@@ -571,12 +572,12 @@ export const syncService = {
         const besideGrid =
           named ||
           (side !== undefined && anyGridRows.matches({ ...lifetime, side })) ||
-          (!p.positionId && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0);
+          (!p.positionId && gridRowsOf(gridRows, { ...p, side }, syncAccountId).length > 0);
         const inGrid =
           result !== null &&
           (held !== undefined || besideGrid) &&
           gridBookedResult(
-            allStoredJournal,
+            gridRows,
             {
               ...p,
               side,
@@ -841,11 +842,9 @@ export const syncService = {
             exitDate: new Date(closeTime).toISOString(),
           };
           // BUG-1048: nor is one booked whose side cannot be read; the trader settles it.
+          // BUG-1054: nor one without a close time, whose loss would go to the day it opened.
           const waits =
-            result === null ||
-            side === undefined ||
-            besideOtherResult.has(p) ||
-            (waited !== undefined && !namesCloseTime(p));
+            result === null || side === undefined || besideOtherResult.has(p) || !namesCloseTime(p);
           const entry = waits ? withoutResult(closedEntry, p, waited) : closedEntry;
           if (waited !== undefined) settledBy.set(entry, waited);
           if (waited === undefined || !waits) addedCount++;

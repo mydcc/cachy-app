@@ -55,13 +55,19 @@ result: it counts nothing, its day is not measured, and the trader decides. Book
 in full instead could count the grid's part twice.
 
 - An entry that already waits beside such rows holds the day its position closed, not the
-  day of the sync.
+  day of the sync. A later mark it already carries stays.
+- A grid row opened before the position is not part of its result, even if it ended as
+  the position opened and holds the same amount.
+- Symbols are compared without regard to case, as a grid keeps what the trader typed.
+- A closed record without a close time was booked on the day the position opened, which
+  hid the loss from the day it was made. It is kept without a result, marked today.
 - The entry goes again as soon as a sync finds the whole result in the grid's rows.
 - If the open rows of a grid that ended are deleted, the next sync books the result.
 - An amount the trader entered stands, also 0. Beside a grid's results a 0 says that
   the grid booked it all, so the entry then counts as no trade, whatever its direction.
-- The hint in the trade details no longer advises to delete the entry: the next sync
-  would add it again.
+- The hint in the trade details no longer advises to delete the entry: a missing amount
+  might then never be booked. Beside a grid's results no text asks for the exchange's
+  whole result any more, which would count the grid's part twice.
 - A record without a position id beside grid rows that hold only a part was booked in
   full. It is kept without a result as well.
 
@@ -78,6 +84,12 @@ An entry from an earlier day holds only that day, not today.
 
 ## Out of scope
 
-Why a grid's row can stay open or miss a part. Two trades within five seconds of each
-other on one side can be taken for one: the later one is then kept without a result
-instead of being booked.
+- Why a grid's row can stay open or miss a part.
+- Two trades within five seconds of each other on one side can be taken for one: the
+  later one is then kept without a result instead of being booked. If the grid's trade
+  also opened within these five seconds, never learned its position id and made the same
+  amount up to the costs, nothing tells the two apart and the later one is left out.
+- A row that names the position counts whatever its account: one exchange account can be
+  set up twice in the app, and the daily loss counts all accounts.
+- A grid's position the sync sees before the grid wrote any row of it:
+  [BUG-1055](BUG-1055-sync-books-a-running-grids-position-before-the-grid.md).

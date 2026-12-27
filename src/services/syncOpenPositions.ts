@@ -183,7 +183,11 @@ export const isGridResult = (row: JournalEntry): boolean =>
 const GRID_TIME_SLACK_MS = 5_000;
 
 /** A grid keeps its symbol as the trader wrote it. */
-const sameSymbol = (a: string, b: string): boolean => a.trim().toUpperCase() === b.trim().toUpperCase();
+const sameSymbol = (a: string, b: string): boolean => {
+  // An imported row can lack its symbol.
+  const [own, other] = [a, b].map((symbol) => String(symbol ?? "").trim().toUpperCase());
+  return own !== "" && own === other;
+};
 
 /** Whether a grid row opened or closed within this time; rows that never learned a position id are told apart by it. */
 const tradedWithin = (row: JournalEntry, from: number, to: number): boolean =>
@@ -207,7 +211,9 @@ export function gridRowsOf(stored: readonly JournalEntry[], closed: ClosedPositi
     if (row.venuePositionId && closed.positionId) return row.venuePositionId === String(closed.positionId);
     if (!sameSymbol(row.symbol, closed.symbol) || row.accountId !== accountId) return false;
     if (closed.side === undefined || row.tradeType !== closed.side) return false;
-    return from > 0 && to > 0 && tradedWithin(row, from, to + GRID_TIME_SLACK_MS);
+    // By its opening: a trade from before that only ended as this position opened is not part of it.
+    const openedAt = Date.parse(row.entryDate ?? row.date);
+    return from > 0 && to > 0 && openedAt >= from - GRID_TIME_SLACK_MS && openedAt <= to + GRID_TIME_SLACK_MS;
   });
 }
 

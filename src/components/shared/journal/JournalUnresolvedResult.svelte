@@ -71,8 +71,18 @@
   let dayValid = $derived(
     /^\d{4}-\d{2}-\d{2}$/.test(closedOn) && closedOn <= latestDay && closedOn >= openedOn,
   );
+  // Every place typed: beside a grid 0 means something else than 0.001.
   let written = $derived(
-    result && `${formatDecimalDynamic(result, 2, intlTagFor($locale))} ${currency}`,
+    result &&
+      `${formatDecimalDynamic(result, Math.min(result.decimalPlaces(), 20), intlTagFor($locale))} ${currency}`,
+  );
+  // "explain" asks for the exchange's whole result, which would count a grid's part twice.
+  let explanation = $derived(
+    inGrid === "maybe"
+      ? "journal.unresolved.explainGrid" as const
+      : directionKnown
+        ? "journal.unresolved.explain" as const
+        : "journal.unresolved.explainDirection" as const,
   );
 
   /** BUG-1014: an entry from an older version holds the venue's funding sign, and the funding as a fee. */
@@ -116,7 +126,7 @@
   class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] space-y-3 text-sm"
   data-testid="journal-unresolved"
 >
-  <p>{$_(directionKnown ? "journal.unresolved.explain" : "journal.unresolved.explainDirection")}</p>
+  <p>{$_(explanation)}</p>
   {#if inGrid === "maybe"}
     <p class="font-semibold text-[var(--warning-ink)]" data-testid="journal-unresolved-grid-maybe">
       {$_(directionKnown ? "journal.unresolved.maybeInGrid" : "journal.unresolved.maybeInGridDirection")}
