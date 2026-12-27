@@ -63,7 +63,8 @@ affected.
   once it does. Symbol and opening time tell, and outside one-way mode the side,
   as a hedge can hold two positions. Without an opening time, or where the sides
   differ or one is unknown outside one-way mode, it is imported: a result booked
-  twice is seen, a missing loss is not.
+  twice is seen, a missing loss is not. An opening time on a full second counts as
+  outside one-way mode: it may be rounded, and two positions can follow within one.
 
 ## Acceptance criteria
 
@@ -73,7 +74,7 @@ affected.
 - [x] An unknown side is not stored as long; the entry is visible as unresolved, its loss is not lost, and it is left out of the long/short statistics
 - [x] A missing entry price is not stored as 0
 - [x] An open position beside a live grid is not imported when its side is unknown; a closed one is not booked, but kept as unresolved unless a grid's row names its position id
-- [x] A result entered by hand before the position id was known is booked once, if the venue names the opening time and the account is in one-way mode or both sides are known and agree
+- [x] A result entered by hand before the position id was known is booked once, if the venue names the opening time and both sides are known and agree, or the account is in one-way mode and that time is exact to the millisecond
 
 ## Out of scope
 

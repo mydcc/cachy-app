@@ -136,7 +136,8 @@ export function settledWithoutId(synced: readonly JournalEntry[], closed: VenueP
     const id = String(entry.tradeId);
     if (awaitsResult(entry) || !id.startsWith(prefix)) return false;
     if (parseTimestamp(id.slice(prefix.length)) !== openedAt) return false;
-    if (closed.positionMode === "ONE_WAY") return true;
+    // On a full second the time may be rounded, and two positions can follow within one.
+    if (closed.positionMode === "ONE_WAY" && openedAt % 1000 !== 0) return true;
     return side !== undefined && side === directionOfSide(entry.tradeType);
   });
 }
