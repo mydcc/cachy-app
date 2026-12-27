@@ -21,23 +21,19 @@ The TP/SL tab shows nothing under History although TP and SL orders existed, wer
 ## Evidence
 
 **Demonstrated** (2026-12-25, trader observation); the pending list was correctly empty.
+Seen again the same day after a position was closed by its stop.
 
-**Demonstrated** (2026-12-27, live Bitunix account, 1.6.0-beta.748): the exchange
-answered with rows, the tab said that there are none. The answer is
-`{ total, orderList }`. Each row has `id`, `positionId`, `symbol`, `base`, `quote`,
-`tpPrice`, `tpStopType`, `tpOrderType`, `tpOrderPrice`, `tpQty`, the same five
-fields for `sl`, `status`, `ctime` and `triggerTime`.
+**Demonstrated** (2026-12-27, live Bitunix account, 1.6.0-beta.748): Bitunix sent rows,
+but the tab said there were no orders. The answer is `{ total, orderList }`. Each row
+has `id`, `positionId`, `symbol`, `base`, `quote`, `tpPrice`, `tpStopType`,
+`tpOrderType`, `tpOrderPrice`, `tpQty`, the same five fields for `sl`, `status`,
+`ctime` and `triggerTime`.
 
-- `status` was `FILLED`, `SYSTEM_CANCELED` or `CANCELED`.
-- `triggerTime` is null unless the level fired.
+- `status` was `FILLED`, `SYSTEM_CANCELED` or `CANCELED`. There is one status per row,
+  not one per level.
+- `triggerTime` is null unless a level fired.
 - A level that is not set has a null price. Its order type is null too, its order
   price null or `"0"`.
-
-Seen again 2026-12-25: the History sub-tab stayed empty after LINKUSDT was
-closed by its stop (trader report). To check together with this item: the last
-screenshot showed that stop at 7.87 while the chart low was about 7.905, so
-confirm the trigger price and fill in the exchange history (the stop may have
-been moved after the screenshot).
 
 ## Cause
 
@@ -45,23 +41,37 @@ been moved after the screenshot).
 history carries its rows in `orderList`, as `docs/bitunix-api/06_tp_sl.md` says, so
 the list is always empty. An answer without a known list looks like "no orders".
 
-## Money consequence
-
-The trader cannot check afterwards whether a stop was triggered and at what price.
+A second gap hides behind it (**derived**): the history is only asked for the symbol on
+the screen and for symbols with an open position. A position that was just closed has
+neither if the trader has moved on.
 
 ## Fix
 
-Read `orderList` for the history. An answer that carries no list is an error, not
-an empty history. Show the status, so a level that fired can be told from a
-cancelled one.
+- The Bitunix history reads `orderList`. The pending list keeps reading `rows`.
+- An empty `orderList` means "no orders". An answer without it counts as a failed read
+  of that symbol. The rows of the other symbols stay, with a notice that the list is
+  incomplete.
+- The history also covers symbols whose position was closed in this session.
+- The status is shown once per row. A row with two levels that fired does not say which
+  one, so Cachy does not claim it. A row with one level does.
+
+## Money consequence
+
+The trader cannot check afterwards whether a stop was triggered and at what price.
 
 ## Acceptance criteria
 
 - [x] The venue response for an account with ended TP/SL orders is recorded as field names only
 - [ ] The tab shows those orders; a test with the recorded shape fails without the fix
-- [ ] A level that fired is distinguishable from a cancelled one
-- [ ] An answer without a list is shown as an error
+- [ ] The history of a position that was just closed appears although its symbol is not on the screen
+- [ ] A filled, a cancelled and a system-cancelled plan are told apart in words
+- [ ] A row with two levels does not claim which one fired
+- [ ] An empty list says "no orders"; an answer without a list is shown as a failed read
+- [ ] If one symbol fails, the others are shown with a notice that the list is incomplete
+- [ ] The pending list is unchanged
+- [ ] New texts exist in German and English
 
 ## Out of scope
 
-Pending TP/SL list.
+Pending TP/SL list. The LINKUSDT stop of 2026-12-25 (shown at 7.87, chart low about
+7.905): with a working history the trader can look up its trigger price.

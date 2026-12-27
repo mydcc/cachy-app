@@ -33,9 +33,13 @@ identical.
 
 ## Fix
 
-Disable the button while the account is known to be in one-way mode and connect it
-to the notice as its reason. As soon as hedge mode is read, it is enabled. While
-the mode is unknown it stays enabled: the start checks the mode itself.
+A press always gives a visible new answer: the refusal appears as its own message at the
+button, different from the notice, and a repeated press is visible as a new one. This
+holds for every action of the dialog (start, arm, resume, run live).
+
+The button stays usable. [BUG-1033](BUG-1033-refused-live-start-flashes-a-second-grid.md)
+decided that the start checks the mode, not the dialog, and the mode the dialog knows
+can be old ([BUG-1057](BUG-1057-live-grid-trusts-an-old-position-mode.md)).
 
 ## Money consequence
 
@@ -43,10 +47,14 @@ None: nothing is placed.
 
 ## Acceptance criteria
 
-- [ ] In one-way mode the button is disabled and names its reason; a test fails without the fix
-- [ ] After a switch to hedge mode it is enabled without reopening the dialog
-- [ ] With an unknown mode it is enabled, and the start still refuses a one-way account
+- [ ] In one-way mode a press shows a refusal that was not there before; a test fails without the fix
+- [ ] A second press is visible as a new answer
+- [ ] The button can be reached and pressed with the keyboard, and the answer is announced as an alert
+- [ ] After a switch to hedge mode a press starts the grid without reopening the dialog
+- [ ] With an unknown mode the refusal names that the mode is not known
+- [ ] The same holds for start, arm and resume
+- [ ] New texts exist in German and English
 
 ## Out of scope
 
-Switching the position mode from this dialog.
+Switching the position mode from this dialog. How old the known mode may be (BUG-1057).

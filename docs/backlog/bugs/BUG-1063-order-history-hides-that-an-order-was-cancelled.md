@@ -33,7 +33,8 @@ the exchange sends one (`docs/bitunix-api/07_trade.md`: `FILLED`, `CANCELED`,
 ## Fix
 
 Show the status of every order that was not completely filled, and its quantity as
-filled of ordered. An unknown status is shown as the exchange names it.
+filled of ordered. Known statuses are shown in words, an unknown one exactly as the
+exchange names it and not shortened. Filled orders look as before.
 
 ## Money consequence
 
@@ -44,7 +45,9 @@ a complete one.
 
 - [ ] Cancelled, expired and partly filled orders are named as such; a test fails without the fix
 - [ ] The row shows the filled and the ordered quantity when they differ
-- [ ] A status Cachy does not know is shown, not hidden
+- [ ] A status Cachy does not know is shown in full, not hidden
+- [ ] A completely filled order is shown as before
+- [ ] Status and quantities are readable at phone width
 - [ ] New texts exist in German and English
 
 ## Out of scope

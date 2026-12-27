@@ -8,7 +8,7 @@ milestone: none
 editions: [community, pro, private]
 area: trade-panel
 data_class: none
-adr: none
+adr: ADR-0037
 depends_on: []
 ---
 
@@ -32,21 +32,27 @@ the open TP/SL list 57 s later. A tab switch showed it at once.
   [...tpSlState.orders]`) only when the tab opens or the view changes.
 - The store itself is read again only when it is older than 30 s (`MAX_AGE_MS`)
   and something asks for it.
-- Positions are read every 5 s (`POSITIONS_POLL_MS` in `PositionsSidebar.svelte`)
-  and only while their tab is open.
+- `PositionsSidebar.svelte` reads positions and open orders every 5 s
+  (`POSITIONS_POLL_MS`), whichever tab is open. The TP/SL list is not part of that.
 
 ## Fix
 
-- The pending list shows the store directly, without a copy.
-- Changes come from the private WebSocket channels, which already reach the store.
-  A change on the exchange is visible within about a second.
-- When the socket is down or silent, the visible tab is read again on a timer. The
-  documented limit is 10 requests per second and account for the pending TP/SL
-  list, shared with every other read of that list.
-- A list that could not be refreshed says so instead of looking current.
+- The pending TP/SL list shows the store directly, without a copy. The private
+  WebSocket channels already write to the store.
+- While the socket is down or silent and the TP/SL tab is visible, its list is read on
+  a timer: one read at a time, at most one per second, slower after a rate-limit
+  answer. All reads of that list together stay below the documented 10 requests per
+  second and account, also with several symbols.
+- The existing 5 s read of positions and open orders stays as it is.
+- A list that could not be refreshed says so and names the time of its data.
 
-First check, on a live account, which changes the socket really reports for the
-visible lists. That decides how much the timer has to cover.
+This item covers what the sidebar shows. One owner for the account data, and the rule
+for how old data may be for an order, stay with
+[FEAT-0967](../features/FEAT-0967-account-sync-bitunix-shadow-mode.md) and ADR-0037.
+The timer moves there when that owner exists.
+
+First step, on a live account: record which changes the socket really reports for
+TP/SL. It decides how much the timer has to cover, not whether it is needed.
 
 ## Money consequence
 
@@ -55,11 +61,13 @@ The trader acts on a stop that has moved or is gone.
 ## Acceptance criteria
 
 - [ ] A change in the store appears in the open TP/SL list without a click; a test fails without the fix
-- [ ] Verified live: a TP/SL added, moved and removed on Bitunix shows up within about a second
-- [ ] The same holds for open positions and open orders in their tabs
-- [ ] With the socket down, the visible tab still updates, within the request limit
-- [ ] No request runs for a tab that is not visible
-- [ ] Data that could not be refreshed is marked as old
+- [ ] With the socket down, a change on the exchange appears in the open TP/SL list within 2 s (test with fake timers)
+- [ ] Never two reads of the list at once, and a rate-limit answer slows the timer down
+- [ ] No TP/SL request runs while another sidebar tab is open or the page is hidden
+- [ ] The 5 s read of positions and open orders is unchanged
+- [ ] After a failed read the list says "Not updated" with the time of its data, in German and English, announced as a status
+- [ ] Paper mode sends no request and shows its own plans at once
+- [ ] Verified live: a TP/SL added, moved and removed on Bitunix shows up within 2 s
 
 ## Out of scope
 

@@ -29,14 +29,15 @@ a partial take-profit showed the price difference times the full position size.
 
 `src/services/chart/priceLineManager.ts` passes `position.size` to
 `formatDistance` for both lines. The chart hands over only the price of the plan,
-not its quantity.
+not its quantity. While a line is dragged only the line moves, its label does not.
 
 ## Fix
 
-Use the plan's quantity when it is a partial plan, and the position size when it
-covers the whole position. A quantity above the position size counts as the
-position size, since a TP/SL cannot close more than there is. The percentage does
-not depend on the quantity and stays.
+Use the plan's quantity when it has one, but never more than the position size, since a
+TP/SL cannot close more than there is. Without a quantity, or with 0, use the position
+size. This needs no decision about the kind of plan. The label is calculated again when
+the line, the plan or the position size changes. The percentage does not depend on the
+quantity and stays.
 
 ## Money consequence
 
@@ -45,9 +46,10 @@ The trader expects a profit, or fears a loss, that this level does not produce.
 ## Acceptance criteria
 
 - [ ] A partial level shows its own amount; a test fails without the fix
-- [ ] A level for the whole position still uses the position size
-- [ ] A quantity above the position size is limited to it
-- [ ] The amount follows the line while it is dragged
+- [ ] A level without a quantity, or with 0, uses the position size
+- [ ] A quantity above the position size is limited to it, also after part of the position was closed
+- [ ] Amount and percentage follow the line while it is dragged; a test fails without the fix
+- [ ] Paper mode shows the same
 
 ## Out of scope
 

@@ -18,13 +18,13 @@ depends_on: []
 
 The position had a stop (60.65, moved to 60.37) and a target (59.3) on the
 venue. The journal shows SL 0, SL ATR "—", risk amount 0 and still "R/R 2.33R"
-on a trade it books as lost. The CSV states R/R 0.00.
+on a losing trade. The CSV states R/R 0.00.
 
 ## Evidence
 
 **Demonstrated** (2026-12-26): venue lifecycle, journal screenshot, CSV.
 
-**Demonstrated in a test:** a TP/SL history row as documented
+**Derived** from the code path under Cause: a TP/SL history row as documented
 (`docs/bitunix-api/06_tp_sl.md`), linked to the position by `positionId`, leaves
 the synced position without a stop.
 
@@ -45,43 +45,58 @@ drawer shows it like a real R.
 `triggerPrice`. The venue's TP/SL rows have none of these; they carry `slPrice`
 and `positionId`.
 
-A second cause hides behind it. The sync reads three order lists.
-The one for trigger orders (`plan`,
-`/api/v1/futures/plan/get_history_plan_orders`) is not in the vendor's
-documentation and answered "Not Found" (**demonstrated**, 2026-12-27). A list that fails before its first page
-sets `completeFrom` to infinity (`src/services/syncOrderHistory.ts`), and
-`syncService.ts` then drops every stop of every list. So matching the rows
-correctly would still leave all stops empty.
+A second cause hides behind it. The sync reads three order lists and merges them into
+one with a single "complete from" time (`src/services/syncOrderHistory.ts`). The list
+for trigger orders (`plan`, `/api/v1/futures/plan/get_history_plan_orders`) is not in
+the vendor's documentation and answered "Not Found" (**demonstrated**, 2026-12-27). A
+list that fails before its first page sets that time to infinity, and `syncService.ts`
+then drops every stop of every list. So matching the rows correctly would still leave
+all stops empty.
 
 One more defect in the same place, **derived**: a take-profit counts as a stop,
 and the latest order of the same *symbol* up to 60 days before the opening is
 taken. An older trade's price can become this trade's stop.
+
+Open positions: the resting stop is in none of the three lists. `pendingEntry` writes
+0, a later sync never updates it, and closing writes over it.
 
 ## Fix
 
 The real fields of an ended TP/SL row are recorded in
 [BUG-1017](BUG-1017-tpsl-history-tab-empty.md).
 
-- An incomplete list only affects the stops that list could have carried. The
-  TP/SL list decides about stops matched by `positionId`; a failed `plan` list does
-  not empty them.
-- Check whether the `plan` list exists at the vendor at all. If not, stop asking
-  for it instead of reporting an incomplete sync every time.
-- An open position takes its stop from the resting TP/SL.
-- Match TP/SL rows by `positionId` and read `slPrice`. Drop the match by symbol
-  and time; a take-profit is never a stop.
-- R uses the stop that was in force at the opening. The documented row has a
-  creation and a trigger time but no earlier price, so the first stop may not be
-  readable after a move. Then R is shown as unknown, never calculated from the
-  moved stop as if it were the first.
-- A synced entry without a stop has no R. The ATR figure may stay only if it is
-  labelled as an estimate, and it does not enter averages.
-- Manual entries planned with an ATR stop keep their R.
-- A synced entry whose stop is empty because an order list was incomplete at its
-  import gets it at the next complete read, matched by position id
-  ([BUG-1049](BUG-1049-order-sync-skips-orders-and-hides-a-failed-list.md)). The
-  text `apiErrors.syncOrdersIncomplete` says it does not, and changes with this.
-- Read an order's time from `ctime` too, as the documented rows name it.
+**Which stop counts for R.** Only a stop that is known to have been in force at the
+opening:
+
+1. the stop the entry order itself carried (`slPrice` of the order), or
+2. a stop that Cachy read while the position was open and that was the first one.
+
+A row of the TP/SL history alone proves only the last stop, because it names no earlier
+price. It can be shown as the last stop, but no R comes from it. Several ended stop
+rows with different prices are "unknown" too.
+
+**Reading.**
+
+- Match TP/SL rows by `positionId` and read `slPrice` and `ctime`. Drop the match by
+  symbol and time; a take-profit is never a stop.
+- The order reader returns each list with its own "complete from" time. A failed `plan`
+  list no longer empties stops that the TP/SL list carries. A failed TP/SL list still
+  does. This narrows the rule of
+  [BUG-1049](BUG-1049-order-sync-skips-orders-and-hides-a-failed-list.md), where any
+  failed list suppressed every stop, and only because the match is now by position id.
+- Check whether the `plan` list exists at the vendor at all. If not, stop asking for it
+  instead of reporting an incomplete sync every time.
+- An open position takes its stop from the resting TP/SL list, and every later sync
+  updates or clears it. If that list cannot be read, the stop is unknown, not 0.
+  Closing keeps a stop that was captured.
+- An entry whose stop is missing because a list was incomplete at its import gets it at
+  the next complete read, matched by position id. That needs its own step, since the
+  sync skips positions it has already booked. The text `apiErrors.syncOrdersIncomplete`
+  says it does not happen, and changes with this.
+
+**Showing.** Unknown is stored as unknown, not as 0. Then none of the four ways to
+calculate R (planned R/R, risk amount, stop distance, ATR) may fill it. Manual, paper
+and bot entries keep the R they have, including manual ones planned with an ATR stop.
 
 ## Money consequence
 
@@ -90,16 +105,19 @@ trustworthy as the real one.
 
 ## Acceptance criteria
 
-- [ ] A synced position with a TP/SL plan carries its own stop; the test fails without the fix
-- [ ] A failed `plan` list does not remove the stops the TP/SL list carries
-- [ ] An open position with a resting stop is imported with that stop
+- [ ] A synced position whose entry order carried a stop has that stop and its R; the test fails without the fix
+- [ ] A position with only a TP/SL history row shows that stop as the last one and an unknown R
+- [ ] Two ended stops with different prices give an unknown R
+- [ ] A failed `plan` list does not remove the stops the TP/SL list carries; a failed TP/SL list does
+- [ ] An open position with a resting stop is imported with that stop; moving or removing it is taken over by the next sync
+- [ ] An unreadable resting list leaves the stop unknown and does not clear a known one
+- [ ] Closing the position keeps the captured stop
 - [ ] A take-profit, or a stop of another position, is never used as the stop
-- [ ] After a stop was moved, R uses the first stop or is shown as unknown
-- [ ] Without a stop, no R value is shown as real, the CSV leaves it blank, and averages leave it out
-- [ ] A blank R survives CSV export and import as unknown, not as 0
-- [ ] The R of manual, paper and bot entries is unchanged
+- [ ] An unknown R is blank in the table, the drawer, the group rows and the CSV, sorts after the known ones, and is left out of averages
+- [ ] It survives CSV export and import as unknown, not as 0
+- [ ] The R of manual, paper and bot entries is unchanged, including manual ones with an ATR stop
 - [ ] An entry imported while an order list was incomplete gets its stop at the next complete read
-- [ ] New texts exist in German and English
+- [ ] New and changed texts, including `apiErrors.syncOrdersIncomplete`, exist in German and English
 
 ## Out of scope
 

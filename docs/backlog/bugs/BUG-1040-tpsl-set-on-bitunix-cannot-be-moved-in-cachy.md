@@ -8,7 +8,7 @@ milestone: none
 editions: [community, pro, private]
 area: exchange
 data_class: none
-adr: none
+adr: ADR-0031
 depends_on: []
 ---
 
@@ -21,10 +21,9 @@ A TP/SL for the whole position was set on Bitunix.
 - The TP/SL window of the position in Cachy shows empty fields and **Create**
   instead of the existing levels and **Save**.
 - Creating a take-profit there **deletes the position's stop**, without a warning.
-- Dragging a level in the chart failed once with "a level of this plan has no
-  quantity at the venue; nothing was sent, change it at the venue"
-  (`tpSlQtyMissing`, trader screenshot, 2026-12-25). The TP/SL tab listed the TP
-  with quantity 0. This one was not seen again.
+- Dragging a level in the chart failed once because Bitunix named no quantity for one
+  of the two levels (message `tpSlQtyMissing`, trader screenshot, 2026-12-25). The
+  TP/SL tab listed the TP with quantity 0. This one was not seen again.
 
 ## Evidence
 
@@ -50,37 +49,67 @@ Shapes of a row in `get_pending_orders`:
 Both quantities of a position plan equal the position size. No field names the
 kind of plan. The last row was still listed by Bitunix as the position's plan.
 
+A position plan that was placed through the API position endpoint, as Cachy and the
+live grid do it, carried **no** quantity at all. The `id` of a row never equalled its
+`positionId`, so it does not tell the plans apart either.
+
 **Not seen yet:** a partial plan with both levels in one row. An entry with both
 levels produced two rows.
 
-**Derived:** a live grid reads the same rows (`readPositionStopPlan`). It takes the
-position plan for a partial one, finds no stop and no take-profit, and sends
-`place-position` with its stop only. A take-profit in that plan is lost.
+**Derived:** a live grid that has to write its stop reads the same rows
+(`readPositionStopPlan`). It takes the position plan for a partial one, finds no stop
+and no take-profit, and sends `place-position` with its stop only. A take-profit in
+that plan is lost.
 
 ## Cause
 
 `isPositionWide` (`src/services/trade/tpSlRestingPlan.ts`) and `scopeGuess`
 (`src/services/tpslNormalize.ts`) expect a position plan to have no quantity.
-Bitunix sends one for both levels, even for a level that is not set.
+Bitunix sends one for both levels, even for a level that is not set. The socket path
+has the same rule: `updateFromWs` (`src/stores/tpsl.svelte.ts`) calls a level partial
+as soon as a message names a quantity, and never takes that back.
 
 The window then uses `place-position`, which replaces the whole plan
-([BUG-0687](BUG-0687-second-position-wide-leg-replaces-the-first.md)).
+([BUG-0687](BUG-0687-second-position-wide-leg-replaces-the-first.md)). It decides from
+what it read when it opened, not from what rests when it sends.
 
 ## Fix
 
-- A row is a position plan when it has no quantity at all, or a quantity for a
-  level without a price.
-- With both levels and both quantities it is a position plan when each quantity
-  equals the position size, otherwise a partial one. If the size is not known,
-  Cachy does not guess.
-- One function decides this for the window, the chart drag, the TP/SL tab and the
-  live grid.
-- The window reads the plan from the exchange right before it sends. If that plan
-  has a level the form did not show, nothing is sent and the form says so. An
-  existing plan is changed with both levels, never replaced.
-- If the plan cannot be read, a request that names no stop is not sent. One that
-  sets a stop is: no stop is worse than a lost take-profit (ADR-0031).
-- Never guess a quantity. A partial level never becomes one for the whole position.
+One function reads the kind of a plan from the whole row. The window, the chart drag,
+the TP/SL tab, the socket path and the live grid all use it. Only a quantity above 0
+counts; null, empty and `"0"` mean "none".
+
+| Row | Kind |
+|---|---|
+| No quantity on either level | position |
+| A quantity on a level without a price | position |
+| One level with price and quantity, nothing on the other | partial |
+| Both prices, only one quantity | partial, and refused as today: the missing quantity is not guessed |
+| Both prices, two different quantities | partial |
+| Both prices, equal quantities, equal to the position size | position |
+| Both prices, equal quantities below the position size | partial |
+| Both prices, equal quantities, size not known or smaller than the quantity | unknown |
+
+- **Unknown sends nothing** and says why.
+- The size is read from the exchange in the same step as the plan, not taken from the
+  screen.
+- The window reads the plan again right before it sends, in the per-symbol queue that
+  the chart drag and the grid use. If a level rests that the form did not show, or at
+  another price, nothing is sent and the form says so.
+- An existing position plan is changed with **both** levels (`modify-position`), never
+  replaced. `place-position` is only used when no row of this position can be its plan.
+- If the plan cannot be read, nothing is sent, also when a stop is named. The one
+  exception is the one ADR-0031 (decision 5) already has: the first stop of a position
+  that was just opened, read back afterwards.
+- A partial level never becomes one for the whole position.
+
+**Decided trade-off:** a partial plan with both levels over the full size looks exactly
+like a position plan. It is treated as one, because `modify-position` names both
+levels: no stop is lost, at worst the old levels stay as well and are visible.
+Refusing would block the most common case, both levels set together on Bitunix.
+
+**What remains:** a change made on Bitunix between the read and the request cannot be
+excluded. The exchange has no conditional write.
 
 ## Money consequence
 
@@ -91,11 +120,18 @@ runs unprotected.
 
 - [x] The real shape of the plan is recorded here (field names, which are empty)
 - [ ] The window shows both levels of a Bitunix position plan and offers **Save**; the test fails without the fix
-- [ ] A level at the exchange that the form did not show is never removed; the test fails without the fix
-- [ ] An unreadable plan never leads to a request without a stop
+- [ ] A take-profit set where a stop rests is sent together with that stop; the test fails without the fix
+- [ ] A level that was added or moved on the exchange after the form opened stops the request; the test fails without the fix
+- [ ] An unreadable plan sends nothing, except for the first stop of a position just opened; the test fails without the fix
+- [ ] An unknown kind sends nothing and names the reason; the test fails without the fix
+- [ ] Each row of the table above has a test, including a quantity of `"0"` and an unknown position size
 - [ ] Both levels of a position plan can be moved in the chart and in the tab; the other one keeps its price
-- [ ] A partial level never becomes one for the whole position
-- [ ] A live grid that sets its stop keeps the take-profit of the position plan
+- [ ] A partial level never becomes one for the whole position; the test fails without the fix
+- [ ] A socket message that names a quantity does not turn a position plan into a partial one
+- [ ] A live grid that sets its stop keeps the take-profit of the position plan; the test fails without the fix
+- [ ] A live grid still keeps a stop that is its own or closer ([BUG-1039](BUG-1039-live-grid-silently-resets-a-manually-set-stop.md))
+- [ ] Emptying a level that rests is refused as today, with the way to remove it (the TP/SL tab)
+- [ ] New texts exist in German and English and are announced as an alert
 - [ ] Verified live: after adding a take-profit and after moving one level, Bitunix shows the other one unchanged
 
 ## Out of scope

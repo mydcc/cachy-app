@@ -2,7 +2,7 @@
 id: BUG-1022
 title: "Margin mode chip loses the word Isolated and gets it back without user input"
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -35,18 +35,36 @@ position reads while the margin mode stamp ages, until another read refreshes it
 Seen again 2026-12-25 in two screenshots (`— • One-way`, with open positions),
 including while the Close All dialog was open.
 
+**Demonstrated** (2026-12-27, live Bitunix account, 1.6.0-beta.748): the margin half
+went blank 121 s after it was read, in one-way and in hedge mode, although nothing had
+changed on the account. Clicking the chip or changing the symbol brought it back for
+two minutes.
+
+## Cause
+
+The position mode is renewed all the time by the socket. The margin mode is read only
+on a symbol change, on focus or on a click. So the gap between the two always reaches
+the limit.
+
 ## Fix
 
-Reproduce first and confirm which read updates which stamp. Then refresh the
-older half before it crosses the limit, or keep the last value visibly marked as
-being re-read. The pairing protection of BUG-0409 stays: never show two halves
-from different eras as current.
+Read the older half again before the gap reaches the limit, while the chip is visible.
+This narrows the "read on events only" rule of
+[BUG-0409](BUG-0409-mode-chip-stale-after-change.md) for this half. Its protection
+stays: two halves from different times are never shown as current. If the read fails,
+the half goes blank as today and the chip says why.
+
+## Money consequence
+
+The trader cannot see whether the next order is isolated or cross.
 
 ## Acceptance criteria
 
-- [ ] A test with skewed stamps reproduces the blank chip and fails without the fix
+- [ ] With live Bitunix keys and stamps more than 120 s apart, the chip keeps both halves; the test uses fake timers and fails without the fix
 - [ ] An idle, connected panel does not blank and restore the margin mode by itself
-- [ ] A half that cannot be re-read is still not shown as current
+- [ ] A half that cannot be re-read is not shown as current, and the reason is available to a screen reader
+- [ ] No extra read runs while the page is hidden, the chip is not on the screen, in paper mode or for an exchange without account settings
+- [ ] A margin mode changed on Bitunix is shown after the next read
 
 ## Out of scope
 

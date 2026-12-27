@@ -32,9 +32,9 @@ their lower edge.
 
 ## Fix
 
-Let the menu open outside the clipped area, or upwards when there is no room
-below. Check whether the shared select component should do this for every place
-that uses it. The rounded corners of the table stay.
+`SelectDropdown` gets an optional opening direction, and the journal lets this menu open
+upwards. Every other place that uses the component stays as it is. The rounded corners
+of the table stay.
 
 ## Money consequence
 
@@ -43,10 +43,11 @@ None.
 ## Acceptance criteria
 
 - [ ] All page sizes are visible and can be clicked, with one and with many rows
-- [ ] The same holds at phone width
+- [ ] The same holds at phone width and at 200 % zoom
+- [ ] The menu can be used with the keyboard: arrows, Enter, Escape, and the focus stays on the field
 - [ ] A browser test clicks a page size and fails without the fix
-- [ ] The table keeps its rounded corners
+- [ ] The table keeps its rounded corners, and other menus open as before
 
 ## Out of scope
 
-Other changes to the journal table.
+Other changes to the journal table. The direction of other menus.
