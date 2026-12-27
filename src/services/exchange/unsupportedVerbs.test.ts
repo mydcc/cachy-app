@@ -173,7 +173,7 @@ describe("FEAT-0229 — a read resolves empty instead of throwing", () => {
         await expect(bitget().trading.fetchTpSlOrders("pending")).resolves.toEqual([
             { orderId: "1" },
         ]);
-        expect(tradeServiceMock.fetchTpSlOrders).toHaveBeenCalledWith("pending");
+        expect(tradeServiceMock.fetchTpSlOrders).toHaveBeenCalledWith("pending", undefined);
     });
 
     it("resolves the account reads locally rather than sending them", async () => {

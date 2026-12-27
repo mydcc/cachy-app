@@ -1621,8 +1621,11 @@ class TradeService {
         return paperState.enabled;
     }
 
-    public async fetchTpSlOrders(view: "pending" | "history" = "pending"): Promise<TpSlOrder[]> {
-        return this.tpSl.fetchTpSlOrders(view);
+    public async fetchTpSlOrders(
+        view: "pending" | "history" = "pending",
+        options?: { background?: boolean },
+    ): Promise<TpSlOrder[]> {
+        return this.tpSl.fetchTpSlOrders(view, options);
     }
 
     public async cancelTpSlOrder(order: TpSlOrder) {

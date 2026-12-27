@@ -82,6 +82,10 @@ pending list are 112 ms apart. With 15 symbols one read therefore takes about
 1.7 s, so the 2 s of the second criterion hold for up to about eight symbols.
 A read after a cancel or an edit still runs beside one already under way, which
 it supersedes (BUG-0661).
+Only the timer's reads wait behind other reads of the list, so the check that a
+stop is in place is not held up by them. A push that arrives while a read runs
+is laid over its answer. The reads a TP/SL change makes before it writes are not
+counted in the spacing.
 
 **Open:** the live check on Bitunix, after the next beta is deployed.
 

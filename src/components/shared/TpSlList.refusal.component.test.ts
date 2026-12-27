@@ -247,7 +247,7 @@ describe("BUG-1039 — looking at the plans changes none", () => {
         }
 
         // The history was read, so the clicks reached the component.
-        expect(tradeServiceMock.fetchTpSlOrders).toHaveBeenCalledWith("history");
+        expect(tradeServiceMock.fetchTpSlOrders).toHaveBeenCalledWith("history", undefined);
         const { fetchTpSlOrders: _read, ...writes } = tradeServiceMock;
         for (const write of Object.values(writes)) expect(write).not.toHaveBeenCalled();
     });

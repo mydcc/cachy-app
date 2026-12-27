@@ -1507,6 +1507,25 @@ describe("fetchTpSlOrders — one budget for the pending list (BUG-1060)", () =>
         for (const start of at) expect(at.filter((t) => t >= start && t < start + 1_000).length).toBeLessThanOrEqual(9);
     });
 
+    it("lets a read somebody waits on pass the timer's reads", async () => {
+        const made = makePorts({ activeSymbol: () => undefined });
+        const sent: number[] = [];
+        made.signedRequest.mockImplementation((async () => {
+            sent.push(Date.now());
+            return { rows: [] };
+        }) as never);
+        const svc = createTpSlService(made.ports);
+        const order: string[] = [];
+
+        const background = svc.fetchTpSlOrders("pending", { background: true }).then(() => order.push("background"));
+        const waited = svc.fetchTpSlOrders("pending").then(() => order.push("waited"));
+        await vi.advanceTimersByTimeAsync(10_000);
+        await Promise.all([background, waited]);
+
+        expect(order).toEqual(["waited", "background"]);
+        expect(sent).toHaveLength(30);
+    });
+
     it("spreads nothing in paper mode, which sends nothing", async () => {
         const { svc, at } = counting({ isPaperMode: () => true });
 

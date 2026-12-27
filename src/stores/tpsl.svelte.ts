@@ -139,6 +139,12 @@ class TpSlManager {
      * only write back if it still matches — see BUG-0661.
      */
     private generation = 0;
+    /**
+     * Pushes that arrived while a read was running. A read may answer with what
+     * rested before them, so they are applied again on top of it (BUG-1060).
+     */
+    private pushesDuringReads: RawWsTpSl[] = [];
+    private runningReads = 0;
 
     get orders(): readonly TpSlOrder[] {
         return this._orders;
@@ -174,7 +180,7 @@ class TpSlManager {
         if (this.inFlight) return;
         const within = (since: number | null, ms: number) => since !== null && now >= since && now - since < ms;
         if (within(this.readStartedAt, this.pollInterval) || within(this.lastPushAt, POLL_INTERVAL_MS)) return;
-        return this.ensureFresh(now, true);
+        return this.ensureFresh(now, true, true);
     }
 
     private slowDown(): void {
@@ -301,7 +307,7 @@ class TpSlManager {
      * forced read therefore starts its own request and runs concurrently; the
      * generation guard below decides which of the two may write.
      */
-    public async ensureFresh(now = Date.now(), force = false): Promise<void> {
+    public async ensureFresh(now = Date.now(), force = false, background = false): Promise<void> {
         if (!force) {
             if (this.inFlight) return this.inFlight;
             if (this._loadedAt !== null && now - this._loadedAt < MAX_AGE_MS) return;
@@ -320,8 +326,10 @@ class TpSlManager {
          */
         const request = Promise.resolve().then(async () => {
             this._loading = true;
+            this.runningReads++;
+            const firstPush = this.pushesDuringReads.length;
             try {
-                const orders = await activeExchange().trading.fetchTpSlOrders("pending");
+                const orders = await activeExchange().trading.fetchTpSlOrders("pending", { background });
                 // Superseded: `invalidate()` ran while this was in flight, so
                 // these rows predate the mutation it announced. Writing them
                 // would show the stale level *and* stamp it fresh for the whole
@@ -340,6 +348,7 @@ class TpSlManager {
                     return;
                 }
                 this._orders = orders;
+                this.replayPushes(firstPush);
                 // Stamped with the caller's clock, not `Date.now()`, so the
                 // staleness check above and this always measure the same
                 // thing. Dating the window from the request rather than the
@@ -369,6 +378,7 @@ class TpSlManager {
                         ...e.orders,
                         ...this._orders.filter((o) => failed.has(o.symbol)),
                     ];
+                    this.replayPushes(firstPush);
                     this._staleSymbols = e.failedSymbols;
                     this._error = null;
                     // Stamped, so passive readers wait a window before retrying.
@@ -379,6 +389,7 @@ class TpSlManager {
                 if (isRateLimitAnswer(this._error)) this.slowDown();
                 logger.debug("api", "[TpSl] Fetch failed", e);
             } finally {
+                if (--this.runningReads === 0) this.pushesDuringReads = [];
                 // Only the request that still owns the slot may clear it — a
                 // forced read can be overtaken while this one settles.
                 if (this.inFlight === request) {
@@ -409,8 +420,17 @@ class TpSlManager {
             logger.debug("api", "[TpSl] push dropped, no orderId or symbol", { data });
             return;
         }
-        const symbol = data.symbol;
         this.lastPushAt = Date.now();
+        if (this.runningReads > 0) this.pushesDuringReads.push(data);
+        this.applyPush(data, orderId);
+    }
+
+    private replayPushes(first: number): void {
+        for (const push of this.pushesDuringReads.slice(first)) this.applyPush(push, String(push.orderId));
+    }
+
+    private applyPush(data: RawWsTpSl, orderId: string): void {
+        const symbol = data.symbol as string;
         /*
          * Terminal on this channel is any status other than `NEW`; a status
          * that says nothing — absent, or empty — leaves the leg as it was.

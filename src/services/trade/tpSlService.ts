@@ -238,7 +238,7 @@ export interface TpSlPorts {
 }
 
 export interface TpSlService {
-    fetchTpSlOrders(view?: "pending" | "history"): Promise<TpSlOrder[]>;
+    fetchTpSlOrders(view?: "pending" | "history", options?: { background?: boolean }): Promise<TpSlOrder[]>;
     cancelTpSlOrder(order: TpSlOrder): Promise<unknown>;
     modifyTpSlOrder(params: ModifyTpSlParams): Promise<unknown>;
     savePositionTpSl(params: SavePositionTpSlParams): Promise<SavedPositionTpSl>;
@@ -262,17 +262,40 @@ function isSymbolNotFound(message: string): boolean {
 export const PENDING_READ_SPACING_MS = 112;
 
 export function createTpSlService(ports: TpSlPorts): TpSlService {
-    let nextPendingSlot = 0;
-    /** Waits for this request's turn, so no list is read in one burst. */
-    async function pendingSlot(): Promise<void> {
-        const now = Date.now();
-        // A clock set back must not park the reads.
-        const at = nextPendingSlot - now > 60_000 ? now : Math.max(now, nextPendingSlot);
-        nextPendingSlot = at + PENDING_READ_SPACING_MS;
-        if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+    let lastPendingRequestAt = 0;
+    let sendingPending = false;
+    const waitingReads: (() => void)[] = [];
+    const waitingBackground: (() => void)[] = [];
+
+    /**
+     * Waits for this request's turn, so no list is read in one burst. The
+     * timer's reads go last: a read somebody waits on, such as the check that
+     * a stop is in place, never queues behind them.
+     */
+    function pendingSlot(background: boolean): Promise<void> {
+        return new Promise((resolve) => {
+            (background ? waitingBackground : waitingReads).push(resolve);
+            void sendInTurn();
+        });
     }
 
-    async function fetchTpSlOrders(view: "pending" | "history" = "pending"): Promise<TpSlOrder[]> {
+    async function sendInTurn(): Promise<void> {
+        if (sendingPending) return;
+        sendingPending = true;
+        while (waitingReads.length > 0 || waitingBackground.length > 0) {
+            const wait = lastPendingRequestAt + PENDING_READ_SPACING_MS - Date.now();
+            // A clock set back must not park the reads.
+            if (wait > 0 && wait <= PENDING_READ_SPACING_MS) await new Promise((r) => setTimeout(r, wait));
+            lastPendingRequestAt = Date.now();
+            (waitingReads.shift() ?? waitingBackground.shift())?.();
+        }
+        sendingPending = false;
+    }
+
+    async function fetchTpSlOrders(
+        view: "pending" | "history" = "pending",
+        options: { background?: boolean } = {},
+    ): Promise<TpSlOrder[]> {
         const provider = ports.activeVenue();
         const hasKeys = ports.hasActiveKeys();
         /*
@@ -352,7 +375,11 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                                 ? { error: history.error, rows: history.rows }
                                 : ports.isPaperMode()
                                   ? await read(params)
-                                  : await pendingSlot().then(() => read(params));
+                                  : await pendingSlot(options.background === true).then(() => {
+                                        // A queued request must not go out under another account.
+                                        assertSameSession();
+                                        return read(params);
+                                    });
 
                             if (data.error) {
                                 if (!isSymbolNotFound(String(data.error))) {

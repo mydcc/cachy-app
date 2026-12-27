@@ -115,3 +115,61 @@ describe("tpSlState.poll (BUG-1060)", () => {
         expect(tpSlState.dataAt).toBeNull();
     });
 });
+
+describe("tpSlState — a push that arrives during a read (BUG-1060)", () => {
+    const leg = (triggerPrice: string) => ({
+        orderId: "1-sl",
+        id: "1",
+        sourceOrderId: "1",
+        symbol: "BTCUSDT",
+        planType: "LOSS",
+        triggerPrice,
+    });
+    const push = (slPrice: string) =>
+        tpSlState.updateFromWs({ orderId: "1", symbol: "BTCUSDT", status: "NEW", slPrice });
+
+    /** A read that answers when told to. */
+    async function runningRead() {
+        let answer = (_rows: unknown[]) => {};
+        let fail = (_error: unknown) => {};
+        fetchOrders.mockImplementation(
+            () => new Promise((resolve, reject) => ((answer = resolve), (fail = reject))),
+        );
+        const done = tpSlState.ensureFresh(START, true);
+        await Promise.resolve();
+        return { done, answer: (rows: unknown[]) => answer(rows), fail: (e: unknown) => fail(e) };
+    }
+
+    const stops = () => tpSlState.orders.map((o) => String(o.triggerPrice));
+
+    it("keeps the pushed stop when the older read answers", async () => {
+        const read = await runningRead();
+        push("61000");
+        read.answer([leg("60000")]);
+        await read.done;
+
+        expect(stops()).toEqual(["61000"]);
+    });
+
+    it("keeps it over a partial read as well", async () => {
+        const read = await runningRead();
+        push("61000");
+        read.fail(new TpSlPartialReadError([leg("60000")] as never, ["ETHUSDT"]));
+        await read.done;
+
+        expect(stops()).toEqual(["61000"]);
+    });
+
+    it("does not lay an earlier push over a later read", async () => {
+        const first = await runningRead();
+        push("61000");
+        first.answer([leg("60000")]);
+        await first.done;
+
+        const second = await runningRead();
+        second.answer([leg("62000")]);
+        await second.done;
+
+        expect(stops()).toEqual(["62000"]);
+    });
+});

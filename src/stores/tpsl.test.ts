@@ -56,7 +56,7 @@ describe("tpSlState — fetching", () => {
         await tpSlState.ensureFresh();
 
         expect(fetchTpSl).toHaveBeenCalledTimes(1);
-        expect(fetchTpSl).toHaveBeenCalledWith("pending");
+        expect(fetchTpSl).toHaveBeenCalledWith("pending", { background: false });
         expect(tpSlState.orders).toHaveLength(1);
     });
 

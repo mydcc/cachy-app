@@ -324,7 +324,10 @@ export interface TradingPort {
     modifyOrder(params: ModifyOrderParams): Promise<unknown>;
 
     /** Resting TP/SL plans. `supports.tpSl === false` means the venue's route refuses these. */
-    fetchTpSlOrders(view?: "pending" | "history"): Promise<TpSlOrder[]>;
+    fetchTpSlOrders(
+        view?: "pending" | "history",
+        options?: { background?: boolean },
+    ): Promise<TpSlOrder[]>;
     cancelTpSlOrder(order: TpSlOrder): Promise<unknown>;
     modifyTpSlOrder(params: {
         orderId: VenueOrderId;
