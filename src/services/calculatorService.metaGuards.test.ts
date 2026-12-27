@@ -152,6 +152,30 @@ describe("BUG-0501 — no metadata, no orderable size", () => {
         expect(resultsState.refused).toBe(false);
     });
 
+    it("marks the result refused when the ATR stop turns invalid (BUG-1021)", () => {
+        seedMeta("BTCUSDT");
+        const atr = { useAtrSl: true, atrMode: "manual", atrValue: "100" };
+        seedTrade({ ...atr, atrMultiplier: "4" });
+        app.calculateAndDisplay();
+        expect(resultsState.refused).toBe(false);
+
+        // 100 × 600 lies above the entry: there is no stop left.
+        seedTrade({ ...atr, atrMultiplier: "600" });
+        app.calculateAndDisplay();
+
+        expect(resultsState.positionSize).toBe("-");
+        expect(resultsState.refused).toBe(true);
+    });
+
+    it("does not call a risk amount of 0 the way to the minimum (BUG-1021)", () => {
+        seedMeta("BTCUSDT", { minTradeVolume: new Decimal("1") });
+        seedTrade({ isRiskAmountLocked: true, riskAmount: "0" });
+
+        app.calculateAndDisplay();
+
+        expect(String(showError().mock.calls[0]?.[0])).toContain("at least 5 %");
+    });
+
     it("refuses a size above the instrument maximum", () => {
         seedMeta("BTCUSDT", { maxMarketOrderVolume: new Decimal("0.01") });
         app.calculateAndDisplay();

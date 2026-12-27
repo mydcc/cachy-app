@@ -200,6 +200,9 @@ export class CalculatorService {
         atrFormulaText: newResults.atrFormulaText,
         isAtrSlInvalid: true,
       });
+      // BUG-1021: earlier figures must not read as current. Not through
+      // `refuse()`, which would drop the ATR formula kept above.
+      resultsState.refused = true;
       return true; // Stop
     }
 
@@ -306,8 +309,7 @@ export class CalculatorService {
     // number that skipped its guards.
     if (!meta || meta.basePrecision === undefined) {
         const $t = get(_);
-        resultsState.reset();
-        this.uiManager.showError($t("calculator.errors.noSymbolMeta", { values: { symbol: rawSymbol } }));
+        this.refuse($t("calculator.errors.noSymbolMeta", { values: { symbol: rawSymbol } }));
         return;
     }
     const unroundedSize = baseMetrics.positionSize;
@@ -345,7 +347,8 @@ export class CalculatorService {
             // that reaches the minimum. Rounded up: rounding down would refuse again.
             const needed = (risk: Decimal) =>
                 risk.times(meta.minTradeVolume!).div(unroundedSize).toSignificantDigits(3, Decimal.ROUND_UP).toFixed();
-            if (currentTradeState.isRiskAmountLocked) {
+            // An amount of 0 drove nothing: the percentage sized this.
+            if (currentTradeState.isRiskAmountLocked && parseDecimal(currentTradeState.riskAmount).gt(0)) {
                 this.refuse($t("calculator.errors.sizeBelowMinimumAmount", {
                     values: { size, minimum, needed: needed(parseDecimal(currentTradeState.riskAmount)) },
                 }));
@@ -534,7 +537,7 @@ export class CalculatorService {
   private handleCalculationError(error: unknown): void {
     console.error("Calculation Error:", error);
     const $t = get(_);
-    this.uiManager.showError($t("calculator.errors.generic"));
+    this.refuse($t("calculator.errors.generic"));
   }
 
   private getAndValidateInputs(

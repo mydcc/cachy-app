@@ -101,6 +101,7 @@ class ResultsManager {
 
   reset() {
     Object.assign(this, { ...INITIAL_RESULTS_STATE, calculatedTpDetails: [] });
+    this.refused = false;
   }
 
   // Bulk update helper for calculatorService
