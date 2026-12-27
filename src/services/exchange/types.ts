@@ -48,6 +48,7 @@ import type { ExchangeCapabilities } from "./capabilityTypes";
 import type { TpSlOrder, ModifyOrderParams, PlaceOrderParams } from "../tradeService";
 import type { CloseAllOptions, CloseAllResult } from "../trade/closeAllPositions";
 import type { VenueOrderId } from "../tpslNormalize";
+import type { SavedPositionTpSl, SavePositionTpSlParams } from "../trade/tpSlService";
 
 /** Every venue Cachy can talk to. A third one is FEAT-0016's proof, not its scope. */
 export type ExchangeId = "bitunix" | "bitget";
@@ -338,32 +339,15 @@ export interface TradingPort {
         confirmedAt?: number;
     }): Promise<unknown>;
 
-    /** Creates the one position-wide TP/SL plan a position may carry (FEAT-0070). */
-    placePositionTpSl(params: {
-        symbol: string;
-        positionId: string;
-        takeProfit?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
-        stopLoss?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
-        context?: { side: "long" | "short"; entryPrice: Decimal; referencePrice?: Decimal | null };
-        tickSize?: Decimal;
-    }): Promise<unknown>;
-
     /**
-     * Adds a leg to the existing position-wide plan — BUG-0687.
+     * Sets the levels that cover a whole position (FEAT-0070, BUG-0687).
      *
-     * The venue allows one position-wide plan per position, so the second
-     * leg cannot be created with a second `placePositionTpSl` — that call
-     * would replace the plan and drop the leg that was already set. Callers
-     * pass both legs here instead.
+     * The venue allows one such plan per position, and placing one replaces
+     * the plan that rests, stop included. So there is no verb for "place" or
+     * "modify" here: this one reads the plan, refuses when it is not the one
+     * `shown`, and picks the request that keeps both levels (BUG-1040).
      */
-    modifyPositionTpSl(params: {
-        symbol: string;
-        positionId: string;
-        takeProfit?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
-        stopLoss?: { price: Decimal; stopType?: "LAST_PRICE" | "MARK_PRICE" };
-        context?: { side: "long" | "short"; entryPrice: Decimal; referencePrice?: Decimal | null };
-        tickSize?: Decimal;
-    }): Promise<unknown>;
+    savePositionTpSl(params: SavePositionTpSlParams): Promise<SavedPositionTpSl>;
 
     /** Creates a partial TP/SL plan with an explicit quantity (FEAT-0070). */
     placeTpSlOrder(params: {

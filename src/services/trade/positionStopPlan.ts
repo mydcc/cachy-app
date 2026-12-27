@@ -18,9 +18,11 @@
 
 import { Decimal } from "decimal.js";
 import {
-    isPositionWide,
+    hasLevel,
+    needsSize,
     readLeg,
     rowPositionId,
+    rowScope,
     TPSL_MODIFY_REFUSALS,
     TpSlModifyRefusedError,
     type RestingTpSlLeg,
@@ -32,7 +34,7 @@ export interface PositionStopPlan {
     stop?: { price: Decimal; stopType?: TpSlStopType };
     /** The take-profit of that plan, exactly as read. */
     takeProfit?: RestingTpSlLeg;
-    /** Prices of stops that name a quantity: no protection for the position. */
+    /** Prices of stops that cover a part: no protection for the position. */
     partialStops: Decimal[];
 }
 
@@ -48,13 +50,28 @@ export type StopVerdict = "own" | "kept" | "kept-last" | "unjudged" | "passed" |
 
 const isRow = (row: unknown): row is Record<string, unknown> => row !== null && typeof row === "object";
 
-function rowsOf(json: unknown): Record<string, unknown>[] {
+export function pendingTpSlRows(json: unknown): Record<string, unknown>[] {
     const rows = Array.isArray(json) ? json : (json as { rows?: unknown } | null | undefined)?.rows;
     // A row that cannot be read may be the stop that is looked for.
     if (!Array.isArray(rows) || !rows.every(isRow)) {
         throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED);
     }
     return rows;
+}
+
+/** The size of one open position, or undefined when it is not listed or not readable. */
+export function openPositionSize(
+    positions: readonly { positionId?: string; size?: string }[],
+    positionId: string,
+): Decimal | undefined {
+    const raw = positions.find((position) => position.positionId === positionId)?.size;
+    if (raw === undefined) return undefined;
+    try {
+        const size = new Decimal(raw).abs();
+        return size.isFinite() && size.gt(0) ? size : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /** Whether any row could be a stop on this position, however little of it is readable. */
@@ -64,21 +81,39 @@ export function namesStop(rows: readonly unknown[], positionId: string): boolean
     );
 }
 
-export function readPositionStopPlan(json: unknown, positionId: string): PositionStopPlan {
+/**
+ * `positionSize` settles the rows that cannot be read without it; the caller
+ * reads it when `needsPositionSize` says so (BUG-1040).
+ */
+export function readPositionStopPlan(
+    json: unknown,
+    positionId: string,
+    positionSize?: Decimal,
+): PositionStopPlan {
     const refuse = (reason: keyof typeof TPSL_MODIFY_REFUSALS): never => {
         throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS[reason]);
     };
     // A row that names no position may be this one's: it must not go unnoticed.
-    const rows = rowsOf(json).filter((row) => ["", positionId].includes(rowPositionId(row)));
+    const rows = pendingTpSlRows(json).filter((row) => ["", positionId].includes(rowPositionId(row)));
     if (rows.some((row) => rowPositionId(row) === "" && (readLeg(row, "sl") || readLeg(row, "tp")))) {
         return refuse("PLAN_AMBIGUOUS");
     }
-    const whole = rows.filter(isPositionWide);
+    const plans = rows.filter(hasLevel).map((row) => ({ row, scope: rowScope(row, positionSize) }));
+    const unclear = plans.find(({ scope }) => scope === "unclear");
+    if (unclear) {
+        const garbled = [readLeg(unclear.row, "tp"), readLeg(unclear.row, "sl")].some((leg) => leg?.unreadable);
+        return refuse(garbled ? "LEG_UNREADABLE" : "SCOPE_UNCLEAR");
+    }
+    const whole = plans.filter(({ scope }) => scope === "position").map(({ row }) => row);
     // The venue documents at most one such plan per position.
     if (whole.length > 1) return refuse("PLAN_AMBIGUOUS");
-    const partialStops = rows
-        .filter((row) => !isPositionWide(row))
-        .flatMap((row) => readLeg(row, "sl")?.leg.price ?? []);
+    // "No position plan" lets the caller place one, which replaces whatever
+    // plan there is. A row with both levels at one quantity may still be it:
+    // whether its quantity follows a position that grew is not documented.
+    if (whole.length === 0 && plans.some(({ row }) => needsSize(row))) return refuse("SCOPE_UNCLEAR");
+    const partialStops = plans
+        .filter(({ scope }) => scope === "partial")
+        .flatMap(({ row }) => readLeg(row, "sl")?.leg.price ?? []);
     if (whole.length === 0) return { partialStops };
 
     const stop = readLeg(whole[0], "sl");
@@ -117,9 +152,8 @@ export function judgeStop(
 ): StopVerdict {
     const { side, want, own, mark } = ask;
     if (plan.stop === undefined) {
-        // The venue names no scope; a missing quantity is the only sign of a
-        // whole-position stop. One at the very price the grid sent is its own,
-        // whatever quantity the venue reports for it.
+        // The venue names no scope. A stop at the very price the grid sent is
+        // its own, whatever the row's quantities say it covers.
         return own?.eq(want) && plan.partialStops.some((price) => price.eq(want)) ? "own" : "insufficient";
     }
     const { price, stopType } = plan.stop;

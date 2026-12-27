@@ -435,7 +435,7 @@ describe("FEAT-0989 — normalizeTpSlRows and resolveTpSlOrderId against pending
       price: "50000",
       orderType: "LIMIT",
       positionId: "12345678",
-      scopeGuess: "partial",
+      scopeGuess: "unclear",
     });
 
     expect(slLeg).toEqual({
@@ -450,11 +450,15 @@ describe("FEAT-0989 — normalizeTpSlRows and resolveTpSlOrderId against pending
       price: "70000",
       orderType: "LIMIT",
       positionId: "12345678",
-      scopeGuess: "partial",
+      scopeGuess: "unclear",
     });
 
-    // The documented row names a quantity: no stop for the whole position.
-    expect(readPositionStopPlan(fixture.data, "12345678")).toEqual({ partialStops: [new Decimal("70000")] });
+    // Both legs name one quantity: only the position's size tells what the row
+    // covers (BUG-1040). Its legs are limit orders, which cannot be repeated.
+    const read = (size?: Decimal) => () => readPositionStopPlan(fixture.data, "12345678", size);
+    expect(read()).toThrow("tradeErrors.tpSlScopeUnclear");
+    expect(read(new Decimal("0.02"))).toThrow("tradeErrors.tpSlScopeUnclear");
+    expect(read(new Decimal("0.01"))).toThrow("tradeErrors.tpSlLegUnreadable");
   });
 
   it("resolves live numeric VenueOrderId via storedRow and stripLegSuffix, and refuses wrong-leg mismatches", () => {

@@ -31,6 +31,7 @@ import type { GridRuntimeRecord } from "./gridStore";
 import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
 import {
   createLiveGridWiring,
+  readVenueStops,
   LIVE_GRID_BEAT_MS,
   RECONCILE_RETRY_MS,
   type LiveGridWiringDeps,
@@ -651,6 +652,22 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
     s.wiring.env.fills();
 
     await vi.waitFor(() => expect(readPositionTpSl).toHaveBeenCalledWith("BTCUSDT", "pos-1"));
+  });
+
+  it("tells whose plan a bracket is by the position's size (BUG-1040)", async () => {
+    const bracket = { positionId: "pos-1", slPrice: "38000", slQty: "0.01", tpPrice: "46000", tpStopType: "MARK_PRICE", tpQty: "0.01" };
+    const read = (rows: unknown[], positions: unknown[]) => {
+      const readPositions = vi.fn(async () => positions as never);
+      return { readPositions, plan: readVenueStops({ readPositionTpSl: async () => rows, readPositions }, "BTCUSDT", "pos-1") };
+    };
+
+    const whole = await read([bracket], [{ positionId: "pos-1", size: "0.01" }]).plan;
+    expect(whole.stop?.price).toEqual(new Decimal(38000));
+    await expect(read([bracket], []).plan).rejects.toThrow("tradeErrors.tpSlScopeUnclear");
+
+    const plain = read([{ positionId: "pos-1", slPrice: "38000" }], []);
+    expect((await plain.plan).stop?.price).toEqual(new Decimal(38000));
+    expect(plain.readPositions).not.toHaveBeenCalled();
   });
 });
 

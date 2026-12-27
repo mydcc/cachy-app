@@ -35,9 +35,13 @@ import { buildTpslReadQueryParams } from "../../utils/exchange/venueQueries";
 import type { GatePass, OrderOrigin } from "../orderGate";
 import { BitunixApiError } from "./tradeErrors";
 import {
+    needsPositionSize,
+    positionIdOfOrder,
     resolveRestingTpSlPlan,
+    restingLevels,
     TPSL_MODIFY_REFUSALS,
     TpSlModifyRefusedError,
+    type RestingLevel,
     type RestingTpSlLeg,
 } from "./tpSlRestingPlan";
 import {
@@ -131,6 +135,23 @@ export interface ModifyPositionTpSlParams {
     tickSize?: Decimal;
 }
 
+/** BUG-1040 — what the trader's form sends for the whole position. */
+export interface SavePositionTpSlParams extends ModifyPositionTpSlParams {
+    /**
+     * The levels of the position plan the form was filled from. The plan that
+     * rests when the request goes out must be this one: a level the trader
+     * was not shown must not be dropped or put back.
+     */
+    shown: { takeProfit?: Decimal; stopLoss?: Decimal };
+}
+
+export interface SavedPositionTpSl {
+    /** Levels that rested before a new plan was placed and rest no more. */
+    lost: { leg: "takeProfit" | "stopLoss"; price: Decimal }[];
+    /** Other levels rested, and whether they still do could not be read. */
+    unchecked?: true;
+}
+
 /** BUG-1039 — the stop a bot wants on its position, and what it knows of it. */
 export interface HoldPositionStopParams {
     symbol: string;
@@ -202,6 +223,8 @@ export interface TpSlPorts {
     hasActiveKeys(): boolean;
     isPaperMode(): boolean;
     activeSymbol(): string | undefined;
+    /** The size of an open position as the venue lists it now; undefined when it lists none. */
+    readPositionSize(positionId: string): Promise<Decimal | undefined>;
     /**
      * Pins the account, venue and mode a modify starts under (BUG-1003). The
      * resting plan is read behind an await; the request built from it must
@@ -215,7 +238,7 @@ export interface TpSlService {
     cancelTpSlOrder(order: TpSlOrder): Promise<unknown>;
     modifyTpSlOrder(params: ModifyTpSlParams): Promise<unknown>;
     placePositionTpSl(params: PlacePositionTpSlParams): Promise<unknown>;
-    modifyPositionTpSl(params: ModifyPositionTpSlParams): Promise<unknown>;
+    savePositionTpSl(params: SavePositionTpSlParams): Promise<SavedPositionTpSl>;
     holdPositionStop(params: HoldPositionStopParams): Promise<HeldPositionStop>;
     placeTpSlOrder(params: PlaceTpSlParams): Promise<unknown>;
 }
@@ -442,6 +465,21 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED);
     }
 
+    /** The position's size, read only when a row cannot be told apart without it (BUG-1040). */
+    async function readSizeIfNeeded(
+        rows: readonly unknown[],
+        positionId: string,
+        deadlineMs = READ_DEADLINE_MS,
+    ): Promise<Decimal | undefined> {
+        if (!needsPositionSize(rows, positionId)) return undefined;
+        try {
+            return await withDeadline(ports.readPositionSize(positionId), deadlineMs);
+        } catch (e) {
+            logger.warn("market", `Size of position ${positionId} could not be read`, e, true);
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.READ_FAILED);
+        }
+    }
+
     /**
      * A read that never answers must not hold the queue of its symbol: every
      * later modify would wait behind it and the stop could not be moved.
@@ -465,7 +503,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
      *
      * - A partial plan goes to `tpsl/modify_order`, which wants a quantity.
      *   The chart drag knows none, so the resting one is sent.
-     * - A position-wide plan has no quantity and goes to
+     * - A position-wide plan takes no quantity and goes to
      *   `tpsl/position/modify_order`, addressed by position.
      *
      * Either way the leg that was not edited travels at its resting value. The
@@ -538,20 +576,24 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         // After the wait in the queue, before the read goes out.
         assertSameSession();
         const isProfit = params.planType === "PROFIT";
+        const rows = await readRestingRows(params.symbol);
         const resting = resolveRestingTpSlPlan(
-            await readRestingRows(params.symbol),
+            rows,
             params.orderId,
             isProfit ? "takeProfit" : "stopLoss",
+            await readSizeIfNeeded(rows, positionIdOfOrder(rows, params.orderId)),
         );
         const positionWide = resting.scope === "position";
         const typedQty = readTypedQty(params.qty);
-        if (positionWide && typedQty !== undefined) {
-            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_ON_POSITION_PLAN);
-        }
 
         const restingEdited = isProfit ? resting.takeProfit : resting.stopLoss;
         if (!restingEdited) {
             throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.PLAN_GONE);
+        }
+        // The form prefills the quantity the venue names; only another one asks
+        // for something this plan cannot do (BUG-1040).
+        if (positionWide && typedQty !== undefined && !restingEdited.qty?.eq(typedQty)) {
+            throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_ON_POSITION_PLAN);
         }
         if (restingEdited.orderType === "LIMIT") {
             throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.LIMIT_LEG);
@@ -768,6 +810,68 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
     }
 
     /**
+     * BUG-1040 — what the trader's form for the whole position sends.
+     *
+     * Placing a position plan replaces the one that rests, stop included. So
+     * the plan is read in the symbol's queue right before the write: it must
+     * hold exactly the levels the form showed, and is then changed in place
+     * with both. A new plan goes out only when none rests. Nothing is sent
+     * when the plan cannot be read or told apart, also not for a stop: the
+     * exception of ADR-0031 is a position a bot has just opened.
+     *
+     * A change made at the venue between the read and the write cannot be
+     * excluded, nor that a level read as partial belonged to the plan. After a
+     * new plan the levels that rested are therefore looked for once more.
+     */
+    async function savePositionTpSl(params: SavePositionTpSlParams): Promise<SavedPositionTpSl> {
+        const { shown, ...write } = params;
+        if (!write.takeProfit && !write.stopLoss) throw new Error("apiErrors.tpslNoLeg");
+        const { symbol, positionId } = write;
+        const assertSameSession = ports.pinSession();
+        return serialized(symbol, async (): Promise<SavedPositionTpSl> => {
+            assertSameSession();
+            const rows = await readRestingRows(symbol);
+            const plan = readPositionStopPlan(rows, positionId, await readSizeIfNeeded(rows, positionId));
+            const matches = (leg: "takeProfit" | "stopLoss", resting: Decimal | undefined) =>
+                resting === undefined
+                    ? shown[leg] === undefined
+                    : shown[leg]?.eq(resting) === true && write[leg] !== undefined;
+            if (!matches("takeProfit", plan.takeProfit?.price) || !matches("stopLoss", plan.stop?.price)) {
+                throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.PLAN_CHANGED);
+            }
+            // No await follows before the gate reads the account.
+            assertSameSession();
+            if (plan.takeProfit || plan.stop) {
+                await modifyPositionTpSl(write);
+                return { lost: [] };
+            }
+            await placePositionTpSl(write);
+            const before = restingLevels(rows, positionId).filter(({ leg }) => write[leg] === undefined);
+            return before.length === 0 ? { lost: [] } : findLost(symbol, positionId, before, assertSameSession);
+        });
+    }
+
+    /** Which of the levels that rested before a write no longer do. */
+    async function findLost(
+        symbol: string,
+        positionId: string,
+        before: RestingLevel[],
+        assertSameSession: SessionPin,
+    ): Promise<SavedPositionTpSl> {
+        try {
+            assertSameSession();
+            const after = restingLevels(await readRestingRows(symbol), positionId);
+            assertSameSession();
+            const rests = (level: RestingLevel) =>
+                after.some(({ id, leg, price }) => leg === level.leg && (id === level.id || price.eq(level.price)));
+            return { lost: before.filter((level) => !rests(level)).map(({ leg, price }) => ({ leg, price })) };
+        } catch (e) {
+            logger.warn("market", `TP/SL of position ${positionId} could not be read after a new plan`, e, true);
+            return { lost: [], unchecked: true };
+        }
+    }
+
+    /**
      * BUG-1039 — puts a bot's stop on its position unless the venue already
      * holds one that protects at least as well (ADR-0031 decision 5).
      *
@@ -783,9 +887,14 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             const { symbol, positionId, side, price, own, first } = params;
             const rows: unknown[] = [];
             let plan: PositionStopPlan | undefined;
+            const deadlineMs = first ? FIRST_STOP_READ_DEADLINE_MS : undefined;
             try {
-                await readRestingRows(symbol, first ? FIRST_STOP_READ_DEADLINE_MS : undefined, rows);
-                plan = readPositionStopPlan(rows, positionId);
+                await readRestingRows(symbol, deadlineMs, rows);
+                plan = readPositionStopPlan(
+                    rows,
+                    positionId,
+                    await readSizeIfNeeded(rows, positionId, deadlineMs),
+                );
             } catch (e) {
                 logger.warn("market", `TP/SL plan of position ${positionId} could not be read`, e, true);
                 // A plan that names a stop protects somehow, also one seen before
@@ -913,7 +1022,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         cancelTpSlOrder,
         modifyTpSlOrder,
         placePositionTpSl,
-        modifyPositionTpSl,
+        savePositionTpSl,
         holdPositionStop,
         placeTpSlOrder,
     };

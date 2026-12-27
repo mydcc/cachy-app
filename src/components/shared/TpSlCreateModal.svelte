@@ -64,19 +64,30 @@ import { Decimal } from "decimal.js";
    * modal should not cause its own sections to swap out from under an
    * in-progress edit.
    *
-   * `scopeGuess` is BUG-0292's named inference, not a documented field — see
-   * that item. Gating "position-wide create" on it is the one place this
-   * modal relies on the guess; getting it wrong here means either a refused
-   * create (visible) or a second plan where the trader expected an edit
-   * (quiet) — worth confirming against a live account before this ships.
+   * Which row is the position's plan is a guess (`scopeGuess`), so it only
+   * fills the form. `savePositionTpSl` reads the plan again and sends nothing
+   * when it is not the one shown here (BUG-1040).
    */
-  // BUG-0941: held rows may be gone at the venue, so a stale symbol takes the
-  // place path rather than modifying a plan that may not exist.
+  // BUG-0941: held rows may be gone at the venue, so a stale symbol shows none.
   const plansStale = untrack(() => tpSlState.isStale(position.symbol));
-  const existingPlans = plansStale ? {} : untrack(() => tpSlState.plansFor(position.symbol));
-  const tpCoveredByPositionPlan = existingPlans.profit?.scopeGuess === "position";
-  const slCoveredByPositionPlan = existingPlans.loss?.scopeGuess === "position";
-  /** Whether the position already carries a plan — decides place vs. modify. */
+  const heldSize = untrack(() => position.size ?? position.amount);
+  const coversPosition = (order: TpSlOrder) =>
+    order.scopeGuess === "position" ||
+    (order.scopeGuess === "unclear" && order.qty !== undefined && heldSize?.eq(toDecimalOrZero(order.qty)));
+  const positionPlan = plansStale
+    ? []
+    : untrack(() =>
+        tpSlState
+          .ordersFor(position.symbol)
+          .filter((order) => order.positionId === position.positionId && coversPosition(order)),
+      );
+  const existingPlans = {
+    profit: positionPlan.find((order) => order.planType === "PROFIT"),
+    loss: positionPlan.find((order) => order.planType === "LOSS"),
+  };
+  const tpCoveredByPositionPlan = existingPlans.profit !== undefined;
+  const slCoveredByPositionPlan = existingPlans.loss !== undefined;
+  /** Whether the position already carries a plan — "Save" instead of "Create". */
   const positionWidePlanExists = tpCoveredByPositionPlan || slCoveredByPositionPlan;
 
   /**
@@ -120,6 +131,8 @@ import { Decimal } from "decimal.js";
   let stopType = $state<"LAST_PRICE" | "MARK_PRICE">(initialStopType);
   let positionWideLoading = $state(false);
   let positionWideError = $state("");
+  /** The plan went out, but the trader has something to look at first. */
+  let positionWideSent = $state(false);
 
   let partialOpen = $state(false);
   let partialTpPrice = $state("");
@@ -229,27 +242,39 @@ import { Decimal } from "decimal.js";
     try {
       /*
        * One request for the whole plan, carrying both legs exactly as the form
-       * shows them. `modify-position` when the position already carries a plan
-       * (BUG-0687: a second place-order would *replace* it and drop the leg
-       * that is already set), `place-position` when it carries none.
+       * shows them, and what the form was filled from. The service decides
+       * between adding to the plan and placing one (BUG-0687, BUG-1040).
        */
-      const payload = {
+      const { lost, unchecked } = await activeExchange().trading.savePositionTpSl({
         symbol: position.symbol,
         positionId: position.positionId,
         context: { side: position.side, entryPrice: position.entryPrice, referencePrice: currentReference() },
         tickSize,
         takeProfit: tpPrice ? { price: new Decimal(tpPrice), stopType } : undefined,
         stopLoss: slPrice ? { price: new Decimal(slPrice), stopType } : undefined,
-      };
-      if (positionWidePlanExists) {
-        await activeExchange().trading.modifyPositionTpSl(payload);
-      } else {
-        await activeExchange().trading.placePositionTpSl(payload);
-      }
+        shown: {
+          ...(existingPlans.profit ? { takeProfit: toDecimalOrZero(existingPlans.profit.triggerPrice) } : {}),
+          ...(existingPlans.loss ? { stopLoss: toDecimalOrZero(existingPlans.loss.triggerPrice) } : {}),
+        },
+      });
       tpSlState.invalidate();
-      onsuccess?.();
+      const gone = lost.find(({ leg }) => leg === "stopLoss") ?? lost[0];
+      if (gone) {
+        positionWideError = $_(
+          gone.leg === "stopLoss" ? "modals.createTpSl.stopLost" : "modals.createTpSl.takeProfitLost",
+          { values: { price: gone.price.toString() } },
+        );
+      } else if (unchecked) {
+        positionWideError = $_("modals.createTpSl.savedUnchecked");
+      }
+      // The form no longer shows what rests: a second save would be refused.
+      if (positionWideError) positionWideSent = true;
+      else onsuccess?.();
     } catch (e: unknown) {
       positionWideError = getDisplayMessage(e, $_) || $_("errors.createFailed");
+      // What was shown may be old: the next opening starts from a new read.
+      tpSlState.invalidate();
+      void tpSlState.ensureFresh(Date.now(), true);
     } finally {
       positionWideLoading = false;
     }
@@ -327,7 +352,7 @@ import { Decimal } from "decimal.js";
   <div class="flex flex-col gap-4 p-4 min-w-[320px] max-w-[380px]">
     {#if plansStale}
       <p class="text-xs text-[var(--danger-ink)]" role="status" data-testid="tpsl-create-stale">
-        {$_("modals.createTpSl.staleReplaces", { values: { symbol: position.symbol } })}
+        {$_("modals.createTpSl.staleUnread", { values: { symbol: position.symbol } })}
       </p>
     {/if}
     <div class="text-sm text-[var(--text-secondary)]">
@@ -413,13 +438,13 @@ import { Decimal } from "decimal.js";
       {/if}
 
       {#if positionWideError}
-        <div class="text-xs text-[var(--danger-ink)]">{positionWideError}</div>
+        <div class="text-xs text-[var(--danger-ink)]" role="alert">{positionWideError}</div>
       {/if}
 
       <button
         class="w-full py-1.5 rounded text-xs font-bold text-[var(--btn-accent-text)] bg-[var(--btn-accent-bg)] hover:bg-[var(--btn-accent-hover-bg)] disabled:opacity-75"
         onclick={handleSavePositionWide}
-        disabled={positionWideLoading || (!tpPrice && !slPrice)}
+        disabled={positionWideLoading || positionWideSent || (!tpPrice && !slPrice)}
       >
         {positionWideLoading
           ? $_(positionWidePlanExists ? "common.save" : "modals.createTpSl.submit") + "..."

@@ -122,8 +122,7 @@ vi.mock("../tradeService", () => ({
     fetchTpSlOrders: vi.fn(async () => []),
     cancelTpSlOrder: vi.fn(),
     modifyTpSlOrder: vi.fn(),
-    placePositionTpSl: vi.fn(),
-    modifyPositionTpSl: vi.fn(),
+    savePositionTpSl: vi.fn(),
     placeTpSlOrder: vi.fn(),
     fetchLeverageMarginMode: vi.fn(),
     fetchTradingPairInfo: vi.fn(),
@@ -1066,8 +1065,7 @@ describe("Exchange adapter channel vocabulary & capability guards (FEAT-0227, AD
         }),
       () => bitgetAdapter.trading.cancelTpSlOrder({} as never),
       () => bitgetAdapter.trading.modifyTpSlOrder({} as never),
-      () => bitgetAdapter.trading.placePositionTpSl({} as never),
-      () => bitgetAdapter.trading.modifyPositionTpSl({} as never),
+      () => bitgetAdapter.trading.savePositionTpSl({} as never),
       () => bitgetAdapter.trading.placeTpSlOrder({} as never),
     ];
 

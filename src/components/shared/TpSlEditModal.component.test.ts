@@ -889,3 +889,21 @@ describe("BUG-1002 — the modal edits exactly the leg it was opened for", () =>
         expect(JSON.stringify(sent)).not.toContain(kind === "TP" ? '"95"' : '"110"');
     });
 });
+
+describe("BUG-1040 — a plan for the whole position that names a quantity", () => {
+    it.each([
+        ["position", undefined],
+        ["partial", "2"],
+    ])("a %s plan is saved with the quantity %s", async (scopeGuess, qty) => {
+        render({ ...PLAN, qty: "2", scopeGuess });
+        const input = plainTriggerField()!;
+        input.value = "120";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        settle();
+        saveButton().click();
+        await settleAsync();
+
+        const sent = (modifyTpSlOrder.mock.calls as unknown as [{ qty?: string }][])[0][0];
+        expect(sent.qty).toBe(qty);
+    });
+});

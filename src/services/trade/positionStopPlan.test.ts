@@ -11,7 +11,7 @@
 
 import { Decimal } from "decimal.js";
 import { describe, expect, it } from "vitest";
-import { judgeStop, namesStop, readPositionStopPlan } from "./positionStopPlan";
+import { judgeStop, namesStop, openPositionSize, readPositionStopPlan } from "./positionStopPlan";
 import { TPSL_MODIFY_REFUSALS } from "./tpSlRestingPlan";
 
 const D = (value: string) => new Decimal(value);
@@ -45,6 +45,42 @@ describe("readPositionStopPlan", () => {
         expect(read(row({ slQty: "0" })).stop).toEqual({ price: D("61.23"), stopType: "MARK_PRICE" });
     });
 
+    it("reads the plan Bitunix's own window sets, with a quantity on both levels (BUG-1040)", () => {
+        const both = { tpQty: "0.27", slQty: "0.27" };
+        const target = { slPrice: null, tpPrice: "62.6", tpStopType: "MARK_PRICE", ...both };
+
+        expect(read(row(both)).stop?.price).toEqual(D("61.23"));
+        expect(read(row(target))).toMatchObject({ takeProfit: { price: D("62.6") }, partialStops: [] });
+        expect(read(row(target)).stop).toBeUndefined();
+    });
+
+    it("needs the position's size where both levels rest at one quantity (BUG-1040)", () => {
+        const bracket = row({ tpPrice: "60", tpStopType: "MARK_PRICE", tpQty: "0.27", slQty: "0.27" });
+        const at = (size?: string, ...more: unknown[]) =>
+            readPositionStopPlan([bracket, ...more], "p-1", size === undefined ? undefined : D(size));
+
+        expect(at("0.27")).toMatchObject({ stop: { price: D("61.23") }, takeProfit: { price: D("60") } });
+        // "No position plan" would let the caller replace this row.
+        for (const size of [undefined, "0.2", "0.5"]) {
+            expect(() => at(size)).toThrow(TPSL_MODIFY_REFUSALS.SCOPE_UNCLEAR);
+        }
+        // Beside the position plan itself a smaller bracket is a partial one.
+        expect(at("0.5", row({ id: "2", slPrice: "62" }))).toEqual({
+            stop: { price: D("62"), stopType: "MARK_PRICE" },
+            partialStops: [D("61.23")],
+        });
+    });
+
+    it("reads the size of one open position, and none it cannot read", () => {
+        const positions = [
+            { positionId: "p-1", size: "-0.27" },
+            { positionId: "p-2", size: "x" },
+            { positionId: "p-3", size: "0" },
+        ];
+        expect(openPositionSize(positions, "p-1")).toEqual(D("0.27"));
+        for (const id of ["p-2", "p-3", "p-4"]) expect(openPositionSize(positions, id)).toBeUndefined();
+    });
+
     it("leaves other positions out", () => {
         expect(read(row({ positionId: "p-2" }))).toEqual({ partialStops: [] });
     });
@@ -52,6 +88,7 @@ describe("readPositionStopPlan", () => {
     it.each([
         ["two plans for the whole position", [row(), row({ id: "2", slPrice: "62" })], "PLAN_AMBIGUOUS"],
         ["a stop that names no position", [row({ positionId: undefined })], "PLAN_AMBIGUOUS"],
+        ["a quantity that is no number", [row({ slQty: "x" })], "LEG_UNREADABLE"],
         ["a trigger type it does not know", [row({ slStopType: "INDEX" })], "LEG_UNREADABLE"],
         ["a take-profit it could not repeat", [row({ tpPrice: "60", tpStopType: "MARK_PRICE", tpOrderType: "LIMIT" })], "LEG_UNREADABLE"],
         ["a take-profit without its trigger type", [row({ tpPrice: "60" })], "LEG_UNREADABLE"],

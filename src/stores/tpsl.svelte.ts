@@ -52,6 +52,7 @@ import {
     setTpSlWsUpdateHandler,
     TpSlPartialReadError,
 } from "../services/tpslNormalize";
+import { tpSlRowScope } from "../services/tpSlRowScope";
 
 /**
  * How long a fetched set is treated as current. Plans change when the user
@@ -423,6 +424,23 @@ class TpSlManager {
                 : undefined;
 
         const frame = data as unknown as Record<string, unknown>;
+        /*
+         * What the row covers is read from both of its levels (BUG-1040), so
+         * once per frame. A position plan names quantities too and stays one;
+         * any other row is judged again when the frame names a quantity.
+         */
+        const rowLeg = (leg: "tp" | "sl") => this._orders.find((o) => o.orderId === `${orderId}-${leg}`);
+        const merged = (leg: "tp" | "sl") => {
+            const fields = readLegFields(frame, leg);
+            const held = rowLeg(leg);
+            return { price: fields.price ?? held?.triggerPrice, qty: fields.qty ?? held?.qty };
+        };
+        const namesQty = (["tp", "sl"] as const).some((leg) => readLegFields(frame, leg).qty !== undefined);
+        const scopeGuess = [rowLeg("tp"), rowLeg("sl")].some((o) => o?.scopeGuess === "position")
+            ? "position"
+            : namesQty
+              ? tpSlRowScope(merged("tp"), merged("sl"))
+              : undefined;
         const applyLeg = (leg: "tp" | "sl", planType: "PROFIT" | "LOSS") => {
             const legId = `${orderId}-${leg}`;
             const index = this._orders.findIndex((o) => o.orderId === legId);
@@ -484,9 +502,7 @@ class TpSlManager {
              * BUG-0698: the per-leg fields the frame *does* carry — stop type,
              * order type, quantity, order price — replace the fetched value.
              * A frame that omits one says nothing about it, so the fetched
-             * value stays and only a fetch can clear it. `scopeGuess` is
-             * derived from the quantity, so a push that names one recomputes
-             * it rather than carrying the old guess.
+             * value stays and only a fetch can clear it.
              *
              * `sourceOrderId` is the exception, and the reason BUG-0665 was
              * filed: the frame names the row itself, so the id cancel and edit
@@ -505,9 +521,8 @@ class TpSlManager {
                 ...(fields.stopType !== undefined ? { workingType: fields.stopType } : {}),
                 ...(fields.orderType !== undefined ? { orderType: fields.orderType } : {}),
                 ...(fields.orderPrice !== undefined ? { price: fields.orderPrice } : {}),
-                ...(fields.qty !== undefined
-                    ? { qty: fields.qty, scopeGuess: "partial" as const }
-                    : {}),
+                ...(fields.qty !== undefined ? { qty: fields.qty } : {}),
+                ...(scopeGuess !== undefined ? { scopeGuess } : {}),
             };
             if (index !== -1) this._orders[index] = updated;
             else this._orders.push(updated);

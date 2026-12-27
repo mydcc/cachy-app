@@ -54,7 +54,9 @@
   $effect(() => {
     if (order) {
       triggerPrice = order.triggerPrice || "";
-      amount = String(order.qty ?? order.amount ?? "");
+      // A plan for the whole position takes no amount, also when the venue
+      // names one (BUG-1040).
+      amount = order.scopeGuess === "position" ? "" : String(order.qty ?? order.amount ?? "");
     }
   });
   let loading = $state(false);
@@ -434,7 +436,7 @@
     </div>
 
     {#if error}
-      <div class="text-xs text-[var(--danger-ink)]">{error}</div>
+      <div class="text-xs text-[var(--danger-ink)]" role="alert">{error}</div>
     {/if}
 
     <div class="flex justify-end gap-2 mt-2">
