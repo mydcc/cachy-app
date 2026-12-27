@@ -2030,7 +2030,6 @@ export class GridRuntime {
         armedAt: undefined,
         startRefusedReason: undefined,
       });
-      if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
       // BUG-0887: from here on a refusal may leave a fill behind, also from an
       // order the venue never answered.
       let ordersSentOn: string | undefined;
@@ -2045,6 +2044,7 @@ export class GridRuntime {
         }
       };
       rollback = restorePrevState;
+      if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
       placingOn = liveAccountId;
 
       // ADR-0027 point 13: only the start may open through the price, and only

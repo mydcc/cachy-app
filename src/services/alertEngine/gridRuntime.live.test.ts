@@ -687,6 +687,21 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1"]);
     });
 
+    it("leaves no active run behind when the start breaks off before its first order", async () => {
+      const place = configureLive({}, {
+        bindOpenings: () => {
+          throw new Error("binding failed");
+        },
+      });
+
+      const { result } = await runLive();
+
+      expect(result).toEqual({ ok: false, reason: "start-failed" });
+      expect(place).not.toHaveBeenCalled();
+      expect(readGridState("grid-live")).toBeUndefined();
+      expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1"]);
+    });
+
     it("keeps the copy, bound to its account, when the start breaks off after orders went out", async () => {
       const place = configureLive({}, {
         syncBook: () => {

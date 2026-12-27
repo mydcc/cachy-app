@@ -175,6 +175,19 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     expect(alertText()).toBeUndefined();
   });
 
+  it("BUG-1033: keeps the hedge refusal while the mode is only unknown", async () => {
+    accountState.setPositionMode("ONE_WAY");
+    render(refusesHedge());
+    click("live-grid-run");
+    await settled();
+
+    accountState.reset();
+    flushSync();
+
+    expect(fact("positionMode")).toBe(en.botsList.grid.runLive.positionModeUnknown);
+    expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
+  });
+
   it("BUG-1033: still shows a hedge refusal that contradicts the mode it knows", async () => {
     accountState.setPositionMode("HEDGE");
     render(refusesHedge());

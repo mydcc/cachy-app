@@ -125,9 +125,11 @@
               : "botsList.grid.runLive.positionModeOneWay",
     );
     const HEDGE_REQUIRED = "botsList.grid.refusal.liveHedgeModeRequired" satisfies TranslationKey;
-    /* A refusal over the mode is settled once the mode has changed since. */
+    /* A refusal over the mode is settled once another mode is known. */
     let openRefusal = $derived(
-        refusal === HEDGE_REQUIRED && positionMode !== refusedInMode ? null : refusal,
+        refusal === HEDGE_REQUIRED && positionMode !== null && positionMode !== refusedInMode
+            ? null
+            : refusal,
     );
     /* A one-way account is refused for certain: say so without a press. */
     let notice = $derived(openRefusal ?? (positionMode === "ONE_WAY" ? HEDGE_REQUIRED : null));
