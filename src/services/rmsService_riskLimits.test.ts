@@ -716,6 +716,14 @@ describe("FEAT-0013 — daily loss counter", () => {
         expect(rmsService.realizedLossToday(noonUtc).toString()).toBe("40");
     });
 
+    it("counts a loss at 00:00:00.000 UTC today and one a millisecond earlier yesterday", () => {
+        const midnight = Date.UTC(2026, 7, 16);
+        journal.entries = [closedTrade("-500", midnight - 1), closedTrade("-40", midnight)];
+        expect(rmsService.assessDailyLoss(midnight - 1).loss.toString()).toBe("-500");
+        expect(rmsService.assessDailyLoss(midnight).loss.toString()).toBe("-40");
+        expect(rmsService.assessDailyLoss(noonUtc).loss.toString()).toBe("-40");
+    });
+
     it("nets wins against losses", () => {
         journal.entries = [
             closedTrade("-100", noonUtc - 3000),
