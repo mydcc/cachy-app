@@ -155,6 +155,53 @@ describe("BUG-1016 — late answers", () => {
   });
 });
 
+describe("BUG-1016 — values entered while an automatic read runs", () => {
+  function start(isAuto: boolean) {
+    const price = held<Ticker>();
+    const klines = held<Kline[]>();
+    vi.mocked(apiService.fetchTicker24h).mockReturnValueOnce(price.promise);
+    vi.mocked(apiService.fetchBitunixKlines).mockReturnValueOnce(klines.promise);
+    const pending = [app.handleFetchPrice(isAuto, true), app.fetchAtr(isAuto, true)];
+    return async (candles: Kline[]) => {
+      price.resolve(ticker("63"));
+      klines.resolve(candles);
+      await Promise.all(pending);
+    };
+  }
+
+  it.each([
+    ["a usable answer", KLINES],
+    ["too few candles", KLINES.slice(0, 2)],
+  ])("keeps them on %s", async (_name, candles) => {
+    const finish = start(true);
+    tradeState.entryPrice = "60";
+    tradeState.atrValue = "0.7";
+    await finish(candles);
+
+    expect(tradeState.entryPrice).toBe("60");
+    expect(tradeState.atrValue).toBe("0.7");
+  });
+
+  it("refreshes values that were there before the read", async () => {
+    tradeState.entryPrice = "60";
+    tradeState.atrValue = "0.7";
+    await start(true)(KLINES);
+
+    expect(tradeState.entryPrice).toBe("63");
+    expect(tradeState.atrValue).not.toBe("0.7");
+  });
+
+  it("replaces them when the trader asked for the read", async () => {
+    const finish = start(false);
+    tradeState.entryPrice = "60";
+    tradeState.atrValue = "0.7";
+    await finish(KLINES);
+
+    expect(tradeState.entryPrice).toBe("63");
+    expect(tradeState.atrValue).not.toBe("0.7");
+  });
+});
+
 describe("BUG-1016 — presets", () => {
   function store(preset: Record<string, unknown>) {
     vi.mocked(globalThis.localStorage.getItem).mockImplementation((key: string) =>

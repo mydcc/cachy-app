@@ -514,6 +514,7 @@ export const app = {
   handleFetchPrice: async (isAuto = false, skipCalculate = false) => {
     const symbol = tradeState.symbol.toUpperCase().replace("/", "");
     const provider = settingsState.apiProvider;
+    const entryBefore = tradeState.entryPrice;
     if (!symbol) return;
     // An answer for a symbol or venue the trader has left is dropped, and so
     // is its error (BUG-1016).
@@ -534,7 +535,12 @@ export const app = {
       }
 
       app.currentMarketPrice = decPrice;
-      tradeState.update((s) => ({ ...s, entryPrice: decPrice.toString() }));
+      // Nobody asked for an automatic read, so a price entered while it ran wins.
+      const enteredMeanwhile =
+        isAuto && Boolean(tradeState.entryPrice) && tradeState.entryPrice !== entryBefore;
+      if (!enteredMeanwhile) {
+        tradeState.update((s) => ({ ...s, entryPrice: decPrice.toString() }));
+      }
       if (!skipCalculate) app.calculateAndDisplay();
     } catch {
       if (!isAuto && isWanted()) uiState.showError("errors.priceFetchFailed");
@@ -558,6 +564,7 @@ export const app = {
     const symbol = tradeState.symbol.toUpperCase().replace("/", "");
     const timeframe = tradeState.atrTimeframe;
     const provider = settingsState.apiProvider;
+    const atrBefore = tradeState.atrValue;
     if (!symbol) return;
     // The setup can change while the request is in flight. A late answer
     // belongs to the old symbol, timeframe or venue; writing it — or
@@ -582,6 +589,11 @@ export const app = {
             ATR_FETCH_LIMIT,
           );
       if (!isWanted()) return;
+      // As with the price: an ATR entered while an automatic read ran wins.
+      if (isAuto && tradeState.atrValue && tradeState.atrValue !== atrBefore) {
+        if (!skipCalculate) app.calculateAndDisplay();
+        return;
+      }
       const atr = calculator.calculateATR(klines);
       // Zero is not a usable volatility reading: `calculateATR` returns 0 for
       // a series shorter than period + 1. Writing that over a valid ATR made

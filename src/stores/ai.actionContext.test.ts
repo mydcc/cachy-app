@@ -227,6 +227,15 @@ describe("action prices against the context", () => {
       expect(aiState.pendingActions.size).toBe(0);
     });
 
+    it("applies it when the same symbol is spelled another way", async () => {
+      const id = await suggest();
+      tradeState.symbol = "btc/usdt";
+
+      aiState.confirmAction(id);
+
+      expect(tradeState.entryPrice).toBe("81859.7");
+    });
+
     it("binds it to the symbol of the question when the switch comes before the answer", async () => {
       let answer!: (response: Response) => void;
       vi.mocked(appFetch).mockReturnValue(

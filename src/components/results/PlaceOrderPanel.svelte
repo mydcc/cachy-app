@@ -671,8 +671,9 @@
       }
 
       // BUG-1016: the trader confirmed these figures for this symbol. If the
-      // form has moved on, or the venue now names another leverage or margin
-      // mode than the one they were calculated with, nothing is sent.
+      // form has moved on, or the venue names a leverage or margin mode it had
+      // not named when the dialog opened, nothing is sent. A leverage that
+      // already differed from the form then is no news and does not refuse.
       const readLeverage = tradeState.remoteLeverage;
       const leverageMoved =
         readLeverage !== undefined &&

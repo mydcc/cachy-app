@@ -30,11 +30,12 @@ import { get } from "svelte/store";
 import { _, i18nReady } from "../locales/i18n";
 import { toastService } from "../services/toastService.svelte";
 import {
+  copyEnteredValues,
   emptySymbolInputs,
   enteredInputs,
   symbolKey,
+  withoutCarriedOver,
   type ClearedInput,
-  type SymbolBoundInputs,
 } from "../lib/symbolInputs";
 
 // Re-using types might require importing AppState or redefining what we need
@@ -330,7 +331,8 @@ class TradeManager {
 
   /**
    * BUG-1016: an accessor, so no way of changing the symbol can skip the
-   * clearing — not `update`, not a `bind:`, not a plain assignment.
+   * clearing — not `update`, not a `bind:`, not a plain assignment. What
+   * `update` and `set` write besides the symbol passes `withoutCarriedOver`.
    */
   set symbol(next: string) {
     this.activeSymbol = next;
@@ -680,15 +682,12 @@ class TradeManager {
 
   update(fn: (curr: TradeStateSnapshot) => Partial<TradeStateSnapshot>) {
     const snap = this.getSnapshot();
-    const next = { ...fn(snap) };
+    // Copied before `fn` runs: the snapshot shares the live targets.
+    const old = copyEnteredValues(snap);
+    let next = fn(snap);
     if (this.isOtherSymbol(next.symbol)) {
       this.symbol = next.symbol;
-      // Most callers spread the snapshot, so an unchanged value here is the
-      // old symbol's, not one meant for the new symbol (BUG-1016).
-      const bound = Object.keys(emptySymbolInputs(snap)) as Array<keyof SymbolBoundInputs>;
-      for (const field of bound) {
-        if (next[field] === snap[field]) delete next[field];
-      }
+      next = withoutCarriedOver(next, old);
     }
     Object.assign(this, next);
 
@@ -717,9 +716,13 @@ class TradeManager {
     this.notifyListeners();
   }
 
-  set(newState: Partial<TradeStateSnapshot>) {
-    // The symbol first: what comes with it belongs to it (BUG-1016).
-    if (newState.symbol !== undefined) this.symbol = newState.symbol;
+  set(state: Partial<TradeStateSnapshot>) {
+    let newState = state;
+    if (this.isOtherSymbol(state.symbol)) {
+      const old = copyEnteredValues(this);
+      this.symbol = state.symbol;
+      newState = withoutCarriedOver(state, old);
+    }
     Object.assign(this, newState);
 
     if (

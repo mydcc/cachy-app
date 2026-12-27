@@ -182,6 +182,38 @@ describe("setupRealtimeUpdatesEffect - symbol debounce cleanup (BUG-0289)", () =
       stop();
     });
 
+    it("reads both for the first symbol after an empty start", async () => {
+      const app = fakeApp();
+      const stop = setupRealtimeUpdatesEffect(app);
+      await settleSymbol();
+      expect(app.handleFetchPrice).not.toHaveBeenCalled();
+
+      tradeState.symbol = "SOLUSDT";
+      await settleSymbol();
+
+      expect(app.handleFetchPrice).toHaveBeenCalledExactlyOnceWith(true);
+      expect(app.fetchAtr).toHaveBeenCalledExactlyOnceWith(true);
+      stop();
+    });
+
+    it("reads both after a quick change there and back", async () => {
+      const app = fakeApp();
+      const stop = setupRealtimeUpdatesEffect(app);
+      tradeState.symbol = "SOLUSDT";
+      await settleSymbol();
+      tradeState.entryPrice = "62.5";
+      tradeState.atrValue = "0.5";
+
+      tradeState.symbol = "LINKUSDT";
+      await tick();
+      tradeState.symbol = "SOLUSDT";
+      await settleSymbol();
+
+      expect(app.handleFetchPrice).toHaveBeenCalledExactlyOnceWith(true);
+      expect(app.fetchAtr).toHaveBeenCalledExactlyOnceWith(true);
+      stop();
+    });
+
     it("leaves alone what is already filled, and the ATR of a manual stop", async () => {
       const app = fakeApp();
       const stop = setupRealtimeUpdatesEffect(app);

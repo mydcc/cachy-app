@@ -51,9 +51,8 @@ vi.mock("../../services/logger", () => ({
 const settings = vi.hoisted(() => ({ apiProvider: "bitunix", autoUpdatePriceInput: false }));
 vi.mock("../../stores/settings.svelte", () => ({ settingsState: settings }));
 
-vi.mock("../../stores/paperTrading.svelte", () => ({
-    paperState: { enabled: false, config: {} },
-}));
+const paper = vi.hoisted(() => ({ enabled: false, config: {} }));
+vi.mock("../../stores/paperTrading.svelte", () => ({ paperState: paper }));
 
 vi.mock("../../stores/results.svelte", () => ({ resultsState: { isMarginExceeded: false } }));
 
@@ -319,6 +318,7 @@ beforeEach(() => {
     split.inputs.tradeType = "long";
     split.venue = { leverage: "10", marginMode: "CROSSED", fresh: true };
     split.noCalculation = false;
+    paper.enabled = false;
     split.read.mockReset();
     split.read.mockResolvedValue(undefined);
     host = document.createElement("div");
@@ -820,6 +820,38 @@ describe("BUG-1016 — the form can move on while the dialog or a read is open",
         await submit();
 
         expectRefusal();
+    });
+
+    it("sends nothing when the dialog could not name the margin mode the read finds", async () => {
+        split.venue = { leverage: "10", marginMode: undefined, fresh: false };
+        split.read.mockImplementation(async () => {
+            split.venue = { leverage: "10", marginMode: "CROSS", fresh: true };
+        });
+
+        await submit();
+
+        expectRefusal();
+    });
+
+    it("does not refuse a leverage that already differed when the dialog opened", async () => {
+        split.venue = { leverage: "20", marginMode: "CROSSED", fresh: true };
+
+        await submit();
+
+        expect(placeEntryGroupMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not hold a paper order against the venue's settings", async () => {
+        paper.enabled = true;
+        split.venue = { leverage: undefined, marginMode: undefined, fresh: true };
+        showMock.mockImplementation(async () => {
+            split.venue = { leverage: "20", marginMode: "ISOLATION", fresh: true };
+            return true;
+        });
+
+        await submit();
+
+        expect(placeEntryGroupMock).toHaveBeenCalledTimes(1);
     });
 
     it("sends the order when the read confirms what the figures used", async () => {

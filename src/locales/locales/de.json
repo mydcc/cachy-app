@@ -1162,7 +1162,7 @@
     "cancelOrder": "Order abbrechen",
     "connectionStatus": "Verbindungsstatus",
     "clearedInputs": {
-      "message": "Das Symbol hat gewechselt. Entfernt, weil es zum vorherigen gehörte: {fields}. Bitte neu eingeben.",
+      "message": "Das Symbol hat gewechselt. Nicht übernommen: {fields}. Bitte neu eingeben.",
       "targets": "Take-Profit-Preise",
       "stopLoss": "Stop-Loss",
       "positionSize": "gesperrte Positionsgröße",

@@ -358,8 +358,8 @@ export function createAccountSettingsService(
             }
             // BUG-1016: leverage and margin mode are per symbol. An answer for
             // another one would confirm a setting nobody read for the symbol
-            // on screen. Checked before the ticket is claimed, so it cannot
-            // hold back that symbol's own read either.
+            // on screen. Checked before `mayApply` records the ticket as
+            // applied, so it cannot hold back that symbol's own read either.
             if (!isSameSymbol(symbol, ports.activeSymbol())) {
                 return validation.data.marginMode;
             }

@@ -17,8 +17,9 @@
 
 /*
  * BUG-1016 — what was entered for one symbol must not reach the next one.
- * Every way to change the symbol is driven here, because the defect was that
- * each of them left the old values in place.
+ * Every way to write the symbol into the store is driven here, because the
+ * defect was that each of them left the old values in place. Presets and AI
+ * suggestions have their own cases in `app.symbolChange` and `ai.actionContext`.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -144,7 +145,7 @@ describe("BUG-1016 — a symbol change clears what belongs to the old symbol", (
 
   it.each(
     PATHS.flatMap(([name, change]) =>
-      ["SOLUSDT", "solusdt", "SOL", "SOL/USDT", "SOL-USDT", "SOLUSDT.P"].map(
+      ["SOLUSDT", "solusdt", "SOL", "SOL/USDT", "SOL-USDT", "SOL_USDT", "SOL USDT", "SOLUSDT.P"].map(
         (spelling) => [name, spelling, change] as const,
       ),
     ),
@@ -187,6 +188,73 @@ describe("BUG-1016 — a symbol change clears what belongs to the old symbol", (
     expect(tradeState.targets.map((t) => t.price)).toEqual(["70000"]);
     expect(tradeState.stopLossPrice).toBeNull();
     expect(tradeState.lockedPositionSize).toBeNull();
+  });
+
+  const WRITERS: Array<[string, (next: Partial<TradeStateSnapshot>) => void]> = [
+    ["update", (next) => tradeState.update(() => next)],
+    ["set", (next) => tradeState.set(next)],
+  ];
+
+  it.each(WRITERS)("%s drops a cloned state of the old symbol", (_name, write) => {
+    const snap = tradeState.getSnapshot();
+
+    write({
+      ...snap,
+      symbol: "BTCUSDT",
+      targets: snap.targets.map((target) => ({ ...target })),
+      lockedPositionSize: new Decimal("10.0"),
+    });
+
+    expect(owned(tradeState.getSnapshot())).toEqual(EMPTY);
+    expect(tradeState.targets.map((t) => t.percent)).toEqual(["60", "40"]);
+  });
+
+  it.each(WRITERS)("%s keeps what is new and drops only what was carried over", (_name, write) => {
+    const snap = tradeState.getSnapshot();
+
+    write({
+      ...snap,
+      symbol: "BTCUSDT",
+      entryPrice: "60000",
+      targets: [{ ...snap.targets[0], price: "70000" }, { ...snap.targets[1] }],
+      lockedPositionSize: new Decimal("0.5"),
+    });
+
+    expect(tradeState.entryPrice).toBe("60000");
+    expect(tradeState.stopLossPrice).toBeNull();
+    expect(tradeState.targets.map((t) => t.price)).toEqual(["70000", null]);
+    expect(tradeState.isPositionSizeLocked).toBe(true);
+    expect(tradeState.lockedPositionSize?.toString()).toBe("0.5");
+    // Neither the calculation nor the venue's answer can come from a writer.
+    expect(tradeState.currentTradeData).toBeNull();
+    expect(tradeState.remoteLeverage).toBeUndefined();
+  });
+
+  it("drops the old prices when the update also edits the targets in place", () => {
+    tradeState.update((s) => {
+      s.targets[0].percent = "50";
+      return { ...s, symbol: "BTCUSDT", targets: [...s.targets] };
+    });
+
+    expect(tradeState.targets.map((t) => [t.price, t.percent])).toEqual([
+      [null, "50"],
+      [null, "40"],
+    ]);
+  });
+
+  it.each(WRITERS)("%s drops an old price that moved up a row", (_name, write) => {
+    const snap = tradeState.getSnapshot();
+
+    write({ ...snap, symbol: "BTCUSDT", targets: [{ ...snap.targets[1] }] });
+
+    expect(tradeState.targets.map((t) => t.price)).toEqual([null]);
+  });
+
+  it("names the targets when only one of them had a price", () => {
+    tradeState.targets[0].price = null;
+    tradeState.symbol = "BTCUSDT";
+
+    expect(tradeState.clearedInputs).toContain("targets");
   });
 
   it("adopts the fresh price a refresh brings for the new symbol", () => {

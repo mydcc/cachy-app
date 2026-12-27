@@ -33,6 +33,14 @@
   } as const;
 
   const removed = $derived(tradeState.clearedInputs);
+  let region: HTMLElement;
+
+  function dismiss() {
+    tradeState.clearedInputs = [];
+    // The button goes with the text. The region stays, so the keyboard keeps
+    // its place in front of the form instead of starting over at the top.
+    region.focus();
+  }
 
   // What the trader has entered again is done, also if it is emptied later.
   $effect(() => {
@@ -44,21 +52,22 @@
   });
 </script>
 
-<div role="status" data-testid="cleared-inputs-notice">
+<div bind:this={region} role="status" tabindex="-1" data-testid="cleared-inputs-notice">
   {#if removed.length > 0}
     <div
       class="flex items-start justify-between gap-2 mb-4 p-2 rounded-md border border-[var(--warning-ink)] text-xs text-[var(--text-primary)]"
     >
-      <span>
+      <span id="cleared-inputs-message">
         {$_("dashboard.clearedInputs.message", {
           values: { fields: removed.map((field) => $_(LABELS[field])).join(", ") },
         })}
       </span>
       <button
         type="button"
-        class="shrink-0 underline text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        class="shrink-0 min-h-6 px-1 underline text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         data-track-id="btn-dismiss-cleared-inputs"
-        onclick={() => (tradeState.clearedInputs = [])}
+        aria-describedby="cleared-inputs-message"
+        onclick={dismiss}
       >
         {$_("dashboard.clearedInputs.dismiss")}
       </button>

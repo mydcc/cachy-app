@@ -72,6 +72,57 @@ export function emptySymbolInputs(current: SymbolBoundInputs): SymbolBoundInputs
   };
 }
 
+/** The values of one symbol, copied so a later in-place edit cannot change them. */
+export type EnteredValues = Pick<
+  SymbolBoundInputs,
+  "entryPrice" | "stopLossPrice" | "atrValue" | "lockedPositionSize"
+> & { targetPrices: Array<string | null> };
+
+export function copyEnteredValues(current: SymbolBoundInputs): EnteredValues {
+  return {
+    entryPrice: current.entryPrice,
+    stopLossPrice: current.stopLossPrice,
+    atrValue: current.atrValue,
+    lockedPositionSize: current.lockedPositionSize,
+    targetPrices: current.targets.map((target) => target.price),
+  };
+}
+
+/**
+ * What a state written together with another symbol may bring along. Callers
+ * spread or clone the old state, so a value equal to the old one was carried
+ * over, not entered for the new symbol. Compared by value: a cloned target is
+ * still the old target. When in doubt the value goes and has to be entered
+ * again.
+ */
+export function withoutCarriedOver<T extends Partial<SymbolBoundInputs>>(
+  next: T,
+  old: EnteredValues,
+): T {
+  const kept = { ...next };
+  for (const field of ["entryPrice", "stopLossPrice", "atrValue"] as const) {
+    if (kept[field] === old[field]) delete kept[field];
+  }
+  if (kept.targets) {
+    // Any old price, not the one at the same index: a removed row shifts them.
+    kept.targets = kept.targets.map((target) =>
+      old.targetPrices.includes(target.price) ? { ...target, price: null } : target,
+    );
+  }
+  const size = kept.lockedPositionSize;
+  // The lock is only as good as its size.
+  if (!size || (old.lockedPositionSize && old.lockedPositionSize.eq(size))) {
+    delete kept.lockedPositionSize;
+    delete kept.isPositionSizeLocked;
+  }
+  // Both are established for the new symbol afterwards, never brought along.
+  delete kept.currentTradeData;
+  delete kept.remoteLeverage;
+  delete kept.remoteAccountStateAt;
+  delete kept.remoteMarginMode;
+  return kept;
+}
+
 /** Which of these inputs hold a value the trader entered. */
 export function enteredInputs(
   s: Pick<SymbolBoundInputs, "targets" | "stopLossPrice" | "isPositionSizeLocked"> & {
@@ -87,9 +138,11 @@ export function enteredInputs(
   return CLEARED_INPUTS.filter((field) => entered[field]);
 }
 
-/** One key per contract: `sol`, `SOL/USDT` and `SOLUSDT.P` are the same. */
+/** One key per contract: `sol`, `SOL/USDT`, `SOL_USDT` and `SOLUSDT.P` are the same. */
 export function symbolKey(symbol: string | null | undefined): string {
-  return symbol ? normalizeSymbol(symbol.replace("/", ""), "") : "";
+  return symbol
+    ? normalizeSymbol(symbol.replace("/", ""), "").replace(/[\s_-]/g, "")
+    : "";
 }
 
 export function isSameSymbol(

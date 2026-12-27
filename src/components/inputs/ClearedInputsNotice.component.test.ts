@@ -104,14 +104,31 @@ describe("ClearedInputsNotice", () => {
         expect(text()).toBe("");
     });
 
+    it("takes one filled target of several as entered again", () => {
+        tradeState.targets = [
+            { price: "63", percent: "50", isLocked: false },
+            { price: "64", percent: "50", isLocked: false },
+        ];
+        tradeState.symbol = "LINKUSDT";
+        flushSync();
+        tradeState.targets[1].price = "9";
+
+        expect(text()).not.toContain(copy.targets);
+    });
+
     it("can be dismissed", () => {
         tradeState.symbol = "LINKUSDT";
         flushSync();
         const button = region().querySelector("button");
         if (!button) throw new Error("dismiss button not rendered");
+        const description = button.getAttribute("aria-describedby") ?? "";
+        expect(document.getElementById(description)?.textContent).toContain(copy.stopLoss);
+        button.focus();
         button.click();
 
         expect(text()).toBe("");
+        // Not <body>: the keyboard would start over at the top of the page.
+        expect(document.activeElement).toBe(region());
     });
 
     it("has the same texts in German", () => {

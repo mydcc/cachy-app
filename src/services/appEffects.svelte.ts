@@ -42,6 +42,7 @@ export function setupRealtimeUpdatesEffect(app: any) {
   let lastAccountId = settingsState.activeAccountId || "";
   let currentWatchedSymbol: string | null = null;
   let livePriceSymbol: string | null = null;
+  let startSettled = false;
   let symbolDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   const knownFundingRateSymbols = new Set<string>();
 
@@ -140,15 +141,17 @@ export function setupRealtimeUpdatesEffect(app: any) {
             }
             marketWatcher.register(newSymbol, "price");
             marketWatcher.register(newSymbol, "ticker");
-            // BUG-1016: a change of symbol empties entry and ATR. Most ways to
-            // change it read both again; a chart title or a preset does not.
-            if (currentWatchedSymbol) refillMarketInputs();
             currentWatchedSymbol = newSymbol;
           } else if (!newSymbol && currentWatchedSymbol) {
             marketWatcher.unregister(currentWatchedSymbol, "price");
             marketWatcher.unregister(currentWatchedSymbol, "ticker");
             currentWatchedSymbol = null;
           }
+          // BUG-1016: a change of symbol empties entry and ATR. Most ways to
+          // change it read both again; a chart title or a preset does not. The
+          // app itself reads both at start.
+          if (newSymbol && startSettled) refillMarketInputs();
+          startSettled = true;
         }, 500);
       });
 

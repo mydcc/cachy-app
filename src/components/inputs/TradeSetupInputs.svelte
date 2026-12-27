@@ -24,6 +24,7 @@
   import { trackCustomEvent } from "../../services/trackingService";
   import { onboardingService } from "../../services/onboardingService";
   import { normalizeSymbol } from "../../utils/symbolUtils";
+  import { isSameSymbol } from "../../lib/symbolInputs";
   import { tradeState } from "../../stores/trade.svelte";
   import { settingsState } from "../../stores/settings.svelte";
   import { uiState } from "../../stores/ui.svelte";
@@ -231,6 +232,21 @@
 
         localSymbol = currentSymbol || "";
       }
+    });
+  });
+
+  // BUG-1016: the text in the price fields belongs to one symbol. When another
+  // one is chosen while a field has the focus (a favourite by hotkey), its old
+  // text goes too, or the next keystroke would write it back for the new symbol.
+  let fieldsSymbol = untrack(() => symbol);
+  $effect(() => {
+    const currentSymbol = symbol;
+    untrack(() => {
+      if (!currentSymbol || isSameSymbol(currentSymbol, fieldsSymbol)) return;
+      fieldsSymbol = currentSymbol;
+      localEntryPrice = format(entryPrice);
+      localStopLossPrice = format(stopLossPrice);
+      localAtrValue = format(atrValue);
     });
   });
 
