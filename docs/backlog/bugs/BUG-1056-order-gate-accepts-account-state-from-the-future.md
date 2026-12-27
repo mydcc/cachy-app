@@ -44,9 +44,9 @@ Both checks have an upper limit for the age but no lower one.
 ## Fix
 
 Treat a stamp ahead of the clock as having no known age: the gate refuses it as
-stale, and the panel shows it as stale. One shared check for the gate, the panel
-and the position mode keeps the three from drifting apart. The refusal must not
-show a negative age.
+stale, and the panel reads the account again. One shared check for the gate, the
+panel and the position mode keeps the three from drifting apart. The refusal must
+not show a negative age.
 
 No tolerance for small differences: the stamp and the comparison come from the
 same clock, so a negative age always means that the clock was changed.
@@ -62,7 +62,8 @@ the account.
 - [ ] A test with a stamp 1 ms ahead of the clock fails without the fix, for an
       order that opens and for one that adds
 - [ ] The refusal text shows no negative age
-- [ ] The panel shows such a reading as stale; a test covers it
+- [ ] The panel treats such a reading as stale and reads the account again before
+      it sends the order; a test covers it
 - [ ] A stamp exactly at the clock and one exactly 60 s old are still accepted
 - [ ] Paper orders are still not checked
 
