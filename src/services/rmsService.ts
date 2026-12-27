@@ -600,7 +600,8 @@ class RiskManagementService {
         // account may be the executing one's; a removed account cannot be synced.
         const toSync = new Set<string>();
         const demandSync = (entry: JournalEntry) => {
-            const id = entry.accountId ?? executing ?? "";
+            // An empty id is no account either.
+            const id = entry.accountId || executing || "";
             if (!isRemoved(id)) toSync.add(id);
         };
 

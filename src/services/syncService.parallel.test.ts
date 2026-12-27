@@ -939,7 +939,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         // The emptied entries ask for no sync of their own on a later day.
         journalEntriesMock.current = journal().filter((e) => e.resultInCloseRow === true);
         expect(journal()).toHaveLength(2);
-        riskState.recordHistorySync(Date.parse(daysAgo(1)));
+        riskState.recordHistorySync("acct-active", Date.parse(daysAgo(1)));
         expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
     });
 
