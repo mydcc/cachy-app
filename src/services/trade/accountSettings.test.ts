@@ -100,6 +100,7 @@ function makePorts(overrides: Partial<AccountSettingsPorts> = {}): AccountSettin
         activeKeys: () => ({ key: "test-key-1234", secret: "test-secret" }),
         sessionFetch: unexpected("sessionFetch"),
         isPaperMode: () => false,
+        activeSymbol: () => "BTCUSDT",
         applyRemoteLeverageMargin: vi.fn(),
         readRemoteMarginMode: () => "ISOLATION",
         setPositionMode: vi.fn(),
@@ -614,5 +615,100 @@ describe("accountSettings unconfirmed-write warning (BUG-0409)", () => {
         expect(loggerMock.debug).not.toHaveBeenCalled();
         expect(loggerMock.warn).not.toHaveBeenCalled();
         expect(loggerMock.error).not.toHaveBeenCalled();
+    });
+});
+
+describe("accountSettings — leverage and margin mode belong to one symbol (BUG-1016)", () => {
+    const leverageBody = (symbol: string, leverage: string, marginMode: string) =>
+        okBody({ symbol, marginCoin: "USDT", leverage, marginMode });
+
+    beforeEach(() => {
+        resetMocks();
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("drops an answer for a symbol that is no longer on screen", async () => {
+        let active = "SOLUSDT";
+        exchangeSignedFetchMock.mockImplementation(async () => {
+            active = "BTCUSDT";
+            return leverageBody("SOLUSDT", "20", "CROSS");
+        });
+        const ports = makePorts({ activeSymbol: () => active });
+
+        await createAccountSettingsService(ports).fetchLeverageMarginMode("SOLUSDT");
+
+        expect(exchangeSignedFetchMock).toHaveBeenCalledTimes(1);
+        expect(ports.applyRemoteLeverageMargin).not.toHaveBeenCalled();
+    });
+
+    it("does not let that answer hold back the read of the symbol on screen", async () => {
+        const answers = new Map<string, (body: unknown) => void>();
+        exchangeSignedFetchMock.mockImplementation(
+            (req: { payload: { symbol: string } }) =>
+                new Promise((resolve) => answers.set(req.payload.symbol, resolve)),
+        );
+        const ports = makePorts();
+        const service = createAccountSettingsService(ports);
+
+        const wanted = service.fetchLeverageMarginMode("BTCUSDT");
+        // Issued later, so its ticket is the newer one.
+        const foreign = service.fetchLeverageMarginMode("SOLUSDT");
+        answers.get("SOLUSDT")?.(leverageBody("SOLUSDT", "20", "CROSS"));
+        await foreign;
+        answers.get("BTCUSDT")?.(leverageBody("BTCUSDT", "10", "ISOLATION"));
+        await wanted;
+
+        expect(ports.applyRemoteLeverageMargin).toHaveBeenCalledExactlyOnceWith(
+            new Decimal(10),
+            "ISOLATION",
+        );
+    });
+
+    it("confirms a margin mode change after the trader moved on, from that symbol's own answer", async () => {
+        const warnUnconfirmed = vi.fn();
+        exchangeSignedFetchMock.mockImplementation(async (req: { cachyPath: string }) =>
+            req.cachyPath === "/api/leverage-margin-mode"
+                ? leverageBody("SOLUSDT", "20", "CROSS")
+                : okBody({ code: "0", msg: "success" }),
+        );
+        const ports = makePorts({
+            // On screen: BTCUSDT, still isolated.
+            readRemoteMarginMode: () => "ISOLATION",
+            sessionFetch: workingSessionFetch(),
+            warnUnconfirmed,
+        });
+
+        await createAccountSettingsService(ports).changeMarginMode("SOLUSDT", "CROSS");
+
+        expect(warnUnconfirmed).not.toHaveBeenCalled();
+        expect(ports.applyRemoteLeverageMargin).not.toHaveBeenCalled();
+    });
+
+    it("does not take the mode on screen as confirmation for the symbol that was changed", async () => {
+        const warnUnconfirmed = vi.fn();
+        exchangeSignedFetchMock.mockImplementation(async (req: { cachyPath: string }) =>
+            req.cachyPath === "/api/leverage-margin-mode"
+                ? leverageBody("SOLUSDT", "20", "ISOLATION")
+                : okBody({ code: "0", msg: "success" }),
+        );
+        const ports = makePorts({
+            readRemoteMarginMode: () => "CROSS",
+            sessionFetch: workingSessionFetch(),
+            warnUnconfirmed,
+        });
+
+        vi.useFakeTimers();
+        try {
+            const pending = createAccountSettingsService(ports).changeMarginMode("SOLUSDT", "CROSS");
+            await vi.advanceTimersByTimeAsync(10_000);
+            await pending;
+        } finally {
+            vi.useRealTimers();
+        }
+
+        expect(warnUnconfirmed).toHaveBeenCalledTimes(1);
     });
 });

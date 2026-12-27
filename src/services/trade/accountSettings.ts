@@ -30,6 +30,7 @@ import { accountEpoch } from "../accountEpoch.svelte";
 import { accountReadOrder, leverageReadOrder } from "../accountReadOrder";
 import { paperAccountFeed } from "../paperAccountFeed";
 import { normalizeMarginMode } from "../../utils/marginMode";
+import { isSameSymbol } from "../../lib/symbolInputs";
 import { exchangeSignedFetch } from "../../utils/exchange/browserSigning";
 import {
     buildAccountQueryParams,
@@ -108,6 +109,8 @@ export interface AccountSettingsPorts {
     /** Whether the trader is in paper mode. */
     isPaperMode(): boolean;
 
+    /** The symbol on screen: the one the displayed leverage is about. */
+    activeSymbol(): string;
     /** Writes the displayed leverage and margin mode, and re-stamps their age. */
     applyRemoteLeverageMargin(leverage: Decimal, marginMode: string): void;
     /** The displayed margin mode, for the read-back predicate. */
@@ -307,11 +310,14 @@ export function createAccountSettingsService(
      * the exchange (not the local calculator input). Populates
      * tradeState.remoteLeverage/remoteMarginMode, which GeneralInputs.svelte
      * already reads for its "synced with API" indicator but which nothing
-     * has ever set until now. */
+     * has ever set until now.
+     *
+     * Returns the margin mode only when the symbol is not on screen, for the
+     * write that still has to confirm it. */
     async function fetchLeverageMarginMode(
         symbol: string,
         signal?: AbortSignal,
-    ): Promise<void> {
+    ): Promise<string | undefined> {
         const provider = ports.activeVenue();
         if (provider !== "bitunix") return; // Bitget equivalent: follow the M2 adapter shape
         const keys = ports.activeKeys(provider);
@@ -349,6 +355,13 @@ export function createAccountSettingsService(
             if (!validation.success) {
                 logger.error("network", "[TradeService] Invalid leverage/margin-mode response", validation.error.issues);
                 return;
+            }
+            // BUG-1016: leverage and margin mode are per symbol. An answer for
+            // another one would confirm a setting nobody read for the symbol
+            // on screen. Checked before `mayApply` records the ticket as
+            // applied, so it cannot hold back that symbol's own read either.
+            if (!isSameSymbol(symbol, ports.activeSymbol())) {
+                return validation.data.marginMode;
             }
             if (!leverageReadOrder.mayApply(ticket)) return;
 
@@ -487,11 +500,18 @@ export function createAccountSettingsService(
 
         ports.setMarginModeVerifying(true);
         try {
+            // The trader can move on to another symbol while this confirms.
+            let answered: string | undefined;
             const outcome = await readBackUntilApplied(
-                () => fetchLeverageMarginMode(symbol),
-                () =>
-                    normalizeMarginMode(ports.readRemoteMarginMode()) ===
-                    normalizeMarginMode(marginMode),
+                async () => {
+                    answered = await fetchLeverageMarginMode(symbol);
+                },
+                () => {
+                    const mode = isSameSymbol(symbol, ports.activeSymbol())
+                        ? ports.readRemoteMarginMode()
+                        : answered;
+                    return normalizeMarginMode(mode) === normalizeMarginMode(marginMode);
+                },
             );
             if (outcome === "unconfirmed") ports.warnUnconfirmed();
         } finally {
@@ -592,7 +612,9 @@ export function createAccountSettingsService(
     }
 
     return {
-        fetchLeverageMarginMode: (symbol: string) => fetchLeverageMarginMode(symbol),
+        fetchLeverageMarginMode: async (symbol: string) => {
+            await fetchLeverageMarginMode(symbol);
+        },
         fetchPositionMode: () => fetchPositionMode(),
         changeLeverage,
         changeMarginMode,

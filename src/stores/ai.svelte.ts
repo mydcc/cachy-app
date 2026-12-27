@@ -47,6 +47,7 @@ import {
 } from "../lib/ai/actionContextCheck";
 import { droppedActionNames, triageAiActions } from "../lib/ai/actionTriage";
 import { tradeState } from "./trade.svelte";
+import { isSameSymbol } from "../lib/symbolInputs";
 import { marketState } from "./market.svelte";
 import { accountState } from "./account.svelte";
 import { paperState } from "./paperTrading.svelte";
@@ -122,6 +123,8 @@ export interface PendingAction {
   id: string;
   actions: AiAction[];
   timestamp: number;
+  /** The symbol the model was asked about; its levels fit no other one. */
+  symbol?: string;
   /**
    * Price actions the context cannot vouch for (BUG-0704). The confirmation
    * block names them; the user can still apply the batch, because correcting
@@ -276,6 +279,7 @@ class AiManager {
 
   async sendMessage(text: string) {
     const settings = settingsState;
+    const askedSymbol = tradeState.symbol;
     this._toolCallBuffer = "";
 
     // 1. Add User Message
@@ -418,7 +422,12 @@ class AiManager {
         }
       }
 
-      this.applyModelActions(result.content, aiMsgId, context);
+      this.applyModelActions(
+        result.content,
+        aiMsgId,
+        context,
+        context.activeSymbol ?? askedSymbol,
+      );
 
       this.isStreaming = false;
       this.save();
@@ -441,7 +450,12 @@ class AiManager {
    * notice for everything dropped. Never throws: a broken answer must not
    * fail the chat turn.
    */
-  private applyModelActions(fullContent: unknown, aiMsgId: string, context: AiContext) {
+  private applyModelActions(
+    fullContent: unknown,
+    aiMsgId: string,
+    context: AiContext,
+    symbol: string,
+  ) {
     try {
       const safeContent = typeof fullContent === "string" ? fullContent : "";
       let actions: unknown[] = this.parseActions(safeContent) || [];
@@ -522,7 +536,7 @@ class AiManager {
       if (permitted.length > 0) {
         if (confirmActions) {
           // Create a batch pending action
-          const actionId = this.addPendingAction(permitted, priceCheck);
+          const actionId = this.addPendingAction(permitted, priceCheck, symbol);
 
           // Add ONE system message for the whole batch
           const sysMsg: AiMessage = {
@@ -1127,11 +1141,13 @@ class AiManager {
   private addPendingAction(
     actions: AiAction[],
     priceCheck: ActionPriceCheck,
+    symbol: string,
   ): string {
     const id = generateId();
     this.pendingActions.set(id, {
       id,
       actions,
+      symbol,
       timestamp: Date.now(),
       ...(priceCheck.unverified.length > 0
         ? { unverifiedPrices: priceCheck.unverified }
@@ -1147,6 +1163,25 @@ class AiManager {
   confirmAction(actionId: string) {
     const pending = this.pendingActions.get(actionId);
     if (!pending) return;
+
+    // BUG-1016: levels suggested for one symbol are not applied to another.
+    // The batch stays queued, so going back to its symbol still works.
+    // A question without a symbol does not fit any symbol chosen later either.
+    if (pending.symbol !== undefined && !isSameSymbol(pending.symbol, tradeState.symbol)) {
+      const t = get(_);
+      this.messages = [
+        ...this.messages,
+        {
+          id: generateId(),
+          role: "system",
+          content: `⛔ ${t("settings.ai.permissions.otherSymbolNotice", {
+            values: { symbol: pending.symbol || "—" },
+          })}`,
+          timestamp: Date.now(),
+        },
+      ];
+      return;
+    }
 
     // Re-validate the shape (BUG-0474): the batch may have been injected
     // into the queue directly, bypassing the sendMessage filter, so a value

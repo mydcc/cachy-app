@@ -292,6 +292,7 @@ class TradeService {
         sessionFetch: () =>
             this.dispatchUnderSession(accountEpoch.current(), readDispatchContext()),
         isPaperMode: () => paperState.enabled,
+        activeSymbol: () => tradeState.symbol,
         applyRemoteLeverageMargin: (leverage, marginMode) => {
             tradeState.remoteLeverage = leverage;
             tradeState.remoteMarginMode = marginMode;

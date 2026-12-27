@@ -73,6 +73,8 @@
   import { translateRefusal, MAX_ACCOUNT_STATE_AGE_MS } from "../../services/orderGate";
   import { marketState, META_FETCH_RETRY_MS } from "../../stores/market.svelte";
   import { normalizeSymbol } from "../../utils/symbolUtils";
+  import { isSameSymbol } from "../../lib/symbolInputs";
+  import { normalizeMarginMode } from "../../utils/marginMode";
   import { formatDynamicDecimal, parseDecimal } from "../../utils/utils";
   import { describeStaleness } from "../../lib/tradeStaleness";
   import { tradeCalculator } from "../../services/tradeCalculator.svelte";
@@ -586,6 +588,8 @@
       const leveragePresent =
         leverage instanceof Decimal && leverage.gt(0);
       const marginMode = tradeState.remoteMarginMode;
+      const venueLeverage = tradeState.remoteLeverage;
+      const { accountSize, riskPercentage } = data;
       const facts = {
         symbol: data.symbol,
         tradeType: data.tradeType,
@@ -663,7 +667,31 @@
       // Re-read it here instead. A failed read leaves the old timestamp to
       // age out, so the gate still refuses rather than being talked round.
       if (!isPaper && isAccountStateStale()) {
-        await activeExchange().account.fetchLeverageMarginMode(data.symbol);
+        await activeExchange().account.fetchLeverageMarginMode(facts.symbol);
+      }
+
+      // BUG-1016: the trader confirmed these figures for this symbol. If the
+      // form has moved on, nothing is sent. Nor is it when the venue names a
+      // margin mode the dialog did not, or a leverage that is neither the
+      // form's nor the one it had already named when the dialog opened.
+      const readLeverage = tradeState.remoteLeverage;
+      const leverageMoved =
+        readLeverage !== undefined &&
+        !(venueLeverage !== undefined && readLeverage.eq(venueLeverage)) &&
+        !(leveragePresent && readLeverage.eq(leverage));
+      const marginModeMoved =
+        tradeState.remoteMarginMode !== undefined &&
+        normalizeMarginMode(tradeState.remoteMarginMode) !== normalizeMarginMode(marginMode);
+      if (
+        !isSameSymbol(tradeState.symbol, facts.symbol) ||
+        (!isPaper && (leverageMoved || marginModeMoved))
+      ) {
+        uiState.showError(
+          $_("orderEntry.errors.staleCalculation", {
+            values: { reason: $_("orderEntry.notes.staleCalculation") },
+          }),
+        );
+        return;
       }
 
       result = await orderPlacementService.placeEntryGroup({
@@ -683,8 +711,8 @@
         entryPrice: facts.entryPrice,
         stopLossPrice: facts.stopLossPrice,
         takeProfits: facts.takeProfits,
-        accountSize: data.accountSize,
-        riskPercentage: data.riskPercentage,
+        accountSize,
+        riskPercentage,
         leverage: facts.leverage,
         marginMode: facts.marginMode,
         accountStateAt: tradeState.remoteAccountStateAt,

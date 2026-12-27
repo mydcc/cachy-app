@@ -388,7 +388,9 @@ describe("app service - ATR and Locking Logic", () => {
     resolveFetch?.(validKlines);
     await pending;
 
-    expect(tradeState.atrValue).toBe("0.2043");
+    // BUG-1016: the change itself emptied the field; the answer must not fill it.
+    expect(tradeState.symbol).toBe("BTCUSDT");
+    expect(tradeState.atrValue).toBeNull();
     expect(uiState.showError).not.toHaveBeenCalled();
   });
 

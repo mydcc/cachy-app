@@ -1160,7 +1160,14 @@
     },
     "synchronizingHistory": "Verlauf wird synchronisiert...",
     "cancelOrder": "Order abbrechen",
-    "connectionStatus": "Verbindungsstatus"
+    "connectionStatus": "Verbindungsstatus",
+    "clearedInputs": {
+      "message": "Das Symbol hat gewechselt. Nicht übernommen: {fields}. Bitte neu eingeben.",
+      "targets": "Take-Profit-Preise",
+      "stopLoss": "Stop-Loss",
+      "positionSize": "gesperrte Positionsgröße",
+      "dismiss": "Ausblenden"
+    }
   },
   "botsList": {
     "state": {
@@ -2336,7 +2343,8 @@
           "setLeverage": "Hebel",
           "setNotes": "Trade-Notizen",
           "setTags": "Tags"
-        }
+        },
+        "otherSymbolNotice": "Nichts übernommen: Dieser Vorschlag gilt für {symbol}. Wechsle zurück zu diesem Symbol oder frag neu."
       },
       "allowSettingsChanges": "Einstellungen ändern",
       "allowSettingsChangesDesc": "Erlaubt der KI, allgemeine Einstellungen zu ändern (z.B. Live-Preis)",
@@ -5127,7 +5135,6 @@
       "exchange": "die Exchange",
       "gate": "die Prüfung",
       "isApiSupported": "die API-Unterstützung",
-      "killSwitch": "der automatische Kill Switch",
       "killSwitch": "der Kill Switch",
       "leverage": "der Hebel",
       "marginMode": "der Margin-Modus",

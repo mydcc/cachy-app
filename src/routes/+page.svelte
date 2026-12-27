@@ -21,6 +21,7 @@
   import GeneralInputs from "../components/inputs/GeneralInputs.svelte";
   import PortfolioInputs from "../components/inputs/PortfolioInputs.svelte";
   import TagInputs from "../components/inputs/TagInputs.svelte";
+  import ClearedInputsNotice from "../components/inputs/ClearedInputsNotice.svelte";
   import TradeSetupInputs from "../components/inputs/TradeSetupInputs.svelte";
   import TakeProfitTargets from "../components/inputs/TakeProfitTargets.svelte";
   import VisualBar from "../components/shared/VisualBar.svelte";
@@ -500,6 +501,7 @@
       </div>
 
       <div>
+        <ClearedInputsNotice />
         <TradeSetupInputs
           bind:symbol={tradeState.symbol}
           bind:entryPrice={tradeState.entryPrice}

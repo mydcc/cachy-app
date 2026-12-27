@@ -22,6 +22,7 @@ import { exchangeAdapters, activeExchange } from "./exchange";
 import { favoritesState } from "../stores/favorites.svelte";
 import { marketState } from "../stores/market.svelte";
 import { normalizeSymbol } from "../utils/symbolUtils";
+import { isSameSymbol } from "../lib/symbolInputs";
 import { _ } from "../locales/i18n";
 import { syncService } from "./syncService";
 import { csvService } from "./csvService";
@@ -402,10 +403,15 @@ export const app = {
       // BUG-0947 — a preset's own account size is a chosen budget, which the
       // live balance must not replace.
       if (p.accountSize) presetBudget.adopt?.(String(p.accountSize));
+      // The live price belongs to the symbol on screen, not to a different
+      // one the preset brings (BUG-1016).
+      const livePrice = isSameSymbol(p.symbol ?? tradeState.symbol, tradeState.symbol)
+        ? app.currentMarketPrice
+        : null;
       tradeState.update((s) => ({
         ...s,
         ...p,
-        entryPrice: app.currentMarketPrice ? new Decimal(app.currentMarketPrice).toString() : s.entryPrice,
+        entryPrice: livePrice ? new Decimal(livePrice).toString() : s.entryPrice,
       }));
       if (p.useAtrSl) tradeState.atrMode = "auto";
       app.calculateAndDisplay();
@@ -507,28 +513,38 @@ export const app = {
 
   handleFetchPrice: async (isAuto = false, skipCalculate = false) => {
     const symbol = tradeState.symbol.toUpperCase().replace("/", "");
+    const provider = settingsState.apiProvider;
+    const entryBefore = tradeState.entryPrice;
     if (!symbol) return;
+    // An answer for a symbol or venue the trader has left is dropped, and so
+    // is its error (BUG-1016).
+    const isWanted = () =>
+      isSameSymbol(symbol, tradeState.symbol) && provider === settingsState.apiProvider;
     if (!isAuto) uiState.isPriceFetching = true;
     try {
-      logger.debug("api", `[handleFetchPrice] Fetching price for ${symbol} via ${settingsState.apiProvider}`);
-      const ticker = await apiService.fetchTicker24h(
-        symbol,
-        settingsState.apiProvider,
-      );
+      logger.debug("api", `[handleFetchPrice] Fetching price for ${symbol} via ${provider}`);
+      const ticker = await apiService.fetchTicker24h(symbol, provider);
+      if (!isWanted()) return;
       logger.debug("api", `[handleFetchPrice] Fetched ticker:`, ticker);
       const priceVal = ticker.lastPrice;
 
-      const meta = marketState.symbolMeta[normalizeSymbol(symbol, settingsState.apiProvider || "bitunix")];
+      const meta = marketState.symbolMeta[normalizeSymbol(symbol, provider || "bitunix")];
       let decPrice = new Decimal(priceVal);
       if (meta?.quotePrecision !== undefined) {
         decPrice = decPrice.toDecimalPlaces(meta.quotePrecision, Decimal.ROUND_HALF_UP);
       }
 
       app.currentMarketPrice = decPrice;
-      tradeState.update((s) => ({ ...s, entryPrice: decPrice.toString() }));
+      // Nobody asked for an automatic read, so a price entered or removed while
+      // it ran wins.
+      const editedMeanwhile =
+        isAuto && (tradeState.entryPrice || null) !== (entryBefore || null);
+      if (!editedMeanwhile) {
+        tradeState.update((s) => ({ ...s, entryPrice: decPrice.toString() }));
+      }
       if (!skipCalculate) app.calculateAndDisplay();
     } catch {
-      if (!isAuto) uiState.showError("errors.priceFetchFailed");
+      if (!isAuto && isWanted()) uiState.showError("errors.priceFetchFailed");
     } finally {
       if (!isAuto) uiState.isPriceFetching = false;
     }
@@ -549,7 +565,16 @@ export const app = {
     const symbol = tradeState.symbol.toUpperCase().replace("/", "");
     const timeframe = tradeState.atrTimeframe;
     const provider = settingsState.apiProvider;
+    const atrBefore = tradeState.atrValue;
     if (!symbol) return;
+    // The setup can change while the request is in flight. A late answer
+    // belongs to the old symbol, timeframe or venue; writing it — or
+    // clearing on it — would size a stop for a market that is no longer on
+    // screen.
+    const isWanted = () =>
+      isSameSymbol(symbol, tradeState.symbol) &&
+      timeframe === tradeState.atrTimeframe &&
+      provider === settingsState.apiProvider;
     if (!isAuto) uiState.isAtrFetching = true;
     try {
       const klines =
@@ -564,15 +589,10 @@ export const app = {
             timeframe,
             ATR_FETCH_LIMIT,
           );
-      // The setup can change while the request is in flight. A late answer
-      // belongs to the old symbol, timeframe or venue; writing it — or
-      // clearing on it — would size a stop for a market that is no longer on
-      // screen.
-      if (
-        symbol !== tradeState.symbol.toUpperCase().replace("/", "") ||
-        timeframe !== tradeState.atrTimeframe ||
-        provider !== settingsState.apiProvider
-      ) {
+      if (!isWanted()) return;
+      // As with the price: an ATR edited while an automatic read ran wins.
+      if (isAuto && (tradeState.atrValue || null) !== (atrBefore || null)) {
+        if (!skipCalculate) app.calculateAndDisplay();
         return;
       }
       const atr = calculator.calculateATR(klines);
@@ -602,7 +622,7 @@ export const app = {
       tradeState.update((s) => ({ ...s, atrValue: new Decimal(atr).toDP(20).toString() }));
       if (!skipCalculate) app.calculateAndDisplay();
     } catch {
-      if (!isAuto) uiState.showError("errors.atrFetchFailed");
+      if (!isAuto && isWanted()) uiState.showError("errors.atrFetchFailed");
     } finally {
       if (!isAuto) uiState.isAtrFetching = false;
     }
