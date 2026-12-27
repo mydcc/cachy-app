@@ -340,7 +340,8 @@
         "filledUnnamed": "Filled (the exchange does not say which level)",
         "canceled": "Cancelled",
         "systemCanceled": "Cancelled by the exchange"
-      }
+      },
+      "notUpdated": "Not updated. Data from {time}."
     },
     "viewMode": "View Mode",
     "detailed": "Detailed",

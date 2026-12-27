@@ -27,6 +27,7 @@ import { logger } from "../logger";
 import { omsService } from "../omsService";
 import {
     normalizeTpSlRows,
+    isRateLimitAnswer,
     TpSlPartialReadError,
     type VenueOrderId,
 } from "../tpslNormalize";
@@ -220,6 +221,8 @@ export interface TpSlPorts {
         pass?: GatePass,
         queryParams?: Record<string, string>,
         origin?: OrderOrigin,
+        /** Run on the live path only, right before the request. */
+        beforeSend?: () => Promise<void>,
     ) => Promise<T>;
     activeVenue(): TpSlVenue;
     /** Whether the active account carries both key and secret for that venue. */
@@ -237,7 +240,7 @@ export interface TpSlPorts {
 }
 
 export interface TpSlService {
-    fetchTpSlOrders(view?: "pending" | "history"): Promise<TpSlOrder[]>;
+    fetchTpSlOrders(view?: "pending" | "history", options?: { background?: boolean }): Promise<TpSlOrder[]>;
     cancelTpSlOrder(order: TpSlOrder): Promise<unknown>;
     modifyTpSlOrder(params: ModifyTpSlParams): Promise<unknown>;
     savePositionTpSl(params: SavePositionTpSlParams): Promise<SavedPositionTpSl>;
@@ -257,8 +260,44 @@ function isSymbolNotFound(message: string): boolean {
     return /Bitunix API error code: 2(?![\d.])/.test(message);
 }
 
+/** All reads of the pending list share this spacing: at most 9 requests in any second (BUG-1060). */
+export const PENDING_READ_SPACING_MS = 112;
+
 export function createTpSlService(ports: TpSlPorts): TpSlService {
-    async function fetchTpSlOrders(view: "pending" | "history" = "pending"): Promise<TpSlOrder[]> {
+    let lastPendingRequestAt = 0;
+    let sendingPending = false;
+    const waitingReads: (() => void)[] = [];
+    const waitingBackground: (() => void)[] = [];
+
+    /**
+     * Waits for this request's turn, so no list is read in one burst. The
+     * timer's reads go last: a read somebody waits on, such as the check that
+     * a stop is in place, never queues behind them.
+     */
+    function pendingSlot(background: boolean): Promise<void> {
+        return new Promise((resolve) => {
+            (background ? waitingBackground : waitingReads).push(resolve);
+            void sendInTurn();
+        });
+    }
+
+    async function sendInTurn(): Promise<void> {
+        if (sendingPending) return;
+        sendingPending = true;
+        while (waitingReads.length > 0 || waitingBackground.length > 0) {
+            const wait = lastPendingRequestAt + PENDING_READ_SPACING_MS - Date.now();
+            // A clock set back must not park the reads.
+            if (wait > 0 && wait <= PENDING_READ_SPACING_MS) await new Promise((r) => setTimeout(r, wait));
+            lastPendingRequestAt = Date.now();
+            (waitingReads.shift() ?? waitingBackground.shift())?.();
+        }
+        sendingPending = false;
+    }
+
+    async function fetchTpSlOrders(
+        view: "pending" | "history" = "pending",
+        options: { background?: boolean } = {},
+    ): Promise<TpSlOrder[]> {
         const provider = ports.activeVenue();
         const hasKeys = ports.hasActiveKeys();
         /*
@@ -293,14 +332,16 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             const results: TpSlOrder[] = [];
             const failedSymbols: string[] = [];
             let unnamedFailure: Error | null = null;
+            let rateLimited = false;
             // BUG-0941: a swallowed failure read as "no plans" downstream.
             const recordFailure = (sym: string | undefined, cause: string) => {
+                if (isRateLimitAnswer(cause)) rateLimited = true;
                 if (sym) failedSymbols.push(sym);
                 else unnamedFailure = new Error(cause);
             };
 
-            // The history takes several reads; none may come from another account.
-            const assertSameSession = view === "history" ? ports.pinSession() : undefined;
+            // Several reads, spread out over time: none may come from another account.
+            const assertSameSession = ports.pinSession();
 
             // Rate limit handling: Batch requests (max 5 concurrent)
             const BATCH_SIZE = 5;
@@ -312,13 +353,15 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                             const params: Record<string, unknown> = {};
                             if (sym) params.symbol = sym;
 
-                            const read = (query: Record<string, unknown>) =>
+                            const read = (query: Record<string, unknown>, beforeSend?: () => Promise<void>) =>
                                 ports
                                     .signedRequest<Record<string, unknown>>(
                                         "/api/tpsl",
                                         { exchange: "bitunix", action: view, params: query },
                                         undefined,
                                         buildTpslReadQueryParams(query),
+                                        undefined,
+                                        beforeSend,
                                     )
                                     .catch((e): Record<string, unknown> => {
                                         // Preserve rawMessage for classification if available
@@ -334,7 +377,11 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                             const history = view === "history" ? await readTpSlHistory(sym, read) : undefined;
                             const data: Record<string, unknown> = history
                                 ? { error: history.error, rows: history.rows }
-                                : await read(params);
+                                : await read(params, async () => {
+                                      await pendingSlot(options.background === true);
+                                      // A queued request must not go out under another account.
+                                      assertSameSession();
+                                  });
 
                             if (data.error) {
                                 if (!isSymbolNotFound(String(data.error))) {
@@ -372,7 +419,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 );
             }
 
-            assertSameSession?.();
+            assertSameSession();
 
             // Deduplicate
             const uniqueOrders = new Map<string, TpSlOrder>();
@@ -392,7 +439,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             );
             if (unnamedFailure) throw unnamedFailure;
             if (failedSymbols.length > 0) {
-                throw new TpSlPartialReadError(final, failedSymbols);
+                throw new TpSlPartialReadError(final, failedSymbols, rateLimited);
             }
             return final;
         }

@@ -248,9 +248,9 @@ const trading: TradingPort = {
     // every entry (`orderPlacementService.confirmProtection`) called the
     // protected entry unprotected. Asked through `tradeService` rather than
     // the store, because an adapter may not read one.
-    fetchTpSlOrders: async (view = "pending") =>
+    fetchTpSlOrders: async (view = "pending", options) =>
         SUPPORTS.tpSl || tradeService.paperMode
-            ? tradeService.fetchTpSlOrders(view)
+            ? tradeService.fetchTpSlOrders(view, options)
             : [],
 
     // Writes: these must fail loudly. A cancel or a modify that resolved

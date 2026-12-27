@@ -17,7 +17,7 @@
  * asks of them, and what it refuses to do without them.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Decimal } from "decimal.js";
 
 vi.mock("../logger", () => ({
@@ -1471,5 +1471,88 @@ describe("fetchTpSlOrders — the edges of the history (BUG-1017)", () => {
         );
 
         await expect(svc.fetchTpSlOrders("history")).rejects.toThrow("session changed");
+    });
+});
+
+describe("fetchTpSlOrders — one budget for the pending list (BUG-1060)", () => {
+    const symbols = Array.from({ length: 15 }, (_, i) => `S${i}USDT`);
+
+    beforeEach(() => {
+        vi.useFakeTimers({ now: 1_800_000_000_000 });
+        vi.mocked(omsService.getPositions).mockReturnValue(symbols.map((symbol) => ({ symbol })) as never);
+    });
+    afterEach(() => {
+        vi.mocked(omsService.getPositions).mockReturnValue([]);
+        vi.useRealTimers();
+    });
+
+    function counting(over: Partial<TpSlPorts> = {}) {
+        const made = makePorts({ activeSymbol: () => undefined, ...over });
+        const at: number[] = [];
+        made.signedRequest.mockImplementation((async (...args: unknown[]) => {
+            await (args[5] as (() => Promise<void>) | undefined)?.();
+            at.push(Date.now());
+            return { rows: [] };
+        }) as never);
+        return { svc: createTpSlService(made.ports), at };
+    }
+
+    it("sends at most 9 requests in any second, also for two readers at once", async () => {
+        const { svc, at } = counting();
+
+        const reads = Promise.all([svc.fetchTpSlOrders("pending"), svc.fetchTpSlOrders("pending")]);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await reads;
+
+        expect(at).toHaveLength(30);
+        for (const start of at) expect(at.filter((t) => t >= start && t < start + 1_000).length).toBeLessThanOrEqual(9);
+    });
+
+    it("lets a read somebody waits on pass the timer's reads", async () => {
+        const made = makePorts({ activeSymbol: () => undefined });
+        const sent: number[] = [];
+        made.signedRequest.mockImplementation((async (...args: unknown[]) => {
+            await (args[5] as (() => Promise<void>) | undefined)?.();
+            sent.push(Date.now());
+            return { rows: [] };
+        }) as never);
+        const svc = createTpSlService(made.ports);
+        const order: string[] = [];
+
+        const background = svc.fetchTpSlOrders("pending", { background: true }).then(() => order.push("background"));
+        const waited = svc.fetchTpSlOrders("pending").then(() => order.push("waited"));
+        await vi.advanceTimersByTimeAsync(10_000);
+        await Promise.all([background, waited]);
+
+        expect(order).toEqual(["waited", "background"]);
+        expect(sent).toHaveLength(30);
+    });
+
+    it("throws the rows away when the account changed while they were read", async () => {
+        let switched = false;
+        const { svc } = counting({
+            pinSession: () => () => {
+                if (switched) throw new Error("session changed");
+            },
+        });
+
+        const read = expect(svc.fetchTpSlOrders("pending")).rejects.toThrow("session changed");
+        switched = true;
+        await vi.advanceTimersByTimeAsync(10_000);
+        await read;
+    });
+
+    it("says that a read was refused for asking too often", async () => {
+        const made = makePorts({ activeSymbol: () => "BTCUSDT" });
+        vi.mocked(omsService.getPositions).mockReturnValue([]);
+        made.signedRequest.mockRejectedValue(new Error("Bitunix API error: 429 slow down") as never);
+        made.ports.activeSymbol = () => "BTCUSDT";
+
+        const error = await createTpSlService(made.ports)
+            .fetchTpSlOrders("pending")
+            .catch((e) => e);
+
+        expect(error).toBeInstanceOf(TpSlPartialReadError);
+        expect(error.rateLimited).toBe(true);
     });
 });

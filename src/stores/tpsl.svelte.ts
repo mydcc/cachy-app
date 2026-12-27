@@ -50,6 +50,7 @@ import {
     readLegFields,
     setRestingStopPriceProvider,
     setTpSlWsUpdateHandler,
+    isRateLimitAnswer,
     TpSlPartialReadError,
 } from "../services/tpslNormalize";
 import { tpSlRowScope } from "../services/tpSlRowScope";
@@ -60,6 +61,10 @@ import { tpSlRowScope } from "../services/tpSlRowScope";
  * one triggers, which is an event the position list reflects anyway.
  */
 export const MAX_AGE_MS = 30_000;
+
+/** BUG-1060 — the open TP/SL tab reads at most this often, and not while pushes arrive. */
+export const POLL_INTERVAL_MS = 1_000;
+export const POLL_INTERVAL_MAX_MS = 16_000;
 
 export interface SymbolPlans {
     /** Take-profit plan, if one is set. */
@@ -120,6 +125,11 @@ class TpSlManager {
     private _loading = $state(false);
     private _error = $state<string | null>(null);
     private _loadedAt: number | null = null;
+    /** When the last complete read was asked for: the age of what is shown. */
+    private _dataAt = $state<number | null>(null);
+    private readStartedAt: number | null = null;
+    private lastPushAt: number | null = null;
+    private pollInterval = POLL_INTERVAL_MS;
     /** BUG-0941 — symbols whose rows are from an earlier read. */
     private _staleSymbols = $state<readonly string[]>([]);
     /** De-dupes concurrent callers so two consumers cannot double-fetch. */
@@ -129,6 +139,12 @@ class TpSlManager {
      * only write back if it still matches — see BUG-0661.
      */
     private generation = 0;
+    /**
+     * Pushes that arrived while a read was running. A read may answer with what
+     * rested before them, so they are applied again on top of it (BUG-1060).
+     */
+    private pushesDuringReads: RawWsTpSl[] = [];
+    private runningReads = 0;
 
     get orders(): readonly TpSlOrder[] {
         return this._orders;
@@ -149,6 +165,26 @@ class TpSlManager {
     /** Whether what is held for `symbol` may differ from what the venue holds. */
     public isStale(symbol: string): boolean {
         return this._error !== null || this._staleSymbols.includes(symbol);
+    }
+
+    get dataAt(): number | null {
+        return this._dataAt;
+    }
+
+    /**
+     * The read of a visible list's timer (BUG-1060). Does nothing while a read
+     * is running, one was started within the interval, or the socket has just
+     * reported a plan.
+     */
+    public async poll(now = Date.now()): Promise<void> {
+        if (this.inFlight) return;
+        const within = (since: number | null, ms: number) => since !== null && now >= since && now - since < ms;
+        if (within(this.readStartedAt, this.pollInterval) || within(this.lastPushAt, POLL_INTERVAL_MS)) return;
+        return this.ensureFresh(now, true, true);
+    }
+
+    private slowDown(): void {
+        this.pollInterval = Math.min(this.pollInterval * 2, POLL_INTERVAL_MAX_MS);
     }
 
     get loadedAt(): number | null {
@@ -271,13 +307,14 @@ class TpSlManager {
      * forced read therefore starts its own request and runs concurrently; the
      * generation guard below decides which of the two may write.
      */
-    public async ensureFresh(now = Date.now(), force = false): Promise<void> {
+    public async ensureFresh(now = Date.now(), force = false, background = false): Promise<void> {
         if (!force) {
             if (this.inFlight) return this.inFlight;
             if (this._loadedAt !== null && now - this._loadedAt < MAX_AGE_MS) return;
         }
 
         const generation = this.generation;
+        this.readStartedAt = now;
         /*
          * Started through `Promise.resolve().then` so the body cannot run
          * before `this.inFlight` has been assigned. A synchronous throw inside
@@ -289,8 +326,10 @@ class TpSlManager {
          */
         const request = Promise.resolve().then(async () => {
             this._loading = true;
+            this.runningReads++;
+            const firstPush = this.pushesDuringReads.length;
             try {
-                const orders = await activeExchange().trading.fetchTpSlOrders("pending");
+                const orders = await activeExchange().trading.fetchTpSlOrders("pending", { background });
                 // Superseded: `invalidate()` ran while this was in flight, so
                 // these rows predate the mutation it announced. Writing them
                 // would show the stale level *and* stamp it fresh for the whole
@@ -309,12 +348,15 @@ class TpSlManager {
                     return;
                 }
                 this._orders = orders;
+                this.replayPushes(firstPush);
                 // Stamped with the caller's clock, not `Date.now()`, so the
                 // staleness check above and this always measure the same
                 // thing. Dating the window from the request rather than the
                 // response also errs short, which is the right direction for
                 // a cache of live stop levels.
                 this._loadedAt = now;
+                this._dataAt = now;
+                this.pollInterval = POLL_INTERVAL_MS;
                 this._error = null;
                 this._staleSymbols = [];
             } catch (e) {
@@ -329,12 +371,14 @@ class TpSlManager {
                     return;
                 }
                 if (e instanceof TpSlPartialReadError) {
+                    if (e.rateLimited) this.slowDown();
                     const failed = new Set(e.failedSymbols);
                     // Held rows stay: dropping them would claim "no plan".
                     this._orders = [
                         ...e.orders,
                         ...this._orders.filter((o) => failed.has(o.symbol)),
                     ];
+                    this.replayPushes(firstPush);
                     this._staleSymbols = e.failedSymbols;
                     this._error = null;
                     // Stamped, so passive readers wait a window before retrying.
@@ -342,8 +386,10 @@ class TpSlManager {
                     return;
                 }
                 this._error = e instanceof Error ? e.message : String(e);
+                if (isRateLimitAnswer(this._error)) this.slowDown();
                 logger.debug("api", "[TpSl] Fetch failed", e);
             } finally {
+                if (--this.runningReads === 0) this.pushesDuringReads = [];
                 // Only the request that still owns the slot may clear it — a
                 // forced read can be overtaken while this one settles.
                 if (this.inFlight === request) {
@@ -374,7 +420,17 @@ class TpSlManager {
             logger.debug("api", "[TpSl] push dropped, no orderId or symbol", { data });
             return;
         }
-        const symbol = data.symbol;
+        this.lastPushAt = Date.now();
+        if (this.runningReads > 0) this.pushesDuringReads.push(data);
+        this.applyPush(data, orderId);
+    }
+
+    private replayPushes(first: number): void {
+        for (const push of this.pushesDuringReads.slice(first)) this.applyPush(push, String(push.orderId));
+    }
+
+    private applyPush(data: RawWsTpSl, orderId: string): void {
+        const symbol = data.symbol as string;
         /*
          * Terminal on this channel is any status other than `NEW`; a status
          * that says nothing — absent, or empty — leaves the leg as it was.
@@ -574,6 +630,10 @@ class TpSlManager {
     public reset(): void {
         this._orders = [];
         this._loadedAt = null;
+        this._dataAt = null;
+        this.readStartedAt = null;
+        this.lastPushAt = null;
+        this.pollInterval = POLL_INTERVAL_MS;
         this._error = null;
         this._staleSymbols = [];
         this.generation++;

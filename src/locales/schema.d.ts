@@ -319,6 +319,7 @@ export type TranslationKey =
   | "dashboard.tpslManager.status.filledUnnamed"
   | "dashboard.tpslManager.status.canceled"
   | "dashboard.tpslManager.status.systemCanceled"
+  | "dashboard.tpslManager.notUpdated"
   | "dashboard.viewMode"
   | "dashboard.detailed"
   | "dashboard.focus"

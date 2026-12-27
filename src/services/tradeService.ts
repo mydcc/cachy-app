@@ -255,7 +255,8 @@ class TradeService {
             pass?: GatePass,
             queryParams?: Record<string, string>,
             origin?: OrderOrigin,
-        ) => this.signedRequest<T>(endpoint, payload, pass, queryParams, origin),
+            beforeSend?: () => Promise<void>,
+        ) => this.signedRequest<T>(endpoint, payload, pass, queryParams, origin, undefined, undefined, beforeSend),
         // Both fallbacks kept, deliberately: `apiProvider` is typed
         // `"bitunix" | "bitget"` and can never be empty today, so the `||` is
         // dead on both sides — but two reads of the same store disagreeing in
@@ -551,6 +552,12 @@ class TradeService {
         attribution?: BotAttribution,
         /** Optional caller cancellation signal, combined with the client deadline. */
         signal?: AbortSignal,
+        /**
+         * Awaited on the live path only, before anything is signed: how a
+         * caller spaces out venue requests (BUG-1060). A simulated request
+         * sends nothing and is not held.
+         */
+        beforeSend?: () => Promise<void>,
     ): Promise<T> {
         // Implementation for real app (simplified)
         // In test this is mocked
@@ -710,6 +717,8 @@ class TradeService {
             !Array.isArray(params)
                 ? buildTpslWriteBody(params as Record<string, unknown>)
                 : signedPayload;
+
+        await beforeSend?.();
 
         // PA-01: a client-side deadline on the money path. The server already
         // caps the upstream call at 8 s, but the browser->node leg has none;
@@ -1621,8 +1630,11 @@ class TradeService {
         return paperState.enabled;
     }
 
-    public async fetchTpSlOrders(view: "pending" | "history" = "pending"): Promise<TpSlOrder[]> {
-        return this.tpSl.fetchTpSlOrders(view);
+    public async fetchTpSlOrders(
+        view: "pending" | "history" = "pending",
+        options?: { background?: boolean },
+    ): Promise<TpSlOrder[]> {
+        return this.tpSl.fetchTpSlOrders(view, options);
     }
 
     public async cancelTpSlOrder(order: TpSlOrder) {

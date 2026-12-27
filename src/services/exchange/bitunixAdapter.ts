@@ -141,7 +141,7 @@ const trading: TradingPort = {
         tradeService.closeAllPositions(symbol, options),
     modifyOrder: (params: ModifyOrderParams) => tradeService.modifyOrder(params),
 
-    fetchTpSlOrders: (view = "pending") => tradeService.fetchTpSlOrders(view),
+    fetchTpSlOrders: (view = "pending", options) => tradeService.fetchTpSlOrders(view, options),
     cancelTpSlOrder: (order: TpSlOrder) => tradeService.cancelTpSlOrder(order),
     modifyTpSlOrder: (params) => tradeService.modifyTpSlOrder(params),
     savePositionTpSl: (params) => tradeService.savePositionTpSl(params),
