@@ -53,7 +53,7 @@ The trader expects a profit, or fears a loss, that this level does not produce.
 - [ ] A partial level shows its own amount; a test fails without the fix
 - [ ] On a hedge account a level of the second side uses that side's size, entry and direction; a test fails without the fix
 - [ ] A level whose position is unknown shows no amount
-- [ ] A level without a quantity, or with 0, uses the position size
+- [ ] A level without a quantity, or with 0, uses the position size, unless the other level of the same row has a price and a quantity and this one has none; then no amount is shown
 - [ ] A quantity above the position size is limited to it, also after part of the position was closed
 - [ ] Amount and percentage follow the line while it is dragged; a test fails without the fix
 - [ ] Paper mode shows the same
