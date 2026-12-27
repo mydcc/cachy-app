@@ -37,6 +37,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Decimal } from "decimal.js";
 import {
     createAccountSettingsService,
+    reconcileReadSignal,
     type AccountSettingsPorts,
 } from "./accountSettings";
 import { BitunixApiError, OrderStatusUnknownError } from "./tradeErrors";
@@ -710,5 +711,17 @@ describe("accountSettings — leverage and margin mode belong to one symbol (BUG
         }
 
         expect(warnUnconfirmed).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("BUG-1041 — the deadline an order waits for a read", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("is five seconds", () => {
+        const { signal } = new AbortController();
+        const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(signal);
+
+        expect(reconcileReadSignal()).toBe(signal);
+        expect(timeout).toHaveBeenCalledWith(5_000);
     });
 });

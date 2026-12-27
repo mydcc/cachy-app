@@ -5157,6 +5157,7 @@
   "tradeErrors": {
     "positionNotFound": "Position not found: {symbol} {side}",
     "positionModeUnknown": "Close not sent: the position mode (one-way or hedge) is unknown or contradictory. The account was re-read once and could not settle it. Try again in a moment; to exit now, use Flash Close.",
+    "positionModeUnknownOpen": "Order not sent: the position mode (one-way or hedge) is not known for certain, and reading the account did not settle it. Check the connection and the API key, then try again.",
     "positionMismatch": "Position side mismatch (expected {expected}, got {actual})",
     "tpSlPlanGone": "TP/SL not changed: this plan or level no longer rests on the exchange. Nothing was sent. Reload the orders and check your protection.",
     "tpSlPlanAmbiguous": "TP/SL not changed: the exchange's answer does not say clearly which plan belongs to this position. Nothing was sent; change it on the exchange.",

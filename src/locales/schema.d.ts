@@ -4311,6 +4311,7 @@ export type TranslationKey =
   | "candlestickPatterns.shortTitle"
   | "tradeErrors.positionNotFound"
   | "tradeErrors.positionModeUnknown"
+  | "tradeErrors.positionModeUnknownOpen"
   | "tradeErrors.positionMismatch"
   | "tradeErrors.tpSlPlanGone"
   | "tradeErrors.tpSlPlanAmbiguous"

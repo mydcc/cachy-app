@@ -236,6 +236,8 @@ beforeEach(() => {
     paperState.resetBook();
     paperTradingService.setEnabled(false);
     accountState.reset();
+    // A live open needs a known position mode (BUG-1041).
+    accountState.setPositionMode("HEDGE");
     tradeState.clearRemoteAccountState();
 });
 

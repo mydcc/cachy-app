@@ -37,6 +37,8 @@ import type { PlaceOrderParams } from "./tradeParams";
 import type { PartialIntent } from "./payloadCodec";
 import type { TradingPairInfo } from "../../stores/market/types";
 import type { TpSlVenue } from "./tpSlService";
+import type { SessionPin } from "./dispatchSession";
+import { resolveOpenTradeSide, type PositionModeReading } from "./openTradeSide";
 import { OrderRefusedError, mismatch } from "../orderGate";
 
 /**
@@ -86,6 +88,14 @@ export interface PlaceOrderPorts {
     lookupSymbolMeta(symbol: string): TradingPairInfo | undefined;
     /** Free-balance reading for the active mode (owner-side, BUG-0565). */
     usdtBalance: () => { available: Decimal; at: number } | undefined;
+    /** Whether orders go to the simulator instead of the venue. */
+    isPaperMode(): boolean;
+    /** Pins account, venue and mode; the returned check throws once they moved. */
+    pinSession(): SessionPin;
+    /** The account's position mode with its read time (BUG-1041). */
+    accountPositionMode(): PositionModeReading;
+    /** Reads the position mode again; a failed read changes nothing. */
+    refreshAccountPositionMode(): Promise<void>;
 }
 
 export function createPlaceOrderService(ports: PlaceOrderPorts) {
@@ -110,6 +120,30 @@ export function createPlaceOrderService(ports: PlaceOrderPorts) {
         // the close into an open.
         if (params.tradeSide === "CLOSE") {
             throw new OrderRefusedError(mismatch("tradeSide", "OPEN", "CLOSE"));
+        }
+        const venue = ports.activeVenue();
+        let tradeSide = params.tradeSide;
+        if (
+            tradeSide === undefined &&
+            venue === "bitunix" &&
+            !ports.isPaperMode() &&
+            // A bot order never goes out live. The gate refuses it and says so;
+            // an unknown mode must not hide that reason (BUG-0494).
+            params.origin !== "bot"
+        ) {
+            // The mode may have to be read first. No await follows before the
+            // gate reads the account, so a switch during that read is refused
+            // here instead of sending this order to another account. `finally`:
+            // after a switch that is the reason to name, not the mode.
+            const assertSameSession = ports.pinSession();
+            try {
+                tradeSide = await resolveOpenTradeSide(
+                    () => ports.accountPositionMode(),
+                    () => ports.refreshAccountPositionMode(),
+                );
+            } finally {
+                assertSameSession();
+            }
         }
         const orderType = params.orderType ?? "MARKET";
         const clientId = params.clientId ?? newClientOrderId();
@@ -145,10 +179,10 @@ export function createPlaceOrderService(ports: PlaceOrderPorts) {
             // Omitted for MARKET by the route too; not sending it at all
             // keeps the audit record honest about what went out.
             effect: orderType === "MARKET" ? undefined : ports.effectFor(params.effect),
-            tradeSide: params.tradeSide,
+            tradeSide,
             positionId: params.positionId,
             // BUG-0597: direction implies the position side on opens.
-            ...(ports.activeVenue() === "bitget"
+            ...(venue === "bitget"
               ? ports.bitgetUtaOpenFields(params.side)
               : {}),
         };

@@ -14,6 +14,7 @@ import type { NormalizedPosition, NormalizedOrder } from "../types/exchange";
 import { calculateBreakEvenPrice } from "../lib/calculators/core";
 import { resolveFeeFallback } from "../lib/fees/feeProvenance";
 import { tradeState } from "./trade.svelte";
+import { accountEpoch, type AccountSession } from "../services/accountEpoch.svelte";
 
 export interface Position {
   positionId: string;
@@ -303,6 +304,18 @@ class AccountManager {
   }
 
   /**
+   * The account session `positionMode` was read under. An edited API key ends
+   * the session but keeps the displayed mode, so an order has to compare
+   * (BUG-1041).
+   */
+  #positionModeSession: AccountSession | undefined = undefined;
+
+  /** Read-only to the outside, for the same reason as `positionMode`. */
+  get positionModeSession(): AccountSession | undefined {
+    return this.#positionModeSession;
+  }
+
+  /**
    * Which mode the current snapshot belongs to (BUG-0565), or undefined when
    * nothing has written yet — or when the live measurement was demoted (see
    * `markBalanceUnmeasured`).
@@ -383,6 +396,7 @@ class AccountManager {
   setPositionMode(value: string | undefined) {
     this.#positionMode = value || undefined;
     this.#positionModeAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
+    this.#positionModeSession = accountEpoch.current();
   }
 
   reset() {
@@ -391,6 +405,7 @@ class AccountManager {
     this.assets = [];
     this.#positionMode = undefined;
     this.#positionModeAt = undefined;
+    this.#positionModeSession = undefined;
     this.#snapshotMode = undefined;
     this.#snapshotAt = undefined;
     this.positionsLiveRevision = 0;

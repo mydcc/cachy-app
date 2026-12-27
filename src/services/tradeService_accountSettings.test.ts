@@ -234,6 +234,15 @@ describe("BUG-1b — position mode has its own read", () => {
         expect(accountState.positionMode).toBe("HEDGE");
     });
 
+    it("hands the caller's deadline to the request (BUG-1041)", async () => {
+        const { signal } = new AbortController();
+
+        await tradeService.fetchPositionMode(signal);
+
+        const init = appFetchMock.mock.calls[0]?.[1] as RequestInit;
+        expect(init.signal).toBe(signal);
+    });
+
     it("clears a mode the venue no longer reports", async () => {
         appFetchMock.mockResolvedValue(ok({}));
         accountState.setPositionMode("ONE_WAY");
