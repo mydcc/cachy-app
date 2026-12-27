@@ -515,6 +515,7 @@ describe("BUG-0983 — synthetic leg id refusal and unified venue error formatti
 
         expect(modifyTpSlOrder).not.toHaveBeenCalled();
         expect(dialogButton(lookup("settings.confirmations.dialog.confirm"))).toBeNull();
+        expect(host.querySelector("[role='alert']")?.textContent).toContain("Cannot update SL");
         const slError = host.textContent ?? "";
         expect(slError).toContain("Cannot update SL: order reference is unavailable.");
         expect(slError).not.toContain("{field}");

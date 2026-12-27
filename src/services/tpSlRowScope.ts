@@ -59,10 +59,11 @@ export function tpSlRowScope(
     positionSize?: Decimal,
 ): TpSlRowScope {
     const [tpQty, slQty] = [amount(tp.qty), amount(sl.qty)];
-    if (tpQty === null || slQty === null) return "unclear";
+    const [tpPrice, slPrice] = [amount(tp.price), amount(sl.price)];
+    if ([tpQty, slQty, tpPrice, slPrice].includes(null)) return "unclear";
     if (!tpQty && !slQty) return "position";
     // A quantity for a level that is not set: only a position plan has that.
-    if ((tpQty && !amount(tp.price)) || (slQty && !amount(sl.price))) return "position";
+    if ((tpQty && !tpPrice) || (slQty && !slPrice)) return "position";
     if (!dependsOnPositionSize(tp, sl)) return "partial";
     if (positionSize === undefined || !tpQty || tpQty.gt(positionSize)) return "unclear";
     return tpQty.eq(positionSize) ? "position" : "partial";

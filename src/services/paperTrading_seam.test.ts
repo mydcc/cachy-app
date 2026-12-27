@@ -639,7 +639,7 @@ describe("BUG-1003 — moving one leg of a simulated plan", () => {
         const target = { price: new Decimal(60000) };
         const stop = { price: new Decimal(45000) };
         if (qty === undefined) {
-            await tradeService.placePositionTpSl({ ...plan, takeProfit: target, stopLoss: stop });
+            await tradeService.savePositionTpSl({ ...plan, takeProfit: target, stopLoss: stop, shown: {} });
         } else {
             await tradeService.placeTpSlOrder({
                 ...plan,

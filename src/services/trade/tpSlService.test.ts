@@ -378,6 +378,12 @@ describe("savePositionTpSl — the trader's levels for a whole position (BUG-104
         ],
         ["an answer without a list, even for a stop", { total: 1 }, { stopLoss: SL }, "tpSlReadFailed"],
         ["a plan it cannot attribute", [{ ...STOP_PLAN, positionId: null }], { stopLoss: SL }, "tpSlPlanAmbiguous"],
+        [
+            "a plan with a limit leg",
+            [{ ...BRACKET, slOrderType: "LIMIT" }],
+            { takeProfit: TP, stopLoss: SL, shown: { takeProfit: D("46000"), stopLoss: D("38000") } },
+            "tpSlLegUnreadable",
+        ],
     ] as const)("sends nothing over %s", async (_name, rows, ask, reason) => {
         const { save, sent } = saving([rows], { readPositionSize: async () => D("0.27") });
 
@@ -462,6 +468,21 @@ describe("savePositionTpSl — the trader's levels for a whole position (BUG-104
 
     it("says when it could not look for the other levels afterwards", async () => {
         const { save } = saving([[PARTIAL_STOP], new Error("offline")]);
+
+        await expect(save({ takeProfit: TP })).resolves.toEqual({ lost: [], unchecked: true });
+    });
+
+    it("says it could not look when the account changed after the new plan", async () => {
+        let switched = false;
+        const { save, gatedRequest } = saving([[PARTIAL_STOP]], {
+            pinSession: () => () => {
+                if (switched) throw new Error("account changed");
+            },
+        });
+        gatedRequest.mockImplementation((async () => {
+            switched = true;
+            return {};
+        }) as never);
 
         await expect(save({ takeProfit: TP })).resolves.toEqual({ lost: [], unchecked: true });
     });
@@ -596,14 +617,14 @@ describe("createTpSlService — write ports", () => {
             planType: "PROFIT",
             triggerPrice: "52000",
         });
-        await svc.placePositionTpSl({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
+        await svc.savePositionTpSl({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg, shown: {} });
         await svc.placeTpSlOrder({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
 
         expect(gatedRequest).toHaveBeenCalledTimes(4);
-        // The transport answers reads, and the modify makes exactly one: the
-        // resting plan (BUG-1003). A write arriving here means one of the four
+        // The transport answers reads of the resting plan only (BUG-1003,
+        // BUG-1040). A write arriving here means one of the four
         // skipped the gate, which this module must not be able to do.
-        expect(signedRequest.mock.calls.map((call) => call[1].action)).toEqual(["pending"]);
+        expect(new Set(signedRequest.mock.calls.map((call) => call[1].action))).toEqual(new Set(["pending"]));
     });
 
     // Setting a stop reduces exposure and must keep working while the kill
@@ -612,7 +633,7 @@ describe("createTpSlService — write ports", () => {
         signedRequest.mockImplementation(restingAt("LOSS"));
         const leg = { price: new Decimal("49000"), qty: new Decimal("1") };
         await svc.placeTpSlOrder({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
-        await svc.placePositionTpSl({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg });
+        await svc.savePositionTpSl({ symbol: "BTCUSDT", positionId: "p1", stopLoss: leg, shown: {} });
         await svc.modifyTpSlOrder({
             orderId: asVenueOrderId("1"),
             symbol: "BTCUSDT",
@@ -739,7 +760,7 @@ describe("createTpSlService — write ports", () => {
             svc.placeTpSlOrder({ symbol: "BTCUSDT", positionId: "p1" }),
         ).rejects.toThrow("apiErrors.tpslNoLeg");
         await expect(
-            svc.placePositionTpSl({ symbol: "BTCUSDT", positionId: "p1" }),
+            svc.savePositionTpSl({ symbol: "BTCUSDT", positionId: "p1", shown: {} }),
         ).rejects.toThrow("apiErrors.tpslNoLeg");
         expect(gatedRequest).not.toHaveBeenCalled();
     });
@@ -1202,5 +1223,124 @@ describe("modifyTpSlOrder — session and ordering", () => {
         await expect(eth).resolves.toBeDefined();
         release();
         await btc;
+    });
+});
+
+describe("BUG-1040 — a bot or a placement never costs a level the trader set", () => {
+    const D = (value: string) => new Decimal(value);
+    const position = (size: string) => ({ readPositionSize: vi.fn(async () => D(size)) });
+    const BRACKET = {
+        id: "7",
+        symbol: "BTCUSDT",
+        positionId: "p1",
+        tpPrice: "46000",
+        tpStopType: "MARK_PRICE",
+        tpQty: "0.27",
+        slPrice: "38000",
+        slStopType: "MARK_PRICE",
+        slQty: "0.27",
+    };
+    function holding(rows: unknown[] | Error, over: Partial<TpSlPorts> = {}) {
+        const made = makePorts(over);
+        made.signedRequest.mockImplementation((async () => {
+            if (rows instanceof Error) throw rows;
+            return { rows };
+        }) as never);
+        const hold = (ask: Partial<Parameters<TpSlService["holdPositionStop"]>[0]> = {}) =>
+            createTpSlService(made.ports).holdPositionStop({
+                symbol: "BTCUSDT",
+                positionId: "p1",
+                side: "long",
+                price: D("39000"),
+                entryPrice: D("41000"),
+                mark: () => null,
+                ...ask,
+            });
+        const sent = () =>
+            (made.gatedRequest.mock.calls as unknown as [{ payload: Record<string, unknown> }][]).map(([intent]) => [
+                intent.payload.action,
+                intent.payload.params,
+            ]);
+        return { ...made, hold, sent };
+    }
+
+    it.each([false, true])("moves the stop of a bracket and keeps its target (first: %s)", async (first) => {
+        const { hold, sent } = holding([BRACKET], position("0.27"));
+
+        await expect(hold({ first })).resolves.toMatchObject({ kind: "sent" });
+        expect(sent()).toMatchObject([["modify-position", { slPrice: "39000", tpPrice: "46000" }]]);
+    });
+
+    it("sets the entry's target only where none rests", async () => {
+        const fresh = holding([]);
+        await fresh.hold({ takeProfit: D("45000") });
+        expect(fresh.sent()).toMatchObject([["place-position", { slPrice: "39000", tpPrice: "45000" }]]);
+
+        const traders = holding([{ ...BRACKET, slPrice: null }]);
+        await traders.hold({ takeProfit: D("45000") });
+        expect(traders.sent()).toMatchObject([["modify-position", { slPrice: "39000", tpPrice: "46000" }]]);
+
+        const stopOnly = holding([{ ...BRACKET, tpPrice: null }]);
+        await stopOnly.hold({ takeProfit: D("45000") });
+        expect(stopOnly.sent()).toMatchObject([["modify-position", { slPrice: "39000", tpPrice: "45000" }]]);
+    });
+
+    it("sends nothing over a plan it cannot read, unless the position is new", async () => {
+        const later = holding(new Error("offline"));
+        await expect(later.hold({ takeProfit: D("45000") })).resolves.toEqual({ kind: "unread" });
+        expect(later.sent()).toEqual([]);
+
+        const fresh = holding(new Error("offline"));
+        await expect(fresh.hold({ takeProfit: D("45000"), first: true })).resolves.toMatchObject({ kind: "sent" });
+        expect(fresh.sent()).toMatchObject([["place-position", { slPrice: "39000", tpPrice: "45000" }]]);
+    });
+
+    it.each(["tpOrderType", "slOrderType"])("moves no level of a position plan with a limit %s", async (field) => {
+        const made = makePorts(position("0.27"));
+        made.signedRequest.mockImplementation((async () => ({ rows: [{ ...BRACKET, [field]: "LIMIT" }] })) as never);
+        for (const planType of ["PROFIT", "LOSS"] as const) {
+            await expect(
+                createTpSlService(made.ports).modifyTpSlOrder({
+                    orderId: asVenueOrderId("7"),
+                    symbol: "BTCUSDT",
+                    planType,
+                    triggerPrice: "39000",
+                }),
+            ).rejects.toThrow("tradeErrors.tpSlLimitLeg");
+        }
+        expect(made.gatedRequest).not.toHaveBeenCalled();
+    });
+
+    it("reads no size for the bracket of another position", async () => {
+        const readPositionSize = vi.fn(async () => Promise.reject(new Error("offline")));
+        const { hold, sent } = holding(
+            [{ ...BRACKET, tpPrice: null }, { ...BRACKET, id: "9", positionId: "p2" }],
+            { readPositionSize },
+        );
+
+        await expect(hold()).resolves.toMatchObject({ kind: "sent" });
+        expect(sent()).toHaveLength(1);
+        expect(readPositionSize).not.toHaveBeenCalled();
+    });
+
+    it("counts a level as lost by its own position, row and price", async () => {
+        const partial = { ...BRACKET, id: "8", tpPrice: null, tpQty: null };
+        const other = { ...partial, id: "9", positionId: "p2" };
+        const after = async (rows: unknown[]) => {
+            const made = makePorts();
+            let reads = 0;
+            made.signedRequest.mockImplementation((async () => ({ rows: reads++ === 0 ? [partial] : rows })) as never);
+            const { lost } = await createTpSlService(made.ports).savePositionTpSl({
+                symbol: "BTCUSDT",
+                positionId: "p1",
+                takeProfit: { price: D("45000") },
+                shown: {},
+            });
+            return lost.length;
+        };
+
+        expect(await after([other])).toBe(1);
+        expect(await after([{ ...partial, slPrice: "37000" }])).toBe(0);
+        expect(await after([{ ...partial, id: "10" }])).toBe(0);
     });
 });

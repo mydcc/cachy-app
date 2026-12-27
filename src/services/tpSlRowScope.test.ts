@@ -26,6 +26,8 @@ describe("tpSlRowScope", () => {
         ["both levels at different quantities", { price: P, qty: "0.13" }, { price: "60", qty: "0.27" }, "partial"],
         ["a quantity that is no number", { price: P, qty: "x" }, {}, "unclear"],
         ["a quantity below zero", { price: P }, { qty: "-1" }, "unclear"],
+        ["a quantity without end", { price: P, qty: "Infinity" }, {}, "unclear"],
+        ["a price that is no number, beside a quantity", { price: "x", qty: "0.27" }, {}, "unclear"],
     ] as const)("%s", (_name, tp, sl, scope) => {
         expect(tpSlRowScope(tp, sl, new Decimal("0.27"))).toBe(scope);
         expect(tpSlRowScope(tp, sl)).toBe(scope);

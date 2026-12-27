@@ -160,6 +160,8 @@ export interface HoldPositionStopParams {
     /** The widest the stop may be, as the venue would hold it. */
     price: Decimal;
     entryPrice: Decimal;
+    /** A take-profit to set along with the stop, only where none rests. */
+    takeProfit?: Decimal;
     /** The mark price, asked for when the stop is judged. */
     mark: () => Decimal | null;
     /** The price the bot last sent for this position. */
@@ -237,7 +239,6 @@ export interface TpSlService {
     fetchTpSlOrders(view?: "pending" | "history"): Promise<TpSlOrder[]>;
     cancelTpSlOrder(order: TpSlOrder): Promise<unknown>;
     modifyTpSlOrder(params: ModifyTpSlParams): Promise<unknown>;
-    placePositionTpSl(params: PlacePositionTpSlParams): Promise<unknown>;
     savePositionTpSl(params: SavePositionTpSlParams): Promise<SavedPositionTpSl>;
     holdPositionStop(params: HoldPositionStopParams): Promise<HeldPositionStop>;
     placeTpSlOrder(params: PlaceTpSlParams): Promise<unknown>;
@@ -595,7 +596,10 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         if (positionWide && typedQty !== undefined && !restingEdited.qty?.eq(typedQty)) {
             throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.QTY_ON_POSITION_PLAN);
         }
-        if (restingEdited.orderType === "LIMIT") {
+        // A position plan is rewritten with both legs at market: neither may
+        // be a limit order (BUG-1040).
+        const rewritten = positionWide ? [resting.takeProfit, resting.stopLoss] : [restingEdited];
+        if (rewritten.some((leg) => leg?.orderType === "LIMIT")) {
             throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.LIMIT_LEG);
         }
         const editedQty = typedQty ?? restingEdited.qty;
@@ -917,6 +921,9 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 positionId,
                 context: { side, entryPrice: params.entryPrice },
                 stopLoss: { price, stopType: "MARK_PRICE" as const },
+                ...(params.takeProfit
+                    ? { takeProfit: { price: params.takeProfit, stopType: "MARK_PRICE" as const } }
+                    : {}),
                 auditBotId: params.auditBotId,
             };
             if (plan?.stop !== undefined || plan?.takeProfit !== undefined) {
@@ -1021,7 +1028,6 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
         fetchTpSlOrders,
         cancelTpSlOrder,
         modifyTpSlOrder,
-        placePositionTpSl,
         savePositionTpSl,
         holdPositionStop,
         placeTpSlOrder,

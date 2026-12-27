@@ -30,8 +30,7 @@ import type { GridRuntimeEnvironment } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
 import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
 import {
-  createLiveGridWiring,
-  readVenueStops,
+  createLiveGridWiring, readVenueStops,
   LIVE_GRID_BEAT_MS,
   RECONCILE_RETRY_MS,
   type LiveGridWiringDeps,
@@ -606,7 +605,11 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
   it("asks the venue for the TP/SL of the position it put the stop on", async () => {
     let clock = 1000;
     const placePositionStop = vi.fn(async () => ({ kind: "sent" as const }));
-    const readPositionTpSl = vi.fn(async () => [{ positionId: "pos-1", slPrice: "38000" }]);
+    // A bracket: only the position's size tells that it covers the position (BUG-1040).
+    const readPositionTpSl = vi.fn(async () => [
+      { positionId: "pos-1", slPrice: "38000", slQty: "0.01", tpPrice: "46000", tpStopType: "MARK_PRICE", tpQty: "0.01" },
+    ]);
+    const readPositions = vi.fn(async () => [] as never[]);
     const stopped = grid({
       stop_out: [
         {
@@ -642,6 +645,7 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
         ] as never,
       placePositionStop,
       readPositionTpSl,
+      readPositions,
     });
     await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
 
@@ -649,9 +653,11 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
     await vi.waitFor(() => expect(placePositionStop).toHaveBeenCalledTimes(1));
     await new Promise((resolve) => setTimeout(resolve, 0));
     clock += 60_000;
+    readPositions.mockClear();
     s.wiring.env.fills();
 
     await vi.waitFor(() => expect(readPositionTpSl).toHaveBeenCalledWith("BTCUSDT", "pos-1"));
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalled());
   });
 
   it("tells whose plan a bracket is by the position's size (BUG-1040)", async () => {
@@ -662,7 +668,7 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
     };
 
     const whole = await read([bracket], [{ positionId: "pos-1", size: "0.01" }]).plan;
-    expect(whole.stop?.price).toEqual(new Decimal(38000));
+    expect(whole).toMatchObject({ stop: { price: new Decimal(38000) }, partialStops: [] });
     await expect(read([bracket], []).plan).rejects.toThrow("tradeErrors.tpSlScopeUnclear");
 
     const plain = read([{ positionId: "pos-1", slPrice: "38000" }], []);

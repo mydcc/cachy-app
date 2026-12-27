@@ -202,3 +202,34 @@ describe("BUG-0687 — modify-position TP/SL", () => {
         expect(spy.mock.calls.map(([, body]) => (body as { action: string }).action)).toEqual(["pending"]);
     });
 });
+
+describe("BUG-1040 — the size that decides is the exchange's", () => {
+    const BRACKET = { ...RESTING, slQty: "0.27", tpPrice: "70000", tpStopType: "MARK_PRICE", tpQty: "0.27" };
+    const save = () =>
+        tradeService.savePositionTpSl({
+            symbol: "BTCUSDT",
+            positionId: "pos-1",
+            context: CONTEXT,
+            takeProfit: { price: new Decimal(70000) },
+            stopLoss: { price: new Decimal(50000) },
+            shown: { takeProfit: new Decimal(70000), stopLoss: new Decimal(50000) },
+        });
+
+    it.each([
+        ["0.27", ["pending", "modify-position"]],
+        ["2", ["pending"]],
+    ])("reads it from the open positions: %s", async (size, actions) => {
+        const spy = vi.spyOn(tradeService, "signedRequest").mockImplementation(async (_endpoint, body) =>
+            ((body as { action?: string }).action === "pending" ? { rows: [BRACKET] } : {}) as never,
+        );
+        const positions = vi
+            .spyOn(tradeService as unknown as { readVenuePositions: () => Promise<unknown[]> }, "readVenuePositions")
+            .mockResolvedValue([{ positionId: "pos-1", size }]);
+
+        await save().catch((e: unknown) => expect(String(e)).toContain("tpSlScopeUnclear"));
+
+        expect(positions).toHaveBeenCalled();
+        expect(spy.mock.calls.map(([, body]) => (body as { action: string }).action)).toEqual(actions);
+        positions.mockRestore();
+    });
+});

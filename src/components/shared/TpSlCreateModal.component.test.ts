@@ -600,6 +600,25 @@ describe("BUG-1040 — a plan set on Bitunix is not replaced", () => {
         });
     });
 
+    it("says that the take-profit was shown", async () => {
+        ordersFor.mockReturnValue([leg("PROFIT", "50000")]);
+        render();
+        setValue(field("tpsl-create-sl-price"), "45000");
+        buttonSaying(lookup("common.save")).click();
+        await settleAsync();
+
+        expect(savePositionTpSl.mock.calls[0][0]).toMatchObject({ shown: { takeProfit: new Decimal(50000) } });
+    });
+
+    it("judges a bracket by the position's size field where it has one", () => {
+        ordersFor.mockReturnValue([
+            leg("PROFIT", "50000", { scopeGuess: "unclear", qty: "3" }),
+            leg("LOSS", "45000", { scopeGuess: "unclear", qty: "3" }),
+        ]);
+        render({ ...POSITION, size: new Decimal(3) });
+        expect(field("tpsl-create-tp-price").value).toBe("50000");
+    });
+
     it("leaves the plan of another position of the symbol out", () => {
         ordersFor.mockReturnValue([leg("LOSS", "45000", { positionId: "pos-2" })]);
         render();
@@ -628,6 +647,9 @@ describe("BUG-1040 — a plan set on Bitunix is not replaced", () => {
         const { onsuccess } = await saveTakeProfit();
 
         expect(alertText()).toContain("the stop at 45000 no longer rests");
+        expect(alertText().indexOf("the stop at 45000")).toBeLessThan(alertText().indexOf("the take-profit at 80000"));
+        expect(field("tpsl-create-tp-price").disabled).toBe(true);
+        expect(field("tpsl-create-sl-price").disabled).toBe(true);
         expect(buttonSaying(lookup("modals.createTpSl.submit")).disabled).toBe(true);
         expect(onsuccess).not.toHaveBeenCalled();
     });

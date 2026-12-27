@@ -258,12 +258,16 @@ import { Decimal } from "decimal.js";
         },
       });
       tpSlState.invalidate();
-      const gone = lost.find(({ leg }) => leg === "stopLoss") ?? lost[0];
-      if (gone) {
-        positionWideError = $_(
-          gone.leg === "stopLoss" ? "modals.createTpSl.stopLost" : "modals.createTpSl.takeProfitLost",
-          { values: { price: gone.price.toString() } },
-        );
+      if (lost.length > 0) {
+        // Every level that is gone is named, the stops first.
+        positionWideError = [...lost]
+          .sort((a, b) => Number(b.leg === "stopLoss") - Number(a.leg === "stopLoss"))
+          .map(({ leg, price }) =>
+            $_(leg === "stopLoss" ? "modals.createTpSl.stopLost" : "modals.createTpSl.takeProfitLost", {
+              values: { price: price.toString() },
+            }),
+          )
+          .join(" ");
       } else if (unchecked) {
         positionWideError = $_("modals.createTpSl.savedUnchecked");
       }
@@ -351,7 +355,7 @@ import { Decimal } from "decimal.js";
 
   <div class="flex flex-col gap-4 p-4 min-w-[320px] max-w-[380px]">
     {#if plansStale}
-      <p class="text-xs text-[var(--danger-ink)]" role="status" data-testid="tpsl-create-stale">
+      <p class="text-xs text-[var(--danger-ink)]" role="alert" data-testid="tpsl-create-stale">
         {$_("modals.createTpSl.staleUnread", { values: { symbol: position.symbol } })}
       </p>
     {/if}
@@ -391,7 +395,7 @@ import { Decimal } from "decimal.js";
           {tickSize}
           price={tpDecimal}
           fees={feeRates}
-          disabled={positionWideLoading}
+          disabled={positionWideLoading || positionWideSent}
           onChange={(next) => (tpPrice = next.toString())}
         />
       {:else}
@@ -404,7 +408,7 @@ import { Decimal } from "decimal.js";
             type="number"
             step="any"
             bind:value={tpPrice}
-            disabled={positionWideLoading}
+            disabled={positionWideLoading || positionWideSent}
             class="w-full bg-[var(--bg-primary)] border border-[var(--input-border-color)] rounded p-2 text-[var(--text-primary)]"
           />
         </div>
@@ -418,7 +422,7 @@ import { Decimal } from "decimal.js";
           {tickSize}
           price={slDecimal}
           fees={feeRates}
-          disabled={positionWideLoading}
+          disabled={positionWideLoading || positionWideSent}
           onChange={(next) => (slPrice = next.toString())}
         />
       {:else}
@@ -431,7 +435,7 @@ import { Decimal } from "decimal.js";
             type="number"
             step="any"
             bind:value={slPrice}
-            disabled={positionWideLoading}
+            disabled={positionWideLoading || positionWideSent}
             class="w-full bg-[var(--bg-primary)] border border-[var(--input-border-color)] rounded p-2 text-[var(--text-primary)]"
           />
         </div>

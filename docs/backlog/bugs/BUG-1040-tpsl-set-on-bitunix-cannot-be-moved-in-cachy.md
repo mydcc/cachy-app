@@ -87,7 +87,7 @@ counts; null, empty and `"0"` mean "none".
 | Both prices, only one quantity | partial, and refused as today: the missing quantity is not guessed |
 | Both prices, two different quantities | partial |
 | Both prices, equal quantities, equal to the position size | position |
-| Both prices, equal quantities below the position size | partial |
+| Both prices, equal quantities below the position size | partial; while no position plan is found, no new one is placed beside it |
 | Both prices, equal quantities, size not known or smaller than the quantity | unknown |
 | A quantity that is present but no number above or equal to 0 | unknown, never read as "none" |
 
@@ -101,6 +101,11 @@ counts; null, empty and `"0"` mean "none".
   nothing is sent and the form says so.
 - An existing position plan is changed with **both** levels (`modify-position`), never
   replaced. `place-position` is only used when no row of this position can be its plan.
+- The retry that places the stop of an entry reads the plan the same way. It keeps a
+  take-profit that rests. Unread it sends only when the plans could not be read right
+  after the entry.
+- On a plan for the whole position, a limit order on either level stops a move from the
+  chart or the tab: the request would rewrite it as a market order.
 - After a new plan was placed, the levels that rested before are read again. A level
   that is gone is named to the trader.
 - If the plan cannot be read, nothing is sent from the window, the chart or the tab,

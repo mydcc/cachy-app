@@ -40,13 +40,13 @@ vi.mock("./logger", () => ({
 const placeOrder = vi.hoisted(() => vi.fn());
 const closePosition = vi.hoisted(() => vi.fn());
 const flashClose = vi.hoisted(() => vi.fn());
-const placePositionTpSl = vi.hoisted(() => vi.fn());
+const holdPositionStop = vi.hoisted(() => vi.fn());
 vi.mock("./tradeService", () => ({
     tradeService: {
         placeOrder,
         closePosition,
         flashClosePosition: flashClose,
-        placePositionTpSl,
+        holdPositionStop,
     },
 }));
 
@@ -147,7 +147,8 @@ beforeEach(() => {
     placeOrder.mockReset();
     closePosition.mockReset();
     flashClose.mockReset();
-    placePositionTpSl.mockReset();
+    holdPositionStop.mockReset();
+    holdPositionStop.mockResolvedValue({ kind: "sent" });
     account.requestSync.mockReset();
     // Back to the true capability table (see the `capsDouble` mock above).
     capsDouble.mock?.mockReset();
@@ -406,11 +407,14 @@ describe("BUG-0290 — stop retry re-places the stop", () => {
 
         const result = await orderPlacementService.placeEntryGroup(plan());
 
-        expect(placePositionTpSl).toHaveBeenCalledTimes(2);
-        const args = placePositionTpSl.mock.calls[0][0];
+        expect(holdPositionStop).toHaveBeenCalledTimes(2);
+        const args = holdPositionStop.mock.calls[0][0];
         expect(args.symbol).toBe("BTCUSDT");
         expect(args.positionId).toBe("pos-1");
-        expect(args.stopLoss.price.eq(49500)).toBe(true);
+        expect(args.price.eq(49500)).toBe(true);
+        expect(args.takeProfit.eq(51000)).toBe(true);
+        // A stop that is only missing is never written over an unread plan (BUG-1040).
+        expect(holdPositionStop.mock.calls.map(([call]) => call.first)).toEqual([false, false]);
         // The stop never shows up, so the honest outcome is unchanged.
         expect(result.stopLoss).toBe("failed");
         expect(result.unprotected).toBe(true);
@@ -427,7 +431,7 @@ describe("BUG-0290 — stop retry re-places the stop", () => {
         const result = await orderPlacementService.placeEntryGroup(plan());
 
         // One re-place went out before the attached stop was seen.
-        expect(placePositionTpSl).toHaveBeenCalledTimes(1);
+        expect(holdPositionStop).toHaveBeenCalledTimes(1);
         expect(result.stopLoss).toBe("attached");
         expect(result.unprotected).toBe(false);
         expect(result.errorKey).toBeUndefined();
@@ -436,7 +440,7 @@ describe("BUG-0290 — stop retry re-places the stop", () => {
     it("does not invent a placement when the position id is unknown", async () => {
         const result = await orderPlacementService.placeEntryGroup(plan());
 
-        expect(placePositionTpSl).not.toHaveBeenCalled();
+        expect(holdPositionStop).not.toHaveBeenCalled();
         expect(account.requestSync).toHaveBeenCalled();
         expect(result.stopLoss).toBe("failed");
         expect(result.unprotected).toBe(true);
@@ -447,7 +451,7 @@ describe("BUG-0290 — stop retry re-places the stop", () => {
 
         await orderPlacementService.placeEntryGroup(plan());
 
-        expect(placePositionTpSl).not.toHaveBeenCalled();
+        expect(holdPositionStop).not.toHaveBeenCalled();
     });
 
     it("never claims the integration is missing", async () => {
@@ -498,7 +502,7 @@ describe("BUG-0503 — exchanges with no standalone stop path", () => {
 
         // `replaceStop` reads `tpSlStandalone`, not `tpSlAtEntry` — on Bitget
         // there is no second request to make, so none is made.
-        expect(placePositionTpSl).not.toHaveBeenCalled();
+        expect(holdPositionStop).not.toHaveBeenCalled();
     });
 
     it("spends no retry delay where no retry is possible", async () => {
@@ -527,7 +531,7 @@ describe("BUG-0503 — exchanges with no standalone stop path", () => {
         await orderPlacementService.placeEntryGroup(plan());
 
         // Bitunix declares both halves, so the retry path is unchanged.
-        expect(placePositionTpSl).toHaveBeenCalled();
+        expect(holdPositionStop).toHaveBeenCalled();
     });
 
     it("retries the standalone stop where attachment is absent", async () => {
@@ -560,8 +564,8 @@ describe("BUG-0503 — exchanges with no standalone stop path", () => {
         // Nothing rides along, but the standalone path is attempted twice
         // across the retry window — and the honest outcome is unchanged.
         expect(placeOrder.mock.calls[0][0].stopLoss).toBeUndefined();
-        expect(placePositionTpSl).toHaveBeenCalledTimes(2);
-        expect(placePositionTpSl.mock.calls[0][0]).toMatchObject({
+        expect(holdPositionStop).toHaveBeenCalledTimes(2);
+        expect(holdPositionStop.mock.calls[0][0]).toMatchObject({
             symbol: "BTCUSDT",
             positionId: "pos-1",
         });
@@ -847,14 +851,15 @@ describe("BUG-0941 — plans that could not be read confirm nothing", () => {
             // No blind loop against a venue that cannot be read: one look, one
             // stop placement.
             expect(plans.looks).toBe(1);
-            expect(placePositionTpSl).toHaveBeenCalledTimes(1);
-            // The place endpoint replaces the position's one plan (BUG-0687),
-            // so the re-place must carry the requested target leg or the
-            // stop-only payload would silently drop the attached take-profit.
-            const placedParams = placePositionTpSl.mock.calls[0]?.[0] as {
-                takeProfit?: { price: Decimal };
+            expect(holdPositionStop).toHaveBeenCalledTimes(1);
+            // Unreadable right after the entry: this one may go out unread, and
+            // then carries the requested target so it does not drop it.
+            const placedParams = holdPositionStop.mock.calls[0]?.[0] as {
+                takeProfit?: Decimal;
+                first?: boolean;
             };
-            expect(placedParams.takeProfit?.price.toString()).toBe("51000");
+            expect(placedParams.takeProfit?.toString()).toBe("51000");
+            expect(placedParams.first).toBe(true);
         } finally {
             vi.useRealTimers();
         }
@@ -886,7 +891,7 @@ describe("BUG-0941 — plans that could not be read confirm nothing", () => {
                 protectionKnown: false,
                 errorKey: "orderEntry.errors.protectionUnknown",
             });
-            expect(placePositionTpSl).toHaveBeenCalledTimes(1);
+            expect(holdPositionStop).toHaveBeenCalledTimes(1);
         } finally {
             vi.useRealTimers();
         }
@@ -910,7 +915,7 @@ describe("BUG-0941 — plans that could not be read confirm nothing", () => {
                 errorKey: "orderEntry.errors.targetUnknown",
             });
             // No stop was wanted, so nothing may be placed.
-            expect(placePositionTpSl).not.toHaveBeenCalled();
+            expect(holdPositionStop).not.toHaveBeenCalled();
         } finally {
             vi.useRealTimers();
         }
@@ -927,7 +932,7 @@ describe("BUG-0941 — plans that could not be read confirm nothing", () => {
         expect(result.unprotected).toBe(false);
         expect(result.protectionKnown).toBeUndefined();
         expect(result.errorKey).toBeUndefined();
-        expect(placePositionTpSl).not.toHaveBeenCalled();
+        expect(holdPositionStop).not.toHaveBeenCalled();
     });
 });
 

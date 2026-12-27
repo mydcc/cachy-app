@@ -126,7 +126,6 @@ import {
     type HeldPositionStop,
     type HoldPositionStopParams,
     type ModifyTpSlParams,
-    type PlacePositionTpSlParams,
     type PlaceTpSlParams,
     type SavedPositionTpSl,
     type SavePositionTpSlParams,
@@ -1638,18 +1637,6 @@ class TradeService {
      */
     public async modifyTpSlOrder(params: ModifyTpSlParams): Promise<unknown> {
         return this.tpSl.modifyTpSlOrder(params);
-    }
-
-    /**
-     * Creates the one position-wide TP/SL plan a position may carry
-     * (FEAT-0070).
-     *
-     * Why this counts as a "modify" rather than an "open", and how it differs
-     * from the fixed-quantity plan below, is documented on the module that
-     * builds it, ./trade/tpSlService.
-     */
-    public async placePositionTpSl(params: PlacePositionTpSlParams): Promise<unknown> {
-        return this.tpSl.placePositionTpSl(params);
     }
 
     /** BUG-1040 — the trader's levels for the whole position; see ./trade/tpSlService. */
