@@ -229,7 +229,8 @@
       ? new Decimal(trade.realizedPnl)
       : new Decimal(0)
   );
-  // A synced position's amount is its price result while it is open (BUG-1014).
+  // While a synced position is open its amount is taken as the price result; that
+  // the venue leaves funding out of it is inferred, not observed (BUG-1014).
   let grossPnlVal = $derived(
     trade?.status === "Open" && trade.resultIsNet === true
       ? netPnlVal

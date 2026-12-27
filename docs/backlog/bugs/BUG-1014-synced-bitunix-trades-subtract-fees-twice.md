@@ -80,6 +80,12 @@ Winners can show as losers, and all journal statistics inherit it.
 - A closed position whose result the venue does not name, or names unreadably, is
   kept as an entry without a result (the mark of BUG-1047) instead of a measured
   zero. It holds the day it closed until the result is known.
+- Setting a synced open position to Won, Lost or Closed by hand asks for the result.
+  Before, the last unrealised amount stayed as the result, and the mark would have
+  called it right.
+- The table shows funding like the drawer: received with a plus, paid with a minus,
+  four decimals. The fee chart draws only costs, so received funding has no slice,
+  and it finds the trading fee of a synced trade.
 - The position card said funding is not part of the realized PnL; it now says it is.
 - Live grid entries are computed from their fills (`liveGridOps.ts`), not from
   `realizedPNL`; they must not change.
@@ -94,9 +100,10 @@ limit counts only entries with the right net.
 ## Acceptance criteria
 
 - [x] A test with the figures above yields net +0.0322, `Won`, gross 0.0657, fees 0.0368, funding received, and fails without the fix
-- [x] Paid funding is shown as a cost. Its sign is confirmed on a real closed position; until then the item and the release note call it unproven (**still unproven**)
-- [x] Open positions: funding is not part of the fees and has the right sign, and the gross equals the price result
-- [x] Drawer, table, leakage statistics and CSV export and import agree
+- [x] Paid funding (negative at the venue) is shown as a cost, by test
+- [ ] That sign is confirmed on a real closed position. **Still unproven;** the release note says so. The net does not depend on it
+- [x] Open positions: funding is not part of the fees and has the right sign, and the gross equals the price result (that the venue's `unrealizedPNL` is one is derived, see Fix)
+- [x] Drawer, table, leakage statistics and CSV export and import use the same sign and sums
 - [x] The mark is set on every new entry and survives reload and a CSV round trip
 - [x] A test shows that live grid, bot, paper and manual entries are unchanged
 - [x] The daily loss uses the right net for entries synced after the fix

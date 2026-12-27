@@ -121,6 +121,10 @@ export const closedElsewhere = (entry: JournalEntry): JournalEntry => ({
   ...entry,
   status: "Closed",
   totalNetProfit: new Decimal(0),
+  totalFees: new Decimal(0),
+  fundingFee: new Decimal(0),
+  entryFee: undefined,
+  exitFee: undefined,
   resultInCloseRow: true,
   unresolvedSince: undefined,
 });

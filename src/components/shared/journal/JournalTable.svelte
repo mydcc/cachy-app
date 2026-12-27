@@ -282,6 +282,12 @@
         return new Decimal(0);
     }
 
+    /** Funding is stored as a cost; shown like the drawer does, paid with a minus. */
+    function formatFunding(cost: Decimal): string {
+        if (cost.isZero()) return "0";
+        return `${cost.gt(0) ? "-" : "+"}${formatDecimalDynamic(cost.abs(), 4, intlTag)}`;
+    }
+
     function getEntryFee(row: JournalTableRow): Decimal | null {
         if ("isGroup" in row) return row.entryFee || null;
         if (row.entryFee && new Decimal(row.entryFee).gt(0)) return new Decimal(row.entryFee);
@@ -723,8 +729,8 @@
                                 </td>
                             {/if}
                             {#if visibility.funding && !groupBySymbol}
-                                <td class="font-mono text-xs text-right whitespace-nowrap" class:text-[var(--danger-ink)]={entryItem?.fundingFee?.gt(0)} class:text-[var(--success-ink)]={entryItem?.fundingFee?.lt(0)}>
-                                    {entryItem?.fundingFee !== undefined && entryItem?.fundingFee !== null ? formatDecimalDynamic(entryItem.fundingFee, 2, intlTag) : "—"}
+                                <td data-testid="journal-funding" class="font-mono text-xs text-right whitespace-nowrap" class:text-[var(--danger-ink)]={entryItem?.fundingFee?.gt(0)} class:text-[var(--success-ink)]={entryItem?.fundingFee?.lt(0)}>
+                                    {entryItem?.fundingFee !== undefined && entryItem?.fundingFee !== null ? formatFunding(entryItem.fundingFee) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.rr && !groupBySymbol}
@@ -997,7 +1003,7 @@
                                         </td>
                                     {/if}
                                     {#if visibility.funding && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right">{subTrade.fundingFee ? formatDecimalDynamic(subTrade.fundingFee, 2, intlTag) : formatDecimalFixed(new Decimal(0), 2, intlTag)}</td>
+                                        <td class="font-mono text-xs text-right">{subTrade.fundingFee ? formatFunding(subTrade.fundingFee) : "—"}</td>
                                     {/if}
                                     {#if visibility.rr && !groupBySymbol}
                                         {@const subRrVal = getTradeRR(subTrade)}

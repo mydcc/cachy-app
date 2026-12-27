@@ -19,7 +19,7 @@
 import { Decimal } from "decimal.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JournalEntry } from "../stores/types";
-import { bookedInGrid, gridBookedResult, readClosedPositions } from "./syncOpenPositions";
+import { bookedInGrid, closedElsewhere, gridBookedResult, readClosedPositions } from "./syncOpenPositions";
 
 const NOW = Date.parse("2026-12-26T12:00:00.000Z");
 const entry = (tradeId: string, over: Partial<JournalEntry> = {}) =>
@@ -151,4 +151,9 @@ describe("gridBookedResult — an entry only goes for a result the venue confirm
     expect(gridBookedResult([result(-20)], unnamed, "a-1")).toBe(true);
     expect(gridBookedResult([result(-20, { tradeType: "short" })], unnamed, "a-1")).toBe(false);
   });
+});
+
+it("leaves neither a result nor costs in a second entry of a position (BUG-1014)", () => {
+  const second = closedElsewhere(entry("POS-1", { totalNetProfit: new Decimal(7), totalFees: new Decimal(1), fundingFee: new Decimal("0.5"), entryFee: new Decimal("0.4"), exitFee: new Decimal("0.6") }));
+  expect([second.totalNetProfit, second.totalFees, second.fundingFee, second.entryFee, second.exitFee].map(String)).toEqual(["0", "0", "0", "undefined", "undefined"]);
 });

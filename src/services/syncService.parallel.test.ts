@@ -1233,6 +1233,9 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
             { ...base, id: "paper", symbol: "SOLUSDT", tradeId: "P-1", isManual: false, isPaper: true, status: "Open" },
             { ...base, id: "paper-bot", symbol: "SOLUSDT", tradeId: "P-2", origin: "bot", isManual: false, isPaper: true },
             { ...base, id: "manual", symbol: "SOLUSDT", isManual: true },
+            // Open and unknown to the venue: one taken for a synced entry would be marked.
+            { ...base, id: "manual-open", symbol: "SOLUSDT", tradeId: "M-1", isManual: true, status: "Open" },
+            { ...base, id: "bot-open", symbol: "SOLUSDT", tradeId: "B-1", origin: "bot", isManual: false, isPaper: false, status: "Open" },
             { ...base, id: "synced-before", symbol: "SOLUSDT", tradeId: "SOL-0", isManual: false },
         ];
         journalEntriesMock.current = others;

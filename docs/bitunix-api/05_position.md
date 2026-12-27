@@ -62,13 +62,16 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/position/get_h
 | > subAccountId  | int64  | Position account ID |
 | total           | int64  | Total count |
 
-> **Observed, not as documented (BUG-1014):** `realizedPNL` is already net of the
-> trading fee and the funding, on open and closed positions. Live, 2026-12-26: a
-> closed SOLUSDT short with a price result of 0.0657, `fee` 0.03683799 and `funding`
-> 0.00336559 gives 0.0322276. `funding` is positive when received; that a payment
-> is negative follows from it but has not been observed. `unrealizedPNL` leaves the
-> fee out (BUG-0060); that it leaves funding out too is inferred, because
-> `realizedPNL` already holds it.
+> **Not as documented (BUG-1014): `realizedPNL` is net of trading fee and funding.**
+>
+> - **Observed** on an open position (2026-12-26): it held the entry fee and moved
+>   by the funding when that was settled (FEAT-0913). `funding` is positive when
+>   received.
+> - **Derived** for a closed position: price result 0.0657, `fee` 0.03683799 and
+>   `funding` 0.00336559 were read at the venue; 0.0322276 is the only
+>   `realizedPNL` that explains the amount Cachy booked from it.
+> - **Inferred, not observed:** paid funding is negative; `unrealizedPNL` leaves
+>   funding out, as it leaves out the fee (BUG-0060).
 
 ### Response Example
 ```json

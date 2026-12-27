@@ -8,6 +8,7 @@
  */
 
 // Stores
+import { withResultAsked } from "../lib/journalEntry";
 import { get } from "svelte/store";
 
 import { tradeState, INITIAL_TRADE_STATE } from "../stores/trade.svelte";
@@ -293,19 +294,15 @@ export const app = {
     }
   },
 
-  updateTradeStatus: async (id: number | string, newStatus: JournalStatus) => {
-    const trade = journalState.entries.find((t) => String(t.id) === String(id));
-    if (trade) {
-      // The store stamps `exitDate` on open-to-closed transitions, so a
-      // close marked here carries its close day for the daily-loss gate.
-      journalState.updateEntry({ ...trade, status: newStatus });
-    }
-  },
+  // The store stamps `exitDate` on open-to-closed transitions, so a
+  // close marked here carries its close day for the daily-loss gate.
+  updateTradeStatus: (id: number | string, newStatus: JournalStatus) =>
+    app.updateTrade(id, { status: newStatus }),
 
   updateTrade: async (id: number | string, updates: Partial<JournalEntry>) => {
     const trade = journalState.entries.find((t) => String(t.id) === String(id));
     if (trade) {
-      journalState.updateEntry({ ...trade, ...updates });
+      journalState.updateEntry({ ...trade, ...withResultAsked(trade, updates) });
     }
   },
 

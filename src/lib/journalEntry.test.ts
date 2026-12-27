@@ -18,7 +18,7 @@
 
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
-import { normalizeJournalEntry } from "./journalEntry";
+import { normalizeJournalEntry, withResultAsked } from "./journalEntry";
 
 describe("normalizeJournalEntry", () => {
   it("returns a minimal fallback entry for non-object inputs", () => {
@@ -41,6 +41,25 @@ describe("normalizeJournalEntry", () => {
     const loaded = normalizeJournalEntry(JSON.parse(JSON.stringify(stored)));
     expect([loaded.fundingFee?.toString(), loaded.resultIsNet]).toEqual(["-0.00336559", true]);
     expect(normalizeJournalEntry({ ...stored, resultIsNet: undefined }).resultIsNet).toBeUndefined();
+  });
+
+  describe("closing a synced open position by its status (BUG-1014)", () => {
+    const now = Date.parse("2026-12-27T12:00:00.000Z");
+    const open = { status: "Open", resultIsNet: true } as JournalEntry;
+
+    it.each(["Won", "Lost", "Closed"] as const)("asks for the result instead of taking the unrealised amount: %s", (status) => {
+      expect(withResultAsked(open, { status }, now)).toEqual({ status: "Open", unresolvedSince: "2026-12-27T12:00:00.000Z" });
+    });
+
+    it.each([
+      ["a result entered with it", open, { status: "Lost", totalNetProfit: new Decimal(-5) }],
+      ["another field", open, { notes: "x" }],
+      ["staying open", open, { status: "Open" }],
+      ["a closed synced trade", { ...open, status: "Won" }, { status: "Lost" }],
+      ["a manual, paper or grid trade", { status: "Open" }, { status: "Won" }],
+    ] as Array<[string, JournalEntry, Partial<JournalEntry>]>)("leaves the update as it is for %s", (_case, trade, updates) => {
+      expect(withResultAsked(trade, updates, now)).toBe(updates);
+    });
   });
 
   it("normalizes id, decimal fields, nested targets, and defaults", () => {
