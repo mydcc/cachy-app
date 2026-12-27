@@ -26,6 +26,7 @@ import { keysForActiveAccount } from "../stores/settings/accounts";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { apiService } from "./apiService";
 import type { JournalEntry } from "../stores/types";
+import { markOf } from "../lib/journalEntry";
 import { UNKNOWN_DIRECTION, directionOfSide, type TradeDirection } from "../lib/tradeDirection";
 import { Decimal } from "decimal.js";
 import { get } from "svelte/store";
@@ -57,7 +58,8 @@ import {
   isSyncedEntry,
   namesCloseTime,
   gridBookedResult,
-  gridRowsOf,
+  hasGridRowsBeside,
+  isGridRow,
   openFallbackId,
   settledWithoutId,
   openPositionNote,
@@ -408,10 +410,12 @@ export const syncService = {
 
       // FEAT-0879 review #8: a live grid journals its own position fill by
       // fill, fees included. Imported again as one position, its loss would
-      // count twice against the day's limit, so the sync leaves it alone.
+      // count twice against the day's limit, so the sync leaves it alone. A
+      // paper row never counts, so it must not hide a real position.
       const allStoredJournal = journalState.allStoredEntries();
       const gridPositionIds = new Set(
         allStoredJournal
+          .filter((j) => j.isPaper !== true)
           .map((j) => j.venuePositionId)
           .filter((id): id is string => typeof id === "string" && id !== ""),
       );
@@ -504,6 +508,18 @@ export const syncService = {
 
       // --- Process History (Optimized Parallel Batching) ---
       const existingHistoryIds = journalState.allStoredTradeIds();
+      // BUG-1054: a grid's row names a position without holding its result for
+      // certain. Those are compared below. An entry's own id hides a record, but
+      // not a paper row's; a row that names a position without being a grid's
+      // hides it again further down.
+      // Rows of every account: one exchange account can be set up twice in the
+      // app, and the daily loss counts them all.
+      const gridRows = allStoredJournal.filter(isGridRow);
+      const namedByGrid = new Set(gridRows.flatMap((j) => (j.venuePositionId ? [j.venuePositionId] : [])));
+      const ownIds = new Set(
+        allStoredJournal.filter((j) => j.isPaper !== true).flatMap((j) => [String(j.tradeId), String(j.id)]),
+      );
+      for (const id of existingHistoryIds) if (!ownIds.has(id)) existingHistoryIds.delete(id);
 
       // BUG-1047: entries of positions the venue no longer lists as open wait
       // for their result, so their ids must not hide it. One whose result a
@@ -536,7 +552,7 @@ export const syncService = {
       // Also exclude positions already tracked as pending to avoid duplicates
       // when the same positionId appears in both pending and history responses
       for (const id of stillOpenIds) existingHistoryIds.add(id);
-      for (const id of gridPositionIds) existingHistoryIds.add(id);
+      for (const id of gridPositionIds) if (!namedByGrid.has(id)) existingHistoryIds.add(id);
 
       const anyGridRows = createLiveGridJournalIndex(
         allStoredJournal,
@@ -544,19 +560,31 @@ export const syncService = {
       );
       // Waiting entries whose position the venue lists as closed, without a result or a close time.
       const closedUnnamed = new Map<JournalEntry, RawSyncPosition>();
+      // Closed positions beside grid rows that do not hold their result: booked
+      // they could count twice, dropped their loss would vanish.
+      const besideOtherResult = new Set<RawSyncPosition>();
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const side = directionOf(p);
         // An entry only goes for a result the grid has booked and the venue confirms.
         const result = venueResult(p);
         let held = entryOf(unresolved, p);
-        // A record without an id cannot name the grid's position, whose rows may carry one.
+        const named = namedByGrid.has(String(p.positionId));
+        const lifetime = {
+          symbol: p.symbol,
+          openedAt: parseTimestamp(p.ctime),
+          closedAt: parseTimestamp(p.mtime || p.ctime),
+        };
+        // Without a side only the id tells: the rows may be the other side's. A
+        // record without an id cannot name the grid's position, whose rows may carry one.
         const besideGrid =
-          !p.positionId && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0;
+          named ||
+          (side !== undefined && anyGridRows.matches({ ...lifetime, side })) ||
+          (!p.positionId && hasGridRowsBeside(gridRows, { ...p, side }, syncAccountId));
         const inGrid =
           result !== null &&
           (held !== undefined || besideGrid) &&
           gridBookedResult(
-            allStoredJournal,
+            gridRows,
             {
               ...p,
               side,
@@ -574,24 +602,19 @@ export const syncService = {
         if (existingHistoryIds.has(uniqueId)) return false;
         // The entry of a position without an id goes by the id it was written with.
         if (!p.positionId && existingHistoryIds.has(openFallbackId(p))) return false;
+        // Closed beside grid rows that do not hold this result: kept without one.
+        if (besideGrid && !inGrid) besideOtherResult.add(p);
         // Listed as open, not known to be closed, without a close day, a side or a
         // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);
-        const settles = result !== null && side !== undefined && namesCloseTime(p);
+        const settles =
+          result !== null && side !== undefined && namesCloseTime(p) && !besideOtherResult.has(p);
         if (open !== undefined && !settles) closedUnnamed.set(open, p);
         if (open !== undefined && (!unresolved.includes(open) || !settles)) return false;
         if (open === undefined && settledWithoutId(synced, p)) return false;
-        const lifetime = {
-          symbol: p.symbol,
-          openedAt: parseTimestamp(p.ctime),
-          closedAt: parseTimestamp(p.mtime || p.ctime),
-        };
-        // Without a side the grid's rows may be the other side's, and leaving this
-        // record out would hide its loss. It is kept as unresolved instead.
-        if (side !== undefined && anyGridRows.matches({ ...lifetime, side })) return false;
         // Left out only where the grid booked this result or an entry of the
-        // position holds or awaits it; dropped otherwise, a loss would vanish.
-        if (besideGrid && (inGrid || entryOf(synced, p) !== undefined)) return false;
+        // position holds it; dropped otherwise, a loss would vanish.
+        if (besideGrid && (inGrid || (!p.positionId && entryOf(synced, p) !== undefined))) return false;
         // Track ID to deduplicate within the API response itself
         existingHistoryIds.add(uniqueId);
         return true;
@@ -826,7 +849,9 @@ export const syncService = {
             exitDate: new Date(closeTime).toISOString(),
           };
           // BUG-1048: nor is one booked whose side cannot be read; the trader settles it.
-          const waits = result === null || side === undefined || (waited !== undefined && !namesCloseTime(p));
+          // BUG-1054: nor one without a close time, whose loss would go to the day it opened.
+          const waits =
+            result === null || side === undefined || besideOtherResult.has(p) || !namesCloseTime(p);
           const entry = waits ? withoutResult(closedEntry, p, waited) : closedEntry;
           if (waited !== undefined) settledBy.set(entry, waited);
           if (waited === undefined || !waits) addedCount++;
@@ -869,9 +894,10 @@ export const syncService = {
         });
         const marked = unresolved.flatMap((before) => {
           const open = storedNow.get(String(before.id));
-          return open !== undefined && open.unresolvedSince === undefined && !settledByHand(before, open)
-            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince: new Date().toISOString() }]
-            : [];
+          if (open === undefined || settledByHand(before, open)) return [];
+          const unresolvedSince = markOf(open.unresolvedSince, Date.parse(open.date));
+          if (unresolvedSince === open.unresolvedSince) return [];
+          return [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince }];
         });
         const emptied = duplicates.flatMap((before) => {
           const open = storedNow.get(String(before.id));

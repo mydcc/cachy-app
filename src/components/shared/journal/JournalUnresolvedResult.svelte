@@ -62,7 +62,8 @@
    */
   function amountOf(typed: string): Decimal | null {
     const text = typed.trim().replace("−", "-");
-    if (!/^[+-]?\d+([.,]\d+)?$/.test(text)) return null;
+    // No more places than the button can show: a small amount shown as 0 would mean something else.
+    if (!/^[+-]?\d+([.,]\d{1,20})?$/.test(text)) return null;
     if (/^[+-]?[1-9]\d{0,2}[.,]\d{3}$/.test(text)) return null;
     return new Decimal(text.replace(",", "."));
   }
@@ -71,8 +72,18 @@
   let dayValid = $derived(
     /^\d{4}-\d{2}-\d{2}$/.test(closedOn) && closedOn <= latestDay && closedOn >= openedOn,
   );
+  // Every place typed: beside a grid 0 means something else than 0.001.
   let written = $derived(
-    result && `${formatDecimalDynamic(result, 2, intlTagFor($locale))} ${currency}`,
+    result &&
+      `${formatDecimalDynamic(result, result.decimalPlaces(), intlTagFor($locale))} ${currency}`,
+  );
+  // "explain" asks for the exchange's whole result, which would count a grid's part twice.
+  let explanation = $derived(
+    inGrid === "maybe"
+      ? "journal.unresolved.explainGrid" as const
+      : directionKnown
+        ? "journal.unresolved.explain" as const
+        : "journal.unresolved.explainDirection" as const,
   );
 
   /** BUG-1014: an entry from an older version holds the venue's funding sign, and the funding as a fee. */
@@ -99,7 +110,7 @@
       exitDate,
       unresolvedSince: undefined,
       // The hint asks for 0 where the grid booked it all; that is no second trade.
-      ...(inGrid === "maybe" && !directionKnown && result.isZero() ? heldElsewhere() : {}),
+      ...(inGrid === "maybe" && result.isZero() ? heldElsewhere() : {}),
     });
   }
 </script>
@@ -116,7 +127,7 @@
   class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] space-y-3 text-sm"
   data-testid="journal-unresolved"
 >
-  <p>{$_(directionKnown ? "journal.unresolved.explain" : "journal.unresolved.explainDirection")}</p>
+  <p>{$_(explanation)}</p>
   {#if inGrid === "maybe"}
     <p class="font-semibold text-[var(--warning-ink)]" data-testid="journal-unresolved-grid-maybe">
       {$_(directionKnown ? "journal.unresolved.maybeInGrid" : "journal.unresolved.maybeInGridDirection")}

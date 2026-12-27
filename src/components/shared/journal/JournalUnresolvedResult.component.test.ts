@@ -166,8 +166,9 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
     it.each([
         ["-1200", "-1,200"],
         ["\u221212.5", "-12.5"],
-        ["-0.125", "-0.13"],
-        ["-1.2345", "-1.23"],
+        ["-0.125", "-0.125"],
+        ["-1.2345", "-1.2345"],
+        ["-0.001", "-0.001"],
     ])("shows how it understood %s before it books it", (typed, shown) => {
         render(marked());
         enter(typed);
@@ -195,6 +196,16 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(hint()).toBeNull();
     });
 
+    // It would be shown as 0, which means something else beside a grid.
+    it("takes no more places than it can show", () => {
+        render(marked());
+        enter(`0.${"0".repeat(19)}1`);
+        expect(button().disabled).toBe(false);
+        expect(button().textContent).toContain(`0.${"0".repeat(19)}1 USDT`);
+        enter(`0.${"0".repeat(20)}1`);
+        expect(button().disabled).toBe(true);
+    });
+
     const gridClose = (entry: JournalEntry): JournalEntry => ({
         ...entry, id: "g-1", origin: "bot", isManual: true, unresolvedSince: undefined, venuePositionId: "POS-1",
         status: "Lost", exitOrigin: "bot", totalNetProfit: new Decimal(-20),
@@ -205,7 +216,9 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         ["unknown", true, "0", { status: "Closed", counted: 1, fees: "0" }],
         ["unknown", true, "-5", { status: "Lost", counted: 2, fees: "1" }],
         ["unknown", false, "0", { status: "Won", counted: 2, fees: "1" }],
-        ["short", true, "0", { status: "Won", counted: 2, fees: "1" }],
+        ["long", true, "0", { status: "Closed", counted: 1, fees: "0" }],
+        ["short", true, "0", { status: "Closed", counted: 1, fees: "0" }],
+        ["short", false, "0", { status: "Won", counted: 2, fees: "1" }],
     ])("counts a trade once: direction %s, beside a grid %s, entered %s (BUG-1048)", (tradeType, besideGrid, amount, expected) => {
         const entry = marked({ tradeId: "POS-1", tradeType, totalFees: new Decimal(1), entryFee: new Decimal(1), resultIsNet: true });
         const close = gridClose(entry);
@@ -231,6 +244,8 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         journalState.entries = [gridClose(entry)];
         flushSync();
         expect(host.querySelector('[data-testid="journal-unresolved-grid-maybe"]')?.textContent?.trim()).toBe(text);
+        // The other text asks for the exchange's whole result, which would count the grid's part twice.
+        expect(host.querySelector('[data-testid="journal-unresolved"] p')?.textContent).toBe("journal.unresolved.explainGrid");
     });
 
     it("shows no amount from while the position was open", () => {

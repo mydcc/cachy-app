@@ -65,6 +65,15 @@ describe("normalizeJournalEntry", () => {
     });
 
     it.each([
+      ["a clock behind the venue's", undefined, "2026-12-27T12:01:00.000Z", "2026-12-27T12:01:00.000Z"],
+      ["a mark from before it opened", "2026-12-26T09:00:00.000Z", "2026-12-26T10:00:00.000Z", "2026-12-27T12:00:00.000Z"],
+      // Kept as written: the daily limit holds on a mark it cannot date.
+      ["a mark that is no time", "1", "2026-12-26T10:00:00.000Z", "1"],
+    ])("sets no mark before the opening: %s", (_case, unresolvedSince, date, expected) => {
+      expect(withResultAsked({ ...open, date, unresolvedSince }, { status: "Lost" }, now).unresolvedSince).toBe(expected);
+    });
+
+    it.each([
       ["a result entered with it", open, { status: "Lost", totalNetProfit: new Decimal(-5) }],
       ["another field", open, { notes: "x" }],
       ["staying open", open, { status: "Open" }],

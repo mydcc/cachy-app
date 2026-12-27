@@ -68,6 +68,17 @@ export function unresolvedMarkTime(
 }
 
 /**
+ * The mark of a position whose close time is not known: now. A clock behind the
+ * venue's must not put it before the opening, where no mark counts as a date.
+ */
+export const markNow = (openedAt: number, now = Date.now()): string =>
+  new Date(Math.max(now, openedAt || 0)).toISOString();
+
+/** The mark an entry carries. One set before its opening by a clock behind is set again; any other stays as written. */
+export const markOf = (mark: string | undefined, openedAt: number, now = Date.now()): string =>
+  mark === undefined || (UTC_TIMESTAMP.test(mark) && Date.parse(mark) < openedAt) ? markNow(openedAt, now) : mark;
+
+/**
  * BUG-1014 — a synced position closed by its status alone still holds the
  * unrealised amount from while it was open. Taken as its result, that figure
  * would count towards the day and keep the real one out, so the entry waits
@@ -81,7 +92,7 @@ export function withResultAsked(
   const closes = updates.status !== undefined && updates.status !== "Open";
   if (trade.status !== "Open" || trade.resultIsNet !== true) return updates;
   if (!closes || updates.totalNetProfit !== undefined) return updates;
-  return { ...updates, status: "Open", unresolvedSince: trade.unresolvedSince ?? new Date(now).toISOString() };
+  return { ...updates, status: "Open", unresolvedSince: markOf(trade.unresolvedSince, Date.parse(trade.date), now) };
 }
 
 /**
