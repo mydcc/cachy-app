@@ -70,10 +70,12 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
     let host: HTMLDivElement;
     let mounted: ReturnType<typeof mount> | null = null;
     const onUpdateTrade = vi.fn();
+    const onClose = vi.fn();
 
     beforeEach(() => {
         vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
         onUpdateTrade.mockClear();
+        onClose.mockClear();
         host = document.createElement("div");
         document.body.appendChild(host);
     });
@@ -86,7 +88,7 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
     });
 
     function render(trade: JournalEntry) {
-        mounted = mount(TradeDetailDrawer, { target: host, props: { trade, isOpen: true, onClose: vi.fn(), onUpdateTrade } });
+        mounted = mount(TradeDetailDrawer, { target: host, props: { trade, isOpen: true, onClose, onUpdateTrade } });
         flushSync();
     }
     const button = () => host.querySelector<HTMLButtonElement>('[data-testid="journal-unresolved-book"]')!;
@@ -237,8 +239,8 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
             const option = [...host.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === status);
             expect(option).toBeDefined();
             option!.click();
-            await Promise.resolve();
-            await Promise.resolve();
+            // Until the answer has been acted on; earlier, "changed nothing" would always hold.
+            await new Promise((r) => setTimeout(r, 0));
             const calls = asked.mock.calls.length;
             asked.mockRestore();
             return calls;
@@ -259,11 +261,22 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         it.each([
             ["marked", { unresolvedSince: MARKED }],
             ["closed", { status: "Won" as const }],
+            // The drawer reads the trade it shows; another id is another trade.
+            ["replaced", { id: "t-2" }],
         ])("changes nothing on a trade a sync %s while the question stood", async (_case, over) => {
             const trade = open();
             render(trade);
             expect(await pick("journal.filterLost", true, () => Object.assign(trade, over))).toBe(1);
             expect(onUpdateTrade).not.toHaveBeenCalled();
+        });
+
+        it("stays open while the question stands", async () => {
+            render(open());
+            const backdrop = () => host.querySelector<HTMLElement>(".drawer-backdrop")!.click();
+            await pick("journal.filterLost", false, backdrop);
+            expect(onClose).not.toHaveBeenCalled();
+            backdrop();
+            expect(onClose).toHaveBeenCalledTimes(1);
         });
 
         it.each([

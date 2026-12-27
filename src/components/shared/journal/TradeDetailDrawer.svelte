@@ -72,21 +72,26 @@
    * BUG-1014: closing a synced open position by its status holds the daily
    * limit until its result is known, and only a sync or a result lifts that.
    */
+  let asking = $state(false);
   async function setStatus(value: string): Promise<void> {
     if (!trade) return;
     const { id } = trade;
     const update = { status: coerceJournalStatus(value) };
     if (withResultAsked(trade, update) !== update) {
-      const confirmed = await modalState.show(
-        $_("journal.unresolved.askTitle"),
-        $_("journal.unresolved.askMessage"),
-        "confirm",
-      );
+      asking = true;
+      const confirmed = await modalState
+        .show($_("journal.unresolved.askTitle"), $_("journal.unresolved.askMessage"), "confirm")
+        .finally(() => (asking = false));
       // A sync may have closed or marked the trade while the question stood.
       if (confirmed !== true || trade?.id !== id) return;
       if (trade.status !== "Open" || trade.unresolvedSince !== undefined) return;
     }
     onUpdateTrade?.(id, update);
+  }
+
+  /** The question belongs to the trade shown: a click beside it must not take the trade away. */
+  function close(): void {
+    if (!asking) onClose();
   }
 
   let localNotes = $state("");
@@ -297,7 +302,7 @@
       if (showScreenshotModal) {
         showScreenshotModal = false;
       } else {
-        onClose();
+        close();
       }
     }
   }
@@ -310,7 +315,7 @@
   <div
     class="drawer-backdrop fixed inset-0 bg-black/50 backdrop-blur-sm z-50 transition-opacity"
     role="presentation"
-    onclick={onClose}
+    onclick={close}
   ></div>
 
   <!-- Drawer Panel -->
@@ -364,7 +369,7 @@
           variant="ghost-muted"
           size="xs"
           extraClasses=""
-          onClick={onClose}
+          onClick={close}
           ariaLabel={$_("journal.drawer.close")}
         >
           ✕

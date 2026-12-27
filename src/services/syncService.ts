@@ -479,6 +479,11 @@ export const syncService = {
         if (gridPositionIds.has(uniqueId)) continue;
         if (heldByLiveGrid(p.symbol, p.side || "")) continue;
 
+        if (isUnreadable(p.funding)) {
+          console.warn(`[Sync] Funding of the open ${p.symbol} position could not be read`);
+          isPartialSync = true;
+        }
+
         const existingEntry = entryOf(synced, p);
         if (existingEntry) {
           // Written further down, on the entry as it is stored by then, so the
@@ -488,7 +493,7 @@ export const syncService = {
           continue;
         }
 
-        const funding = new Decimal(p.funding || 0);
+        const funding = venueAmount(p.funding) ?? new Decimal(0);
 
         const pendingEntry: JournalEntry = {
           id: generateId(),
@@ -654,8 +659,7 @@ export const syncService = {
       }
       // What the venue does name of the others, its costs and exit price, is kept once.
       for (const [open, closed] of closedUnnamed) {
-        const kept =
-          open.unresolvedSince !== undefined && (!stillAsked(open) || new Decimal(open.exitPrice ?? 0).gt(0));
+        const kept = open.unresolvedSince !== undefined && new Decimal(open.exitPrice ?? 0).gt(0);
         if (kept || !unresolved.includes(open)) continue;
         filteredHistory.push(closed);
         settle(closed);
@@ -922,12 +926,15 @@ export const syncService = {
       else trackCustomEvent("Sync", "BitunixHistory", "NoNewData");
 
       // As stored now: what the trader settled in between is not missing.
-      // One written just now is named however long ago it closed. It carries its
+      // One marked just now is named however long ago it closed. It carries its
       // own id where the entry it belonged to was deleted during the sync.
       const writtenIds = new Set(
         newEntries
           .filter((j) => j.unresolvedSince !== undefined)
-          .flatMap((j) => [j, settledBy.get(j) ?? j])
+          .flatMap((j) => {
+            const before = settledBy.get(j);
+            return before && (before.unresolvedSince === undefined || stillAsked(before)) ? [j, before] : [j];
+          })
           .map((j) => String(j.id)),
       );
       const waitingIds = new Set(unresolved.map((j) => String(j.id)));

@@ -1234,6 +1234,18 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
             expect(uiMocks.showError).not.toHaveBeenCalledWith(nameless);
         });
 
+        it("still gets its costs when it was marked more than a week ago, without a new warning", async () => {
+            await sync({ pending: [pending(long)] });
+            const unresolvedSince = new Date(Date.now() - 8 * 86_400_000).toISOString();
+            journalEntriesMock.current = [{ ...only(), unresolvedSince }];
+            uiMocks.showError.mockClear();
+            await sync({ history: [closed({ ...long, realizedPNL: "" })] });
+
+            expect(figures()).toEqual(named);
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince });
+            expect(uiMocks.showError).not.toHaveBeenCalledWith(nameless);
+        });
+
         it("is named also when the trader deletes the waiting entry during the sync", async () => {
             await sync({ pending: [pending()] });
             const { id } = only();
@@ -1321,10 +1333,25 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
         expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
     });
 
-    it("books the venue's result also when it names no readable fee or funding", async () => {
-        await sync({ history: [closed({ realizedPNL: "-20", fee: "NaN", funding: "n/a" })] });
-        expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "0", marked: true }]);
+    it.each([
+        ["fee", { fee: "NaN" }, { fees: "0", funding: "-0.00336559" }],
+        ["funding", { funding: "n/a" }, { fees: "0.03683799", funding: "0" }],
+    ])("books the venue's result also when the %s cannot be read", async (_case, over, costs) => {
+        await sync({ history: [closed({ realizedPNL: "-20", ...over })] });
+        expect(amounts()).toEqual([{ status: "Lost", net: "-20", ...costs, marked: true }]);
         expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
+    });
+
+    it.each(["n/a", "NaN"])("syncs an open position whose funding cannot be read, and says so: %s", async (funding) => {
+        for (const _round of ["new", "known"]) {
+            uiMocks.showError.mockClear();
+            await sync({ pending: [pending({ funding })], history: [closed({ positionId: "OTHER", symbol: "ETHUSDT", realizedPNL: "-20" })] });
+            const open = (journalEntriesMock.current as Entry[]).find((e) => e.tradeId === "SOL-1");
+            expect(open).toMatchObject({ status: "Open", notes: "Open Position. Funding: 0.0000" });
+            expect(String(open?.fundingFee)).toBe("0");
+            expect(journalEntriesMock.current).toHaveLength(2);
+            expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
+        }
     });
 
     it("takes absent costs for none", async () => {

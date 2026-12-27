@@ -19,7 +19,16 @@
 import { Decimal } from "decimal.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JournalEntry } from "../stores/types";
-import { bookedInGrid, closedElsewhere, gridBookedResult, readClosedPositions } from "./syncOpenPositions";
+import {
+    bookedInGrid,
+    closedElsewhere,
+    closeOpenEntry,
+    gridBookedResult,
+    markFor,
+    readClosedPositions,
+    venueResult,
+    withoutResult,
+} from "./syncOpenPositions";
 
 const NOW = Date.parse("2026-12-26T12:00:00.000Z");
 const entry = (tradeId: string, over: Partial<JournalEntry> = {}) =>
@@ -156,4 +165,47 @@ describe("gridBookedResult — an entry only goes for a result the venue confirm
 it("leaves neither a result nor costs in a second entry of a position (BUG-1014)", () => {
   const second = closedElsewhere(entry("POS-1", { totalNetProfit: new Decimal(7), totalFees: new Decimal(1), fundingFee: new Decimal("0.5"), entryFee: new Decimal("0.4"), exitFee: new Decimal("0.6") }));
   expect([second.totalNetProfit, second.totalFees, second.fundingFee, second.entryFee, second.exitFee].map(String)).toEqual(["0", "0", "0", "undefined", "undefined"]);
+});
+
+describe("a closed position without a result (BUG-1014)", () => {
+    const now = Date.parse("2026-12-27T12:00:00.000Z");
+    const closedAt = Date.parse("2026-12-26T09:00:00.000Z");
+    beforeEach(() => void vi.useFakeTimers({ now, toFake: ["Date"] }));
+    afterEach(() => void vi.useRealTimers());
+
+    it.each([
+        ["the venue's close time", { symbol: "SOLUSDT", mtime: closedAt }, closedAt],
+        ["now, without one", { symbol: "SOLUSDT" }, now],
+        ["now, for a zero", { symbol: "SOLUSDT", mtime: 0 }, now],
+        ["now, for an entry the venue does not list", undefined, now],
+    ])("is marked at %s", (_case, position, at) => {
+        expect(markFor(position)).toBe(new Date(at).toISOString());
+    });
+
+    const closed = {
+        id: "new", tradeId: "SOL-1", symbol: "SOLUSDT", status: "Lost",
+        date: "2026-12-26T09:00:00.000Z", entryDate: "2026-12-24T10:00:00.000Z", exitDate: "2026-12-26T09:00:00.000Z",
+        totalRR: new Decimal(3), efficiency: new Decimal("0.5"), totalFees: new Decimal("0.04"),
+    } as unknown as JournalEntry;
+    const waiting = withoutResult(closed, { positionId: "SOL-1", symbol: "SOLUSDT", mtime: closedAt });
+
+    it("holds no figure that measures one", () => {
+        expect(waiting).toMatchObject({ status: "Open", date: closed.entryDate, exitDate: undefined, efficiency: undefined });
+        expect(waiting.totalRR.toString()).toBe("0");
+        expect(waiting.totalFees?.toString()).toBe("0.04");
+    });
+
+    it("keeps the opening of the entry that waited", () => {
+        const open = { ...closed, id: "old", status: "Open", date: "2026-12-24T11:00:00.000Z", entryDate: undefined, notes: "mine" } as JournalEntry;
+        expect(closeOpenEntry(open, waiting)).toMatchObject({ id: "old", date: open.date, entryDate: undefined, notes: "mine" });
+    });
+
+    it.each([
+        [{ realizedPNL: "-1", realizedPnl: "-2", pnl: "-3" }, "-1"],
+        [{ realizedPnl: "-2", pnl: "-3" }, "-2"],
+        [{ realizedPNL: "", pnl: "-3" }, "-3"],
+        [{}, undefined],
+    ])("reads the result from the first field that names one: %j", (position, result) => {
+        expect(venueResult(position)?.toString()).toBe(result);
+    });
 });
