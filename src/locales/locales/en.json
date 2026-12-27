@@ -3195,6 +3195,13 @@
         },
         "ready": "Every limit a live grid needs is set.",
         "howToStart": "Live grids run on Bitunix only. A grid trades real money only once you confirm it with “Run live” in Automation."
+      },
+      "dailyLossScope": {
+        "label": "Daily loss per account",
+        "hint": "Off: the daily-loss limit and its automatic kill switch count the trades of all accounts together. On: only those of the account that would send the order, plus trades without an account.",
+        "confirmTitle": "Count the daily loss per account?",
+        "confirmMessage": "An account the shared limit has blocked may be able to trade again: losses of your other accounts no longer count against it.",
+        "removedAccount": "Today's trades include an account you have removed. They count with the results they have; no new sync is possible for them."
       }
     },
     "paper": {
@@ -5297,7 +5304,7 @@
     "dailyLossUnmeasurableNoAmount": "Order refused: {field} is set, but a Lost or Closed trade from today has no realised amount. Enter the amount — or mark a genuine manual scratch trade as Won — and retry. The order was not sent.",
     "dailyLossUnmeasurableNoExitDate": "Order refused: {field} is set, but a closed trade has no close date, so it cannot be attributed to today. Set its exit date and retry. The order was not sent.",
     "dailyLossUnmeasurableUnknownStatus": "Order refused: {field} is set, but a trade has a status the counter cannot attribute. Fix its status and retry. The order was not sent.",
-    "dailyLossUnmeasurableStaleSync": "Order refused: {field} is set, but synced trades need today's position-history sync to prove nothing closed since. Run the Bitunix history sync and retry. The order was not sent.",
+    "dailyLossUnmeasurableStaleSync": "Order refused: {field} is set, but synced trades of the account \"{account}\" need today's position-history sync to prove nothing closed since. Switch to that account, run the Bitunix history sync and retry. The order was not sent.",
     "dailyLossUnmeasurableUnresolvedPosition": "Order refused: {field} is set, but a synced position has closed and its result is not settled in the journal yet. Sync again, or settle it in the details of the marked trade in the journal. The order was not sent.",
     "dailyLossUnmeasurableJournalLoading": "Order refused: {field} is set, and the trading journal is still loading from storage. Wait a moment and retry. The order was not sent.",
     "dailyLossUnmeasurableJournalUnreadable": "Order refused: {field} is set, but the trading journal could not be read. Resolve or reset the unreadable journal before placing orders. The order was not sent.",

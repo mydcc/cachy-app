@@ -1034,7 +1034,7 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             // The grid's own next opening is the order attempt that arms the switch.
             await vi.waitFor(() => expect(riskState.isKillSwitchEngaged).toBe(true), { timeout: 8_000 });
             expect(venue.orders.slice(placedBefore).filter((o) => o.tradeSide === "OPEN")).toEqual([]);
-            expect(riskState.lastHistorySyncAt).toBeNull();
+            expect(riskState.historySyncAt(settingsState.activeAccountId)).toBeNull();
         },
         30_000,
     );

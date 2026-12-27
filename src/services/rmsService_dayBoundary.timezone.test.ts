@@ -39,6 +39,7 @@ vi.mock("../stores/journal.svelte", () => ({
 
 import { rmsService } from "./rmsService";
 import { riskState } from "../stores/riskLimits.svelte";
+import { settingsState } from "../stores/settings.svelte";
 
 const HOUR = 3_600_000;
 const ORIGINAL_TZ = process.env.TZ;
@@ -57,6 +58,12 @@ const assess = (now: number) => {
     const { loss, complete, cause } = rmsService.assessDailyLoss(now);
     return { loss: loss.toString(), complete, cause };
 };
+
+beforeEach(() => {
+    settingsState.apiProvider = "bitunix";
+    settingsState.accounts = [{ id: "acc-1", name: "Main", exchange: "bitunix", keys: { key: "k", secret: "s" } }];
+    settingsState.activeAccountId = "acc-1";
+});
 
 beforeEach(() => {
     localStorage.clear();
@@ -108,7 +115,7 @@ describe.each([
         ["a millisecond earlier", -1, false, "stale-sync"],
     ])("takes a sync from %s", (_case, offset, complete, cause) => {
         journal.entries = [closed("-40", noon - HOUR, { isManual: false })];
-        riskState.recordHistorySync(midnight + offset);
+        riskState.recordHistorySync("acc-1", midnight + offset);
         expect(assess(noon)).toEqual({ loss: "-40", complete, cause });
     });
 

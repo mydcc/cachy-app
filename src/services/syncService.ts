@@ -28,7 +28,7 @@ import { gridsOwingFills } from "./alertEngine/liveGridFillHold";
 import { riskState } from "../stores/riskLimits.svelte";
 import { uiState } from "../stores/ui.svelte";
 import { settingsState } from "../stores/settings.svelte";
-import { keysForActiveAccount } from "../stores/settings/accounts";
+import { activeAccountFor, keysForActiveAccount } from "../stores/settings/accounts";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { apiService } from "./apiService";
 import type { JournalEntry } from "../stores/types";
@@ -225,7 +225,10 @@ export const syncService = {
     // deliberate pause between kline batches, so a switch lands inside it
     // routinely rather than exceptionally.
     const session = accountEpoch.current();
-    const syncAccountId = settings.activeAccountId;
+    // The account whose keys are read, which is what the entries and the sync
+    // mark belong to; the stored id may name an account of the other venue.
+    const syncAccountId =
+      activeAccountFor(settings.accounts, settings.activeAccountId, "bitunix")?.id ?? settings.activeAccountId;
     const syncProvider = settings.apiProvider;
     if (!bitunixKeys.key || !bitunixKeys.secret) {
       uiState.showError("settings.apiKeysRequired");
@@ -942,7 +945,7 @@ export const syncService = {
       // BUG-0499 — the daily-loss gate treats a journal holding synced trades
       // as unmeasurable until a same-day history sync proves it caught up.
       if (stored && openPositionsRead) {
-        riskState.recordHistorySync();
+        riskState.recordHistorySync(syncAccountId ?? undefined);
       }
 
       // Final feedback - trades already added incrementally

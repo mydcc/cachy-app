@@ -27,7 +27,9 @@ import { Decimal } from "decimal.js";
 const appFetchMock = vi.hoisted(() => vi.fn());
 vi.mock("../lib/appAuth", () => ({ appFetch: appFetchMock }));
 
-vi.mock("../stores/settings/accounts", () => ({
+// The account is resolved for real (BUG-1050); only the keys are made up.
+vi.mock("../stores/settings/accounts", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../stores/settings/accounts")>()),
     keysForActiveAccount: () => ({ key: "test-key", secret: "test-secret" }),
 }));
 vi.mock("../stores/settings.svelte", () => ({
@@ -135,6 +137,7 @@ vi.mock("./feeRateService", () => ({
 }));
 
 import { syncService } from "./syncService";
+import { settingsState } from "../stores/settings.svelte";
 import { rmsService } from "./rmsService";
 import { riskState } from "../stores/riskLimits.svelte";
 import { getLeakageData } from "../lib/calculators/stats";
@@ -609,6 +612,27 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         recordSpy = vi.spyOn(riskState, "recordHistorySync");
     });
 
+    it("books and marks the account whose keys were read, not the stored one of the other venue (BUG-1050)", async () => {
+        const settings = settingsState as unknown as { accounts: unknown[]; activeAccountId: string };
+        const account = (id: string, exchange: string) => ({ id, exchange, name: id, keys: { key: "k", secret: "s" } });
+        settings.accounts = [account("bg-1", "bitget"), account("bx-1", "bitunix")];
+        settings.activeAccountId = "bg-1";
+        riskState.setDailyLossScope("perAccount");
+        try {
+            await sync({ history: [closedPos()] });
+
+            expect(only()).toMatchObject({ accountId: "bx-1", status: "Lost" });
+            expect(recordSpy).toHaveBeenLastCalledWith("bx-1");
+            const day = rmsService.assessDailyLoss();
+            expect(day).toMatchObject({ complete: true, cause: null });
+            expect(day.loss.toString()).toBe("-20");
+        } finally {
+            riskState.setDailyLossScope("all");
+            settings.accounts = [];
+            settings.activeAccountId = "acct-active";
+        }
+    });
+
     it("books the loss on the next sync, in the same entry, and the day counts it", async () => {
         await sync({ pending: [pendingPos()] });
         const id = only().id;
@@ -938,7 +962,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         // The emptied entries ask for no sync of their own on a later day.
         journalEntriesMock.current = journal().filter((e) => e.resultInCloseRow === true);
         expect(journal()).toHaveLength(2);
-        riskState.recordHistorySync(Date.parse(daysAgo(1)));
+        riskState.recordHistorySync("acct-active", Date.parse(daysAgo(1)));
         expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
     });
 

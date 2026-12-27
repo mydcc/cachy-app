@@ -315,6 +315,26 @@
     }
   }
 
+  // BUG-1050 — per account can free an account the shared limit had blocked,
+  // so only that direction asks first. The switch is bound to what is stored:
+  // `Toggle` keeps its own state, which a declined confirmation has to undo.
+  let perAccountDailyLoss = $derived(riskState.dailyLossScope === "perAccount");
+
+  async function onDailyLossScopeToggle() {
+    const wanted = perAccountDailyLoss;
+    if (wanted) {
+      perAccountDailyLoss = false;
+      const confirmed = await modalState.show(
+        $_("settings.risk.dailyLossScope.confirmTitle"),
+        $_("settings.risk.dailyLossScope.confirmMessage"),
+        "confirm",
+      );
+      if (confirmed !== true) return;
+    }
+    riskState.setDailyLossScope(wanted ? "perAccount" : "all");
+    rmsService.maybeAutoEngageKillSwitch();
+  }
+
   async function resetAll() {
     const confirmed = await modalState.show(
       $_("settings.risk.resetTitle"),
@@ -632,6 +652,11 @@
       <p class="text-[11px] mt-1 text-[var(--text-secondary)]">
         {$_("settings.risk.paperExcluded")}
       </p>
+      {#if assessment.removedAccount}
+        <p class="text-[11px] mt-1 text-[var(--danger-ink)]" role="status">
+          {$_("settings.risk.dailyLossScope.removedAccount")}
+        </p>
+      {/if}
     </div>
   </section>
 
@@ -695,6 +720,20 @@
         {/if}
       </div>
     </SettingsGrid>
+
+    <div class="flex items-start justify-between gap-3 mt-4" data-setting-id="trading.risk.dailyLossScope">
+      <div class="flex items-start gap-1.5">
+        <label class="cursor-pointer text-xs font-semibold" for="risk-dailyLossScope">
+          {$_("settings.risk.dailyLossScope.label")}
+        </label>
+        <InfoTip text={$_("settings.risk.dailyLossScope.hint")} />
+      </div>
+      <Toggle
+        id="risk-dailyLossScope"
+        bind:checked={perAccountDailyLoss}
+        onchange={onDailyLossScopeToggle}
+      />
+    </div>
 
     <p class="text-[11px] mt-3 text-[var(--text-secondary)]">
       {$_("settings.risk.limitsClosingNote")}
