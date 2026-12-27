@@ -1307,13 +1307,14 @@ describe("BUG-1040 — a bot or a placement never costs a level the trader set",
     });
 
     it.each([
-        ["at the wanted price", "39000"],
-        ["closer than wanted", "39500"],
-    ])("adds a missing take-profit beside a stop %s without moving it", async (_name, slPrice) => {
-        const { hold, sent } = holding([{ ...BRACKET, tpPrice: null, slPrice }]);
+        ["at the wanted price", "39000", "MARK_PRICE"],
+        ["closer than wanted", "39500", "MARK_PRICE"],
+        ["that triggers on the last price", "39000", "LAST_PRICE"],
+    ])("adds a missing take-profit beside a stop %s without moving it", async (_name, slPrice, slStopType) => {
+        const { hold, sent } = holding([{ ...BRACKET, tpPrice: null, slPrice, slStopType }]);
 
         await expect(hold({ takeProfit: D("45000") })).resolves.toMatchObject({ kind: "kept", price: D(slPrice) });
-        expect(sent()).toMatchObject([["modify-position", { slPrice, tpPrice: "45000" }]]);
+        expect(sent()).toMatchObject([["modify-position", { slPrice, slStopType, tpPrice: "45000" }]]);
     });
 
     it("leaves a take-profit that rests beside a kept stop", async () => {
