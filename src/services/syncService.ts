@@ -82,6 +82,7 @@ interface RawSyncPosition {
   positionId?: string;
   symbol: string;
   side?: string;
+  positionMode?: string;
   ctime?: number;
   mtime?: number;
   avgOpenPrice?: string | number;
@@ -475,9 +476,13 @@ export const syncService = {
       const refreshes: Array<{ known: JournalEntry; position: RawSyncPosition }> = [];
       const stillOpenIds = new Set<string>();
       const synced = allStoredJournal.filter((j) => isSyncedEntry(j, syncAccountId, syncProvider));
-      // BUG-1048: read from the venue, else known from while it was open, never guessed.
-      const directionOf = (p: RawSyncPosition): TradeDirection | undefined =>
-        directionOfSide(p.side) ?? directionOfSide(entryOf(synced, p)?.tradeType);
+      // BUG-1048: read from the venue, else known from while it was open, never
+      // guessed: an entry settled without this id can be a hedge's other position.
+      const directionOf = (p: RawSyncPosition): TradeDirection | undefined => {
+        const own = (j: JournalEntry) =>
+          !p.positionId || awaitsResult(j) || String(j.tradeId) === String(p.positionId);
+        return directionOfSide(p.side) ?? directionOfSide(entryOf(synced.filter(own), p)?.tradeType);
+      };
       for (const p of pendingPositions) {
         const uniqueId = String(p.positionId || openFallbackId(p));
         stillOpenIds.add(uniqueId);
@@ -578,7 +583,6 @@ export const syncService = {
       );
       // Waiting entries whose position the venue lists as closed, without a result or a close time.
       const closedUnnamed = new Map<JournalEntry, RawSyncPosition>();
-      const listed = [...historyPositions, ...pendingPositions];
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const side = directionOf(p);
         // An entry only goes for a result the grid has booked and the venue confirms.
@@ -615,7 +619,7 @@ export const syncService = {
         const settles = result !== null && side !== undefined && namesCloseTime(p);
         if (open !== undefined && !settles) closedUnnamed.set(open, p);
         if (open !== undefined && (!unresolved.includes(open) || !settles)) return false;
-        if (open === undefined && settledWithoutId(synced, p, listed)) return false;
+        if (open === undefined && settledWithoutId(synced, p)) return false;
         const lifetime = {
           symbol: p.symbol,
           openedAt: parseTimestamp(p.ctime),

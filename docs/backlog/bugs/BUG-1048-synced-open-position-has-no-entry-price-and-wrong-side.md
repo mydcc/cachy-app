@@ -61,8 +61,8 @@ affected.
   that the grid booked it all. It counts as no trade of its own.
 - A result entered before the venue named the position's id is not imported again
   once it does. Symbol, opening time and side tell. Without an opening time, or
-  where two positions opened in the same moment and a side is unknown, it is
-  imported: a result booked twice is seen, a missing loss is not.
+  where a side is unknown and the account is not in one-way mode, it is imported:
+  a result booked twice is seen, a missing loss is not.
 
 ## Acceptance criteria
 
@@ -72,7 +72,7 @@ affected.
 - [x] An unknown side is not stored as long; the entry is visible as unresolved, its loss is not lost, and it is left out of the long/short statistics
 - [x] A missing entry price is not stored as 0
 - [x] An open position beside a live grid is not imported when its side is unknown; a closed one is not booked, but kept as unresolved unless a grid's row names its position id
-- [x] A result entered by hand before the position id was known is booked once, if the venue names the opening time
+- [x] A result entered by hand before the position id was known is booked once, if the venue names the opening time and both sides are known or the account is in one-way mode
 
 ## Out of scope
 

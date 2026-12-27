@@ -269,6 +269,17 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
             flushSync();
             expect(windowHost.querySelector("#confirm-delete-trade-btn")).not.toBeNull();
             expect(windowHost.textContent).toContain("UNBEKANNT");
+
+            // The same trade in its symbol's group, beside the grid's result.
+            journalState.entries = [...journalState.entries, makeEntry({ id: "e-grid" })];
+            flushSync();
+            host.querySelector<HTMLInputElement>('.pivot-toggle input[type="checkbox"]')!.click();
+            flushSync();
+            host.querySelector('[data-testid="journal-select-group-BTCUSDT"]')!.closest("tr")!.querySelector("button")!.click();
+            flushSync();
+            const nested = [...host.querySelectorAll("tr.nested-trade-row")].find((tr) => tr.textContent?.includes("#e-wave1"))!;
+            expect(nested.textContent).toContain("Geschlossen");
+            expect(nested.textContent).not.toContain("Closed");
         } finally {
             setLocale("en");
             await updateEffectiveLocale(false);

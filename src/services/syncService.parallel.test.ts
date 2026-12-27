@@ -1580,8 +1580,8 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
         });
     });
 
-    it("books a closed position whose side is known from while it was open", async () => {
-        await sync({ pending: [pending()] });
+    it.each(["POS-1", undefined])("books a closed position whose side is known from while it was open: entry of %s", async (positionId) => {
+        await sync({ pending: [pending({ positionId })] });
         await sync({ history: [closed({ side: undefined })] });
         expect(only()).toMatchObject({ status: "Lost", tradeType: "short", unresolvedSince: undefined });
         expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
@@ -1684,8 +1684,8 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
         await sync({ history: [] });
         const settled = { ...settledAt(only(), "0"), status: "Closed", resultInCloseRow: true };
         journalEntriesMock.current = [row, settled];
-        await sync({ history: [closed({ side: "?" })] });
-        await sync({ history: [closed()] });
+        await sync({ history: [closed({ side: "?", positionMode: "ONE_WAY" })] });
+        await sync({ history: [closed({ positionMode: "ONE_WAY" })] });
         expect(journal()).toHaveLength(2);
         expect(journal().find((e) => e.id === settled.id)).toEqual(settled);
         const day = rmsService.assessDailyLoss();
@@ -1724,13 +1724,21 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
             expect(String(booked()!.totalNetProfit)).toBe("-20");
         });
 
-        it.each([
-            ["closed as well", { history: [twin] }],
-            ["still open", { pending: [pending({ positionId: "POS-2", side: "LONG" })] }],
-        ])("books the loss where the entry names no side and could be either of two: %s", async (_case, venue) => {
-            journalEntriesMock.current = [settled({ tradeType: "unknown" })];
-            await sync({ ...venue, history: [closed(), ...(venue.history ?? [])] });
+        // The other of two positions may have closed long ago, or its list may not be readable.
+        it.each(["HEDGE", undefined, "?"])("hides no loss where a side is unknown and there can be two positions: mode %s", async (positionMode) => {
+            const unknown = settled({ tradeType: "unknown" });
+            journalEntriesMock.current = [unknown];
+            await sync({ history: [closed({ positionMode })] });
             expect(booked()).toMatchObject({ status: "Lost" });
+
+            journalEntriesMock.current = [unknown];
+            await sync({ history: [closed({ positionMode, side: "?" })] });
+            expect(booked()).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+
+            journalEntriesMock.current = [settled()];
+            await sync({ history: [closed({ positionMode, side: "?" })] });
+            expect(booked()).toMatchObject({ status: "Open" });
         });
 
         it("books the loss for an entry that waits under the position's own id", async () => {
@@ -1742,10 +1750,10 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
 
         it.each([
             ["the same side", settled(), {}],
-            ["no side, and only one position", settled({ tradeType: "unknown" }), {}],
+            ["no side, but one position at a time", settled({ tradeType: "unknown" }), { positionMode: "ONE_WAY" }],
             ["the same side beside its opposite", settled(), { twin: true }],
             ["the venue's time in seconds", settled(), { ctime: opened / 1000 }],
-        ])("does not book it again: %s", async (_case, entry, { twin: both, ...over }: { twin?: boolean; ctime?: number }) => {
+        ])("does not book it again: %s", async (_case, entry, { twin: both, ...over }: { twin?: boolean; ctime?: number; positionMode?: string }) => {
             journalEntriesMock.current = [entry];
             await sync({ history: [closed(over), ...(both ? [twin] : [])] });
             expect(booked()).toBeUndefined();

@@ -1082,13 +1082,15 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
 
         // BUG-1048 — settled with 0 beside a grid's results; other positions can still have closed today.
         it.each([
-            ["closed today", new Date().toISOString(), { complete: false, cause: "stale-sync" }],
-            ["closed yesterday", new Date(Date.now() - 24 * 3600 * 1000).toISOString(), { complete: true, cause: null }],
-            ["without a closing time", undefined, { complete: true, cause: null }],
-        ])("asks for a sync today over a synced entry another row counts for: %s", (_case, exitDate, day) => {
+            ["closed today", 0, false, { complete: false, cause: "stale-sync" }],
+            ["closed yesterday", 1, false, { complete: true, cause: null }],
+            ["without a closing time", undefined, false, { complete: true, cause: null }],
+            ["closed today, but not synced", 0, true, { complete: true, cause: null }],
+        ])("asks for a sync today over a synced entry another row counts for: %s", (_case, daysAgo, isManual, day) => {
+            const exitDate = daysAgo === undefined ? undefined : new Date(Date.now() - daysAgo * 24 * 3600 * 1000).toISOString();
             journal.entries = [
                 unresolved(new Date().toISOString(), {
-                    status: "Closed", totalNetProfit: new Decimal(0), resultInCloseRow: true, unresolvedSince: undefined, exitDate,
+                    status: "Closed", totalNetProfit: new Decimal(0), resultInCloseRow: true, unresolvedSince: undefined, exitDate, isManual,
                 }),
             ];
             riskState.recordHistorySync(Date.now() - 24 * 3600 * 1000);
