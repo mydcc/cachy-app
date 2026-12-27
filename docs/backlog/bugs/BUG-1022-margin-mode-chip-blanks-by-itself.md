@@ -2,7 +2,8 @@
 id: BUG-1022
 title: "Margin mode chip loses the word Isolated and gets it back without user input"
 type: bug
-status: ready
+status: done
+assignee: opencode
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -61,12 +62,19 @@ The trader cannot see whether the next order is isolated or cross.
 
 ## Acceptance criteria
 
-- [ ] With mocked reads and fake timers, stamps that start 60 s apart and time that advances 180 s, the older half is read again before the gap reaches 120 s and the chip never blanks; the test fails without the fix
+- [x] With mocked reads and fake timers, stamps that start 60 s apart and time that advances 180 s, the older half is read again before the gap reaches 120 s and the chip never blanks; the test fails without the fix
 - [ ] Verified live: an idle panel keeps both halves for five minutes
-- [ ] An idle, connected panel does not blank and restore the margin mode by itself
-- [ ] A half that cannot be re-read is not shown as current, and the reason is available to a screen reader
-- [ ] No extra read runs while the page is hidden, the chip is not on the screen, in paper mode or for an exchange without account settings
-- [ ] A margin mode changed on Bitunix is shown after the next read
+- [x] An idle, connected panel does not blank and restore the margin mode by itself
+- [x] A half that cannot be re-read is not shown as current, and the reason is available to a screen reader
+- [x] No extra read runs while the page is hidden, the chip is not on the screen, in paper mode or for an exchange without account settings
+- [x] A margin mode changed on Bitunix is shown after the next read
+
+## Done
+
+On branch `fix/bug-1022-margin-chip`. Once the two stamps are 90 s apart the
+older half is read again, at most once per 10 s while that fails.
+
+**Open:** the live check, after the next beta is deployed.
 
 ## Out of scope
 

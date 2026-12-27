@@ -294,6 +294,35 @@ import { Decimal } from "decimal.js";
     };
   });
 
+  /**
+   * BUG-1022 — the position half is stamped again by the account read that
+   * repeats every few seconds, the margin half only on the events above, so an
+   * idle panel drifted into `MODE_PAIR_MAX_SKEW_MS` and blanked by itself. The
+   * older half is read again well before that. A read that fails leaves its old
+   * stamp, the half goes blank as before, and it is tried again no sooner than
+   * the minimum gap.
+   */
+  const MODE_PAIR_REREAD_SKEW_MS = 90_000;
+  const MODE_PAIR_REREAD_MIN_GAP_MS = 10_000;
+
+  let lastSkewReadAt = 0;
+
+  $effect(() => {
+    const { margin, position } = modeStamps;
+    const sym = symbol;
+    if (!supported || paperState.enabled || exchange !== "bitunix" || !sym) return;
+    if (margin === undefined || position === undefined) return;
+    const gap = position - margin;
+    if (Math.abs(gap) < MODE_PAIR_REREAD_SKEW_MS) return;
+    if (document.visibilityState === "hidden") return;
+    const now = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
+    if (now >= lastSkewReadAt && now - lastSkewReadAt < MODE_PAIR_REREAD_MIN_GAP_MS) return;
+    lastSkewReadAt = now;
+    const account = activeExchange().account;
+    const read = gap > 0 ? account.fetchLeverageMarginMode?.(sym) : account.fetchPositionMode?.();
+    void read?.catch(() => {});
+  });
+
   /*
    * BUG-2 live push: the WS position/order channels carry marginMode,
    * positionMode and leverage per object, but none ever reaches the chip's
@@ -818,6 +847,9 @@ import { Decimal } from "decimal.js";
               ? $_("exchange.accountSettings.hedge")
               : $_("exchange.accountSettings.oneWay")}
         </span>
+        {#if modesSkewed}
+          <span class="sr-only">{$_("exchange.accountSettings.halvesOutOfSync")}</span>
+        {/if}
       {/if}
     </button>
   </div>
