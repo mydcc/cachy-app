@@ -363,6 +363,13 @@ describe("savePositionTpSl — the trader's levels for a whole position (BUG-104
         ["a stop that was moved since", [STOP_PLAN], { stopLoss: SL, shown: { stopLoss: D("37000") } }, "tpSlPlanChanged"],
         ["a stop the form shows and leaves out", [STOP_PLAN], { takeProfit: TP, shown: { stopLoss: D("38000") } }, "tpSlPlanChanged"],
         ["a stop that is gone", [], { stopLoss: SL, shown: { stopLoss: D("38000") } }, "tpSlPlanChanged"],
+        // Same price, but it now covers a part only: the form showed the whole.
+        [
+            "a stop that became a partial one",
+            [PARTIAL_STOP],
+            { stopLoss: SL, shown: { stopLoss: D("38000") } },
+            "tpSlPlanChanged",
+        ],
         [
             "a target the form did not show beside the stop it did",
             [BRACKET],

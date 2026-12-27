@@ -2,7 +2,7 @@
 id: BUG-1040
 title: "Cachy takes a Bitunix position TP/SL for a partial one and can delete its stop"
 type: bug
-status: ready
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -133,23 +133,23 @@ runs unprotected.
 ## Acceptance criteria
 
 - [x] The real shape of the plan is recorded here (field names, which are empty)
-- [ ] The window shows both levels of a Bitunix position plan and offers **Save**; the test fails without the fix
-- [ ] A take-profit set where a stop rests is sent together with that stop; the test fails without the fix
-- [ ] A level that was added, moved or removed on the exchange after the form opened stops the request; the test fails without the fix
-- [ ] An unreadable plan sends nothing from the window, the chart and the tab; the grid exception above is unchanged; the test fails without the fix
-- [ ] A level that a new plan removed is named to the trader; the test fails without the fix
-- [ ] An unknown kind sends nothing and names the reason; with such a row and no position plan, saving places no new plan either; the test fails without the fix
-- [ ] A change of kind at unchanged prices stops the window request, and a save that starts during a chart drag of the symbol waits and reads after it; the test fails without the fix
-- [ ] What is sent is decided with the size read from the exchange, also when the size on the screen differs; the test fails without the fix
-- [ ] An unreadable quantity or trigger type on a leg that would be rewritten sends nothing
-- [ ] Each row of the table above has a test, including a quantity of `"0"` and an unknown position size
-- [ ] Both levels of a position plan can be moved in the chart and in the tab; the other one keeps its price
-- [ ] A partial level never becomes one for the whole position, apart from the two full-size cases decided above; the test fails without the fix
-- [ ] A socket message that names a quantity does not turn a position plan into a partial one
-- [ ] A live grid that sets its stop keeps the take-profit of the position plan; the test fails without the fix
-- [ ] A live grid still keeps a stop that is its own or closer ([BUG-1039](BUG-1039-live-grid-silently-resets-a-manually-set-stop.md))
-- [ ] Emptying a level that rests is refused as today, with the way to remove it (the TP/SL tab)
-- [ ] New texts exist in German and English and are announced as an alert
+- [x] The window shows both levels of a Bitunix position plan and offers **Save**; the test fails without the fix
+- [x] A take-profit set where a stop rests is sent together with that stop; the test fails without the fix
+- [x] A level that was added, moved or removed on the exchange after the form opened stops the request; the test fails without the fix
+- [x] An unreadable plan sends nothing from the window, the chart and the tab; the grid exception above is unchanged; the test fails without the fix
+- [x] A level that a new plan removed is named to the trader; the test fails without the fix
+- [x] An unknown kind sends nothing and names the reason; with such a row and no position plan, saving places no new plan either; the test fails without the fix
+- [x] A change of kind at unchanged prices stops the window request, and a save that starts during a chart drag of the symbol waits and reads after it; the test fails without the fix
+- [x] What is sent is decided with the size read from the exchange, also when the size on the screen differs; the test fails without the fix
+- [x] An unreadable quantity or trigger type on a leg that would be rewritten sends nothing
+- [x] Each row of the table above has a test, including a quantity of `"0"` and an unknown position size
+- [x] Both levels of a position plan can be moved in the chart and in the tab; the other one keeps its price
+- [x] A partial level never becomes one for the whole position, apart from the two full-size cases decided above; the test fails without the fix
+- [x] A socket message that names a quantity does not turn a position plan into a partial one
+- [x] A live grid that sets its stop keeps the take-profit of the position plan; the test fails without the fix
+- [x] A live grid still keeps a stop that is its own or closer ([BUG-1039](BUG-1039-live-grid-silently-resets-a-manually-set-stop.md))
+- [x] Emptying a level that rests is refused as today, with the way to remove it (the TP/SL tab)
+- [x] New texts exist in German and English and are announced as an alert
 - [ ] Verified live: after adding a take-profit and after moving one level, Bitunix shows the other one unchanged
 
 ## Out of scope
