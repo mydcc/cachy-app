@@ -207,8 +207,13 @@ describe("BUG-1020 — a rejected key after a successful load", { timeout: 20_00
 
     it("shows the panel's own error line only without a notice", async () => {
         venue = "rejects-account";
-        accountState.requestSync("all");
-        await until(() => host.textContent!.includes("Token invalid"));
+        // A sync read left over from the setup absorbs a request and may be
+        // outranked, so the panel is asked until its own read has answered.
+        await until(() => {
+            if (host.textContent!.includes("Token invalid")) return true;
+            accountState.requestSync("all");
+            return false;
+        });
         expect(notice()).toBe("");
         poll();
         await until(() => notice() !== "");
