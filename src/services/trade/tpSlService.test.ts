@@ -25,7 +25,10 @@ vi.mock("../logger", () => ({
 }));
 
 vi.mock("../omsService", () => ({
-    omsService: { getPositions: vi.fn(() => [] as Array<{ symbol: string }>) },
+    omsService: {
+        getPositions: vi.fn(() => [] as Array<{ symbol: string }>),
+        getSessionPositionSymbols: vi.fn(() => [] as string[]),
+    },
 }));
 
 vi.mock("../tpslNormalize", async (importOriginal) => ({
@@ -34,6 +37,7 @@ vi.mock("../tpslNormalize", async (importOriginal) => ({
 }));
 
 import { asVenueOrderId, TpSlPartialReadError } from "../tpslNormalize";
+import { omsService } from "../omsService";
 import {
     createTpSlService,
     type TpSlPorts,
@@ -1371,5 +1375,101 @@ describe("BUG-1040 — a bot or a placement never costs a level the trader set",
         expect(await after([other])).toBe(1);
         expect(await after([{ ...partial, slPrice: "37000" }])).toBe(0);
         expect(await after([{ ...partial, id: "10" }])).toBe(0);
+    });
+});
+
+describe("fetchTpSlOrders — the ended plans (BUG-1017)", () => {
+    const row = (id: string, symbol: string) => ({ id, orderId: id, symbol, slPrice: "1" });
+    type Query = { action: string; params: Record<string, string> };
+
+    function answering(answer: (query: Query) => unknown) {
+        const made = makePorts();
+        made.signedRequest.mockImplementation((async (_e: string, payload: Query) => answer(payload)) as never);
+        return { ...made, svc: createTpSlService(made.ports) };
+    }
+
+    beforeEach(() => vi.mocked(omsService.getSessionPositionSymbols).mockReturnValue(["ETHUSDT"]));
+
+    it("reads orderList, also for a symbol whose position was closed in this session", async () => {
+        const { svc } = answering(({ params }) => ({ total: 1, orderList: [row(params.symbol, params.symbol)] }));
+
+        const read = await svc.fetchTpSlOrders("history");
+
+        expect(read.map((o) => o.symbol).sort()).toEqual(["BTCUSDT", "ETHUSDT"]);
+    });
+
+    it("does not ask a closed symbol for its pending plans", async () => {
+        const { svc, signedRequest } = answering(() => ({ rows: [] }));
+
+        await svc.fetchTpSlOrders("pending");
+
+        expect(signedRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the other symbols' rows when one answers without a list, and names it", async () => {
+        const { svc } = answering(({ params }) =>
+            params.symbol === "ETHUSDT" ? { rows: [] } : { total: 1, orderList: [row("1", "BTCUSDT")] },
+        );
+
+        const error = (await svc.fetchTpSlOrders("history").catch((e: unknown) => e)) as TpSlPartialReadError;
+
+        expect(error).toBeInstanceOf(TpSlPartialReadError);
+        expect(error.failedSymbols).toEqual(["ETHUSDT"]);
+        expect(error.orders).toHaveLength(1);
+    });
+
+    it("names a symbol with fewer rows than its total, and keeps its rows", async () => {
+        vi.mocked(omsService.getSessionPositionSymbols).mockReturnValue([]);
+        const { svc } = answering(({ params }) => ({
+            total: 2,
+            orderList: params.skip ? [] : [row("1", "BTCUSDT")],
+        }));
+
+        const error = (await svc.fetchTpSlOrders("history").catch((e: unknown) => e)) as TpSlPartialReadError;
+
+        expect(error.failedSymbols).toEqual(["BTCUSDT"]);
+        expect(error.orders).toHaveLength(1);
+    });
+});
+
+describe("fetchTpSlOrders — the edges of the history (BUG-1017)", () => {
+    type Query = { action: string; params: Record<string, string> };
+    const notFound = "Bitunix API error code: 2 - symbol not found";
+
+    function answering(answer: (query: Query) => unknown, over: Partial<TpSlPorts> = {}) {
+        const made = makePorts(over);
+        made.signedRequest.mockImplementation((async (_e: string, payload: Query) => answer(payload)) as never);
+        return createTpSlService(made.ports);
+    }
+
+    beforeEach(() => vi.mocked(omsService.getSessionPositionSymbols).mockReturnValue([]));
+
+    it("takes a symbol the venue does not know for one without plans", async () => {
+        const svc = answering(() => ({ error: notFound }));
+
+        await expect(svc.fetchTpSlOrders("history")).resolves.toEqual([]);
+    });
+
+    it("never takes an incomplete read without a symbol for a complete one", async () => {
+        const svc = answering(() => ({ total: 3, orderList: [] }), { activeSymbol: () => undefined });
+
+        await expect(svc.fetchTpSlOrders("history")).rejects.toBeInstanceOf(TpSlPartialReadError);
+    });
+
+    it("throws the rows away when the account changed while they were read", async () => {
+        let switched = false;
+        const svc = answering(
+            () => {
+                switched = true;
+                return { total: 0, orderList: [] };
+            },
+            {
+                pinSession: () => () => {
+                    if (switched) throw new Error("session changed");
+                },
+            },
+        );
+
+        await expect(svc.fetchTpSlOrders("history")).rejects.toThrow("session changed");
     });
 });

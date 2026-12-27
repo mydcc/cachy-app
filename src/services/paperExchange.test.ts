@@ -1367,3 +1367,11 @@ describe("paperExchange — adding a leg modifies the plan (BUG-0687)", () => {
         }
     });
 });
+
+describe("paperExchange — TP/SL history (BUG-1017)", () => {
+    it("answers in the venue's history shape, so it reads as no plans", async () => {
+        const response = await paperExchange.handle("/api/tpsl", { action: "history", params: {} });
+
+        expect(response).toEqual({ total: 0, orderList: [] });
+    });
+});

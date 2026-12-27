@@ -334,7 +334,13 @@
       "slSliderLabel": "Stop-loss target",
       "grossBeforeFees": "Gross",
       "netAfterFees": "After fees",
-      "invalidPrice": "Not a valid price — kept the previous value."
+      "invalidPrice": "Not a valid price — kept the previous value.",
+      "status": {
+        "filled": "Filled",
+        "filledUnnamed": "Filled (the exchange does not say which level)",
+        "canceled": "Cancelled",
+        "systemCanceled": "Cancelled by the exchange"
+      }
     },
     "viewMode": "View Mode",
     "detailed": "Detailed",

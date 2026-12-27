@@ -45,6 +45,32 @@
   /** BUG-0941 — rows are listed, but some are from an earlier read. */
   let incomplete = $state(false);
 
+  /** The venue gives one status per row, so an ended row is one card (BUG-1017). */
+  let historyRows = $derived.by(() => {
+    const rows = new Map<string, TpSlOrder[]>();
+    for (const order of orders) {
+      const id = String(order.sourceOrderId || order.orderId || order.id);
+      const legs = rows.get(id);
+      if (legs) legs.push(order);
+      else rows.set(id, [order]);
+    }
+    return Array.from(rows, ([id, legs]) => ({ id, legs }));
+  });
+
+  const HISTORY_STATUS: Record<string, TranslationKey> = {
+    FILLED: "dashboard.tpslManager.status.filled",
+    CANCELED: "dashboard.tpslManager.status.canceled",
+    SYSTEM_CANCELED: "dashboard.tpslManager.status.systemCanceled",
+  };
+
+  /** A row with two levels that fired does not say which one. */
+  function historyStatus(legs: TpSlOrder[]): string {
+    const status = String(legs[0].status ?? "");
+    if (status === "FILLED" && legs.length > 1) return $_("dashboard.tpslManager.status.filledUnnamed");
+    const key = HISTORY_STATUS[status];
+    return key ? $_(key) : status;
+  }
+
   // Modal State
   let showEditModal = $state(false);
   let editingOrder: TpSlOrder | null = $state(null);
@@ -56,8 +82,22 @@
       : $_("apiErrors.failedToLoadOrders");
   }
 
+  // Only the read asked for last may write; the trader has moved on from the others.
+  let latestRead = 0;
+
+  function showPending() {
+    if (view === "pending") return;
+    // Nothing of a history still being read may stay: it has no cancel.
+    loading = false;
+    error = "";
+    incomplete = tpSlState.hasStaleSymbols;
+    orders = [...tpSlState.orders];
+    view = "pending";
+  }
+
   async function fetchOrders(force = false) {
     if (!isActive) return;
+    const request = ++latestRead;
 
     // The pending view shares its cache with the position cards (FEAT-0057),
     // so opening this tab after looking at the positions list is free. The
@@ -71,6 +111,7 @@
       // only open the tab leave it off, which is what keeps FEAT-0057's shared
       // cache free.
       await tpSlState.ensureFresh(Date.now(), force);
+      if (request !== latestRead) return;
       orders = [...tpSlState.orders];
       error = tpSlState.error ? describeFetchError(tpSlState.error) : "";
       incomplete = tpSlState.hasStaleSymbols;
@@ -81,8 +122,10 @@
     error = "";
     incomplete = false;
     try {
-      orders = await activeExchange().trading.fetchTpSlOrders(view);
+      const read = await activeExchange().trading.fetchTpSlOrders(view);
+      if (request === latestRead) orders = read;
     } catch (e) {
+      if (request !== latestRead) return;
       if (e instanceof TpSlPartialReadError) {
         orders = e.orders;
         incomplete = true;
@@ -91,7 +134,7 @@
       console.error("TP/SL Global Error:", e);
       error = describeFetchError(e instanceof Error ? e.message : String(e));
     } finally {
-      loading = false;
+      if (request === latestRead) loading = false;
     }
   }
 
@@ -173,7 +216,7 @@
       class="flex-1 py-1.5 font-bold transition-colors"
       class:text-[var(--accent-ink)]={view === "pending"}
       class:bg-[var(--bg-secondary)]={view === "pending"}
-      onclick={() => (view = "pending")}
+      onclick={showPending}
     >
       {$_("dashboard.tpslManager.pending")}
     </button>
@@ -207,6 +250,44 @@
     {:else if orders.length === 0 && !incomplete}
       <div class="text-xs text-[var(--text-secondary)] text-center p-4">
         {$_("dashboard.noTpSlOrders", { values: { view: view } })}
+      </div>
+    {:else if view === "history"}
+      <div class="flex flex-col gap-2">
+        {#each historyRows as row (row.id)}
+          <div
+            class="bg-[var(--bg-primary)] rounded border border-[var(--border-color)] p-2"
+            data-testid="tpsl-history-row"
+          >
+            <span class="font-bold text-xs text-[var(--text-primary)]">{row.legs[0].symbol}</span>
+            {#each row.legs as leg (leg.orderId)}
+              <div class="flex justify-between gap-x-2 text-[11px] text-[var(--text-secondary)]">
+                <span
+                  class="font-bold"
+                  class:text-[var(--success-ink)]={getTypeLabel(leg) === "TP"}
+                  class:text-[var(--danger-ink)]={getTypeLabel(leg) === "SL"}>{getTypeLabel(leg)}</span
+                >
+                <span>
+                  {$_("dashboard.tpslManager.trigger")} <span class="text-[var(--text-primary)]"
+                    >{formatDynamicDecimal(leg.triggerPrice)}</span
+                  >
+                </span>
+                <span>
+                  {$_("dashboard.tpslManager.amount")} <span class="text-[var(--text-primary)]"
+                    >{formatDynamicDecimal(leg.qty || (leg.amount as string | number | undefined))}</span
+                  >
+                </span>
+              </div>
+            {/each}
+            <div
+              class="flex justify-between items-center mt-1 pt-1 border-t border-[var(--border-color)] text-[9px]"
+            >
+              <span class="text-[var(--text-tertiary)]"
+                >{formatDate(row.legs[0].ctime || row.legs[0].createTime || 0)}</span
+              >
+              <span class="text-[var(--text-secondary)]">{historyStatus(row.legs)}</span>
+            </div>
+          </div>
+        {/each}
       </div>
     {:else}
       <div class="flex flex-col gap-2">
@@ -249,7 +330,6 @@
                 >{formatDate(order.ctime || order.createTime || 0)}</span
               >
 
-              {#if view === "pending"}
                 <div class="flex gap-2">
                   <button
                     class="text-[var(--text-secondary)] hover:text-[var(--accent-ink)]"
@@ -292,15 +372,6 @@
                     </svg>
                   </button>
                 </div>
-              {:else}
-                <span
-                  class="text-[9px] uppercase"
-                  class:text-green-500={order.status === "FILLED"}
-                  class:text-red-500={order.status === "CANCELED"}
-                >
-                  {order.status}
-                </span>
-              {/if}
             </div>
           </div>
         {/each}

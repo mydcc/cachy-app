@@ -73,6 +73,8 @@ export function subscribePositionPushes(fn: (outcome: OMSPositionPushOutcome) =>
 class OrderManagementSystem {
     private orders = new Map<string, OMSOrder>();
     private positions = new Map<string, OMSPosition>();
+    /** Every symbol that held a position since the last reset, closed ones included (BUG-1017). */
+    private sessionPositionSymbols = new Set<string>();
     private readonly MAX_ORDERS = 2000;
     // `pruneOrders` protects the newest `PRESERVE_LATEST` (20) entries and only
     // ever evicts outside that window, so it can make room only while this cap
@@ -101,6 +103,7 @@ class OrderManagementSystem {
     public reset() {
         this.orders.clear();
         this.positions.clear();
+        this.sessionPositionSymbols.clear();
         logger.log("market", "[OMS] State Reset");
     }
 
@@ -226,6 +229,7 @@ class OrderManagementSystem {
             position.lastUpdated = Date.now();
         }
         const key = position.symbol + ":" + position.side;
+        this.sessionPositionSymbols.add(position.symbol);
         const existing = this.positions.get(key);
         // Bitunix's WS position channel doesn't repeat positionId/positionMode
         // on every push (e.g. a PnL-only UPDATE) — mapToOMSPosition() then maps
@@ -290,6 +294,8 @@ class OrderManagementSystem {
         const symbol = push.symbol || (byId?.symbol ?? "");
 
         if (push.closed || push.amount?.isZero()) {
+            // A position first heard of by its close still has a history.
+            if (symbol) this.sessionPositionSymbols.add(symbol);
             const gone = byId ?? (push.positionId === undefined ? onSide : undefined);
             if (gone !== undefined) this.removePosition(gone.symbol, gone.side);
             // It may have been the one held without an id: no close is sized off that unread.
@@ -343,6 +349,7 @@ class OrderManagementSystem {
         };
         // The same id on the other side: the position turned.
         if (byId !== undefined && byId.side !== side) this.positions.delete(`${byId.symbol}:${byId.side}`);
+        this.sessionPositionSymbols.add(symbol);
         this.positions.set(`${symbol}:${side}`, next);
         logger.log("market", `[OMS] Position Updated: ${symbol} ${side}`);
         this.announcePush({
@@ -395,6 +402,10 @@ class OrderManagementSystem {
 
     public getAllOrders(): OMSOrder[] {
         return Array.from(this.orders.values());
+    }
+
+    public getSessionPositionSymbols(): string[] {
+        return Array.from(this.sessionPositionSymbols);
     }
 
     public getPositions(): OMSPosition[] {

@@ -51,6 +51,7 @@ import {
     type PositionStopPlan,
     type StopVerdict,
 } from "./positionStopPlan";
+import { readTpSlHistory } from "./tpSlHistoryRead";
 import type { TpSlOrder } from "./tradeParams";
 import type { PartialIntent } from "./payloadCodec";
 import type { SessionPin } from "./dispatchSession";
@@ -283,6 +284,10 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             // Add all symbols with open positions
             const positions = omsService.getPositions();
             positions.forEach((p) => symbolsToFetch.add(p.symbol));
+            // BUG-1017: the ended plans of a position just closed are wanted too.
+            if (view === "history") {
+                omsService.getSessionPositionSymbols().forEach((s) => symbolsToFetch.add(s));
+            }
 
             const fetchList = symbolsToFetch.size > 0 ? Array.from(symbolsToFetch) : [undefined];
             const results: TpSlOrder[] = [];
@@ -294,6 +299,9 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 else unnamedFailure = new Error(cause);
             };
 
+            // The history takes several reads; none may come from another account.
+            const assertSameSession = view === "history" ? ports.pinSession() : undefined;
+
             // Rate limit handling: Batch requests (max 5 concurrent)
             const BATCH_SIZE = 5;
             for (let i = 0; i < fetchList.length; i += BATCH_SIZE) {
@@ -304,23 +312,29 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                             const params: Record<string, unknown> = {};
                             if (sym) params.symbol = sym;
 
-                            const data = await ports
-                                .signedRequest<Record<string, unknown>>(
-                                    "/api/tpsl",
-                                    { exchange: "bitunix", action: view, params },
-                                    undefined,
-                                    buildTpslReadQueryParams(params),
-                                )
-                                .catch((e): Record<string, unknown> => {
-                                    // Preserve rawMessage for classification if available
-                                    const errMsg =
-                                        e instanceof BitunixApiError && e.rawMessage
-                                            ? e.rawMessage
-                                            : e instanceof Error
-                                              ? e.message
-                                              : String(e);
-                                    return { error: errMsg };
-                                }); // Hardened
+                            const read = (query: Record<string, unknown>) =>
+                                ports
+                                    .signedRequest<Record<string, unknown>>(
+                                        "/api/tpsl",
+                                        { exchange: "bitunix", action: view, params: query },
+                                        undefined,
+                                        buildTpslReadQueryParams(query),
+                                    )
+                                    .catch((e): Record<string, unknown> => {
+                                        // Preserve rawMessage for classification if available
+                                        const errMsg =
+                                            e instanceof BitunixApiError && e.rawMessage
+                                                ? e.rawMessage
+                                                : e instanceof Error
+                                                  ? e.message
+                                                  : String(e);
+                                        return { error: errMsg };
+                                    }); // Hardened
+
+                            const history = view === "history" ? await readTpSlHistory(sym, read) : undefined;
+                            const data: Record<string, unknown> = history
+                                ? { error: history.error, rows: history.rows }
+                                : await read(params);
 
                             if (data.error) {
                                 if (!isSymbolNotFound(String(data.error))) {
@@ -347,6 +361,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                             // position that had one.
                             const res = (Array.isArray(data) ? data : data.rows || []) as unknown[];
                             results.push(...normalizeTpSlRows(res));
+                            if (history && !history.complete) failedSymbols.push(sym ?? "");
                         } catch (e: unknown) {
                             // Forced for the same reason as the venue-error
                             // branch above: release-visible cause (BUG-0941).
@@ -356,6 +371,8 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                     }),
                 );
             }
+
+            assertSameSession?.();
 
             // Deduplicate
             const uniqueOrders = new Map<string, TpSlOrder>();
@@ -390,7 +407,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             undefined,
             buildTpslReadQueryParams({}),
         );
-        const list = (Array.isArray(data) ? data : data.rows || []) as TpSlOrder[];
+        const list = (Array.isArray(data) ? data : data.orderList || data.rows || []) as TpSlOrder[];
         list.sort(
             (a: TpSlOrder, b: TpSlOrder) =>
                 (b.ctime || b.createTime || 0) - (a.ctime || a.createTime || 0),
