@@ -574,7 +574,7 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
         ] as never);
       });
       try {
-        await gridRuntime.reconcileGrid("grid-1");
+        expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({ ok: false, reason: "reconcile-validation-failed" });
       } finally {
         check.mockRestore();
       }
@@ -583,6 +583,22 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
         reason: "rules.refusal.invalidDecimal",
         values: { field: "range.upper" },
       });
+    });
+
+    it("keeps the rule of a refusal that names no field", async () => {
+      configureWith(accepts);
+      saveGrid(liveGrid());
+      await gridRuntime.startGrid("grid-1");
+      const check = vi.spyOn(ruleSchema, "validateGrid").mockImplementation(() => {
+        throw new RuleRefusedError([{ code: "x", detail: "x", i18n_key: "rules.refusal.invalidDecimal" }] as never);
+      });
+      try {
+        await gridRuntime.reconcileGrid("grid-1");
+      } finally {
+        check.mockRestore();
+      }
+
+      expect(readGridState("grid-1")?.placementRefused).toEqual({ reason: "rules.refusal.invalidDecimal" });
     });
 
     it("hands on the field of a rule refused at start and at resume", async () => {
