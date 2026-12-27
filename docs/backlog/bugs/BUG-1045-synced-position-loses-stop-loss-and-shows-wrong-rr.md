@@ -59,6 +59,11 @@ blocks this item, not the fix of BUG-1017.
 - A synced entry without a stop has no R. The ATR figure may stay only if it is
   labelled as an estimate, and it does not enter averages.
 - Manual entries planned with an ATR stop keep their R.
+- A synced entry whose stop is empty because an order list was incomplete at its
+  import gets it at the next complete read, matched by position id
+  ([BUG-1049](BUG-1049-order-sync-skips-orders-and-hides-a-failed-list.md)). The
+  text `apiErrors.syncOrdersIncomplete` says it does not, and changes with this.
+- Read an order's time from `ctime` too, as the documented rows name it.
 
 ## Money consequence
 
@@ -73,12 +78,13 @@ trustworthy as the real one.
 - [ ] Without a stop, no R value is shown as real, the CSV leaves it blank, and averages leave it out
 - [ ] A blank R survives CSV export and import as unknown, not as 0
 - [ ] The R of manual, paper and bot entries is unchanged
+- [ ] An entry imported while an order list was incomplete gets its stop at the next complete read
 - [ ] New texts exist in German and English
 
 ## Out of scope
 
-Net PnL ([BUG-1014](BUG-1014-synced-bitunix-trades-subtract-fees-twice.md)); orders
-skipped while loading
+Net PnL ([BUG-1014](BUG-1014-synced-bitunix-trades-subtract-fees-twice.md)); reading
+the order lists completely
 ([BUG-1049](BUG-1049-order-sync-skips-orders-and-hides-a-failed-list.md)); entries already
 synced with a wrong stop
 ([FEAT-1051](../features/FEAT-1051-correct-already-synced-bitunix-entries.md)).

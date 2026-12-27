@@ -116,10 +116,11 @@ vi.mock("./apiService", () => ({
     apiService: { fetchBitunixKlines: vi.fn(async () => []) },
 }));
 
+const translateMock = vi.hoisted(() => vi.fn((key: string, _options?: { values?: Record<string, unknown> }) => key));
 vi.mock("../locales/i18n", () => ({
     _: {
-        subscribe: (run: (value: (key: string) => string) => void) => {
-            run((key: string) => key);
+        subscribe: (run: (value: typeof translateMock) => void) => {
+            run(translateMock);
             return () => {};
         },
     },
@@ -186,32 +187,35 @@ beforeEach(() => {
 
 describe("syncBitunixPositions — concurrent dispatch", () => {
     it("dispatches history, pending and orders requests before any of them resolves", async () => {
-        const resolvers = new Map<string, (value: unknown) => void>();
+        const dispatched: Array<[string, (value: unknown) => void]> = [];
         appFetchMock.mockImplementation(
             (url: string) =>
                 new Promise((resolve) => {
-                    resolvers.set(url, resolve);
+                    dispatched.push([url, resolve]);
                 }),
         );
 
         const done = syncService.syncBitunixPositions();
 
         // Since FEAT-0405 each request is signed before it is dispatched, and
-        // signing resolves on a real macrotask. Yield until all three have
+        // signing resolves on a real macrotask. Yield until all have
         // landed rather than guessing how many hops that takes; the property
         // under test is unchanged, because sequential code would still stop
         // after the first dispatch and wait for its response.
-        for (let attempt = 0; attempt < 50 && resolvers.size < 3; attempt++) {
+        for (let attempt = 0; attempt < 50 && dispatched.length < 5; attempt++) {
             await new Promise((resolve) => setTimeout(resolve, 0));
         }
 
-        expect([...resolvers.keys()].sort()).toEqual([
+        // The three order lists are walked apart (BUG-1049).
+        expect(dispatched.map(([url]) => url).sort()).toEqual([
+            "/api/sync/orders",
+            "/api/sync/orders",
             "/api/sync/orders",
             "/api/sync/positions-history",
             "/api/sync/positions-pending",
         ]);
 
-        for (const resolve of resolvers.values()) resolve(okResponse({ data: [] }));
+        for (const [, resolve] of dispatched) resolve(okResponse({ data: [] }));
         await done;
         expect(syncService._syncLock).toBe(false);
     });
@@ -244,7 +248,71 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
 
         const written = lastJournalWrite();
         expect(written.some((e) => (e as { tradeId: string }).tradeId === "POS-1")).toBe(true);
-        expect(uiMocks.showError).toHaveBeenCalledWith("apiErrors.syncIncomplete");
+        expect(uiMocks.showError).toHaveBeenCalledWith("apiErrors.syncOrdersIncomplete");
+    });
+
+    describe("one of the three order lists (BUG-1049)", () => {
+        const position = historyPosition();
+        const stop = { orderId: "SL-1", symbol: "BTCUSDT", type: "STOP_MARKET", stopPrice: "49000", createTime: position.ctime - 60_000 };
+        type Page = { ok: boolean; json?: () => Promise<unknown> };
+        /** The trade list holds the stop; `tpsl` answers the calls of its own list in turn, then with nothing older. */
+        const syncWith = async (tpsl: Page[] = []) => {
+            const bodies: Array<{ source: string; endTime?: number }> = [];
+            const pages = [...tpsl];
+            appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url !== "/api/sync/orders") return okResponse({ data: [] });
+                const body = JSON.parse(init.body) as { source: string; endTime?: number };
+                bodies.push(body);
+                if (body.source === "tpsl") return pages.shift() ?? okResponse({ data: [], nextEndTime: null });
+                if (body.source === "trade" && (body.endTime ?? Infinity) >= stop.createTime) {
+                    return okResponse({ data: [stop], nextEndTime: stop.createTime });
+                }
+                return okResponse({ data: [], nextEndTime: null });
+            });
+            await syncService.syncBitunixPositions();
+            const [entry] = lastJournalWrite() as Array<{ tradeId: string; stopLossPrice: { toString(): string } }>;
+            expect(entry.tradeId).toBe("POS-1");
+            return { stop: entry.stopLossPrice.toString(), bodies };
+        };
+        const listNames = () =>
+            translateMock.mock.calls.filter(([key]) => key === "apiErrors.syncOrdersIncomplete").map(([, options]) => options?.values?.lists);
+
+        it("is read to its end, each on its own, and nothing is reported", async () => {
+            const { stop: price, bodies } = await syncWith();
+            expect(price).toBe("49000");
+            expect(bodies.filter(({ source }) => source === "trade").map(({ endTime }) => endTime)).toEqual([undefined, stop.createTime + 1, stop.createTime, stop.createTime - 1]);
+            expect(bodies.filter(({ source }) => source !== "trade").map(({ endTime }) => endTime)).toEqual([undefined, undefined]);
+            expect(uiMocks.showError).not.toHaveBeenCalled();
+        });
+
+        it("is named when it fails, and no stop is taken that a missing order could replace", async () => {
+            const { stop: price } = await syncWith([{ ok: false }]);
+            expect(price).toBe("0");
+            expect(listNames()).toEqual(["apiErrors.syncOrderLists.tpsl"]);
+            expect(uiMocks.showError).toHaveBeenCalledWith("apiErrors.syncOrdersIncomplete");
+        });
+
+        it("gives no stop from before the time it was read back to", async () => {
+            const newer = stop.createTime + 1;
+            const { stop: price } = await syncWith([okResponse({ data: [{ id: "TP-1", symbol: "BTCUSDT", ctime: newer }], nextEndTime: newer }), { ok: false }]);
+            expect(price).toBe("0");
+        });
+
+        it("is named beside the others that fail", async () => {
+            appFetchMock.mockImplementation(async (url: string) =>
+                url === "/api/sync/orders" ? { ok: false } : okResponse({ data: url === "/api/sync/positions-history" ? [position] : [] }),
+            );
+            await syncService.syncBitunixPositions();
+            expect(listNames()).toEqual(["apiErrors.syncOrderLists.trade, apiErrors.syncOrderLists.tpsl, apiErrors.syncOrderLists.plan"]);
+        });
+
+        it("still gives the stop where only older orders are missing", async () => {
+            const older = stop.createTime - 1;
+            const { stop: price } = await syncWith([okResponse({ data: [{ id: "TP-1", symbol: "BTCUSDT", ctime: older }], nextEndTime: older }), { ok: false }]);
+            expect(price).toBe("49000");
+            expect(listNames()).toEqual(["apiErrors.syncOrderLists.tpsl"]);
+        });
     });
 
     it("aborts without touching the journal when the history endpoint fails", async () => {

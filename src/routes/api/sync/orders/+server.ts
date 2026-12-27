@@ -31,25 +31,25 @@ import {
   type PresignedEnvelope,
 } from "../../../../utils/server/presignedEnvelope";
 import { canonicalQueryString } from "../../../../utils/exchange/restSigningPlan";
-import { buildSyncOrdersQueryParams } from "../../../../utils/exchange/venueQueries";
+import {
+  buildSyncOrdersQueryParams,
+  SYNC_ORDER_SOURCES,
+  type SyncOrderSource,
+} from "../../../../utils/exchange/venueQueries";
 
 const CACHY_PATH = "/api/sync/orders";
 const BASE_URL = "https://fapi.bitunix.com";
 
 /**
- * The three order families Bitunix keeps apart and a journal wants together.
- *
- * One signed query covers all three: Bitunix's prehash is
- * `nonce + timestamp + apiKey + queryParams + body` and does not include the
- * path, so the same envelope authorises the same parameters against each of
- * these endpoints. That is the exchange's construction, not a shortcut taken
- * here — the alternative is three envelopes per page for identical bytes.
+ * The venue path of each order list. The list is not part of the signed query:
+ * Bitunix's prehash is `nonce + timestamp + apiKey + queryParams + body` and
+ * does not include the path. It only chooses one of these fixed paths.
  */
-const SOURCES = [
-  "/api/v1/futures/trade/get_history_orders",
-  "/api/v1/futures/tpsl/get_history_orders",
-  "/api/v1/futures/plan/get_history_plan_orders",
-] as const;
+const PATHS: Record<SyncOrderSource, string> = {
+  trade: "/api/v1/futures/trade/get_history_orders",
+  tpsl: "/api/v1/futures/tpsl/get_history_orders",
+  plan: "/api/v1/futures/plan/get_history_plan_orders",
+};
 
 /**
  * FEAT-0405 A3 — one page per call.
@@ -62,6 +62,7 @@ const SOURCES = [
  * the next one out.
  */
 const RequestSchema = z.object({
+  source: z.enum(SYNC_ORDER_SOURCES),
   limit: z.number().optional(),
   endTime: z.number().int().optional(),
 });
@@ -96,24 +97,8 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
   }
 
   try {
-    const settled = await Promise.allSettled(
-      SOURCES.map((path) => fetchBitunixPage(check.envelope, path)),
-    );
-
-    // A source that fails degrades to nothing rather than failing the page:
-    // the journal can still import the orders the other two returned, and the
-    // cursor below keeps the walk finite either way.
-    const orders: BitunixOrder[] = [];
-    settled.forEach((outcome, index) => {
-      if (outcome.status === "fulfilled") {
-        orders.push(...outcome.value);
-        return;
-      }
-      const message = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
-      logger.warn(
-        `Error fetching orders from ${SOURCES[index]}: ${redactString(message)}`,
-      );
-    });
+    // One list per call (BUG-1049): it fails visibly, and the cursor is its own.
+    const orders = await fetchBitunixPage(check.envelope, PATHS[result.data.source]);
 
     return json({ data: orders, nextEndTime: nextEndTime(orders) });
   } catch (e: unknown) {
@@ -127,10 +112,9 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 /**
  * The cursor for the next page, or `null` when this was the last one.
  *
- * The oldest creation time on the page, minus one. The venue reads `endTime` as
- * an inclusive bound, so subtracting one excludes the order the page ended on
- * and makes the next request strictly smaller — the walk cannot stall on a page
- * that repeats itself.
+ * The oldest creation time on the page. A page can split the orders of this last
+ * moment, so the client asks for them again, drops the repeated ones and steps
+ * over the moment once it has them all (`syncOrderHistory.ts`).
  *
  * `null` on an empty page, which is the venue saying there is nothing older, and
  * on a page whose orders carry no usable time at all — continuing from an
@@ -147,8 +131,10 @@ function nextEndTime(orders: BitunixOrder[]): number | null {
     if (oldest === undefined || time < oldest) oldest = time;
   }
 
-  return oldest === undefined ? null : oldest - 1;
+  return oldest ?? null;
 }
+
+const LIST_KEYS = ["orderList", "planOrderList", "rows", "list"] as const;
 
 async function fetchBitunixPage(
   envelope: PresignedEnvelope,
@@ -196,13 +182,16 @@ async function fetchBitunixPage(
   // Robustly find the list in the response
   const resultData = data.data;
   if (Array.isArray(resultData)) return resultData as BitunixOrder[];
-  if (resultData && typeof resultData === "object") {
-    if (Array.isArray(resultData.orderList)) return resultData.orderList as BitunixOrder[];
-    if (Array.isArray(resultData.planOrderList))
-      return resultData.planOrderList as BitunixOrder[];
-    if (Array.isArray(resultData.rows)) return resultData.rows as BitunixOrder[];
-    if (Array.isArray(resultData.list)) return resultData.list as BitunixOrder[];
+  if (resultData === null) return [];
+  if (typeof resultData === "object") {
+    for (const key of LIST_KEYS) {
+      if (Array.isArray(resultData[key])) return resultData[key] as BitunixOrder[];
+    }
+    const total = resultData.total ?? undefined;
+    const noList = LIST_KEYS.every((key) => (resultData[key] ?? null) === null);
+    const named = LIST_KEYS.some((key) => key in resultData);
+    if (noList && (total === undefined ? named : String(total) === "0")) return [];
   }
-
-  return [];
+  // Orders in a form not known here are missing orders, not an empty list.
+  throw new Error(`Bitunix API answer without an order list [${path}]`);
 }

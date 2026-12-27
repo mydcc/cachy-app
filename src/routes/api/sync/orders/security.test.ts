@@ -52,7 +52,7 @@ describe('POST /api/sync/orders', () => {
         `{"code":0,"data":{"orderList":[{"orderId":${ORDER_ID},"symbol":"BTCUSDT","ctime":1700000000000}]}}`,
     });
 
-    const body = { limit: 10 };
+    const body = { source: 'trade', limit: 10 };
     const { request } = await signedEnvelopeRequest(
       '/api/sync/orders',
       body,
@@ -77,7 +77,7 @@ describe('POST /api/sync/orders', () => {
         '{"code":0,"data":{"orderList":[{"orderId":"1","ctime":1700000000000}]}}',
     });
 
-    const body = { limit: 10 };
+    const body = { source: 'trade', limit: 10 };
     const { request } = await signedEnvelopeRequest(
       '/api/sync/orders',
       body,
@@ -86,7 +86,50 @@ describe('POST /api/sync/orders', () => {
 
     const response = await handler(request);
     expect(response.status).toBe(200);
-    expect((await response.json()).nextEndTime).toBe(1699999999999);
+    expect((await response.json()).nextEndTime).toBe(1700000000000);
+  });
+
+  // BUG-1049: a list that failed was dropped, and the page passed for complete.
+  const answer = async (body: Record<string, unknown>, upstream: string) => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => upstream });
+    const { request } = await signedEnvelopeRequest('/api/sync/orders', body, buildSyncOrdersQueryParams(body));
+    return handler(request);
+  };
+
+  it.each([
+    ['trade', '/api/v1/futures/trade/get_history_orders'],
+    ['tpsl', '/api/v1/futures/tpsl/get_history_orders'],
+    ['plan', '/api/v1/futures/plan/get_history_plan_orders'],
+  ])('reads only the %s list', async (source, path) => {
+    expect((await answer({ source, limit: 10 }, '{"code":0,"data":{"orderList":[]}}')).status).toBe(200);
+    expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([path]);
+    // The list is the path: sent as a parameter it would not be what was signed.
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain('source');
+  });
+
+  it.each([
+    ['a venue error', '{"code":10007,"msg":"Signature Error"}'],
+    ['an answer without a known list', '{"code":0,"data":{"entries":[{"id":"1"}]}}'],
+    ['an answer without data', '{"code":0}'],
+    ['an empty count without a list', '{"code":0,"data":{"total":""}}'],
+    ['data that is no object', '{"code":0,"data":5}'],
+    ['a list that is no list', '{"code":0,"data":{"orderList":{"items":[{"id":"1"}]}}}'],
+    ['a missing list beside a count', '{"code":0,"data":{"orderList":null,"total":5}}'],
+  ])('reports %s as a failure', async (_case, upstream) => {
+    const response = await answer({ source: 'plan', limit: 10 }, upstream);
+    expect(response.ok).toBe(false);
+    expect((await response.json()).error).toMatch(/^Signature Error$|without an order list/);
+  });
+
+  it.each(['{"code":0,"data":null}', '{"code":0,"data":{"orderList":null}}', '{"code":0,"data":{"total":"0"}}', '{"code":0,"data":[]}'])(
+    'reads %s as an empty list', async (upstream) => {
+    const response = await answer({ source: 'tpsl', limit: 10 }, upstream);
+    expect(await response.json()).toEqual({ data: [], nextEndTime: null });
+  });
+
+  it.each([undefined, 'other', '../trade'])('refuses the list %s', async (source) => {
+    expect((await answer({ source, limit: 10 }, '{"code":0,"data":[]}')).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('forwards the client envelope upstream and never the secret', async () => {
@@ -95,7 +138,7 @@ describe('POST /api/sync/orders', () => {
       text: async () => '{"code":0,"data":{"orderList":[]}}',
     });
 
-    const body = { limit: 10 };
+    const body = { source: 'trade', limit: 10 };
     const { request } = await signedEnvelopeRequest(
       '/api/sync/orders',
       body,
@@ -104,9 +147,7 @@ describe('POST /api/sync/orders', () => {
 
     expect((await handler(request)).status).toBe(200);
 
-    // One envelope authorises all three order families: Bitunix's prehash does
-    // not cover the path, so the same signed query reaches each of them.
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     for (const [url, options] of fetchMock.mock.calls) {
       expect(options.headers['api-key']).toBe(TEST_SIGNING_KEYS.apiKey);
       expect(options.headers['sign']).toBeTruthy();
@@ -115,7 +156,7 @@ describe('POST /api/sync/orders', () => {
   });
 
   it('should return 400 if JSON is malformed', async () => {
-    const { request } = await signedEnvelopeRequest('/api/sync/orders', { limit: 10 });
+    const { request } = await signedEnvelopeRequest('/api/sync/orders', { source: 'trade', limit: 10 });
     const broken = new Request(request.url, {
       method: 'POST',
       headers: request.headers,
@@ -130,7 +171,7 @@ describe('POST /api/sync/orders', () => {
   it('should return 400 if the envelope is missing', async () => {
     const request = new Request('http://localhost/api/sync/orders', {
       method: 'POST',
-      body: JSON.stringify({ limit: 10 }),
+      body: JSON.stringify({ source: 'trade', limit: 10 }),
     });
 
     const response = await handler(request);
@@ -141,7 +182,7 @@ describe('POST /api/sync/orders', () => {
   it('should return 400 if the body diverges from the signed query', async () => {
     const { request } = await signedEnvelopeRequest(
       '/api/sync/orders',
-      { limit: 10, endTime: 123 },
+      { source: 'trade', limit: 10, endTime: 123 },
       buildSyncOrdersQueryParams({ limit: 10 }),
     );
 
@@ -151,11 +192,11 @@ describe('POST /api/sync/orders', () => {
   });
 
   it('should return 400 if limit is not a number', async () => {
-    const body = { limit: 'invalid' };
+    const body = { source: 'trade', limit: 'invalid' };
     const { request } = await signedEnvelopeRequest(
       '/api/sync/orders',
       body,
-      buildSyncOrdersQueryParams(body as { limit?: number }),
+      buildSyncOrdersQueryParams(body as unknown as { limit?: number }),
     );
 
     const response = await handler(request);

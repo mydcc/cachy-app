@@ -251,7 +251,7 @@ describe("FEAT-0405 A3 — the guard's rules on a live route", () => {
     [
       "/api/sync/orders",
       syncOrders as unknown as RouteHandler,
-      { limit: 100 },
+      { source: "trade", limit: 100 },
     ],
     [
       "/api/sync/positions-history",
