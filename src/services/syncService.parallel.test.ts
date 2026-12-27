@@ -1414,13 +1414,18 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
         const { apiService } = await import("./apiService");
         const bar = { open: new Decimal(60), high: new Decimal(62), low: new Decimal(59), close: new Decimal(60), volume: new Decimal(1), time: opened };
         vi.mocked(apiService.fetchBitunixKlines).mockImplementation(async () => [bar] as never);
+        const { calculator } = await import("../lib/calculator");
+        const atr = vi.spyOn(calculator, "calculateATR").mockReturnValue(new Decimal(2));
         try {
             await sync({ history: [closed({ entryPrice })] });
         } finally {
+            atr.mockRestore();
             vi.mocked(apiService.fetchBitunixKlines).mockImplementation(async () => []);
         }
         const [entry] = journalEntriesMock.current as Entry[];
         expect(entry.timeframe).toEqual(expect.any(String));
+        // The range of the candles does not depend on the entry.
+        expect(String(entry.atrValue)).toBe("2");
         expect([entry.mae, entry.mfe].map((d) => d?.toString())).toEqual(excursion);
     });
 
