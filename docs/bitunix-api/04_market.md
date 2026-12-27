@@ -149,14 +149,15 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/market/get_fun
 | fundingTime  | int64  | Funding timestamp |
 
 > **Note (Cachy annotation, no vendor backing):** the vendor's entire
-> description for `fundingRate` is **"Funding rate"**, here and on the batch
-> page, and no page states a scale. The example `-0.00001191` looks like a
+> description for `fundingRate` is **"Funding rate"** here and **"Current funding
+> rate"** on the batch page, and no page states a scale. The example `-0.00001191` looks like a
 > fraction, but the live value is a **percentage**, as on the batch endpoint.
 >
 > Evidence (BUG-1042, 2026-12-26 and 2026-12-27):
 >
-> - The rate `0.007684`, read as percent on a position of 0.73 x 60 USDT, gives
->   0.00336559 USDT, exactly the funding the venue credited.
+> - The rate `0.007684`, read as percent on 0.73 SOL at a mark price of 60 USDT,
+>   gives 0.003365592 USDT. The venue credited 0.00336559 USDT, the same to its 8
+>   decimals.
 > - History and batch values of BTCUSDT, SOLUSDT and CGPTUSDT are on one scale
 >   (CGPTUSDT: `0.005` on both).
 >

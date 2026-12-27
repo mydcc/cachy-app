@@ -767,7 +767,7 @@
             {symbol}
             currentFundingRate={fundingRate}
             {countdownText}
-            fundingInterval={wsData?.fundingInterval ?? 8}
+            fundingInterval={wsData?.fundingInterval}
           >
             {#snippet children()}
               <div

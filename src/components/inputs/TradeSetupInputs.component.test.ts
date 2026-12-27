@@ -268,8 +268,7 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
     const COST_LABEL = "dashboard.tradeSetupInputs.holdingCost24hCost";
     const INCOME_LABEL = "dashboard.tradeSetupInputs.holdingCost24hIncome";
 
-    // entry 50000 x position size 1 = 50000 notional, x 0.0001 average rate
-    // x 3 settlements per 8h interval = 15 USDT.
+    // entry 50000 x position size 1 = 50000 notional, x 0.0003 a day = 15 USDT.
     function seedFundingEstimate() {
         tradeStateMock.tradeType = "long";
         resultsState.positionSize = "1";
@@ -277,6 +276,7 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
             BTCUSDT: {
                 items: [],
                 avg7d: new Decimal("0.0001"),
+                perDay: new Decimal("0.0003"),
                 coveredDays: 7,
                 minRate: new Decimal("0.0001"),
                 maxRate: new Decimal("0.0001"),
@@ -337,36 +337,62 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         expect(estimate?.classList.contains("text-[var(--danger-ink)]")).toBe(false);
     });
 
-    it.each([["long", INCOME_LABEL], ["short", COST_LABEL]])("turns it round for a negative rate: %s", (tradeType, label) => {
+    it.each([["long", INCOME_LABEL, "success"], ["short", COST_LABEL, "danger"]])("turns it round for a negative rate: %s", (tradeType, label, ink) => {
         tradeStateMock.tradeType = tradeType;
-        fundingRateService.historyState.BTCUSDT.avg7d = new Decimal("-0.0001");
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("-0.0003");
         render();
 
         expect(host.textContent).toContain(getNestedTranslation(label));
         expect(estimateText()).toBe("15 USDT");
+        const classes = [...host.querySelector('[data-testid="funding-estimate-24h"]')!.classList];
+        expect(classes.filter((name) => name.endsWith("-ink)]"))).toEqual([`text-[var(--${ink}-ink)]`]);
     });
 
     it("says when the average covers less than 7 days", () => {
-        render();
-        expect(host.querySelector('[data-testid="funding-estimate-days"]')).toBeNull();
-        unmount(component as never);
+        settingsMock.showTooltips = true;
+        const texts = () => {
+            render();
+            const hint = host.querySelector('[data-testid="funding-estimate-days"]')?.textContent;
+            host.querySelector('[data-testid="funding-estimate-24h"]')!.parentElement!.firstElementChild!
+                .dispatchEvent(new MouseEvent("mouseenter"));
+            flushSync();
+            const all = document.body.textContent;
+            unmount(component as never);
+            component = null;
+            return { hint, all };
+        };
+        expect(texts().hint).toBeUndefined();
 
-        fundingRateService.historyState.BTCUSDT.coveredDays = 2.5;
+        fundingRateService.historyState.BTCUSDT.coveredDays = 6.9;
+        const { hint, all } = texts();
+        expect(hint).toBe("(from only 6.9 days of rates)");
+        expect(all).toContain("average rate of the last 6.9 days");
+        settingsMock.showTooltips = false;
+    });
+
+    it("shows two decimals from 1 USDT on", () => {
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("0.000302468");
         render();
-        expect(host.querySelector('[data-testid="funding-estimate-days"]')?.textContent).toContain("2.5");
+        expect(estimateText()).toBe("15.12 USDT");
     });
 
     it("does not round the estimate of a small position to 0", () => {
         // 0.73 x 60 x 0.007684 % x 3, a real SOLUSDT short.
         tradeStateMock.tradeType = "short";
         resultsState.positionSize = "0.73";
-        fundingRateService.historyState.BTCUSDT.avg7d = new Decimal("0.00007684");
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("0.00023052");
         render({ entryPrice: "60" });
         expect(estimateText()).toBe("0.0101 USDT");
+        unmount(component as never);
+
+        // Still not nothing.
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("0.000001");
+        render({ entryPrice: "60" });
+        expect(estimateText()).toBe("<0.0001 USDT");
     });
 
     it("hides the estimate without an average", () => {
-        fundingRateService.historyState.BTCUSDT.avg7d = null;
+        fundingRateService.historyState.BTCUSDT.perDay = null;
         render();
         expect(estimateText()).toBeUndefined();
     });
@@ -387,11 +413,10 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         expect(host.textContent).not.toContain(getNestedTranslation(INCOME_LABEL));
     });
 
-    it("hides the estimate when the funding interval is unusable", () => {
-        seedFundingInterval(0);
+    // It was taken as 8 hours while unknown: half the funding of a 4 h contract.
+    it.each([4, 0])("takes the settlements from the history, not from the interval of the market data: %i", (interval) => {
+        seedFundingInterval(interval);
         render();
-
-        expect(host.textContent).not.toContain(getNestedTranslation(COST_LABEL));
-        expect(host.textContent).not.toContain(getNestedTranslation(INCOME_LABEL));
+        expect(estimateText()).toBe("15 USDT");
     });
 });

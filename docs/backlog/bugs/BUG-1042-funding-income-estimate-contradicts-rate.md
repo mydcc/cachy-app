@@ -46,6 +46,10 @@ but the label already says "Income".
 - The "7 day" average uses 30 values: 10 days at 8 hours, only 5 at 4 hours. Load
   enough values, average those of the last 7 days by their settlement times, and
   say so if fewer exist.
+- The estimate takes the funding per day from those settlements and the time they
+  cover, not from an interval. That one was taken as 8 hours while unknown, half the
+  funding of the many 4 h contracts, and it is wrong for a week in which it changed.
+- A pause in the settlements ends the average, and the days named are those after it.
 - A test in `apiService_fundingRate.test.ts` pins the wrong scale and has to
   change.
 - Correct every place in `docs/bitunix-api/` that calls the history rate a

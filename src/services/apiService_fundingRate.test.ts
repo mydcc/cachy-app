@@ -35,7 +35,7 @@ describe("apiService.fetchBitunixFundingRates", () => {
   });
 
   it("normalizes fundingRate from percent (as returned live) to a fraction, keyed by normalized symbol", async () => {
-    // Bitunix's docs describe fundingRate as a fraction ("0.0005"), but live
+    // The example in Bitunix's docs ("0.0005") looks like a fraction, but live
     // wire data showed it's actually already a percentage: raw "-0.005776"
     // for BTCUSDT matched Bitunix's own UI reading of -0.0057% almost
     // exactly, not -0.5776% (what the fraction reading would imply).

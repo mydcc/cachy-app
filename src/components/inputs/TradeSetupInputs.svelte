@@ -20,7 +20,7 @@
   import { untrack } from "svelte";
   import { numberInput } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
-  import { _ } from "../../locales/i18n";
+  import { _, locale } from "../../locales/i18n";
   import { trackCustomEvent } from "../../services/trackingService";
   import { onboardingService } from "../../services/onboardingService";
   import { normalizeSymbol } from "../../utils/symbolUtils";
@@ -31,6 +31,8 @@
   import { resultsState } from "../../stores/results.svelte";
   import { fundingRateService } from "../../services/fundingRateService.svelte";
   import { signedFundingCashFlow24h } from "../../lib/fundingCashFlow";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { windowManager } from "../../lib/windows/WindowManager.svelte";
   import { SymbolPickerWindow } from "../../lib/windows/implementations/SymbolPickerWindow.svelte";
   import { app } from "../../services/app";
@@ -135,12 +137,11 @@
     symbol ? fundingRateService.historyState[normalizeSymbol(symbol, "bitunix")] : undefined,
   );
 
-  // Calculate 24h holding cost based on 7D average funding rate and position size
+  // 24h holding cost from the funding per day of the last 7 days and the position size
   let estimatedHoldingCost24h = $derived.by(() => {
     if (!symbol) return null;
-    const norm = normalizeSymbol(symbol, "bitunix");
-    const avgRate = fundingHistory?.avg7d;
-    if (!avgRate || avgRate.isZero()) return null;
+    const ratePerDay = fundingHistory?.perDay;
+    if (!ratePerDay || ratePerDay.isZero()) return null;
 
     try {
       // Get position size (either from resultsState or locked position)
@@ -159,15 +160,14 @@
       if (entryDecimal.lte(0)) return null;
 
       const notional = posSizeDecimal.times(entryDecimal);
-      const fundingInterval = marketState.data[norm]?.fundingInterval ?? 8;
       // BUG-0559: a positive rate means longs pay shorts, so the signed
       // estimate reads as a cost for a long and as income for a short.
       // The pure helper normalizes the persisted/preset value and returns
       // null for an unknown direction instead of silently treating it as long.
       return signedFundingCashFlow24h(
         notional,
-        avgRate,
-        fundingInterval,
+        ratePerDay,
+        24,
         tradeState.tradeType,
       );
     } catch {
@@ -185,7 +185,11 @@
   // The label names the direction, the amount carries no sign (BUG-1042).
   let holdingAmount24h = $derived.by(() => {
     const amount = estimatedHoldingCost24h?.abs();
-    return amount ? formatDynamicDecimal(amount, amount.gte(1) ? 2 : 4) : "";
+    if (!amount) return "";
+    const tag = intlTagFor($locale);
+    const least = "0.0001";
+    if (amount.gt(0) && amount.lt(least)) return `<${formatDecimalDynamic(least, 4, tag)}`;
+    return formatDecimalDynamic(amount, amount.gte(1) ? 2 : 4, tag);
   });
 
   // On symbol change, fetch funding history on demand if not cached

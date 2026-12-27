@@ -183,29 +183,20 @@ describe('fundingRateService', () => {
       expect(cached).toEqual(res);
     });
 
-    // BUG-1042: a fixed count was 10 days at 8 hours, and only 5 at 4.
-    it.each([[8, 21], [4, 42], [2, 84], [1, 168]])('averages the last 7 days of a contract settling every %i h', async (interval, inWeek) => {
-      const res = await load(`WEEK${interval}`, settled(200, interval, (i) => (i < inWeek ? '0.0002' : '0.9'), 0.5));
-      expect(res.items).toHaveLength(inWeek);
+    it('keeps the last 7 days of the settlements (BUG-1042)', async () => {
+      const res = await load('SOLUSDT', settled(40, 8, (i) => (i < 21 ? '0.0002' : '0.9')));
+      expect(res.items).toHaveLength(21);
+      expect(res.maxRate.toString()).toBe('0.0002');
       expect(res.avg7d?.toString()).toBe('0.0002');
+      expect(res.perDay?.toString()).toBe('0.0006');
       expect(res.coveredDays).toBe(7);
     });
 
-    it.each([
-      ['three days old', settled(9, 8, undefined, 8), 3],
-      ['ten hours old', settled(2, 8, undefined, 2), 0.4],
-      ['just settled for the first time', settled(1, 8, undefined, 0), 0.1],
-      ['settling so often that 200 values are fewer days', settled(200, 0.5, undefined, 0.5), 4.1],
-      ['with a row of no readable time', [{ fundingRate: new Decimal('9'), fundingTime: 0 }, ...settled(9, 8, undefined, 8)], 3],
-    ])('names the days covered by a contract %s', async (name, items, days) => {
-      const res = await load(name, items);
-      expect(res.avg7d?.toString()).toBe('0.0001');
-      expect(res.coveredDays).toBe(days);
-    });
-
-    it.each([['no settlement at all', []], ['none in the last 7 days', settled(20, 8, undefined, 24 * 7)]])('gives no average for %s', async (name, items) => {
-      const res = await load(name, items);
-      expect(res).toMatchObject({ items: [], avg7d: null, coveredDays: 0 });
+    it('keeps them when a later read fails', async () => {
+      const good = await load('ADAUSDT', settled(9, 8));
+      vi.mocked(apiService.fetchBitunixFundingRateHistory).mockRejectedValue(new Error('Fetch failed'));
+      const res = await fundingRateService.fetchHistory('ADAUSDT', true);
+      expect(res).toEqual({ ...good, error: 'Fetch failed' });
     });
 
     it('handles errors gracefully without throwing', async () => {
@@ -214,7 +205,7 @@ describe('fundingRateService', () => {
       const res = await fundingRateService.fetchHistory('ETHUSDT');
       expect(res.error).toBe('Fetch failed');
       expect(res.isLoading).toBe(false);
-      expect(res.avg7d).toBe(null);
+      expect(res).toMatchObject({ avg7d: null, perDay: null, coveredDays: 0 });
     });
   });
 });

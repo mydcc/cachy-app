@@ -191,9 +191,9 @@ sign   = SHA256(digest + secretKey)
 - `GET /api/v1/futures/market/tickers`
 - `GET /api/v1/futures/market/trading_pairs`
 
-**Funding rate (see `04_market.md` for the full schema):** the docs describe
-`fundingRate` as a fraction (example `"0.0005"`), but live wire data confirms
-that Bitunix actually returns it already as a **percentage** (e.g. `"-0.005776"`
+**Funding rate (see `04_market.md` for the full schema):** the vendor's
+example (`"0.0005"`) looks like a fraction, but live wire data confirms
+that Bitunix returns it as a **percentage** (e.g. `"-0.005776"`
 corresponded to `-0.0057 %` at Bitunix, not `-0.5776 %`). Cachy normalises this
 on ingestion in `apiService.fetchBitunixFundingRates()` — see the comment
 there. The history endpoint uses the same scale and is normalised the same way in

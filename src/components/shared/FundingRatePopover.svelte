@@ -23,8 +23,9 @@
     offset,
     arrow,
   } from "@floating-ui/dom";
-  import { _ } from "../../locales/i18n";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { _, locale } from "../../locales/i18n";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { fundingRateService } from "../../services/fundingRateService.svelte";
   import type { FundingRateHistoryItem } from "../../services/exchange";
   import { Decimal } from "decimal.js";
@@ -41,9 +42,12 @@
     symbol,
     currentFundingRate = null,
     countdownText = "",
-    fundingInterval = 8,
+    fundingInterval = null,
     children,
   }: Props = $props();
+
+  const popoverId = $props.id();
+  const intlTag = $derived(intlTagFor($locale));
 
   let visible = $state(false);
   let popoverEl: HTMLElement | undefined = $state();
@@ -55,7 +59,7 @@
     normSymbol ? fundingRateService.historyState[normSymbol] : undefined,
   );
 
-  // 0 once loaded without a settlement in 7 days: there is no average to show.
+  // 0 once loaded without enough settlements: there is no average to show.
   let averageDays = $derived(historyData ? historyData.coveredDays : 7);
 
   function openPopover() {
@@ -193,6 +197,8 @@
   class="funding-popover-container inline-flex items-center"
   role="button"
   tabindex="0"
+  aria-expanded={visible}
+  aria-describedby={visible ? popoverId : undefined}
   onmouseenter={openPopover}
   onmouseleave={closePopover}
   onfocusin={openPopover}
@@ -212,6 +218,7 @@
   {#if visible}
     <div
       bind:this={popoverEl}
+      id={popoverId}
       role="tooltip"
       class="funding-popover-content bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--text-primary)] shadow-xl rounded-lg p-3 text-xs"
     >
@@ -238,7 +245,7 @@
               class:text-[var(--success-ink)]={currentFundingRate && currentFundingRate.gt(0)}
               class:text-[var(--danger-ink)]={currentFundingRate && currentFundingRate.lt(0)}
             >
-              {currentFundingRate ? `${formatDynamicDecimal(currentFundingRate.times(100), 4)}%` : "-"}
+              {currentFundingRate ? `${formatDecimalDynamic(currentFundingRate.times(100), 4, intlTag)}%` : "-"}
             </span>
           </div>
 
@@ -250,7 +257,7 @@
                 class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
                 class:text-[var(--danger-ink)]={historyData?.avg7d && historyData.avg7d.lt(0)}
               >
-                {historyData?.avg7d ? `${formatDynamicDecimal(historyData.avg7d.times(100), 4)}%` : "-"}
+                {historyData?.avg7d ? `${formatDecimalDynamic(historyData.avg7d.times(100), 4, intlTag)}%` : "-"}
               </span>
             </div>
           {/if}
@@ -310,7 +317,7 @@
           </div>
           <div class="text-right">
             <span class="text-[var(--text-secondary)]">{$_("marketOverview.fundingRateInterval")}: </span>
-            <span>{fundingInterval ?? 8}h</span>
+            <span>{fundingInterval ? `${fundingInterval}h` : "-"}</span>
           </div>
         </div>
 
