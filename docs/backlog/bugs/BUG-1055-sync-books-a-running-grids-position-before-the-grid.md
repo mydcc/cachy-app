@@ -2,7 +2,7 @@
 id: BUG-1055
 title: "The sync books a running grid's closed position before the grid does, and it counts twice"
 type: bug
-status: specced
+status: done
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -54,18 +54,26 @@ started and the grid's rows do not hold its result. The next sync takes the entr
 once they do. `startedAt` is optional in the grid's state: a running grid without it
 holds the position too.
 
-Open question: a grid that ended right before the sync no longer counts as running, but
-can still have fills to write.
+- A grid that ended within the last ten minutes holds the positions it had, as a read it
+  began before can still write a row. After that a sync books the position in the same
+  entry.
+- The trade details warn that the grid may still book the result, and that an amount
+  entered before would count twice. The trader can enter it all the same.
+- A venue record without a symbol stopped the whole sync beside grid rows. It is kept
+  without a result while any grid may book it, and the others are read as usual.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the double booking and fails without the fix
-- [ ] The day is not measured until the grid has booked the result or the trader settles it
-- [ ] A position closed before the grid started is booked as before
-- [ ] A grid of another account does not hold it
-- [ ] Grids whose state cannot be read, or that name no start, hold the position too,
+- [x] A test reproduces the double booking and fails without the fix
+- [x] The day is not measured until the grid has booked the result or the trader settles it
+- [x] A position closed before the grid started is booked as before
+- [x] A grid of another account does not hold it
+- [x] Grids whose state cannot be read, or that name no start, hold the position too,
       instead of booking it
 
 ## Out of scope
 
-Why a grid's fills can reach the journal late.
+- Why a grid's fills can reach the journal late.
+- A row written more than ten minutes after the grid ended, or after the grid was deleted
+  or started again, still counts beside a position the sync booked. So does one of a grid
+  whose end was not recorded.

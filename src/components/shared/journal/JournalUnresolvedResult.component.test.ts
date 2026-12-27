@@ -42,6 +42,14 @@ vi.mock("../../../locales/i18n", () => {
     return { _: store((key: string) => key), locale: store("en") };
 });
 
+// BUG-1055 — the live grids the form sees; none unless a test sets them.
+const gridStore = vi.hoisted(() => ({ grids: [] as unknown[], states: {} as Record<string, unknown> }));
+vi.mock("../../../services/alertEngine/gridStore", async (original) => ({
+    ...(await original<object>()),
+    readGrids: () => gridStore.grids,
+    readGridStates: () => gridStore.states,
+}));
+
 import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
 import { journalState } from "../../../stores/journal.svelte";
 import { modalState } from "../../../stores/modal.svelte";
@@ -246,6 +254,26 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(host.querySelector('[data-testid="journal-unresolved-grid-maybe"]')?.textContent?.trim()).toBe(text);
         // The other text asks for the exchange's whole result, which would count the grid's part twice.
         expect(host.querySelector('[data-testid="journal-unresolved"] p')?.textContent).toBe("journal.unresolved.explainGrid");
+    });
+
+    // The grid's own row would come on top of what the trader enters now.
+    it.each([
+        ["may still book it", {}, "long", true],
+        ["may still book it, the direction unknown", {}, "unknown", true],
+        ["holds the other side", {}, "short", false],
+        ["runs on another account", { liveAccountId: "a-2" }, "long", false],
+        ["started after it closed", { startedAt: Date.parse(MARKED) + 60_000 }, "long", false],
+    ])("warns about counting twice only when a live grid %s (BUG-1055)", (_case, state, tradeType, warns) => {
+        gridStore.grids = [{ id: "g-1", symbol: "BTCUSDT", side: "long", consequence_level: "send" }];
+        gridStore.states = { "g-1": { status: "active", liveAccountId: "a-1", startedAt: Date.parse("2026-12-24T09:00:00.000Z"), ...state } };
+        render(marked({ tradeId: "POS-1", accountId: "a-1", tradeType }));
+        const hint = host.querySelector('[data-testid="journal-unresolved-grid-running"]');
+        expect(hint?.textContent?.trim()).toBe(warns ? "journal.unresolved.gridMayBook" : undefined);
+        // The trader still decides.
+        enter("-5");
+        expect(button().disabled).toBe(false);
+        gridStore.grids = [];
+        gridStore.states = {};
     });
 
     it("shows no amount from while the position was open", () => {

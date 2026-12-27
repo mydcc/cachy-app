@@ -18,7 +18,7 @@
 import { parseTimestamp, generateId } from "../utils/utils";
 import { journalState } from "../stores/journal.svelte";
 import { readGridStates, readGrids } from "./alertEngine/gridStore";
-import { createLiveGridJournalIndex, liveGridHeldSides } from "./alertEngine/liveGrid";
+import { createLiveGridJournalIndex, liveGridHeldSides, liveGridMayBook } from "./alertEngine/liveGrid";
 import { riskState } from "../stores/riskLimits.svelte";
 import { uiState } from "../stores/ui.svelte";
 import { settingsState } from "../stores/settings.svelte";
@@ -424,10 +424,17 @@ export const syncService = {
       // names its position, so no entry carries the id yet; the side a
       // running live grid holds is its own all the same.
       let liveHeld = new Set<string>();
+      // BUG-1055: a grid can also write a closed position's rows after this
+      // sync. Grids that cannot be read may book any of them.
+      let gridMayBook: (position: Parameters<typeof liveGridMayBook>[3]) => boolean = () => true;
       try {
-        liveHeld = liveGridHeldSides(readGrids(), readGridStates(), settingsState.activeAccountId);
+        const grids = readGrids();
+        const states = readGridStates();
+        const account = settingsState.activeAccountId;
+        liveHeld = liveGridHeldSides(grids, states, account);
+        gridMayBook = (position) => liveGridMayBook(grids, states, account, position);
       } catch (e) {
-        console.warn("[Sync] Live grids could not be read; their open positions are left alone", e);
+        console.warn("[Sync] Live grids could not be read; their positions are left alone", e);
         liveHeld = new Set(["*"]);
       }
       // A position whose side cannot be read may be the grid's on either side.
@@ -560,8 +567,8 @@ export const syncService = {
       );
       // Waiting entries whose position the venue lists as closed, without a result or a close time.
       const closedUnnamed = new Map<JournalEntry, RawSyncPosition>();
-      // Closed positions beside grid rows that do not hold their result: booked
-      // they could count twice, dropped their loss would vanish.
+      // Closed positions whose result a grid's rows do not hold, or not yet:
+      // booked they could count twice, dropped their loss would vanish.
       const besideOtherResult = new Set<RawSyncPosition>();
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const side = directionOf(p);
@@ -602,8 +609,9 @@ export const syncService = {
         if (existingHistoryIds.has(uniqueId)) return false;
         // The entry of a position without an id goes by the id it was written with.
         if (!p.positionId && existingHistoryIds.has(openFallbackId(p))) return false;
-        // Closed beside grid rows that do not hold this result: kept without one.
-        if (besideGrid && !inGrid) besideOtherResult.add(p);
+        // Closed beside grid rows that do not hold this result, or before a grid
+        // wrote them: kept without one.
+        if (!inGrid && (besideGrid || gridMayBook({ ...lifetime, side }))) besideOtherResult.add(p);
         // Listed as open, not known to be closed, without a close day, a side or a
         // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);

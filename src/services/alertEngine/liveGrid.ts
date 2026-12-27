@@ -291,6 +291,41 @@ export function createLiveGridHold(ports: LiveGridHoldPorts): (intent: OrderInte
 /** The clock difference allowed between a fill's time and its position's. */
 const POSITION_TIME_SLACK_MS = 5_000;
 
+/** A symbol as rows and positions are compared; an imported row or a venue record can lack it. */
+const symbolKey = (symbol: string | undefined): string => String(symbol ?? "").trim().toUpperCase();
+
+/** How long after a grid's end a read it began before can still write a row. */
+const LATE_ROW_MS = 10 * 60_000;
+
+/**
+ * BUG-1055 — whether a live grid may still journal this closed position itself:
+ * it held the side while the position was open, and it runs or ended only just
+ * now. A run without a recorded start may have begun before any position, and
+ * a position without a symbol or side may be any grid's.
+ */
+export function liveGridMayBook(
+  grids: readonly GridDocument[],
+  records: Readonly<Record<string, GridRuntimeRecord>>,
+  accountId: string | undefined,
+  position: { symbol: string; side: "long" | "short" | undefined; openedAt: number; closedAt: number },
+  now = Date.now(),
+): boolean {
+  if (accountId === undefined) return false;
+  const symbol = symbolKey(position.symbol);
+  return grids.some((grid) => {
+    const record = records[grid.id];
+    if (!isLiveGrid(grid) || record?.liveAccountId !== accountId) return false;
+    if (symbol !== "" && symbolKey(grid.symbol) !== symbol) return false;
+    if (position.side !== undefined && grid.side !== "neutral" && grid.side !== position.side) return false;
+    if (!LIVE_GRID_RUNNING.has(record.status)) {
+      if (record.endedAt === undefined) return false;
+      if (now - record.endedAt > LATE_ROW_MS) return false;
+      if (position.openedAt > record.endedAt + POSITION_TIME_SLACK_MS) return false;
+    }
+    return record.startedAt === undefined || position.closedAt >= record.startedAt - POSITION_TIME_SLACK_MS;
+  });
+}
+
 /**
  * Whether a live grid already journalled this closed venue position, though no
  * row learned its id (a round trip inside a socket gap). The venue holds one
@@ -321,7 +356,7 @@ export function createLiveGridJournalIndex(
     if (row.origin !== "bot" || row.botId === undefined || row.isPaper !== false) continue;
     if (row.provider !== LIVE_GRID_VENUE || row.accountId !== accountId) continue;
     if (row.venuePositionId !== undefined || row.tradeType === undefined) continue;
-    const key = `${row.symbol.trim().toUpperCase()}:${row.tradeType}`;
+    const key = `${symbolKey(row.symbol)}:${row.tradeType}`;
     const at = times.get(key) ?? [];
     for (const iso of [row.entryDate, row.exitDate]) {
       if (iso === undefined) continue;
@@ -334,7 +369,7 @@ export function createLiveGridJournalIndex(
   return {
     matches(position) {
       if (position.openedAt <= 0) return false;
-      const at = times.get(`${position.symbol.trim().toUpperCase()}:${position.side}`);
+      const at = times.get(`${symbolKey(position.symbol)}:${position.side}`);
       if (at === undefined) return false;
       const from = position.openedAt - POSITION_TIME_SLACK_MS;
       const to = position.closedAt + POSITION_TIME_SLACK_MS;

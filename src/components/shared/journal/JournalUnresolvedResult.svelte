@@ -30,6 +30,8 @@
   import { intlTagFor } from "../../../lib/i18n/intlTag";
   import { unresolvedMarkTime } from "../../../lib/journalEntry";
   import type { JournalEntry } from "../../../stores/types";
+  import { readGridStates, readGrids } from "../../../services/alertEngine/gridStore";
+  import { liveGridMayBook } from "../../../services/alertEngine/liveGrid";
   import { bookedInGrid, heldElsewhere } from "../../../services/syncOpenPositions";
   import { journalState } from "../../../stores/journal.svelte";
   import Button from "../Button.svelte";
@@ -53,6 +55,20 @@
   let inGrid = $derived(bookedInGrid(trade, journalState.allStoredEntries()));
   // Without a direction the sync matches a grid's results by position id only (BUG-1048).
   let directionKnown = $derived(directionOfSide(trade.tradeType) !== undefined);
+  /** BUG-1055: a live grid's own row would come on top of what is entered here. */
+  let gridMayBook = $derived.by(() => {
+    try {
+      return liveGridMayBook(readGrids(), readGridStates(), trade.accountId, {
+        symbol: trade.symbol,
+        side: directionOfSide(trade.tradeType),
+        openedAt: Date.parse(trade.entryDate ?? trade.date),
+        closedAt: Date.parse(latestClose),
+      });
+    } catch {
+      // Grids that cannot be read may book any position.
+      return true;
+    }
+  });
   let amount = $state("");
   let closedOn = $state(latestDay);
 
@@ -131,6 +147,11 @@
   {#if inGrid === "maybe"}
     <p class="font-semibold text-[var(--warning-ink)]" data-testid="journal-unresolved-grid-maybe">
       {$_(directionKnown ? "journal.unresolved.maybeInGrid" : "journal.unresolved.maybeInGridDirection")}
+    </p>
+  {/if}
+  {#if gridMayBook}
+    <p class="font-semibold text-[var(--warning-ink)]" data-testid="journal-unresolved-grid-running">
+      {$_("journal.unresolved.gridMayBook")}
     </p>
   {/if}
   <div class="flex flex-wrap items-end gap-3">

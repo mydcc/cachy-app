@@ -21,7 +21,7 @@
  * failure of a non-critical endpoint must not discard valid history trades.
  */
 
-import { describe, it, expect, afterAll, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
 const appFetchMock = vi.hoisted(() => vi.fn());
@@ -1052,6 +1052,112 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         expect(journal().find((e) => e.id !== row.id)).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
         expect(day.loss.toString()).toBe(counted);
         expect(day).toMatchObject({ complete: false, cause: "unresolved-position" });
+    });
+
+    describe("BUG-1055 — a closed position waits while a live grid may still book it", () => {
+        const at = (ms: number) => new Date(ms).toISOString();
+        const MINUTE = 60_000;
+        const closed = opened + 30 * MINUTE;
+        const run = { status: "active", liveAccountId: "acct-active", startedAt: opened - MINUTE };
+        const useGrid = (state: Record<string, unknown> = {}, grid: Record<string, unknown> = {}) => {
+            gridStoreMock.grids = [{ id: "g-1", symbol: "BTCUSDT", side: "long", consequence_level: "send", ...grid }];
+            gridStoreMock.states = { "g-1": { ...run, ...state } };
+        };
+        const position = () => closedPos({ mtime: closed });
+        const row = (over: Record<string, unknown> = {}): Entry => ({
+            id: "live:exit:POS-1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix",
+            accountId: "acct-active", symbol: "BTCUSDT", tradeType: "long", status: "Lost", exitOrigin: "venue", venuePositionId: "POS-1",
+            totalNetProfit: "-20", entryDate: at(opened), date: at(opened), exitDate: at(closed), ...over,
+        });
+        const held = { complete: false, cause: "unresolved-position" };
+        afterEach(() => {
+            gridStoreMock.grids = [];
+            gridStoreMock.states = {};
+        });
+
+        it("counts the result once when the grid writes it after the sync", async () => {
+            useGrid();
+            await sync({ history: [position()] });
+            expect(only()).toMatchObject({ tradeId: "POS-1", status: "Open", unresolvedSince: at(closed) });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+
+            journalEntriesMock.current = [...journal(), row()];
+            expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+            await sync({ history: [position()] });
+            expect(only().id).toBe("live:exit:POS-1");
+            expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
+            expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+        });
+
+        it("neither doubles nor books it while the grid has written nothing", async () => {
+            useGrid();
+            await sync({ history: [position()] });
+            const before = JSON.stringify(journal());
+            await sync({ history: [position()], single: [position()] });
+            expect(JSON.stringify(journal())).toBe(before);
+        });
+
+        it.each([
+            ["is paused", { status: "paused" }, {}],
+            ["is stopping", { status: "stopping" }, {}],
+            ["holds both sides", {}, { side: "neutral" }],
+            ["names no start", { startedAt: undefined }, {}],
+            ["started within the clock difference after the close", { startedAt: closed + 3_000 }, {}],
+            ["ended a moment ago", { status: "closed", endedAt: NOON - MINUTE }, {}],
+        ])("waits when the grid %s", async (_case, state, grid) => {
+            useGrid(state, grid);
+            await sync({ history: [position()] });
+            expect(only()).toMatchObject({ tradeId: "POS-1", status: "Open", unresolvedSince: at(closed) });
+        });
+
+        it("waits when the grids cannot be read", async () => {
+            gridStoreMock.grids = null as never;
+            await sync({ history: [position()] });
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: at(closed) });
+        });
+
+        it.each([
+            ["started after the close", { startedAt: closed + MINUTE }, {}],
+            ["runs on another account", { liveAccountId: "acct-other" }, {}],
+            ["holds the other side", {}, { side: "short" }],
+            ["trades another symbol", {}, { symbol: "ETHUSDT" }],
+            ["is a paper grid", {}, { consequence_level: "paper" }],
+            ["ended long ago", { status: "closed", endedAt: NOON - 11 * MINUTE }, {}],
+            ["ended at a time nobody recorded", { status: "closed" }, {}],
+            ["is only armed", { status: "armed" }, {}],
+        ])("books it at once when the grid %s", async (_case, state, grid) => {
+            useGrid(state, grid);
+            await sync({ history: [position()] });
+            expect(only()).toMatchObject({ tradeId: "POS-1", status: "Lost" });
+            expect(only().unresolvedSince).toBeUndefined();
+        });
+
+        it.each([
+            ["before it opened", NOON - 5 * MINUTE, "Lost"],
+            ["while it was open", NOON - 3 * MINUTE, "Open"],
+        ])("tells a position of a grid that ended a moment ago %s", async (_case, endedAt, status) => {
+            useGrid({ status: "closed", endedAt });
+            await sync({ history: [closedPos({ ctime: NOON - 4 * MINUTE, mtime: NOON - 2 * MINUTE })] });
+            expect(only()).toMatchObject({ tradeId: "POS-1", status });
+        });
+
+        it("waits with a position without a symbol, and goes on with the others", async () => {
+            useGrid();
+            await sync({ history: [closedPos({ positionId: "POS-0", symbol: undefined, mtime: closed }), position()] });
+            expect(journal()).toHaveLength(2);
+            for (const entry of journal()) expect(entry).toMatchObject({ status: "Open", unresolvedSince: at(closed) });
+        });
+
+        it("books it in the same entry once the grid can no longer write it", async () => {
+            useGrid();
+            await sync({ history: [position()] });
+            const { id } = only();
+            useGrid({ status: "closed", endedAt: NOON - 11 * MINUTE });
+            await sync({ history: [position()], single: [position()] });
+            expect(only()).toMatchObject({ id, status: "Lost", unresolvedSince: undefined });
+            expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
+            expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+        });
     });
 
     describe("BUG-1054 — a closed position is left out only for a result the grid booked", () => {

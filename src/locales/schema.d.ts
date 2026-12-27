@@ -1348,6 +1348,7 @@ export type TranslationKey =
   | "journal.unresolved.heldByGrid"
   | "journal.unresolved.maybeInGridDirection"
   | "journal.unresolved.maybeInGrid"
+  | "journal.unresolved.gridMayBook"
   | "journal.unresolved.explainGrid"
   | "journal.unresolved.explain"
   | "journal.unresolved.explainDirection"
