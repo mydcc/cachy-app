@@ -155,7 +155,7 @@ export function enhancedInput(
       if (currentOptions.min !== undefined && newVal.lt(currentOptions.min)) newVal = new Decimal(currentOptions.min);
       if (currentOptions.max !== undefined && newVal.gt(currentOptions.max)) newVal = new Decimal(currentOptions.max);
 
-      node.value = newVal.toString();
+      node.value = newVal.toFixed();
       triggerInput();
     } catch (e) {
       console.warn("Decimal input enhancement error:", e);

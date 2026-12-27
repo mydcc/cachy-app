@@ -48,16 +48,12 @@ describe("numberInput Svelte Action", () => {
     expect(input.value).toBe("1.23");
   });
 
-  it("should remove non-numeric characters on input", () => {
-    const { input } = setupTest("a1b2c.3d");
+  // BUG-1028: stripping characters guessed a figure the trader never typed.
+  it.each(["a1b2c.3d", "1.2.3"])("keeps pasted %s as it is and marks it", (pasted) => {
+    const { input } = setupTest(pasted);
     input.dispatchEvent(new Event("input"));
-    expect(input.value).toBe("12.3");
-  });
-
-  it("should allow only one decimal point when pasting", () => {
-    const { input } = setupTest("1.2.3");
-    input.dispatchEvent(new Event("input"));
-    expect(input.value).toBe("1.23");
+    expect(input.value).toBe(pasted);
+    expect(input.dataset.unreadable).toBe("true");
   });
 
   // --- Keydown Prevention Tests ---

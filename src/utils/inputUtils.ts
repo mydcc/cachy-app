@@ -24,7 +24,75 @@ export type NumberInputOptions = {
   noDecimals?: boolean;
   maxValue?: number;
   minValue?: number;
+  /** The bound value, so the mark follows a value set by the app. */
+  shown?: string;
 };
+
+/**
+ * BUG-1028 — the one rule for typed numbers. A single comma or point is the
+ * decimal separator; `.5` reads as `0.5`. Returns "" for an empty field and
+ * null for anything else, so that no caller ever guesses what a second
+ * separator or a stray character meant.
+ */
+export function readNumberText(raw: string): string | null {
+  const text = raw.trim();
+  if (text === "") return "";
+  if (!/^(\d+([.,]\d*)?|[.,]\d+)$/.test(text)) return null;
+  const pointed = text.replace(",", ".").replace(/\.$/, "");
+  return pointed.startsWith(".") ? `0${pointed}` : pointed;
+}
+
+/** A number still being typed, such as "" or "." — not yet worth marking. */
+const PARTIAL_NUMBER = /^\d*[.,]?\d*$/;
+
+/** Marks a field whose text cannot be read, and leaves the text as it is. */
+function markUnreadable(node: HTMLInputElement, unreadable: boolean) {
+  if (unreadable) {
+    node.dataset.unreadable = "true";
+    node.setAttribute("aria-invalid", "true");
+  } else if (node.dataset.unreadable) {
+    delete node.dataset.unreadable;
+    node.removeAttribute("aria-invalid");
+  }
+}
+
+/** On leaving a field: `.5` becomes `0.5`; unreadable text stays and is marked. */
+function completeNumber(node: HTMLInputElement) {
+  const raw = node.value;
+  const read = readNumberText(raw);
+  markUnreadable(node, read === null);
+  if (!read) return;
+  const complete = new Decimal(read).toFixed();
+  if (complete === raw) return;
+  node.value = complete;
+  // Only where the text was not yet a number: whoever holds the value has not
+  // seen it. Tidying "1.50" must not count as the trader editing the field.
+  if (!/^\d+(\.\d+)?$/.test(raw)) {
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+    // For a field that takes its value on `change`, which fired before this.
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}
+
+/**
+ * The rule of `readNumberText` for a text field that keeps its own string.
+ * `shown` is the bound value, so the mark follows a value set by the app.
+ */
+export function decimalText(node: HTMLInputElement, _shown?: string) {
+  const onInput = () => markUnreadable(node, !PARTIAL_NUMBER.test(node.value.trim()));
+  const onBlur = () => completeNumber(node);
+  node.addEventListener("input", onInput);
+  node.addEventListener("blur", onBlur);
+  return {
+    update(shown?: string) {
+      if (shown !== undefined && PARTIAL_NUMBER.test(shown.trim())) markUnreadable(node, false);
+    },
+    destroy() {
+      node.removeEventListener("input", onInput);
+      node.removeEventListener("blur", onBlur);
+    },
+  };
+}
 
 export function numberInput(
   node: HTMLInputElement,
@@ -69,25 +137,18 @@ export function numberInput(
 
   function handleInput(event: Event) {
     const inputElement = event.target as HTMLInputElement;
-    let value = inputElement.value;
-    const originalValue = value;
-    const cursorPosition = inputElement.selectionStart;
-
-    value = value.replace(/,/g, ".");
-
-    let sanitizedValue = "";
-    let hasDecimal = false;
-    for (const char of value) {
-      if (/\d/.test(char)) {
-        sanitizedValue += char;
-      } else if (char === "." && !hasDecimal) {
-        sanitizedValue += char;
-        hasDecimal = true;
-      }
+    const originalValue = inputElement.value;
+    const text = originalValue.trim();
+    // Anything that is not a number in the making stays as typed or pasted.
+    if (!PARTIAL_NUMBER.test(text)) {
+      markUnreadable(inputElement, true);
+      stickyDecimalPlaces = null;
+      return;
     }
-    value = sanitizedValue;
-
+    markUnreadable(inputElement, false);
+    const value = text.replace(",", ".");
     if (value !== originalValue) {
+      const cursorPosition = inputElement.selectionStart;
       const diff = value.length - originalValue.length;
       inputElement.value = value;
       if (cursorPosition) {
@@ -100,16 +161,7 @@ export function numberInput(
   }
 
   function handleBlur(event: Event) {
-    const inputElement = event.target as HTMLInputElement;
-    const rawValue = inputElement.value.replace(",", ".");
-    try {
-      if (rawValue.trim() !== "") {
-        const val = new Decimal(rawValue);
-        inputElement.value = val.toString();
-      }
-    } catch {
-      // Ignore invalid numbers
-    }
+    completeNumber(event.target as HTMLInputElement);
   }
 
   function handleKeyDown(event: KeyboardEvent) {
@@ -204,7 +256,7 @@ export function numberInput(
 
     newValue = clampValue(newValue);
 
-    const finalValueString = newValue.toString();
+    const finalValueString = newValue.toFixed();
     updateNodeValue(finalValueString, finalValueString.length);
   }
 
@@ -289,15 +341,12 @@ export function numberInput(
       return value.toFixed(decimalPlaces);
     }
 
-    if (stickyDecimalPlaces !== null) {
-      if (operation === "add") {
-        return value.toFixed(stickyDecimalPlaces);
-      } else {
-        return value.toString();
-      }
+    if (stickyDecimalPlaces !== null && operation === "add") {
+      return value.toFixed(stickyDecimalPlaces);
     }
 
-    return value.toString();
+    // toFixed, not toString: "1e-7" is not a number a field can hold.
+    return value.toFixed();
   }
 
   function updateNodeValue(
@@ -322,6 +371,9 @@ export function numberInput(
       noDecimals = newOptions.noDecimals ?? noDecimals;
       maxValue = newOptions.maxValue;
       minValue = newOptions.minValue;
+      if (newOptions.shown !== undefined && PARTIAL_NUMBER.test(newOptions.shown.trim())) {
+        markUnreadable(node, false);
+      }
       updateStickyPrecision(node.value);
     },
     destroy() {

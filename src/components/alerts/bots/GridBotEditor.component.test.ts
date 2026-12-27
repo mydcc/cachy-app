@@ -740,6 +740,46 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
         }
 
+        it.each([".5", ",5"])("BUG-1028: completes %s on leaving and saves it as 0.5", (typed) => {
+            const onsave = mountCreate();
+            chooseRelative();
+            const below = host.querySelector<HTMLInputElement>("#grid-create-below")!;
+            setInput(below, typed);
+            below.dispatchEvent(new Event("blur"));
+            flushSync();
+            expect(below.value).toBe("0.5");
+
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-above")!, "6");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-stop")!, "9");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+
+            expect(onsave).toHaveBeenCalledTimes(1);
+            const doc = onsave.mock.calls[0][0] as GridDocument;
+            expect(doc.relative_range?.below_pct).toBe("0.5");
+        });
+
+        it("BUG-1028: keeps unreadable text, marks it and saves nothing", () => {
+            const onsave = mountCreate();
+            chooseRelative();
+            const below = host.querySelector<HTMLInputElement>("#grid-create-below")!;
+            setInput(below, "1.000,5");
+            below.dispatchEvent(new Event("blur"));
+            flushSync();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-above")!, "6");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-stop")!, "9");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+
+            expect(below.value).toBe("1.000,5");
+            expect(below.dataset.unreadable).toBe("true");
+            expect(onsave).not.toHaveBeenCalled();
+        });
+
         it("writes a relative range and a start trigger instead of prices, and drops an empty stop-out row", () => {
             const onsave = mountCreate();
             chooseRelative();

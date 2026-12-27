@@ -27,6 +27,8 @@
 -->
 
 <script lang="ts">
+    import { fromAction } from "svelte/attachments";
+    import { decimalText } from "../../../../utils/inputUtils";
     import { _ } from "../../../../locales/i18n";
     import type { ComboLeafPatch, PriceLeaf } from "../../../../lib/alerts/comboConditionForm";
     import type { PriceConditionKind } from "../../../../lib/alerts/priceFormLeaf";
@@ -120,6 +122,7 @@
         <!-- Text, not number: the threshold stays the string the trader typed
              until buildPriceCondition parses it with decimal.js. -->
         <input
+            {@attach fromAction(decimalText, () => leaf.reading.form.threshold)}
             type="text"
             inputmode="decimal"
             value={leaf.reading.form.threshold}

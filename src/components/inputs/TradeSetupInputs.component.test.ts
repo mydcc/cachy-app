@@ -27,6 +27,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
+import { SvelteMap } from "svelte/reactivity";
 import en from "../../locales/locales/en.json";
 
 const dictionary = en as Record<string, unknown>;
@@ -88,7 +89,15 @@ vi.mock("../../services/app", () => ({
 }));
 
 vi.mock("../../utils/symbolUtils", () => ({ normalizeSymbol: (s: string) => s }));
-vi.mock("../../utils/inputUtils", () => ({ numberInput: () => ({ destroy() {} }) }));
+const realNumberInput = vi.hoisted(() => ({ on: false }));
+vi.mock("../../utils/inputUtils", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../../utils/inputUtils")>();
+    return {
+        ...actual,
+        numberInput: (...args: Parameters<typeof actual.numberInput>) =>
+            realNumberInput.on ? actual.numberInput(...args) : { destroy() {} },
+    };
+});
 vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
@@ -433,5 +442,78 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         seedFundingInterval(interval);
         render();
         expect(estimateText()).toBe("15 USDT");
+    });
+});
+
+describe("BUG-1028 — a number without its leading zero", () => {
+    beforeEach(() => {
+        realNumberInput.on = true;
+        tradeStateMock.useAtrSl = true;
+        tradeStateMock.atrMode = "manual";
+        tradeStateMock.atrMultiplier = "";
+    });
+
+    const manualAtr = { useAtrSl: true, atrMode: "manual" as const };
+    afterEach(() => {
+        realNumberInput.on = false;
+        tradeStateMock.useAtrSl = false;
+        tradeStateMock.atrMode = "auto";
+        tradeStateMock.atrMultiplier = "2";
+        (tradeStateMock.update as ReturnType<typeof vi.fn>).mockImplementation(
+            (fn: (s: object) => object) => {
+                Object.assign(tradeStateMock, fn({ ...tradeStateMock }));
+            },
+        );
+    });
+
+    /** As bound in the app: what the field writes to the store comes back as its prop. */
+    function renderBound(key: string, initial: string, props: Record<string, unknown> = {}) {
+        const stored = new SvelteMap<string, string | null>([[key, initial]]);
+        (tradeStateMock.update as ReturnType<typeof vi.fn>).mockImplementation(
+            (fn: (s: object) => Record<string, string | null>) => {
+                const next = fn({ ...tradeStateMock });
+                Object.assign(tradeStateMock, next);
+                stored.set(key, next[key]);
+            },
+        );
+        const bound = Object.defineProperty({ ...BASE_PROPS, ...props }, key, {
+            enumerable: true,
+            get: () => stored.get(key) ?? "",
+        });
+        component = mount(TradeSetupInputs, { target: host, props: bound }) as never;
+        flushSync();
+    }
+
+    function multiplier(): HTMLInputElement {
+        const el = host.querySelector<HTMLInputElement>('input[name="atrMultiplier"]');
+        if (!el) throw new Error("multiplier not rendered");
+        return el;
+    }
+
+    function leave(el: HTMLInputElement) {
+        el.dispatchEvent(new Event("blur"));
+        flushSync();
+    }
+
+    it.each([".5", ",5"])("keeps the ATR multiplier %j as 0.5 on leaving", (typed) => {
+        renderBound("atrMultiplier", "", manualAtr);
+
+        typeInto(multiplier(), typed);
+        leave(multiplier());
+
+        expect(multiplier().value).toBe("0.5");
+        expect(tradeStateMock.atrMultiplier).toBe("0.5");
+    });
+
+    it("keeps an unreadable entry price on screen and sizes against nothing", () => {
+        renderBound("entryPrice", "50000");
+        const entry = input("entry-price-input");
+
+        typeInto(entry, "1.000,5");
+        leave(entry);
+
+        expect(entry.value).toBe("1.000,5");
+        expect(entry.dataset.unreadable).toBe("true");
+        expect(tradeStateMock.entryPrice).toBeNull();
     });
 });

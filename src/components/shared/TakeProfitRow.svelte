@@ -17,7 +17,7 @@
 
 <script lang="ts">
   import Tooltip from "./Tooltip.svelte";
-  import { numberInput } from "../../utils/inputUtils";
+  import { numberInput, readNumberText } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
   import { _, locale } from "../../locales/i18n";
   import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
@@ -72,10 +72,16 @@
   const format = (val: string | null) =>
     val === null || val === undefined ? "" : String(val);
 
+  // BUG-1028 — text no number can be read from stays in its field, marked;
+  // the target itself holds nothing then.
+  let unreadablePrice = $state<string | null>(null);
+  let unreadablePercent = $state<string | null>(null);
+
   function handlePriceInput(e: Event) {
-    const target = e.target as HTMLInputElement;
-    const value = target.value;
-    const newPrice = value === "" ? null : value;
+    const value = (e.target as HTMLInputElement).value;
+    const unreadable = readNumberText(value) === null;
+    unreadablePrice = unreadable ? value : null;
+    const newPrice = value === "" || unreadable ? null : value;
 
     const currentTargets = tradeState.targets;
     if (currentTargets[index]) {
@@ -87,7 +93,9 @@
   function handlePercentInput(e: Event) {
     const target = e.target as HTMLInputElement;
     const value = target.value;
-    const newPercent = value === "" ? null : value;
+    const unreadable = readNumberText(value) === null;
+    unreadablePercent = unreadable ? value : null;
+    const newPercent = value === "" || unreadable ? null : value;
 
     const currentTargets = tradeState.targets;
     if (currentTargets[index]) {
@@ -232,7 +240,7 @@
         type="text"
         use:numberInput={{ maxDecimalPlaces: pricePrecision }}
         use:enhancedInput={{ step: priceStep, min: 0 }}
-        value={format(price)}
+        value={format(price) || (unreadablePrice ?? "")}
         oninput={handlePriceInput}
         class="input-field w-full px-3 rounded-md text-sm font-mono"
         aria-label={"TP " + (index + 1) + " " + $_("dashboard.takeProfitRow.pricePlaceholder")}
@@ -259,7 +267,7 @@
             max: 100,
             noDecimals: true,
           }}
-          value={format(percent)}
+          value={format(percent) || (unreadablePercent ?? "")}
           oninput={handlePercentInput}
           class="input-field w-full px-2 rounded-md text-sm text-center font-mono pr-5"
           class:locked-input={isLocked}

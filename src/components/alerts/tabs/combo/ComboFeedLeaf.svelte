@@ -23,6 +23,8 @@
 -->
 
 <script lang="ts">
+    import { fromAction } from "svelte/attachments";
+    import { decimalText } from "../../../../utils/inputUtils";
     import { _ } from "../../../../locales/i18n";
     import { FEED_OPS, type ComboLeafPatch, type FeedLeaf } from "../../../../lib/alerts/comboConditionForm";
     import { EXTERNAL_FEEDS, feedNameKey, isKnownFeed } from "../../../../lib/rules/externalFeeds";
@@ -62,6 +64,7 @@
 <label class="field">
     <span>{$_("dashboard.alerts.veto.valueLabel")}</span>
     <input
+        {@attach fromAction(decimalText, () => leaf.value)}
         type="text"
         inputmode="decimal"
         value={leaf.value}
