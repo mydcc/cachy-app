@@ -1218,6 +1218,42 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
             expect(only()).toMatchObject({ status: "Open", unresolvedSince });
         });
 
+        const long = { ctime: Date.now() - 10 * 86_400_000, mtime: Date.now() - 9 * 86_400_000 };
+        const nameless = expect.stringContaining("apiErrors.syncUnresolved");
+
+        it.each([["a new one", []], ["one that waited", [pending(long)]]])("is named once, however long ago it closed: %s", async (_case, open) => {
+            if (open.length > 0) await sync({ pending: open });
+            const history = [closed({ ...long, realizedPNL: "", closePrice: "" })];
+            uiMocks.showError.mockClear();
+            await sync({ history });
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: new Date(long.mtime).toISOString() });
+            expect(uiMocks.showError).toHaveBeenLastCalledWith(nameless);
+
+            uiMocks.showError.mockClear();
+            await sync({ history });
+            expect(uiMocks.showError).not.toHaveBeenCalledWith(nameless);
+        });
+
+        it("is named also when the trader deletes the waiting entry during the sync", async () => {
+            await sync({ pending: [pending()] });
+            const { id } = only();
+            const history = [closed({ realizedPNL: "" })];
+            appFetchMock.mockImplementation(async (url: string, init?: { body?: unknown }) => {
+                if (url !== "/api/sync/positions-history") return okResponse({ data: [] });
+                // The read by id comes after the journal was looked at.
+                if (!String(init?.body).includes("positionId")) return okResponse({ data: history });
+                journalEntriesMock.current = [];
+                return okResponse({ data: [] });
+            });
+            uiMocks.showError.mockClear();
+            await syncService.syncBitunixPositions();
+
+            expect(only().id).not.toBe(id);
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+            expect(uiMocks.showError).toHaveBeenLastCalledWith(nameless);
+        });
+
         it("does not book a result without a close time, but keeps the costs", async () => {
             await sync({ pending: [pending()] });
             await sync({ history: [closed({ realizedPNL: "-20", mtime: undefined })] });

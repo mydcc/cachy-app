@@ -654,7 +654,8 @@ export const syncService = {
       }
       // What the venue does name of the others, its costs and exit price, is kept once.
       for (const [open, closed] of closedUnnamed) {
-        const kept = open.unresolvedSince !== undefined && new Decimal(open.exitPrice ?? 0).gt(0);
+        const kept =
+          open.unresolvedSince !== undefined && (!stillAsked(open) || new Decimal(open.exitPrice ?? 0).gt(0));
         if (kept || !unresolved.includes(open)) continue;
         filteredHistory.push(closed);
         settle(closed);
@@ -921,17 +922,24 @@ export const syncService = {
       else trackCustomEvent("Sync", "BitunixHistory", "NoNewData");
 
       // As stored now: what the trader settled in between is not missing.
-      const unresolvedIds = new Set(
-        [
-          ...unresolved,
-          ...newEntries.filter((j) => j.unresolvedSince !== undefined).map((j) => settledBy.get(j) ?? j),
-        ].map((j) => String(j.id)),
+      // One written just now is named however long ago it closed. It carries its
+      // own id where the entry it belonged to was deleted during the sync.
+      const writtenIds = new Set(
+        newEntries
+          .filter((j) => j.unresolvedSince !== undefined)
+          .flatMap((j) => [j, settledBy.get(j) ?? j])
+          .map((j) => String(j.id)),
       );
+      const waitingIds = new Set(unresolved.map((j) => String(j.id)));
       const named = [
         ...new Set(
           journalState
             .allStoredEntries()
-            .filter((j) => unresolvedIds.has(String(j.id)) && j.unresolvedSince !== undefined && stillAsked(j))
+            .filter(
+              (j) =>
+                j.unresolvedSince !== undefined &&
+                (writtenIds.has(String(j.id)) || (waitingIds.has(String(j.id)) && stillAsked(j))),
+            )
             .map((j) => j.symbol),
         ),
       ];

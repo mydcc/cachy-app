@@ -51,6 +51,11 @@ describe("normalizeJournalEntry", () => {
       expect(withResultAsked(open, { status }, now)).toEqual({ status: "Open", unresolvedSince: "2026-12-27T12:00:00.000Z" });
     });
 
+    it("does not move a mark that is already there", () => {
+      const unresolvedSince = "2026-12-26T09:00:00.000Z";
+      expect(withResultAsked({ ...open, unresolvedSince }, { status: "Lost" }, now)).toEqual({ status: "Open", unresolvedSince });
+    });
+
     it.each([
       ["a result entered with it", open, { status: "Lost", totalNetProfit: new Decimal(-5) }],
       ["another field", open, { notes: "x" }],

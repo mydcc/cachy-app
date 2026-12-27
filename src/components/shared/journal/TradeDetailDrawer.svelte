@@ -82,8 +82,9 @@
         $_("journal.unresolved.askMessage"),
         "confirm",
       );
-      // A sync may have closed the trade while the question stood.
-      if (confirmed !== true || trade?.id !== id || trade.status !== "Open") return;
+      // A sync may have closed or marked the trade while the question stood.
+      if (confirmed !== true || trade?.id !== id) return;
+      if (trade.status !== "Open" || trade.unresolvedSince !== undefined) return;
     }
     onUpdateTrade?.(id, update);
   }

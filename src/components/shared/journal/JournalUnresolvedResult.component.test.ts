@@ -227,8 +227,11 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
 
     describe("a status set by hand (BUG-1014)", () => {
         const open = (over: Partial<JournalEntry> = {}) => marked({ unresolvedSince: undefined, resultIsNet: true, ...over });
-        async function pick(status: string, answer: boolean | string = true) {
-            const asked = vi.spyOn(modalState, "show").mockResolvedValue(answer);
+        async function pick(status: string, answer: boolean | string = true, meanwhile = () => {}) {
+            const asked = vi.spyOn(modalState, "show").mockImplementation(async () => {
+                meanwhile();
+                return answer;
+            });
             host.querySelector<HTMLButtonElement>('[data-testid="trade-detail-status"]')!.click();
             flushSync();
             const option = [...host.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === status);
@@ -250,6 +253,16 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         it("changes nothing when the trader declines", async () => {
             render(open());
             expect(await pick("journal.filterLost", false)).toBe(1);
+            expect(onUpdateTrade).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["marked", { unresolvedSince: MARKED }],
+            ["closed", { status: "Won" as const }],
+        ])("changes nothing on a trade a sync %s while the question stood", async (_case, over) => {
+            const trade = open();
+            render(trade);
+            expect(await pick("journal.filterLost", true, () => Object.assign(trade, over))).toBe(1);
             expect(onUpdateTrade).not.toHaveBeenCalled();
         });
 

@@ -81,7 +81,7 @@ export function withResultAsked(
   const closes = updates.status !== undefined && updates.status !== "Open";
   if (trade.status !== "Open" || trade.resultIsNet !== true) return updates;
   if (!closes || updates.totalNetProfit !== undefined) return updates;
-  return { ...updates, status: "Open", unresolvedSince: new Date(now).toISOString() };
+  return { ...updates, status: "Open", unresolvedSince: trade.unresolvedSince ?? new Date(now).toISOString() };
 }
 
 /**
