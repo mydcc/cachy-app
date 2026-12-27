@@ -230,6 +230,9 @@ export function withoutResult(entry: JournalEntry, closed: VenuePosition): Journ
     status: "Open",
     date: entry.entryDate ?? entry.date,
     exitDate: undefined,
+    // Both would measure a result that is not there.
+    totalRR: new Decimal(0),
+    efficiency: undefined,
     unresolvedSince: markFor(closed),
   };
 }
@@ -324,7 +327,10 @@ export async function readClosedPositions<T>(
   return { closed, complete: failed === 0 };
 }
 
-/** The open entry as the closed trade: the venue's figures, the trader's own words and settings. */
+/**
+ * The open entry as the closed trade: the venue's figures, the trader's own
+ * words and settings. One still without a result keeps its opening and its mark.
+ */
 export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): JournalEntry {
   const ownTimeframe = open.timeframe !== undefined && open.timeframe !== closed.timeframe;
   return {
@@ -341,6 +347,12 @@ export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): Journa
     maxPotentialProfit: open.maxPotentialProfit,
     // An ATR belongs to its timeframe (ADR-0034): the sync's own is dropped with it.
     ...(ownTimeframe ? { timeframe: open.timeframe, atrValue: open.atrValue } : {}),
-    unresolvedSince: undefined,
+    ...(closed.unresolvedSince === undefined
+      ? { unresolvedSince: undefined }
+      : {
+          date: open.date,
+          entryDate: open.entryDate,
+          unresolvedSince: open.unresolvedSince ?? closed.unresolvedSince,
+        }),
   };
 }

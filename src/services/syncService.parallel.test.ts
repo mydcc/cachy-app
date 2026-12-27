@@ -1186,6 +1186,47 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
             expect(rmsService.assessDailyLoss()).toMatchObject(held);
         });
 
+        const figures = () => {
+            const e = only();
+            return { exit: String(e.exitPrice), fees: String(e.totalFees), funding: String(e.fundingFee), net: e.resultIsNet };
+        };
+        const named = { exit: "60.03", fees: "0.03683799", funding: "-0.00336559", net: true };
+
+        it("keeps what the venue does name on an entry that waited", async () => {
+            await sync({ pending: [pending()] });
+            const entry = { ...only(), notes: "mine", tags: ["a"] };
+            journalEntriesMock.current = [entry];
+            await sync({ history: [closed({ realizedPNL: "" })] });
+
+            expect(figures()).toEqual(named);
+            expect(only()).toMatchObject({ id: entry.id, tradeId: "SOL-1", notes: "mine", tags: ["a"], status: "Open", date: entry.date, exitDate: undefined });
+
+            const before = only();
+            await sync({ history: [closed({ realizedPNL: "" })] });
+            expect(only()).toBe(before);
+            expect(uiMocks.showError).toHaveBeenLastCalledWith(expect.stringContaining("apiErrors.syncUnresolved"));
+        });
+
+        it("keeps the day of an entry marked before, and fills in what was missing", async () => {
+            await sync({ pending: [pending()] });
+            await sync({ history: [] });
+            const { unresolvedSince } = only();
+            expect(unresolvedSince).toEqual(expect.any(String));
+            await sync({ history: [closed({ realizedPNL: "" })] });
+
+            expect(figures()).toEqual(named);
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince });
+        });
+
+        it("does not book a result without a close time, but keeps the costs", async () => {
+            await sync({ pending: [pending()] });
+            await sync({ history: [closed({ realizedPNL: "-20", mtime: undefined })] });
+
+            expect(figures()).toEqual(named);
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+        });
+
         it.each(["SOL-1", undefined])("is one entry over several syncs, and takes the result once named: id %s", async (positionId) => {
             await sync({ history: [closed({ positionId, realizedPNL: undefined })] });
             const { id } = only();

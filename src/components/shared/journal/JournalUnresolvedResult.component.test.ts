@@ -43,6 +43,7 @@ vi.mock("../../../locales/i18n", () => {
 
 import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
 import { journalState } from "../../../stores/journal.svelte";
+import { modalState } from "../../../stores/modal.svelte";
 
 const NOW = Date.parse("2026-12-26T18:00:00.000Z");
 const MARKED = "2026-12-26T17:00:00.000Z";
@@ -222,5 +223,43 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         enter("-5");
         submit();
         expect(onUpdateTrade.mock.calls[0][1].exitDate).toBe(new Date(NOW).toISOString());
+    });
+
+    describe("a status set by hand (BUG-1014)", () => {
+        const open = (over: Partial<JournalEntry> = {}) => marked({ unresolvedSince: undefined, resultIsNet: true, ...over });
+        async function pick(status: string, answer: boolean | string = true) {
+            const asked = vi.spyOn(modalState, "show").mockResolvedValue(answer);
+            host.querySelector<HTMLButtonElement>('[data-testid="trade-detail-status"]')!.click();
+            flushSync();
+            const option = [...host.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === status);
+            expect(option).toBeDefined();
+            option!.click();
+            await Promise.resolve();
+            await Promise.resolve();
+            const calls = asked.mock.calls.length;
+            asked.mockRestore();
+            return calls;
+        }
+
+        it("asks before it closes a synced open position", async () => {
+            render(open());
+            expect(await pick("journal.filterClosed")).toBe(1);
+            expect(onUpdateTrade).toHaveBeenCalledWith("t-1", { status: "Closed" });
+        });
+
+        it("changes nothing when the trader declines", async () => {
+            render(open());
+            expect(await pick("journal.filterLost", false)).toBe(1);
+            expect(onUpdateTrade).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["a trade of the trader's own", { isManual: true, resultIsNet: undefined }],
+            ["a closed synced trade", { status: "Won" as const }],
+        ])("does not ask for %s", async (_case, over) => {
+            render(open(over));
+            expect(await pick("journal.filterLost")).toBe(0);
+            expect(onUpdateTrade).toHaveBeenCalledWith("t-1", { status: "Lost" });
+        });
     });
 });

@@ -79,10 +79,12 @@ Winners can show as losers, and all journal statistics inherit it.
   also gets the right funding sign, the fees without funding, and the mark.
 - A closed position whose result the venue does not name, or names unreadably, is
   kept as an entry without a result (the mark of BUG-1047) instead of a measured
-  zero. It holds the day it closed until the result is known.
+  zero. It holds the day it closed until the result is known. The costs and the exit
+  price the venue does name are kept, also on an entry synced while it was open.
 - Setting a synced open position to Won, Lost or Closed by hand asks for the result.
   Before, the last unrealised amount stayed as the result, and the mark would have
-  called it right.
+  called it right. The drawer asks first, because only a sync or a result lifts the hold.
+  An open entry from an older version is covered once a sync has refreshed it.
 - The table shows funding like the drawer: received with a plus, paid with a minus,
   four decimals. The fee chart draws only costs, so received funding has no slice,
   and it finds the trading fee of a synced trade.

@@ -22,6 +22,8 @@
   import { Decimal } from "decimal.js";
   import type { JournalEntry } from "../../../stores/types";
   import { coerceJournalStatus } from "../../../lib/journalStatus";
+  import { withResultAsked } from "../../../lib/journalEntry";
+  import { modalState } from "../../../stores/modal.svelte";
   import { isClosedTradeStatus, calculateTradeRMultiple } from "../../../lib/calculators/stats";
   import {
     dataRepairService,
@@ -65,6 +67,26 @@
     onUpdateTrade,
     onUploadScreenshot,
   }: Props = $props();
+
+  /**
+   * BUG-1014: closing a synced open position by its status holds the daily
+   * limit until its result is known, and only a sync or a result lifts that.
+   */
+  async function setStatus(value: string): Promise<void> {
+    if (!trade) return;
+    const { id } = trade;
+    const update = { status: coerceJournalStatus(value) };
+    if (withResultAsked(trade, update) !== update) {
+      const confirmed = await modalState.show(
+        $_("journal.unresolved.askTitle"),
+        $_("journal.unresolved.askMessage"),
+        "confirm",
+      );
+      // A sync may have closed the trade while the question stood.
+      if (confirmed !== true || trade?.id !== id || trade.status !== "Open") return;
+    }
+    onUpdateTrade?.(id, update);
+  }
 
   let localNotes = $state("");
   let showScreenshotModal = $state(false);
@@ -332,7 +354,7 @@
               label={$_("journal.table.status")}
               value={trade.status}
               options={statusOptions}
-              onSelect={(v) => onUpdateTrade?.(trade.id, { status: coerceJournalStatus(v) })}
+              onSelect={setStatus}
             />
           </div>
         {/if}

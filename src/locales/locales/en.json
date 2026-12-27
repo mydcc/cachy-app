@@ -1558,7 +1558,9 @@
       "closedOn": "Closed on (UTC)",
       "book": "Book",
       "invalidAmount": "Only a number without a thousands separator, a loss with a minus, for example -12.50. 1,200 and 12.345 are ambiguous, because the comma or point can also separate thousands there: write 1200 or 12.3450.",
-      "invalidDay": "Choose a day from the opening to the mark, both included."
+      "invalidDay": "Choose a day from the opening to the mark, both included.",
+      "askTitle": "Mark this position as closed?",
+      "askMessage": "The entry then waits for its result. Until you enter it or a sync finds it, a daily loss limit you set or the automatic kill switch refuses orders that increase risk today (UTC). If the exchange still lists the position as open, the next sync opens the entry again."
     },
     "bulkTimeframe": {
       "selectPage": "Select all visible trades on this page",

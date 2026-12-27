@@ -1558,7 +1558,9 @@
       "closedOn": "Geschlossen am (UTC)",
       "book": "Eintragen",
       "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50. 1.200 und 12,345 sind mehrdeutig, weil Punkt oder Komma dort auch Tausender trennen kann: Schreibe 1200 oder 12,3450.",
-      "invalidDay": "Wähle einen Tag vom Öffnen bis zur Markierung, beide eingeschlossen."
+      "invalidDay": "Wähle einen Tag vom Öffnen bis zur Markierung, beide eingeschlossen.",
+      "askTitle": "Position als geschlossen markieren?",
+      "askMessage": "Der Eintrag wartet dann auf sein Ergebnis. Bis du es einträgst oder eine Synchronisierung es findet, sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch heute (UTC) Orders, die das Risiko erhöhen. Führt die Börse die Position noch als offen, öffnet die nächste Synchronisierung den Eintrag wieder."
     },
     "bulkTimeframe": {
       "selectPage": "Alle sichtbaren Trades dieser Seite auswählen",

@@ -47,7 +47,6 @@ import {
   entryOf,
   fundingCost,
   isUnreadable,
-  markFor,
   venueAmount,
   venueResult,
   withoutResult,
@@ -565,7 +564,7 @@ export const syncService = {
         allStoredJournal,
         settingsState.activeAccountId ?? undefined,
       );
-      // Waiting entries whose position the venue lists as closed, without a result.
+      // Waiting entries whose position the venue lists as closed, without a result or a close time.
       const closedUnnamed = new Map<JournalEntry, RawSyncPosition>();
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const side = directionOf(p.side || "");
@@ -600,7 +599,7 @@ export const syncService = {
         // Listed as open, not known to be closed, without a close day or a
         // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);
-        if (open !== undefined && result === null) closedUnnamed.set(open, p);
+        if (open !== undefined && (result === null || !namesCloseTime(p))) closedUnnamed.set(open, p);
         if (open !== undefined && (!unresolved.includes(open) || !namesCloseTime(p) || result === null))
           return false;
         const lifetime = {
@@ -650,6 +649,13 @@ export const syncService = {
       if (!accountEpoch.isCurrent(session)) return;
       if (!byId.complete) isPartialSync = true;
       for (const closed of byId.closed.filter(isUnbooked)) {
+        filteredHistory.push(closed);
+        settle(closed);
+      }
+      // What the venue does name of the others, its costs and exit price, is kept once.
+      for (const [open, closed] of closedUnnamed) {
+        const kept = open.unresolvedSince !== undefined && new Decimal(open.exitPrice ?? 0).gt(0);
+        if (kept || !unresolved.includes(open)) continue;
         filteredHistory.push(closed);
         settle(closed);
       }
@@ -789,8 +795,6 @@ export const syncService = {
             }
           }
 
-          addedCount++;
-
           const closedEntry: JournalEntry = {
             id: generateId(),
             tradeId: uniqueId,
@@ -833,10 +837,12 @@ export const syncService = {
             timeframe: syncedTimeframe,
             exitDate: new Date(closeTime).toISOString(),
           };
-          if (result === null) return withoutResult(closedEntry, p);
           const open = settles.get(p);
-          if (open !== undefined) settledBy.set(closedEntry, open);
-          return closedEntry;
+          const waits = result === null || (open !== undefined && !namesCloseTime(p));
+          const entry = waits ? withoutResult(closedEntry, p) : closedEntry;
+          if (open !== undefined) settledBy.set(entry, open);
+          if (open === undefined || !waits) addedCount++;
+          return entry;
         });
 
         const batchResults = await Promise.all(batchPromises);
@@ -876,7 +882,7 @@ export const syncService = {
         const marked = unresolved.flatMap((before) => {
           const open = storedNow.get(String(before.id));
           return open !== undefined && open.unresolvedSince === undefined && !settledByHand(before, open)
-            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince: markFor(closedUnnamed.get(before)) }]
+            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince: new Date().toISOString() }]
             : [];
         });
         const emptied = duplicates.flatMap((before) => {
@@ -916,7 +922,10 @@ export const syncService = {
 
       // As stored now: what the trader settled in between is not missing.
       const unresolvedIds = new Set(
-        [...unresolved, ...newEntries.filter((j) => j.unresolvedSince !== undefined)].map((j) => String(j.id)),
+        [
+          ...unresolved,
+          ...newEntries.filter((j) => j.unresolvedSince !== undefined).map((j) => settledBy.get(j) ?? j),
+        ].map((j) => String(j.id)),
       );
       const named = [
         ...new Set(
