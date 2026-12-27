@@ -45,8 +45,13 @@ const plans = vi.hoisted(() => ({
 vi.mock("../../stores/tpsl.svelte", () => ({
     tpSlState: {
         isStale: (symbol: string) => plans.stale.has(symbol),
-        hasPlansFor: (symbol: string) => symbol in plans.table,
-        plansFor: (symbol: string) => plans.table[symbol] ?? {},
+        ordersFor: (symbol: string) =>
+            Object.entries(plans.table[symbol] ?? {}).map(([leg, plan]) => ({
+                orderId: `${symbol}-${leg}`,
+                symbol,
+                planType: leg === "profit" ? "PROFIT" : "LOSS",
+                ...(plan as object),
+            })),
         // Mirrors the real store's attribution: a plan naming another
         // position's id is not this position's stop — and a stale symbol's
         // held stop measures nothing at all (restingStop returns null).
@@ -171,8 +176,14 @@ function choose(testId: string, value: string) {
 describe("FEAT-0824 — N positions, mixed ownership", () => {
     it("renders ten positions across five symbols and three bots, each with its owner and its stop/TP", () => {
         plans.table = {
-            BTCUSDT: { profit: { triggerPrice: "130" }, loss: { triggerPrice: "95" } },
-            ETHUSDT: { profit: { triggerPrice: "140" }, loss: { triggerPrice: "90" } },
+            BTCUSDT: {
+                profit: { triggerPrice: "130", positionId: "rsi-1" },
+                loss: { triggerPrice: "95", positionId: "rsi-1" },
+            },
+            ETHUSDT: {
+                profit: { triggerPrice: "140", positionId: "man-1" },
+                loss: { triggerPrice: "90", positionId: "man-1" },
+            },
         };
         render({ positions: tenPositions(), botOwners: BOTS, onshowbot: vi.fn() });
 
@@ -192,6 +203,10 @@ describe("FEAT-0824 — N positions, mixed ownership", () => {
         const eth = host.querySelector('[data-position-id="man-1"]')!.textContent!;
         expect(eth).toContain("TP 140");
         expect(eth).toContain("SL 90");
+        // BUG-1058: the other side's card names none of them.
+        const otherSide = host.querySelector('[data-position-id="wk-1"]')!.textContent!;
+        expect(otherSide).not.toContain("TP 130");
+        expect(otherSide).not.toContain("SL 95");
     });
 
     it("tells a manual position apart without opening anything", () => {

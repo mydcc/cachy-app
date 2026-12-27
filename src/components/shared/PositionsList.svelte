@@ -25,6 +25,11 @@
   const intlTag = $derived(intlTagFor($locale));
   import type { OMSPosition } from "../../services/omsTypes";
   import { tpSlState } from "../../stores/tpsl.svelte";
+  import { marketState } from "../../stores/market.svelte";
+  import { paperState } from "../../stores/paperTrading.svelte";
+  import { surfaceTriggerPrice } from "../../services/priceResolution";
+  import { firstToFire, levelKindOf, ownerOf, triggerOf, type LevelKind } from "../../services/chart/tpSlLevels";
+  import type { TpSlOrder } from "../../services/trade/tradeParams";
   import type { TranslationKey } from "../../locales/schema";
   import {
     aggregateFleet,
@@ -238,6 +243,47 @@
   // account and must not move when the trader narrows the list. Derived from
   // `positions`, so they follow the book on every update with no polling.
   let aggregate = $derived(aggregateFleet(fleetRows, stopFor));
+
+  // BUG-1058 — per card, the level of each kind that fires first and how many
+  // there are. The clock lets a price that has gone stale drop the claim.
+  type LevelSummary = { first: TpSlOrder | null; count: number };
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 2_000);
+    return () => clearInterval(timer);
+  });
+
+  function summarize(pos: OMSPosition, levels: TpSlOrder[], kind: LevelKind): LevelSummary | undefined {
+    const own = levels.filter((level) => levelKindOf(level) === kind && triggerOf(level));
+    if (own.length === 0) return undefined;
+    const first = firstToFire(own, kind, pos.side, (type) =>
+      surfaceTriggerPrice(marketState.data[pos.symbol], paperState.enabled, type, now),
+    );
+    return { first, count: own.length };
+  }
+
+  let levelSummaries = $derived(
+    new Map(
+      safePositions.flatMap((pos) => {
+        const samePosition = safePositions.filter((p) => p.symbol === pos.symbol);
+        const levels = tpSlState
+          .ordersFor(pos.symbol)
+          .filter((plan) => ownerOf(plan, samePosition) === pos);
+        const takeProfit = summarize(pos, levels, "takeProfit");
+        const stopLoss = summarize(pos, levels, "stopLoss");
+        return takeProfit || stopLoss ? [[pos, { takeProfit, stopLoss }] as const] : [];
+      }),
+    ),
+  );
+
+  function levelText(name: string, summary: LevelSummary): string {
+    const trigger = summary.first && triggerOf(summary.first);
+    if (!trigger) return `${name} ${$_("positionsList.tpslLevels", { values: { count: summary.count } })}`;
+    const price = formatDecimalDynamic(trigger, 4, intlTag);
+    const more =
+      summary.count > 1 ? ` ${$_("positionsList.tpslMore", { values: { count: summary.count - 1 } })}` : "";
+    return `${name} ${price}${more}`;
+  }
 
   function signed(value: Decimal): string {
     return `${value.gt(0) ? "+" : ""}${formatDecimalDynamic(value, 4, intlTag)}`;
@@ -692,8 +738,8 @@
                   {$_("chartView.tpSlStale", { values: { symbol: pos.symbol } })}
                 </div>
               {/if}
-              {#if tpSlState.hasPlansFor(pos.symbol)}
-                {@const plans = tpSlState.plansFor(pos.symbol)}
+              {#if levelSummaries.get(pos)}
+                {@const levels = levelSummaries.get(pos)}
                 <div
                   class="flex justify-between items-center text-[10px] py-1 border-t border-[var(--border-color)] border-opacity-30"
                 >
@@ -701,15 +747,11 @@
                     >{$_("positionsList.tpslActive")}</span
                   >
                   <span class="flex gap-2 font-mono">
-                    {#if plans.profit}
-                      <span class="text-[var(--success-ink)]"
-                        >TP {formatDecimalDynamic(new Decimal(plans.profit.triggerPrice || 0), 4, intlTag)}</span
-                      >
+                    {#if levels?.takeProfit}
+                      <span class="text-[var(--success-ink)]">{levelText("TP", levels.takeProfit)}</span>
                     {/if}
-                    {#if plans.loss}
-                      <span class="text-[var(--danger-ink)]"
-                        >SL {formatDecimalDynamic(new Decimal(plans.loss.triggerPrice || 0), 4, intlTag)}</span
-                      >
+                    {#if levels?.stopLoss}
+                      <span class="text-[var(--danger-ink)]">{levelText("SL", levels.stopLoss)}</span>
                     {/if}
                   </span>
                 </div>

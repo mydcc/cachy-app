@@ -20,6 +20,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
 import en from "../../locales/locales/en.json";
+import de from "../../locales/locales/de.json";
 import type { OMSPosition } from "../../services/omsTypes";
 
 const settings = vi.hoisted(() => ({
@@ -33,7 +34,7 @@ vi.mock("../../stores/tpsl.svelte", () => ({
     tpSlState: {
         isStale: () => tpSlStale.value,
         hasPlansFor: vi.fn(() => false),
-        plansFor: vi.fn(() => ({})),
+        ordersFor: vi.fn(() => []),
     },
 }));
 
@@ -64,6 +65,8 @@ vi.mock("../../locales/i18n", async () => {
 });
 
 import PositionsList from "./PositionsList.svelte";
+import { tpSlState } from "../../stores/tpsl.svelte";
+import { marketState } from "../../stores/market.svelte";
 import PositionsListLateRowProbe from "../../tests/helpers/PositionsListLateRowProbe.svelte";
 
 let host: HTMLElement;
@@ -533,5 +536,103 @@ describe("BUG-0941 — a position whose plans could not be read says so", () => 
         } finally {
             tpSlStale.value = false;
         }
+    });
+});
+
+describe("BUG-1058 — the card names the level that fires first", () => {
+    const position: OMSPosition = {
+        positionId: "p1",
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: new Decimal("1"),
+        entryPrice: new Decimal("100"),
+        markPrice: new Decimal("110"),
+        unrealizedPnl: new Decimal("10"),
+        leverage: new Decimal("5"),
+        marginMode: "cross",
+    };
+    const level = (orderId: string, planType: "PROFIT" | "LOSS", triggerPrice: string, workingType = "MARK_PRICE") => ({
+        orderId,
+        symbol: "BTCUSDT",
+        planType,
+        triggerPrice,
+        workingType,
+        positionId: "p1",
+        status: "NEW",
+    });
+    const levels = [
+        level("sl-far", "LOSS", "60"),
+        level("sl-near", "LOSS", "90"),
+        level("tp-far", "PROFIT", "140"),
+        level("tp-near", "PROFIT", "120"),
+        level("tp-mid", "PROFIT", "130"),
+    ];
+
+    function price(data: Record<string, unknown>) {
+        marketState.data["BTCUSDT"] = data as never;
+    }
+
+    async function card(side: "long" | "short", held = levels) {
+        vi.mocked(tpSlState.ordersFor).mockReturnValue(held as never);
+        component = mount(PositionsList, { target: host, props: { positions: [{ ...position, side }] } }) as never;
+        await settle();
+        return host.textContent!.replace(/\s+/g, " ");
+    }
+
+    const fresh = (mark: string, last = mark) => ({
+        markPrice: new Decimal(mark),
+        markPriceUpdatedAt: Date.now(),
+        lastPrice: new Decimal(last),
+        lastPriceUpdatedAt: Date.now(),
+    });
+
+    afterEach(() => {
+        vi.mocked(tpSlState.ordersFor).mockReturnValue([]);
+        delete marketState.data["BTCUSDT"];
+    });
+
+    it("names the nearest stop and take-profit of a long, and how many more", async () => {
+        price(fresh("100"));
+
+        const text = await card("long");
+
+        expect(text).toContain("SL 90 +1 more");
+        expect(text).toContain("TP 120 +2 more");
+    });
+
+    it("names the nearest of each for a short", async () => {
+        price(fresh("100"));
+        const held = [
+            level("a", "LOSS", "140"),
+            level("b", "LOSS", "110"),
+            level("c", "PROFIT", "60"),
+            level("d", "PROFIT", "90"),
+        ];
+
+        const text = await card("short", held);
+
+        expect(text).toContain("SL 110 +1 more");
+        expect(text).toContain("TP 90 +1 more");
+    });
+
+    it("measures each level against its own trigger price", async () => {
+        price(fresh("91", "100"));
+
+        const text = await card("long", [level("mark", "LOSS", "90"), level("last", "LOSS", "92", "LAST_PRICE")]);
+
+        expect(text).toContain("SL 90 +1 more");
+    });
+
+    it("claims no first level without a price", async () => {
+        const text = await card("long");
+
+        expect(text).toContain("SL 2 levels");
+        expect(text).toContain("TP 3 levels");
+        expect(text).not.toContain("SL 90");
+    });
+
+    it("has the German texts", () => {
+        expect(de.positionsList.tpslMore).toBe("+{count} weitere");
+        expect(de.positionsList.tpslLevels).toBe("{count} Stufen");
     });
 });

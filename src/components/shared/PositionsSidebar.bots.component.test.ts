@@ -75,7 +75,7 @@ vi.mock("../../stores/tpsl.svelte", () => ({
         // The real PositionsList reads these per row; the dedup test could
         // stub them away because it stubbed the list itself.
         hasPlansFor: vi.fn(() => false),
-        plansFor: vi.fn(() => ({})),
+        ordersFor: vi.fn(() => []),
     },
 }));
 

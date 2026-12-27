@@ -2,7 +2,8 @@
 id: BUG-1059
 title: "The amount on a partial TP/SL line is calculated with the whole position"
 type: bug
-status: ready
+status: done
+assignee: opencode
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -50,13 +51,18 @@ The trader expects a profit, or fears a loss, that this level does not produce.
 
 ## Acceptance criteria
 
-- [ ] A partial level shows its own amount; a test fails without the fix
-- [ ] On a hedge account a level of the second side uses that side's size, entry and direction; a test fails without the fix
-- [ ] A level whose position is unknown shows no amount
-- [ ] A level without a quantity, or with 0, uses the position size, unless the other level of the same row has a price and a quantity and this one has none; then no amount is shown
-- [ ] A quantity above the position size is limited to it, also after part of the position was closed
-- [ ] Amount and percentage follow the line while it is dragged; a test fails without the fix
-- [ ] Paper mode shows the same
+- [x] A partial level shows its own amount; a test fails without the fix
+- [x] On a hedge account a level of the second side uses that side's size, entry and direction; a test fails without the fix
+- [x] A level whose position is unknown shows no amount
+- [x] A level without a quantity, or with 0, uses the position size, unless the other level of the same row has a price and a quantity and this one has none; then no amount is shown
+- [x] A quantity above the position size is limited to it, also after part of the position was closed
+- [x] Amount and percentage follow the line while it is dragged; a test fails without the fix
+- [x] Paper mode shows the same
+
+## Done
+
+On branch `fix/bug-1058-all-tpsl-plans`, with
+[BUG-1058](BUG-1058-chart-and-card-show-one-tpsl-per-symbol.md).
 
 ## Out of scope
 
