@@ -191,8 +191,21 @@ function closedTrade(pnl: string, at: number, extra: Record<string, unknown> = {
     };
 }
 
+/** The accounts set up, all Bitunix; the first one signs the orders. */
+function useAccounts(...ids: string[]): void {
+    settingsState.apiProvider = "bitunix";
+    settingsState.accounts = ids.map((id) => ({
+        id,
+        name: `Account ${id}`,
+        exchange: "bitunix" as const,
+        keys: { key: "k", secret: "s" },
+    }));
+    settingsState.activeAccountId = ids[0] ?? "";
+}
+
 beforeEach(() => {
     localStorage.clear();
+    useAccounts("acc-1");
     riskState.reloadFromStorage();
     riskState.resetLimits();
     positions.list = [];
@@ -834,7 +847,7 @@ describe("BUG-0499 — an unmeasurable day refuses opens", () => {
         // otherwise without a same-day sync.
         expect(orderGate.verify(openIntent()).refusal?.reason).toBe("missing");
 
-        riskState.recordHistorySync(Date.now());
+        riskState.recordHistorySync("acc-1", Date.now());
         expect(orderGate.verify(openIntent()).approved).toBe(true);
     });
 
@@ -954,7 +967,7 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
                 isPaper: false,
             },
         ];
-        riskState.recordHistorySync(Date.now());
+        riskState.recordHistorySync("acc-1", Date.now());
 
         expect(orderGate.verify(openIntent()).approved).toBe(true);
         expect(rmsService.realizedLossToday(Date.now()).toString()).toBe("0");
@@ -1026,7 +1039,7 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
             "orderGate.dailyLossUnmeasurableStaleSync",
         );
 
-        riskState.recordHistorySync(Date.now());
+        riskState.recordHistorySync("acc-1", Date.now());
         expect(orderGate.verify(openIntent()).approved).toBe(true);
     });
 
@@ -1043,7 +1056,7 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
             ...over,
         });
         const key = "orderGate.dailyLossUnmeasurableUnresolvedPosition";
-        beforeEach(() => riskState.recordHistorySync(Date.now()));
+        beforeEach(() => riskState.recordHistorySync("acc-1", Date.now()));
 
         it.each([
             ["still open", {}],
@@ -1074,7 +1087,7 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
 
         it("asks for no sync today over an entry marked on an earlier day", () => {
             riskState.setLimit("maxDailyLossUsdt", "10000");
-            riskState.recordHistorySync(Date.now() - 24 * 3600 * 1000);
+            riskState.recordHistorySync("acc-1", Date.now() - 24 * 3600 * 1000);
             journal.entries = [unresolved(new Date(Date.now() - 24 * 3600 * 1000).toISOString())];
 
             expect(orderGate.verify(openIntent()).refusal).toBeNull();
@@ -1093,9 +1106,9 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
                     status: "Closed", totalNetProfit: new Decimal(0), resultInCloseRow: true, unresolvedSince: undefined, exitDate, isManual,
                 }),
             ];
-            riskState.recordHistorySync(Date.now() - 24 * 3600 * 1000);
+            riskState.recordHistorySync("acc-1", Date.now() - 24 * 3600 * 1000);
             expect(rmsService.assessDailyLoss()).toMatchObject(day);
-            riskState.recordHistorySync(Date.now());
+            riskState.recordHistorySync("acc-1", Date.now());
             expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
         });
 
@@ -1199,7 +1212,8 @@ describe("FEAT-0013 — Class A", () => {
         expect(JSON.parse(blob)).toEqual({
             limits: expect.objectContaining({ maxLeverage: "5" }),
             killSwitchEngagedAt: expect.any(Number),
-            lastHistorySyncAt: null,
+            historySyncAtByAccount: {},
+            dailyLossScope: "all",
             killSwitch: {
                 blockAdds: true,
                 blockNonTpSlModifies: true,
@@ -2039,5 +2053,113 @@ describe("BUG-0557 — cleared max-open-positions is no limit, not zero", () => 
         } finally {
             nowSpy.mockRestore();
         }
+    });
+});
+
+describe("BUG-1050 — a sync measures the account it read, no other", () => {
+    const synced = (accountId: string | undefined, pnl = "-10") => ({
+        ...closedTrade(pnl, Date.now()),
+        id: `t-${accountId}-${pnl}`,
+        accountId,
+        isManual: false,
+        isPaper: false,
+    });
+    const assess = () => rmsService.assessDailyLoss();
+
+    beforeEach(() => {
+        useAccounts("acc-1", "acc-2");
+        riskState.setLimit("maxDailyLossUsdt", "100");
+    });
+
+    it("leaves the day unmeasured until both accounts are synced, and names the missing one", () => {
+        journal.entries = [synced("acc-1"), synced("acc-2")];
+        riskState.recordHistorySync("acc-1");
+
+        expect(assess()).toMatchObject({ complete: false, cause: "stale-sync", account: "Account acc-2" });
+        expect(orderGate.verify(openIntent()).refusal?.values?.account).toBe("Account acc-2");
+
+        riskState.recordHistorySync("acc-2");
+        expect(assess().complete).toBe(true);
+    });
+
+    it("counts no account for the stamp written before", () => {
+        localStorage.setItem(CONSTANTS.LOCAL_STORAGE_RISK_KEY, JSON.stringify({ lastHistorySyncAt: Date.now() }));
+        riskState.reloadFromStorage();
+        journal.entries = [synced("acc-1")];
+
+        expect(assess().cause).toBe("stale-sync");
+    });
+
+    it("ignores a sync that names no account", () => {
+        journal.entries = [synced("acc-1")];
+        riskState.recordHistorySync(undefined);
+
+        expect(assess().cause).toBe("stale-sync");
+    });
+
+    it("asks the executing account's sync for a trade without an account", () => {
+        journal.entries = [synced(undefined)];
+        riskState.recordHistorySync("acc-2");
+        expect(assess()).toMatchObject({ cause: "stale-sync", account: "Account acc-1" });
+
+        riskState.recordHistorySync("acc-1");
+        expect(assess().complete).toBe(true);
+    });
+
+    it("counts a removed account's loss, demands no sync for it, and says so", () => {
+        journal.entries = [synced("gone", "-30")];
+
+        expect(assess()).toMatchObject({ complete: true, removedAccount: true });
+        expect(assess().loss.toString()).toBe("-30");
+    });
+
+    it("demands the sync while no account is listed at all", () => {
+        useAccounts();
+        journal.entries = [synced("acc-1")];
+
+        expect(assess().cause).toBe("stale-sync");
+    });
+
+    it("per account, neither B's loss nor B's missing sync blocks A", () => {
+        journal.entries = [synced("acc-1", "-10"), synced("acc-2", "-500")];
+        riskState.recordHistorySync("acc-1");
+        expect(orderGate.verify(openIntent()).approved).toBe(false);
+
+        riskState.setDailyLossScope("perAccount");
+
+        expect(assess().loss.toString()).toBe("-10");
+        expect(assess().complete).toBe(true);
+        expect(orderGate.verify(openIntent()).approved).toBe(true);
+
+        settingsState.activeAccountId = "acc-2";
+        expect(assess().cause).toBe("stale-sync");
+        expect(assess().loss.toString()).toBe("-500");
+    });
+
+    it("per account, counts a trade without an account for every account", () => {
+        riskState.setDailyLossScope("perAccount");
+        journal.entries = [synced(undefined, "-200")];
+
+        for (const id of ["acc-1", "acc-2"]) {
+            settingsState.activeAccountId = id;
+            expect(assess().loss.toString()).toBe("-200");
+        }
+    });
+
+    it.each([undefined, "", "each", 1])("reads a stored scope of %j as all accounts together", (dailyLossScope) => {
+        localStorage.setItem(CONSTANTS.LOCAL_STORAGE_RISK_KEY, JSON.stringify({ dailyLossScope }));
+        riskState.reloadFromStorage();
+
+        expect(riskState.dailyLossScope).toBe("all");
+    });
+
+    it("keeps the scope and the sync marks across a reload", () => {
+        riskState.setDailyLossScope("perAccount");
+        riskState.recordHistorySync("acc-2", 1234);
+        riskState.reloadFromStorage();
+
+        expect(riskState.dailyLossScope).toBe("perAccount");
+        expect(riskState.historySyncAt("acc-2")).toBe(1234);
+        expect(riskState.historySyncAt("acc-1")).toBeNull();
     });
 });

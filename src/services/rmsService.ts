@@ -35,6 +35,7 @@ import { accountState } from "../stores/account.svelte";
 import { paperState } from "../stores/paperTrading.svelte";
 import { journalState } from "../stores/journal.svelte";
 import { riskState } from "../stores/riskLimits.svelte";
+import { activeAccount, activeAccountLabel } from "../stores/settings/activeAccount";
 import { settingsState } from "../stores/settings.svelte";
 import { logger } from "./logger";
 import { Decimal } from "decimal.js";
@@ -96,6 +97,10 @@ export interface DailyLossAssessment {
      * Null exactly when `complete` is true.
      */
     cause: DailyLossCause | null;
+    /** With `stale-sync`: the name of the account not synced today. */
+    account?: string;
+    /** Trades of an account no longer set up are among the ones counted. */
+    removedAccount: boolean;
 }
 
 /**
@@ -556,12 +561,13 @@ class RiskManagementService {
      * source to be stale behind.
      */
     public assessDailyLoss(now = Date.now()): DailyLossAssessment {
+        let removedAccount = false;
         // Fail-closed hydration gate (ADR-0036 / FEAT-0959): never return
         // `complete: true` while the journal is still loading from IndexedDB
         // or could not be read.
         const hydration = (journalState as { hydrationState?: string; retryHydration?: () => boolean }).hydrationState;
         if (hydration === "loading") {
-            return { loss: new Decimal(0), complete: false, cause: "journal-loading" };
+            return { loss: new Decimal(0), complete: false, cause: "journal-loading", removedAccount };
         }
         if (hydration === "error") {
             const retried = (journalState as { retryHydration?: () => boolean }).retryHydration?.() ?? false;
@@ -569,10 +575,11 @@ class RiskManagementService {
                 loss: new Decimal(0),
                 complete: false,
                 cause: retried ? "journal-loading" : "journal-unreadable",
+                removedAccount,
             };
         }
         if (hydration === "unreadable") {
-            return { loss: new Decimal(0), complete: false, cause: "journal-unreadable" };
+            return { loss: new Decimal(0), complete: false, cause: "journal-unreadable", removedAccount };
         }
 
         const dayStart = utcDayStart(now);
@@ -584,10 +591,22 @@ class RiskManagementService {
             // First cause wins: the refusal names one concrete remedy.
             if (cause === null) cause = kind;
         };
-        let hasSyncedSource = false;
+        // BUG-1050: per account, only the account that would sign the order.
+        const executing = activeAccount()?.id;
+        const perAccount = riskState.dailyLossScope === "perAccount" && executing !== undefined;
+        const names = new Map((settingsState.accounts ?? []).map((a) => [a.id, a.name]));
+        const isRemoved = (id: string) => names.size > 0 && !names.has(id);
+        // The accounts whose history has to be synced today. A trade without an
+        // account may be the executing one's; a removed account cannot be synced.
+        const toSync = new Set<string>();
+        const demandSync = (entry: JournalEntry) => {
+            const id = entry.accountId ?? executing ?? "";
+            if (!isRemoved(id)) toSync.add(id);
+        };
 
         for (const entry of journalState.allStoredEntries()) {
             if (entry.isPaper === true) continue;
+            if (perAccount && entry.accountId && entry.accountId !== executing) continue;
             // BUG-1047: the position closed at the latest when it was marked.
             // Its amount is the last one from while it was open, and a status
             // set by hand brings no result, so neither is read.
@@ -605,6 +624,7 @@ class RiskManagementService {
                     continue;
                 }
             }
+            if (entry.accountId && isRemoved(entry.accountId)) removedAccount = true;
             if (!KNOWN_STATUSES.has(entry.status)) {
                 markIncomplete("unknown-status");
                 continue;
@@ -614,13 +634,13 @@ class RiskManagementService {
             if (CLOSED_STATUSES.has(entry.status) && entry.resultInCloseRow === true) {
                 // Closed today, it still shows that a venue's positions close
                 // today. One without a close time would ask for a sync every day.
-                if (entry.isManual === false && entry.exitDate) hasSyncedSource = true;
+                if (entry.isManual === false && entry.exitDate) demandSync(entry);
                 continue;
             }
             // Only synced entries that survived the day-scope above can
             // demand a fresh sync: a 2024 Bitunix row must not force a
             // same-day history sync every trading day forever.
-            if (entry.isManual === false) hasSyncedSource = true;
+            if (entry.isManual === false) demandSync(entry);
             if (!CLOSED_STATUSES.has(entry.status)) continue;
             if (
                 (entry.status === "Lost" || entry.status === "Closed") &&
@@ -645,12 +665,14 @@ class RiskManagementService {
             total = total.plus(getTradePnL(entry));
         }
 
-        if (hasSyncedSource) {
-            const syncedAt = riskState.lastHistorySyncAt;
-            if (syncedAt === null || syncedAt < dayStart) markIncomplete("stale-sync");
+        const unsynced = [...toSync].find((id) => (riskState.historySyncAt(id) ?? 0) < dayStart);
+        let account: string | undefined;
+        if (unsynced !== undefined) {
+            account = names.get(unsynced) ?? activeAccountLabel();
+            markIncomplete("stale-sync");
         }
 
-        return { loss: total, complete, cause };
+        return { loss: total, complete, cause, account, removedAccount };
     }
 
     /** Today's realised loss as a positive number, or zero if today is up. */
@@ -825,7 +847,7 @@ class RiskManagementService {
                 field: fieldKey,
                 reason: "missing",
                 messageKey,
-                values: { field: fieldKey },
+                values: { field: fieldKey, account: assessment.account ?? "" },
             };
         }
         if (max === null) return null;

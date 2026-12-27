@@ -3195,6 +3195,13 @@
         },
         "ready": "Alle Limits, die ein Live-Grid braucht, sind gesetzt.",
         "howToStart": "Live-Grids laufen nur auf Bitunix. Ein Grid handelt erst mit echtem Geld, wenn du es in der Automatisierung mit „Live schalten“ bestätigst."
+      },
+      "dailyLossScope": {
+        "label": "Tagesverlust je Konto",
+        "hint": "Aus: Das Tagesverlust-Limit und sein automatischer Kill-Switch zählen die Trades aller Konten zusammen. Ein: nur die des Kontos, das die Order senden würde, dazu Trades ohne Konto.",
+        "confirmTitle": "Tagesverlust je Konto zählen?",
+        "confirmMessage": "Ein Konto, das das gemeinsame Limit gesperrt hat, kann danach wieder handeln: Verluste deiner anderen Konten zählen nicht mehr dagegen.",
+        "removedAccount": "Unter den heutigen Trades ist ein entferntes Konto. Sie zählen mit den vorhandenen Ergebnissen; ein neuer Sync ist für sie nicht möglich."
       }
     },
     "paper": {
@@ -5225,7 +5232,7 @@
     "dailyLossUnmeasurableNoAmount": "Order abgelehnt: {field} ist gesetzt, aber ein Lost- oder Closed-Trade von heute hat keinen realisierten Betrag. Trage den Betrag ein — oder markiere einen echten manuellen Scratch-Trade als Won — und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableNoExitDate": "Order abgelehnt: {field} ist gesetzt, aber ein geschlossener Trade hat kein Schlussdatum und kann daher heute nicht zugeordnet werden. Setze sein Exit-Datum und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableUnknownStatus": "Order abgelehnt: {field} ist gesetzt, aber ein Trade hat einen Status, den die Zählung nicht zuordnen kann. Korrigiere seinen Status und versuche es erneut. Die Order wurde nicht gesendet.",
-    "dailyLossUnmeasurableStaleSync": "Order abgelehnt: {field} ist gesetzt, aber synchronisierte Trades brauchen den heutigen Positions-History-Sync als Nachweis, dass seitdem nichts geschlossen wurde. Führe den Bitunix-History-Sync aus und versuche es erneut. Die Order wurde nicht gesendet.",
+    "dailyLossUnmeasurableStaleSync": "Order abgelehnt: {field} ist gesetzt, aber synchronisierte Trades des Kontos „{account}“ brauchen den heutigen Positions-History-Sync als Nachweis, dass seitdem nichts geschlossen wurde. Wechsle zu diesem Konto, führe den Bitunix-History-Sync aus und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableUnresolvedPosition": "Order abgelehnt: {field} ist gesetzt, aber eine synchronisierte Position ist geschlossen und ihr Ergebnis ist im Journal noch nicht geklärt. Synchronisiere erneut oder kläre es im Journal in den Details des markierten Trades. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableJournalLoading": "Order abgelehnt: {field} ist gesetzt, und das Trading-Journal wird noch aus dem Speicher geladen. Warte einen Moment und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableJournalUnreadable": "Order abgelehnt: {field} ist gesetzt, aber das Trading-Journal konnte nicht gelesen werden. Behebe oder setze das unlesbare Journal zurück, bevor du Orders platzierst. Die Order wurde nicht gesendet.",

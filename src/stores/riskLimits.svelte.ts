@@ -222,8 +222,15 @@ const RiskStateSchema = z.object({
     // sync has ever run. BUG-0499: the daily-loss gate treats a journal that
     // holds synced trades as unmeasurable until a same-day sync proves it
     // caught up — anything the venue closed since is invisible otherwise.
-    lastHistorySyncAt: z.number().int().positive().nullable().catch(null),
+    // BUG-1050: per account, because one account's sync says nothing about
+    // another's trades. The single stamp written before it counts for none.
+    historySyncAtByAccount: z.record(z.string(), z.number().int().positive()).catch({}),
+    // BUG-1050: whose trades the daily-loss limit counts. Absent or unreadable
+    // is all accounts together — the stricter reading.
+    dailyLossScope: z.enum(["all", "perAccount"]).catch("all"),
 });
+
+export type DailyLossScope = "all" | "perAccount";
 
 class RiskManager {
     private _limits = $state<RiskLimitInputs>({ ...INITIAL_RISK_LIMITS });
@@ -231,7 +238,8 @@ class RiskManager {
     /** Kept verbatim so unrelated setting changes do not erase repairable corruption. */
     private _invalidMaxOpenPositionsRaw: unknown = null;
     private _killSwitchEngagedAt = $state<number | null>(null);
-    private _lastHistorySyncAt = $state<number | null>(null);
+    private _historySyncAt = $state<Record<string, number>>({});
+    private _dailyLossScope = $state<DailyLossScope>("all");
     private _killSwitchConfig = $state<KillSwitchConfig>({ ...DEFAULT_KILL_SWITCH_CONFIG });
     private _killSwitchAutoEngageSuppressedFor = $state<number | null>(null);
     /** Set when a persist attempt failed, so the UI can stop lying about it. */
@@ -315,23 +323,32 @@ class RiskManager {
     }
 
     /**
-     * Epoch ms of the last successful position-history sync, or null when no
-     * sync has ever run. Class A like everything else here — a timestamp
+     * Epoch ms of the last successful position-history sync of an account, or
+     * null when none has run. Class A like everything else here — a timestamp
      * about this device's journal, never transmitted.
      */
-    get lastHistorySyncAt(): number | null {
-        return this._lastHistorySyncAt;
+    historySyncAt(accountId: string): number | null {
+        return this._historySyncAt[accountId] ?? null;
     }
 
     /**
-     * Records a successful position-history sync. Called by the sync path,
-     * never by the UI — the stamp is evidence about the venue, not a setting.
-     * Invalid input is ignored rather than stored, so a bad clock cannot
-     * silently re-arm the daily-loss gate.
+     * Records a successful position-history sync of an account. Called by the
+     * sync path, never by the UI — the stamp is evidence about the venue, not a
+     * setting. Invalid input is ignored rather than stored, so a bad clock
+     * cannot silently re-arm the daily-loss gate.
      */
-    public recordHistorySync(now = Date.now()): void {
-        if (!Number.isFinite(now) || now <= 0) return;
-        this._lastHistorySyncAt = Math.floor(now);
+    public recordHistorySync(accountId: string | undefined, now = Date.now()): void {
+        if (!accountId || !Number.isFinite(now) || now <= 0) return;
+        this._historySyncAt = { ...this._historySyncAt, [accountId]: Math.floor(now) };
+        this.persist();
+    }
+
+    get dailyLossScope(): DailyLossScope {
+        return this._dailyLossScope;
+    }
+
+    public setDailyLossScope(scope: DailyLossScope): void {
+        this._dailyLossScope = scope === "perAccount" ? "perAccount" : "all";
         this.persist();
     }
 
@@ -524,7 +541,8 @@ class RiskManager {
                         }
                         : this._limits,
                     killSwitchEngagedAt: this._killSwitchEngagedAt,
-                    lastHistorySyncAt: this._lastHistorySyncAt,
+                    historySyncAtByAccount: this._historySyncAt,
+                    dailyLossScope: this._dailyLossScope,
                     killSwitch: this._killSwitchConfig,
                     killSwitchAutoEngageSuppressedFor:
                         this._killSwitchAutoEngageSuppressedFor,
@@ -561,7 +579,8 @@ class RiskManager {
                 ? rawLimits.maxOpenPositions
                 : null;
             this._killSwitchEngagedAt = parsed.data.killSwitchEngagedAt;
-            this._lastHistorySyncAt = parsed.data.lastHistorySyncAt ?? null;
+            this._historySyncAt = parsed.data.historySyncAtByAccount;
+            this._dailyLossScope = parsed.data.dailyLossScope;
             this._killSwitchConfig = {
                 ...DEFAULT_KILL_SWITCH_CONFIG,
                 ...parsed.data.killSwitch,
@@ -583,7 +602,8 @@ class RiskManager {
         this._maxOpenPositionsInvalid = false;
         this._invalidMaxOpenPositionsRaw = null;
         this._killSwitchEngagedAt = null;
-        this._lastHistorySyncAt = null;
+        this._historySyncAt = {};
+        this._dailyLossScope = "all";
         this._killSwitchConfig = { ...DEFAULT_KILL_SWITCH_CONFIG };
         this._killSwitchAutoEngageSuppressedFor = null;
         this._persistFailed = false;

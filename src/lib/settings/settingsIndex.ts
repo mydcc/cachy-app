@@ -153,6 +153,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     trading("risk.maxLeverage", "risk", "settings.risk.maxLeverage"),
     trading("risk.maxLossPerTradeUsdt", "risk", "settings.risk.maxLossPerTrade"),
     trading("risk.maxDailyLossUsdt", "risk", "settings.risk.maxDailyLoss"),
+    trading("risk.dailyLossScope", "risk", "settings.risk.dailyLossScope.label"),
     trading("risk.maxOpenPositions", "risk", "settings.risk.maxOpenPositions"),
     trading("risk.liveGrids", "risk", "settings.risk.liveGrids.title", "settings.keywords.risk"),
     trading("risk.liveGridsEnabled", "risk", "settings.risk.liveGrids.enabled"),

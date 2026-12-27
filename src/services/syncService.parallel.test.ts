@@ -29,6 +29,7 @@ vi.mock("../lib/appAuth", () => ({ appFetch: appFetchMock }));
 
 vi.mock("../stores/settings/accounts", () => ({
     keysForActiveAccount: () => ({ key: "test-key", secret: "test-secret" }),
+    activeAccountFor: (_accounts: unknown, id: string | null) => (id ? { id } : undefined),
 }));
 vi.mock("../stores/settings.svelte", () => ({
     settingsState: {
