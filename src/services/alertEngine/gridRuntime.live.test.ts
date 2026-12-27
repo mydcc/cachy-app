@@ -66,7 +66,7 @@ import { marketState } from "../../stores/market.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
 import { gridRuntimeEnvironment } from "../../stores/alerts.svelte";
 import { omsService } from "../omsService";
-import { registerConfirmationCheck, registerKillSwitch, registerRiskLimitCheck } from "../orderGate";
+import { OrderRefusedError, registerConfirmationCheck, registerKillSwitch, registerRiskLimitCheck } from "../orderGate";
 import { paperExchange } from "../paperExchange";
 import { paperTradingService } from "../paperTradingService";
 import { tradeService } from "../tradeService";
@@ -502,6 +502,199 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(order).toEqual(["read:BTCUSDT", "answer:BTCUSDT", "read:BTCUSDT", "answer:BTCUSDT"]);
   });
 
+  describe("BUG-1034 — a grid keeps why it places nothing", () => {
+    const killSwitch = () =>
+      new OrderRefusedError({
+        field: "killSwitch",
+        reason: "killSwitch",
+        messageKey: "orderGate.killSwitch",
+        values: {},
+      });
+    const KILL_SWITCH = { reason: "orderGate.killSwitch", field: "killSwitch", values: {} };
+    /** A live environment whose orders never rest, so every pass tries again. */
+    const configureWith = (
+      placeGridOrder: GridRuntimeEnvironment["placeGridOrder"],
+      env: Partial<GridRuntimeEnvironment> = {},
+    ) =>
+      gridRuntime.configure(
+        buildTestEnv({ now: () => clockMs, live: livePorts(), placeGridOrder, ...env }),
+      );
+    const accepts = async () => ({ clientId: "c", result: { orderId: "o" } }) as never;
+    const refuses = async () => {
+      throw killSwitch();
+    };
+
+    it("returns the gate's refusal from a refused start", async () => {
+      configureWith(refuses);
+      saveGrid(liveGrid());
+
+      expect(await gridRuntime.startGrid("grid-1")).toMatchObject({ ok: false, refusal: KILL_SWITCH });
+      expect(readGridState("grid-1")).toBeUndefined();
+    });
+
+    it("keeps a running grid's refusal until a pass goes through", async () => {
+      configureWith(accepts);
+      saveGrid(liveGrid());
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+      expect(readGridState("grid-1")?.placementRefused).toBeUndefined();
+
+      configureWith(refuses);
+      expect(await gridRuntime.reconcileGrid("grid-1")).toMatchObject({ ok: false, refusal: KILL_SWITCH });
+      expect(readGridState("grid-1")).toMatchObject({ status: "active", placementRefused: KILL_SWITCH });
+
+      configureWith(accepts);
+      expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({ ok: true });
+      expect(readGridState("grid-1")?.placementRefused).toBeUndefined();
+    });
+
+    it("writes the same refusal once", async () => {
+      configureWith(accepts);
+      saveGrid(liveGrid());
+      await gridRuntime.startGrid("grid-1");
+      configureWith(refuses);
+      await gridRuntime.reconcileGrid("grid-1");
+      const changed = vi.fn();
+      const stop = subscribeGridStore(changed);
+
+      await gridRuntime.reconcileGrid("grid-1");
+      stop();
+
+      expect(changed).not.toHaveBeenCalled();
+    });
+
+    it("returns the refusal of a resume and leaves none on the paused grid", async () => {
+      configureWith(accepts);
+      saveGrid(liveGrid());
+      await gridRuntime.startGrid("grid-1");
+      await gridRuntime.pauseGrid("grid-1");
+      configureWith(refuses);
+
+      expect(await gridRuntime.resumeGrid("grid-1")).toMatchObject({ ok: false, refusal: KILL_SWITCH });
+
+      expect(readGridState("grid-1")?.status).toBe("paused");
+      expect(readGridState("grid-1")?.placementRefused).toBeUndefined();
+    });
+
+    it("says that the levels wait for the price, or for any price at all", async () => {
+      let price: Decimal | null = new Decimal("39000");
+      configureWith(accepts, { referencePrice: () => price });
+      saveGrid(liveGrid());
+
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+      expect(readGridState("grid-1")?.openingsWait).toBe("price");
+
+      price = null;
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(readGridState("grid-1")?.openingsWait).toBe("no-price");
+
+      price = new Decimal("45000");
+      patchGridState("grid-1", { lastTouch: undefined });
+      await gridRuntime.reconcileGrid("grid-1");
+      expect(readGridState("grid-1")?.openingsWait).toBeUndefined();
+    });
+
+    it("starts a grid whose hint cannot be stored", async () => {
+      const place = vi.fn(accepts);
+      configureWith(place, { referencePrice: () => new Decimal("41500") });
+      saveGrid(liveGrid());
+      const write = vi.mocked(localStorage.setItem);
+      const stored = write.getMockImplementation()!;
+      const refused = vi.fn();
+      write.mockImplementation((key, value) => {
+        if (key === GRID_STATE_STORAGE_KEY && value.includes("openingsWait")) {
+          refused();
+          throw new Error("quota exceeded");
+        }
+        stored(key, value);
+      });
+      try {
+        expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+      } finally {
+        write.mockImplementation(stored);
+      }
+
+      expect(refused).toHaveBeenCalled();
+      expect(place).toHaveBeenCalled();
+      expect(readGridState("grid-1")?.status).toBe("active");
+    });
+
+    it.each(["active", "paused"] as const)("keeps why a closing order was refused on an %s grid", async (status) => {
+      const place = vi.fn(async (_params: Parameters<GridRuntimeEnvironment["placeGridOrder"]>[0]) => {
+        throw new Error("fills-unreadable");
+      });
+      const position = {
+        positionId: "pos-1",
+        symbol: "BTCUSDT",
+        side: "long",
+        amount: "1",
+        entryPrice: "40000",
+        leverage: "10",
+        origin: "bot",
+        botId: "grid-1",
+        ruleId: "grid-1",
+        gridOwnedAmount: "1",
+      } as unknown as ReturnType<GridRuntimeEnvironment["positions"]>[number];
+      // No price: the openings are held back, only the close is tried.
+      configureWith(place, { positions: () => [position], orders: () => [], referencePrice: () => null });
+      saveGrid(liveGrid());
+      patchGridState("grid-1", { status, liveAccountId: "acc-1", openSlots: [0] });
+
+      await gridRuntime.reconcileGrid("grid-1");
+
+      expect(place.mock.calls.map(([params]) => params.leg)).toEqual(["close"]);
+      expect(readGridState("grid-1")).toMatchObject({ status, placementRefused: { reason: "fills-unreadable" } });
+    });
+
+    it("keeps that the range of a run cannot be determined", async () => {
+      const place = vi.fn(accepts);
+      configureWith(place);
+      const { lower_price: _lower, upper_price: _upper, ...rest } = liveGrid();
+      saveGrid({ ...rest, stop_out: [], relative_range: { below_pct: "5", above_pct: "5", stop_pct: "7" } } as unknown as GridDocument);
+      patchGridState("grid-1", { status: "active", liveAccountId: "acc-1" });
+
+      const result = await gridRuntime.reconcileGrid("grid-1");
+
+      expect(result).toEqual({ ok: false, reason: "range-anchor-missing" });
+      expect(place).not.toHaveBeenCalled();
+      expect(readGridState("grid-1")?.placementRefused).toEqual({ reason: "range-anchor-missing" });
+    });
+
+    it("keeps the refusal of a triggered start", async () => {
+      configureWith(refuses);
+      saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+      expect(readGridState("grid-1")?.status).toBe("waiting");
+
+      testCandles.push(makeCandle(2, "46500"));
+      clockMs = 3 * HOUR_MS + 60_000;
+      await gridRuntime.onGridCandleClose("BTCUSDT", "1h", 2 * HOUR_MS);
+
+      expect(readGridState("grid-1")).toMatchObject({
+        status: "closed",
+        stopReason: "start_refused",
+        placementRefused: KILL_SWITCH,
+      });
+    });
+
+    it("drops the last run's refusal when the grid is started or armed again", async () => {
+      configureWith(accepts);
+      for (const trigger of [undefined, closeAbove("46000")]) {
+        saveGrid(liveGrid(trigger ? { start_trigger: trigger } : {}));
+        patchGridState("grid-1", {
+          status: "closed",
+          liveAccountId: "acc-1",
+          placementRefused: KILL_SWITCH,
+          openingsWait: "price",
+        });
+
+        expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: true });
+
+        expect(readGridState("grid-1")?.placementRefused).toBeUndefined();
+        expect(readGridState("grid-1")?.openingsWait).toBeUndefined();
+      }
+    });
+  });
+
   describe("BUG-1033 — Run live shows its copy only once the start passed", () => {
     /** Presses "Run live" on the paper grid and notes what a list would have shown meanwhile. */
     const runLive = async (paper: Partial<GridDocument> = {}, options?: RunGridLiveOptions) => {
@@ -658,7 +851,12 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
 
       const { result } = await runLive();
 
-      expect(result).toEqual({ ok: false, reason: "venue refused", ordersSentOn: "acc-1" });
+      expect(result).toEqual({
+        ok: false,
+        reason: "venue refused",
+        ordersSentOn: "acc-1",
+        refusal: { reason: "order-unconfirmed", detail: "venue refused" },
+      });
       expect(readGridState("grid-live")).toMatchObject({ status: "closed", liveAccountId: "acc-1" });
       expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1", "grid-live"]);
     });

@@ -32,6 +32,7 @@ import { ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
 import { stripLegacyVenueSuffix } from "../../utils/symbolUtils";
 import { logger } from "../logger";
+import { readPlacementRefusal, type GridPlacementRefusal } from "./gridPlacementRefusal";
 
 /**
  * `localStorage` reached directly, not through `utils/storageWrapper`.
@@ -136,6 +137,13 @@ export interface GridRuntimeRecord {
   liquidationRisksAccepted?: string[];
   /** FEAT-0851 — why a triggered start was refused (a runtime reason code). */
   startRefusedReason?: string;
+  /**
+   * BUG-1034 — why the last placement pass (or the triggered start) placed not
+   * every order it wanted. Gone after a pass with nothing refused.
+   */
+  placementRefused?: GridPlacementRefusal;
+  /** BUG-1034 — the last pass held levels back: for the price to move, or for want of one. */
+  openingsWait?: "price" | "no-price";
   /**
    * ADR-0031 decision 3 — the exchange account (FEAT-0333 id) a live grid is
    * bound to, written when the trader confirms its start or arms it, never
@@ -357,6 +365,11 @@ function normalizeRuntimeRecord(raw: unknown): GridRuntimeRecord | undefined {
   }
   if (typeof obj.startRefusedReason === "string" && obj.startRefusedReason.length > 0) {
     record.startRefusedReason = obj.startRefusedReason;
+  }
+  const placementRefused = readPlacementRefusal(obj.placementRefused);
+  if (placementRefused !== undefined) record.placementRefused = placementRefused;
+  if (obj.openingsWait === "price" || obj.openingsWait === "no-price") {
+    record.openingsWait = obj.openingsWait;
   }
   if (typeof obj.liveAccountId === "string" && obj.liveAccountId.length > 0) {
     record.liveAccountId = obj.liveAccountId;

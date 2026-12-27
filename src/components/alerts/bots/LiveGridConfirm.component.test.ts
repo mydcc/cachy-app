@@ -42,6 +42,7 @@ vi.mock("../../../locales/i18n", async () => {
 });
 
 import { accountState } from "../../../stores/account.svelte";
+import { riskState } from "../../../stores/riskLimits.svelte";
 import LiveGridConfirm from "./LiveGridConfirm.svelte";
 
 const grid = {
@@ -94,6 +95,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     if (component) unmount(component);
     component = null;
     accountState.reset();
+    riskState.releaseKillSwitch({ confirmed: true });
     host.remove();
   });
 
@@ -206,6 +208,56 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
 
     expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
     expect(host.querySelector('[role="alert"]')).not.toBe(notice);
+  });
+
+  const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((node) => node.textContent?.trim());
+  const refusesKilled = () =>
+    vi.fn(async () => ({
+      ok: false as const,
+      reason: "Order refused: killSwitch (killSwitch)",
+      refusal: { reason: "orderGate.killSwitch", field: "killSwitch", values: {} },
+    }));
+
+  it("BUG-1034: warns before the press while the kill switch is on, and only then", () => {
+    render();
+    expect(alerts()).toEqual([]);
+
+    riskState.engageKillSwitch();
+    flushSync();
+    expect(alerts()).toEqual([en.botsList.grid.runLive.killSwitchOn]);
+
+    riskState.releaseKillSwitch({ confirmed: true });
+    flushSync();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("BUG-1034: names the kill switch once after a refused start, until it is released", async () => {
+    riskState.engageKillSwitch();
+    render(refusesKilled());
+    click("live-grid-run");
+    await settled();
+    expect(alerts()).toEqual([en.orderGate.killSwitch]);
+
+    riskState.releaseKillSwitch({ confirmed: true });
+    flushSync();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("BUG-1034: still shows a kill-switch refusal that contradicts the switch it knows", async () => {
+    render(refusesKilled());
+    click("live-grid-run");
+    await settled();
+
+    expect(alerts()).toEqual([en.orderGate.killSwitch]);
+  });
+
+  it("BUG-1034: shows the kill switch beside another refusal", async () => {
+    riskState.engageKillSwitch();
+    render(vi.fn(async () => ({ ok: false as const, reason: "book-unreadable" })));
+    click("live-grid-run");
+    await settled();
+
+    expect(alerts()).toEqual([en.botsList.grid.runLive.killSwitchOn, en.botsList.grid.refusal.liveBookUnreadable]);
   });
 
   it("starts nothing until confirmed, and nothing at all when cancelled", () => {

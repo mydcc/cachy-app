@@ -1014,6 +1014,39 @@ describe("BotsTab order intent", () => {
     expect(host.querySelector('[data-testid="control-grid-trend-blocked-grid-b"]')).toBeNull();
   });
 
+  it("BUG-1034: says why an active grid places no order", () => {
+    const text = (key: string) => translation(en as Record<string, unknown>, `botsList.grid.${key}`);
+    for (const id of ["grid-a", "grid-b", "grid-c"]) saveGrid({ ...grid(id), leverage: "2" });
+    writeGridState("grid-a", { status: "active", placementRefused: { reason: "venue-stop-missing" } });
+    writeGridState("grid-b", { status: "active", openingsWait: "price" });
+    writeGridState("grid-c", {
+      status: "closed",
+      stopReason: "start_refused",
+      startRefusedReason: "Order refused: killSwitch (killSwitch)",
+      placementRefused: { reason: "orderGate.killSwitch", field: "killSwitch", values: {} },
+    });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    const hint = (id: string) => host.querySelector(`[data-testid="control-grid-placement-${id}"]`)?.textContent;
+
+    expect(hint("grid-a")).toContain(text("refusal.venueStopMissing"));
+    expect(hint("grid-b")).toContain(text("waitsForPrice"));
+    expect(hint("grid-c")).toBeUndefined();
+    expect(host.querySelector('[data-testid="control-grid-start-refused-grid-c"]')?.textContent).toContain(
+      translation(en as Record<string, unknown>, "orderGate.killSwitch"),
+    );
+
+    riskState.engageKillSwitch();
+    try {
+      flushSync();
+      expect(hint("grid-b")).toContain(text("killSwitchOn"));
+      expect(hint("grid-b")).not.toContain(text("waitsForPrice"));
+    } finally {
+      riskState.releaseKillSwitch({ confirmed: true });
+    }
+  });
+
   it("says why a triggered start was refused — FEAT-0851", () => {
     saveGrid(grid("grid-a"));
     writeGridState("grid-a", {

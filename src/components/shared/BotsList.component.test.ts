@@ -1493,6 +1493,31 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(has("grid-trend-blocked")).toBe(shown);
         });
 
+        it("BUG-1034: says why an active grid places no order", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+            grids[0].leverage = "2";
+            localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+            const states = JSON.parse(localStorage.getItem("cachy_grid_state_v1")!);
+            states["grid-live"].placementRefused = { reason: "order-unconfirmed", detail: "Insufficient balance" };
+            localStorage.setItem("cachy_grid_state_v1", JSON.stringify(states));
+            alertState.gridsVersion += 1;
+            render();
+            const hint = () => row()!.querySelector('[data-testid="grid-placement"]')?.textContent;
+
+            expect(hint()).toContain("Insufficient balance");
+            expect(hint()).not.toContain(en.botsList.grid.killSwitchOn);
+
+            riskState.engageKillSwitch();
+            try {
+                flushSync();
+                expect(hint()).toContain(en.botsList.grid.killSwitchOn);
+            } finally {
+                riskState.releaseKillSwitch({ confirmed: true });
+            }
+        });
+
         /** Opens the live resume question on the bound account. */
         function askToResume(): () => void {
             const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };

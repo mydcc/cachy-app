@@ -37,7 +37,8 @@
     import { positionModeOf } from "../../../services/alertEngine/liveGrid";
     import { logger } from "../../../services/logger";
     import { accountState } from "../../../stores/account.svelte";
-    import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
+    import { riskState } from "../../../stores/riskLimits.svelte";
+    import { gridRefusalText, gridRiskOffer, KILL_SWITCH_REFUSAL, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import Button from "../../shared/Button.svelte";
     import RowConfirm from "../../shared/RowConfirm.svelte";
 
@@ -98,10 +99,12 @@
 
     const instanceId = $props.id();
     let busy = $state(false);
-    let refusal = $state<TranslationKey | null>(null);
+    /* `about`: the account state that settles the refusal once it has changed. */
+    let refusal = $state<{ text: string; about: "mode" | "killSwitch" | null } | null>(null);
     /* Counts the refusals: each is a new alert, also when it repeats the text before it. */
     let refusals = $state(0);
     let refusedInMode = $state<ReturnType<typeof positionModeOf>>(null);
+    let refusedWhileKilled = $state(false);
     let offer = $state<GridRiskOffer | null>(untrack(() => initialOffer ?? null));
 
     let venueStop = $derived.by(() => {
@@ -125,18 +128,23 @@
               : "botsList.grid.runLive.positionModeOneWay",
     );
     const HEDGE_REQUIRED = "botsList.grid.refusal.liveHedgeModeRequired" satisfies TranslationKey;
-    /* A refusal over the mode is settled once another mode is known. */
-    let openRefusal = $derived(
-        refusal === HEDGE_REQUIRED && positionMode !== null && positionMode !== refusedInMode
-            ? null
-            : refusal,
+    let killed = $derived(riskState.isKillSwitchEngaged);
+    /* A refusal over the mode is settled once another mode is known, one over
+       the kill switch once the switch it was refused under is released. */
+    let settled = $derived(
+        (refusal?.about === "mode" && positionMode !== null && positionMode !== refusedInMode) ||
+            (refusal?.about === "killSwitch" && refusedWhileKilled && !killed),
     );
+    let openRefusal = $derived(settled ? null : refusal);
     /* A one-way account is refused for certain: say so without a press. */
-    let notice = $derived(openRefusal ?? (positionMode === "ONE_WAY" ? HEDGE_REQUIRED : null));
+    let notice = $derived(openRefusal?.text ?? (positionMode === "ONE_WAY" ? $_(HEDGE_REQUIRED) : null));
+    /* BUG-1034 — so is every opening order while the kill switch is on. */
+    let warnKilled = $derived(killed && openRefusal?.about !== "killSwitch");
 
-    function refuse(key: TranslationKey): void {
-        refusal = key;
+    function refuse(text: string, about: "mode" | "killSwitch" | null = null): void {
+        refusal = { text, about };
         refusedInMode = positionMode;
+        refusedWhileKilled = killed;
         refusals += 1;
     }
 
@@ -161,11 +169,18 @@
                 return;
             }
             // A live grid's failure is never about the paper book (BUG-0910).
-            refuse(gridRefusalKey(result.reason, true));
+            refuse(
+                gridRefusalText($_, result, true),
+                result.reason === "live-hedge-mode-required"
+                    ? "mode"
+                    : result.refusal?.reason === KILL_SWITCH_REFUSAL
+                      ? "killSwitch"
+                      : null,
+            );
             offer = gridRiskOffer(result.reason, mode === "resume" ? "resume" : "start", "armed");
         } catch (e) {
             logger.error("alerts", "[Automation] Running a grid live failed", e);
-            refuse("settings.automation.grid.startFailed");
+            refuse($_("settings.automation.grid.startFailed"));
         } finally {
             busy = false;
         }
@@ -198,9 +213,14 @@
         {/each}
     </dl>
     <p class="text-xs text-[var(--warning-ink)]">{$_("botsList.grid.runLive.warning")}</p>
+    {#if warnKilled}
+        <p class="refusal text-sm font-semibold" role="alert" data-testid="live-grid-kill-switch">
+            {$_("botsList.grid.runLive.killSwitchOn")}
+        </p>
+    {/if}
     {#key refusals}
         {#if notice}
-            <p class="refusal text-sm font-semibold" role="alert">{$_(notice)}</p>
+            <p class="refusal text-sm font-semibold" role="alert">{notice}</p>
         {/if}
     {/key}
     {#if offer}

@@ -224,6 +224,22 @@ describe("gridStore (FEAT-0819 stage 4)", () => {
     });
   });
 
+  it("keeps why a grid places nothing and drops what it cannot read (BUG-1034)", () => {
+    const record = {
+      status: "active" as const,
+      placementRefused: { reason: "orderGate.riskLimit", field: "x", values: { limit: "1" } },
+      openingsWait: "price" as const,
+    };
+    writeGridState("g", record);
+    expect(readGridState("g")).toEqual(record);
+
+    localStorage.setItem(
+      GRID_STATE_STORAGE_KEY,
+      JSON.stringify({ g: { status: "active", placementRefused: "no", openingsWait: "soon" } }),
+    );
+    expect(readGridState("g")).toEqual({ status: "active" });
+  });
+
   it("keeps the account a live grid is bound to and drops a malformed one (ADR-0031)", () => {
     writeGridState("g", { status: "waiting", liveAccountId: "acc-1" });
     expect(readGridState("g")).toEqual({ status: "waiting", liveAccountId: "acc-1" });
