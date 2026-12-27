@@ -61,7 +61,9 @@ blocks this item, not the fix of BUG-1017.
 - Manual entries planned with an ATR stop keep their R.
 - A synced entry whose stop is empty because an order list was incomplete at its
   import gets it at the next complete read, matched by position id
-  ([BUG-1049](BUG-1049-order-sync-skips-orders-and-hides-a-failed-list.md)).
+  ([BUG-1049](BUG-1049-order-sync-skips-orders-and-hides-a-failed-list.md)). The
+  text `apiErrors.syncOrdersIncomplete` says it does not, and changes with this.
+- Read an order's time from `ctime` too, as the documented rows name it.
 
 ## Money consequence
 
@@ -81,8 +83,8 @@ trustworthy as the real one.
 
 ## Out of scope
 
-Net PnL ([BUG-1014](BUG-1014-synced-bitunix-trades-subtract-fees-twice.md)); orders
-skipped while loading
+Net PnL ([BUG-1014](BUG-1014-synced-bitunix-trades-subtract-fees-twice.md)); reading
+the order lists completely
 ([BUG-1049](BUG-1049-order-sync-skips-orders-and-hides-a-failed-list.md)); entries already
 synced with a wrong stop
 ([FEAT-1051](../features/FEAT-1051-correct-already-synced-bitunix-entries.md)).

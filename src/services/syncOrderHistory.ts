@@ -56,8 +56,8 @@ async function readList<T extends object>(source: SyncOrderSource, readPage: Rea
       reason = e;
       break;
     }
-    if (!Array.isArray(answer.data)) {
-      reason = "answer without a list";
+    if (!Array.isArray(answer?.data) || answer.data.some((order) => !order)) {
+      reason = "answer without a readable list";
       break;
     }
     if (answer.data.length === 0) {

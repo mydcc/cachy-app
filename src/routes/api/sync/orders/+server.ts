@@ -190,7 +190,7 @@ async function fetchBitunixPage(
     const total = resultData.total ?? undefined;
     const noList = LIST_KEYS.every((key) => (resultData[key] ?? null) === null);
     const named = LIST_KEYS.some((key) => key in resultData);
-    if (noList && (total === undefined ? named : Number(total) === 0)) return [];
+    if (noList && (total === undefined ? named : String(total) === "0")) return [];
   }
   // Orders in a form not known here are missing orders, not an empty list.
   throw new Error(`Bitunix API answer without an order list [${path}]`);

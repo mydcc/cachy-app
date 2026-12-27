@@ -53,7 +53,9 @@ missing stop, and since known positions are not synced again, it stays missing.
   incomplete, also where the venue caps a page below the size asked for.
 - An answer without a known list is a failure, not an empty list.
 - Where a list is incomplete, no stop is taken from before the time it was read
-  back to: a missing order could be the later stop. The stop stays empty.
+  back to: a missing order could be the later stop. The stop stays empty. This
+  holds across the lists, so one that fails at once leaves every trade of that
+  sync without a stop, also where the other two are complete.
 - **Decision:** a closed position imported in a partial sync does not get its stop later
   through this item, and the message says so. The present match goes by symbol
   and time and could fill in another trade's stop. BUG-1045 matches by position

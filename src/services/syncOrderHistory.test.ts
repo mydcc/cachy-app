@@ -74,6 +74,18 @@ describe("readOrderHistory (BUG-1049)", () => {
     expect(result.orders).toEqual([{ id: "1", ctime: T, status: "read-3" }]);
   });
 
+  it.each<[string, unknown]>([
+    ["is null", null],
+    ["holds an empty row", { data: [null], nextEndTime: null }],
+  ])("keeps the other lists where an answer %s", async (_case, answer) => {
+    const read = venue({ trade: rows("trade", 2, 1_000) });
+    const result = await readOrderHistory(async (source, endTime) =>
+      source === "plan" ? (answer as { data: Row[]; nextEndTime: null }) : read(source, endTime),
+    );
+    expect(result).toMatchObject({ incomplete: ["plan"], completeFrom: Infinity });
+    expect(result.orders).toHaveLength(2);
+  });
+
   it("names a list that ends before the orders already read from it", async () => {
     let call = 0;
     const read = venue({ tpsl: rows("tpsl", 3, 1_000) });
