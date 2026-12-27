@@ -79,6 +79,7 @@ import {
   type LiveGridPorts,
 } from "./gridRuntime";
 import {
+  GRID_STATE_STORAGE_KEY,
   patchGridState,
   readGridState,
   readGridStates,
@@ -631,6 +632,74 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
         }),
       ).toEqual({ ok: false, reason: "grid-changed" });
       expect(readGrids()).toEqual([]);
+    });
+
+    it.each([
+      ["carries another id", "grid-live", "grid-2"],
+      ["has the id of a stored grid", "grid-2", "grid-2"],
+    ])("never overwrites a stored grid with a copy that %s", async (_name, asked, copyId) => {
+      const place = configureLive();
+      const stored = liveGrid({ id: "grid-2", name: "Stored" });
+      saveGrid(stored);
+
+      expect(
+        await gridRuntime.startGrid(asked, { unsavedGrid: liveGrid({ id: copyId, name: "Copy" }) }),
+      ).toEqual({ ok: false, reason: "grid-changed" });
+      expect(readGrids().map((grid) => grid.name)).toEqual(["Stored"]);
+      expect(place).not.toHaveBeenCalled();
+    });
+
+    it("keeps the copy, bound to its account, when the exchange refuses its orders", async () => {
+      configureLive({}, {
+        placeGridOrder: async () => {
+          throw new Error("venue refused");
+        },
+      });
+
+      const { result } = await runLive();
+
+      expect(result).toEqual({ ok: false, reason: "venue refused", ordersSentOn: "acc-1" });
+      expect(readGridState("grid-live")).toMatchObject({ status: "closed", liveAccountId: "acc-1" });
+      expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1", "grid-live"]);
+    });
+
+    it("sends nothing and leaves no copy when its run cannot be stored", async () => {
+      const place = configureLive();
+      const write = vi.mocked(localStorage.setItem);
+      const stored = write.getMockImplementation()!;
+      const refused = vi.fn();
+      write.mockImplementation((key, value) => {
+        if (key === GRID_STATE_STORAGE_KEY) {
+          refused();
+          throw new Error("quota exceeded");
+        }
+        stored(key, value);
+      });
+      try {
+        const { result } = await runLive();
+
+        expect(refused).toHaveBeenCalled();
+        expect(result).toEqual({ ok: false, reason: "start-failed" });
+      } finally {
+        write.mockImplementation(stored);
+      }
+      expect(place).not.toHaveBeenCalled();
+      expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1"]);
+    });
+
+    it("keeps the copy, bound to its account, when the start breaks off after orders went out", async () => {
+      const place = configureLive({}, {
+        syncBook: () => {
+          throw new Error("book write failed");
+        },
+      });
+
+      const { result } = await runLive();
+
+      expect(place).toHaveBeenCalled();
+      expect(result).toEqual({ ok: false, reason: "start-failed", ordersSentOn: "acc-1" });
+      expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1", "grid-live"]);
+      expect(readGridState("grid-live")).toMatchObject({ status: "closed", liveAccountId: "acc-1" });
     });
   });
 

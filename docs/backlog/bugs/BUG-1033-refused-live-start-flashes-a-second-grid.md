@@ -48,10 +48,17 @@ as visible as the action.
 - The unstored copy takes the same lock as every live start, so two starts cannot
   share one free budget.
 - The dialog names the account's position mode and that hedge mode is required.
-  In a one-way account it says so at once. A refusal has a frame and larger text.
+  In a one-way account it says so at once. A refusal has a frame and larger text,
+  is announced again when it repeats, and a refusal over the mode goes away once
+  the mode has changed.
 - The button stays usable in one-way mode: the start decides, not the dialog.
-- Unchanged: when orders were tried and refused, the copy stays, because an order
-  may have reached the exchange (BUG-0887).
+- When orders were tried and refused, the copy stays, because an order may have
+  reached the exchange (BUG-0887). This now also holds when the start breaks off
+  with an error after orders went out.
+- A copy never replaces a stored grid with the same id.
+
+**Left open:** the mode shown and checked can be an old reading. That was so
+before and is BUG-1057.
 
 ## Money consequence
 

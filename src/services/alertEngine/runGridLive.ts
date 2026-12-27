@@ -79,16 +79,27 @@ export async function runGridLive(
     expectedGridRevision: copyRevision,
     unsavedGrid: copy,
   });
-  if (result.ok || readGridState(copy.id) !== undefined) return result;
+  if (result.ok) return result;
+  try {
+    settleRefusedCopy(copy.id, result.ordersSentOn);
+  } catch (e) {
+    // An unreadable store cannot say what the copy holds, so it stays.
+    logger.error("alerts", `[RunLive] Could not settle the refused copy ${copy.id}`, e);
+  }
+  return result;
+}
+
+/** Removes the copy of a refused start, unless it may still own an order or a fill. */
+function settleRefusedCopy(copyId: string, ordersSentOn: string | undefined): void {
+  if (readGridState(copyId) !== undefined) return;
   // BUG-0887: once a placement was tried (a thrown one may still have reached
   // the venue) only the copy can journal its fill. It stays, closed and bound
   // to that account.
-  if (result.ordersSentOn !== undefined) {
-    patchGridState(copy.id, { status: "closed", liveAccountId: result.ordersSentOn, openSlots: [] });
-    return result;
+  if (ordersSentOn !== undefined) {
+    patchGridState(copyId, { status: "closed", liveAccountId: ordersSentOn, openSlots: [] });
+    return;
   }
   // Stored, but it neither tried nor recorded anything: asking again would
   // pile such copies up.
-  if (gridJournalHold(copy.id) === null) deleteGrid(copy.id);
-  return result;
+  if (gridJournalHold(copyId) === null) deleteGrid(copyId);
 }

@@ -1764,6 +1764,10 @@ export class GridRuntime {
   ): Promise<GridActionResult> {
     const env = this.requireEnv();
     const unsaved = options.unsavedGrid;
+    // Storing the copy must never replace a grid that is already there.
+    if (unsaved !== undefined && (unsaved.id !== gridId || getGrid(gridId) !== undefined)) {
+      return { ok: false, reason: "grid-changed" };
+    }
     const grid = unsaved ?? getGrid(gridId);
     if (!grid) return { ok: false, reason: "grid-not-found" };
     if (env.bookUnreadable()) return { ok: false, reason: "book-unreadable" };
@@ -1773,6 +1777,8 @@ export class GridRuntime {
 
     // Set once the grid is persisted as active; a failure past this point must undo it.
     let rollback: (() => void) | null = null;
+    // BUG-0887: the account orders may have gone to when something throws from there on.
+    let placingOn: string | undefined;
     try {
       const canonical = ruleSchema.validateGrid(grid);
       // BUG-0976: the trader confirmed this exact document; anything else
@@ -2039,6 +2045,7 @@ export class GridRuntime {
         }
       };
       rollback = restorePrevState;
+      placingOn = liveAccountId;
 
       // ADR-0027 point 13: only the start may open through the price, and only
       // when the document says so. Every later pass holds those levels back.
@@ -2086,11 +2093,12 @@ export class GridRuntime {
         }
         rollback();
       }
+      const sent = placingOn !== undefined ? { ordersSentOn: placingOn } : {};
       if (isRuleRefusedError(e)) {
-        return { ok: false, reason: e.translationKey };
+        return { ok: false, reason: e.translationKey, ...sent };
       }
       logger.error("alerts", `[GridRuntime] Failed to start grid ${gridId}`, e);
-      return { ok: false, reason: "start-failed" };
+      return { ok: false, reason: "start-failed", ...sent };
     }
   }
 

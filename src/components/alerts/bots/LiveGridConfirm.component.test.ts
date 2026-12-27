@@ -152,6 +152,47 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     flushSync();
 
     expect(fact("positionMode")).toBe(en.botsList.grid.runLive.positionModeHedge);
+    // Only the mode's own refusal is settled by the mode.
+    expect(alertText()).toBe(en.botsList.grid.refusal.liveBookUnreadable);
+  });
+
+  const refusesHedge = () => vi.fn(async () => ({ ok: false as const, reason: "live-hedge-mode-required" }));
+  const settled = () =>
+    vi.waitFor(() =>
+      expect(host.querySelector('button[id^="live-grid-run-"]')!.getAttribute("aria-busy")).not.toBe("true"),
+    );
+
+  it("BUG-1033: drops the hedge refusal once the account is in hedge mode", async () => {
+    accountState.setPositionMode("ONE_WAY");
+    render(refusesHedge());
+    click("live-grid-run");
+    await settled();
+    expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
+
+    accountState.setPositionMode("HEDGE");
+    flushSync();
+
+    expect(alertText()).toBeUndefined();
+  });
+
+  it("BUG-1033: still shows a hedge refusal that contradicts the mode it knows", async () => {
+    accountState.setPositionMode("HEDGE");
+    render(refusesHedge());
+    click("live-grid-run");
+    await settled();
+
+    expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
+  });
+
+  it("BUG-1033: announces a refusal again when it repeats the notice", async () => {
+    accountState.setPositionMode("ONE_WAY");
+    render(refusesHedge());
+    const notice = host.querySelector('[role="alert"]');
+    click("live-grid-run");
+    await settled();
+
+    expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
+    expect(host.querySelector('[role="alert"]')).not.toBe(notice);
   });
 
   it("starts nothing until confirmed, and nothing at all when cancelled", () => {

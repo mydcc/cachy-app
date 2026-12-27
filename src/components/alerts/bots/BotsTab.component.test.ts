@@ -478,6 +478,24 @@ describe("FEAT-0879 — Run live from the grid list", () => {
     await vi.waitFor(() => expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull());
   });
 
+  it("withdraws the Run live question once another account trades", () => {
+    listPaperGrid({ paper: false, liveGrids: true });
+    rowButton("control-grid-row-grid-a", label()).click();
+    flushSync();
+    const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
+    try {
+      expect(host.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+      settingsState.activeAccountId = settingsState.addAccount("bitunix").id;
+      flushSync();
+
+      expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+    } finally {
+      settingsState.activeAccountId = before.id;
+      settingsState.accounts = before.accounts;
+      flushSync();
+    }
+  });
+
   it("withdraws the Run live question once the paper grid is edited", () => {
     listPaperGrid({ paper: false, liveGrids: true });
     rowButton("control-grid-row-grid-a", label()).click();

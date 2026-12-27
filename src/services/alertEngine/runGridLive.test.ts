@@ -127,6 +127,19 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
     expect(readGrids()).toEqual([paper]);
   });
 
+  it("reports the refusal and keeps the copy when its state cannot be read", async () => {
+    const refusal = { ok: false as const, reason: "start-failed" };
+    const start = vi.fn(async (_id: string, options?: GridStartOptions) => {
+      store(options);
+      localStorage.setItem("cachy_grid_state_v1", "{broken");
+      return refusal;
+    });
+
+    expect(await runGridLive("grid-paper", { ...ports, start })).toEqual(refusal);
+
+    expect(readGrids().map((grid) => grid.id)).toEqual(["grid-paper", "grid-live"]);
+  });
+
   it("keeps the copy of a start that failed after the run was recorded: it may hold orders", async () => {
     const start = vi.fn(async (id: string, options?: GridStartOptions) => {
       store(options);

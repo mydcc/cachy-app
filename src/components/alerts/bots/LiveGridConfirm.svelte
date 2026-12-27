@@ -99,6 +99,9 @@
     const instanceId = $props.id();
     let busy = $state(false);
     let refusal = $state<TranslationKey | null>(null);
+    /* Counts the refusals: each is a new alert, also when it repeats the text before it. */
+    let refusals = $state(0);
+    let refusedInMode = $state<ReturnType<typeof positionModeOf>>(null);
     let offer = $state<GridRiskOffer | null>(untrack(() => initialOffer ?? null));
 
     let venueStop = $derived.by(() => {
@@ -121,10 +124,19 @@
               ? "botsList.grid.runLive.positionModeHedge"
               : "botsList.grid.runLive.positionModeOneWay",
     );
-    /* A one-way account is refused for certain: say so without a press. */
-    let notice = $derived<TranslationKey | null>(
-        refusal ?? (positionMode === "ONE_WAY" ? "botsList.grid.refusal.liveHedgeModeRequired" : null),
+    const HEDGE_REQUIRED = "botsList.grid.refusal.liveHedgeModeRequired" satisfies TranslationKey;
+    /* A refusal over the mode is settled once the mode has changed since. */
+    let openRefusal = $derived(
+        refusal === HEDGE_REQUIRED && positionMode !== refusedInMode ? null : refusal,
     );
+    /* A one-way account is refused for certain: say so without a press. */
+    let notice = $derived(openRefusal ?? (positionMode === "ONE_WAY" ? HEDGE_REQUIRED : null));
+
+    function refuse(key: TranslationKey): void {
+        refusal = key;
+        refusedInMode = positionMode;
+        refusals += 1;
+    }
 
     function limitText(key: LiveGridLimitKey): string {
         const value = limits[key];
@@ -147,11 +159,11 @@
                 return;
             }
             // A live grid's failure is never about the paper book (BUG-0910).
-            refusal = gridRefusalKey(result.reason, true);
+            refuse(gridRefusalKey(result.reason, true));
             offer = gridRiskOffer(result.reason, mode === "resume" ? "resume" : "start", "armed");
         } catch (e) {
             logger.error("alerts", "[Automation] Running a grid live failed", e);
-            refusal = "settings.automation.grid.startFailed";
+            refuse("settings.automation.grid.startFailed");
         } finally {
             busy = false;
         }
@@ -184,9 +196,11 @@
         {/each}
     </dl>
     <p class="text-xs text-[var(--warning-ink)]">{$_("botsList.grid.runLive.warning")}</p>
-    {#if notice}
-        <p class="refusal text-sm font-semibold" role="alert">{$_(notice)}</p>
-    {/if}
+    {#key refusals}
+        {#if notice}
+            <p class="refusal text-sm font-semibold" role="alert">{$_(notice)}</p>
+        {/if}
+    {/key}
     {#if offer}
         <ul class="list-disc pl-4 text-xs text-[var(--warning-ink)]" data-testid="live-grid-risks">
             {#each offer.keys as key (key)}
