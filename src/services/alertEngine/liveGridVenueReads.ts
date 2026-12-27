@@ -103,8 +103,10 @@ export function liveBookOrderOf(order: NormalizedOrder): LiveBookOrder {
  *
  * The venue counts `skip` from the newest order, so one that ends between two
  * pages moves the rest up and the next page would start too late (BUG-1036).
- * A page that repeats an order already read leaves no gap; one that repeats
- * none may, and the list is read again.
+ * If a page repeats an order already read, no ended order opened a gap; if it
+ * repeats none, one may have, and the list is read again. An order placed
+ * after the first page was read can be missing: its push or the next read
+ * brings it.
  */
 export async function readAllPendingOrders(
   readPage: (skip: number) => Promise<readonly NormalizedOrder[]>,

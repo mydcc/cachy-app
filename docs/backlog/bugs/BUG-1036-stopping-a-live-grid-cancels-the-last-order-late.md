@@ -88,4 +88,6 @@ distrust a display that could also be right.
 - A venue list that names an ended order for more than ten seconds shows it again until
   the list is right.
 - An order the venue wrongly reports as ended stays hidden for ten seconds.
+- An order placed while a list of 100 or more orders is being read can be missing from
+  that read. Its push or the next read brings it.
 - The late browser notification of a cancelled order.
