@@ -59,8 +59,8 @@ describe("readOrderHistory (BUG-1049)", () => {
     expect(result).toMatchObject({ incomplete: [], completeFrom: 0 });
   });
 
-  it("knows a TP/SL row by its id, and keeps rows without one", async () => {
-    const tpsl = [{ id: "1", ctime: T }, { id: "2", ctime: T }, { ctime: T - 1 }];
+  it("keeps rows without an id apart", async () => {
+    const tpsl = [{ id: "1", ctime: T }, { ctime: T - 1 }, { ctime: T - 2 }];
     const result = await readOrderHistory(venue({ tpsl }));
     expect(result.orders).toHaveLength(3);
   });

@@ -98,7 +98,7 @@ exchange.
 | Endpoint | Status | Code / Note |
 |---|---|---|
 | `GET …/tpsl/get_pending_orders` | ✅ | [routes/api/tpsl](../../src/routes/api/tpsl/+server.ts) (`action: "pending"`) |
-| `GET …/tpsl/get_history_orders` | ✅ | [routes/api/tpsl](../../src/routes/api/tpsl/+server.ts) (`action: "history"`) |
+| `GET …/tpsl/get_history_orders` | ✅ | [routes/api/tpsl](../../src/routes/api/tpsl/+server.ts) (`action: "history"`); journal sync: [routes/api/sync/orders](../../src/routes/api/sync/orders/+server.ts) (`source: "tpsl"`) |
 | `POST …/tpsl/cancel_order` | ✅ | [routes/api/tpsl](../../src/routes/api/tpsl/+server.ts) (`action: "cancel"`) |
 | `POST …/tpsl/modify_order` | ✅ | [routes/api/tpsl](../../src/routes/api/tpsl/+server.ts) (`action: "modify"`); UI: [TpSlEditModal](../../src/components/shared/TpSlEditModal.svelte). Wire format fixed in BUG-0293 — it previously sent `{symbol, planType, triggerPrice}`, a shape this endpoint does not document. |
 | `POST …/tpsl/place_order` | ✅ | FEAT-0070: [routes/api/tpsl](../../src/routes/api/tpsl/+server.ts) (`action: "place"`); UI: [TpSlCreateModal](../../src/components/shared/TpSlCreateModal.svelte) (partial section) |
@@ -125,10 +125,11 @@ exchange.
     is inherited from the code, not from a spec. It is one of only a handful of
     call sites in Cachy with no upstream source to check against.
   - **A failure here is reported (BUG-1049).** The route answers one list per
-    call and fails when the venue does, or when the answer carries no list under
-    a known name. The sync then imports what the other two lists hold, names the
+    call and fails when the venue does, or when the answer carries no readable
+    list. The sync then imports what the other two lists hold, names the
     missing one to the trader, and takes no stop that a missing order could
-    replace. If this endpoint stops working, every sync says so.
+    replace. If this endpoint stops working, every sync that reads the
+    closed positions says so.
 
   Bitunix's prehash does not include the request path
   (`nonce + timestamp + apiKey + queryParams + body`), so the signature cannot

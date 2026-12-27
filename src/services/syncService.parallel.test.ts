@@ -293,6 +293,20 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
             expect(uiMocks.showError).toHaveBeenCalledWith("apiErrors.syncOrdersIncomplete");
         });
 
+        it("gives no stop from before the time it was read back to", async () => {
+            const newer = stop.createTime + 1;
+            const { stop: price } = await syncWith([okResponse({ data: [{ id: "TP-1", symbol: "BTCUSDT", ctime: newer }], nextEndTime: newer }), { ok: false }]);
+            expect(price).toBe("0");
+        });
+
+        it("is named beside the others that fail", async () => {
+            appFetchMock.mockImplementation(async (url: string) =>
+                url === "/api/sync/orders" ? { ok: false } : okResponse({ data: url === "/api/sync/positions-history" ? [position] : [] }),
+            );
+            await syncService.syncBitunixPositions();
+            expect(listNames()).toEqual(["apiErrors.syncOrderLists.trade, apiErrors.syncOrderLists.tpsl, apiErrors.syncOrderLists.plan"]);
+        });
+
         it("still gives the stop where only older orders are missing", async () => {
             const older = stop.createTime - 1;
             const { stop: price } = await syncWith([okResponse({ data: [{ id: "TP-1", symbol: "BTCUSDT", ctime: older }], nextEndTime: older }), { ok: false }]);

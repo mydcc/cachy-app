@@ -26,7 +26,7 @@ export const ORDERS_PAGE_SIZE = 100;
  */
 export const ORDERS_MAX_PAGES = 50;
 
-/** One page of `/api/sync/orders`; `nextEndTime` is the oldest opening time on it. */
+/** One page of `/api/sync/orders`; `nextEndTime` is the oldest creation time on it. */
 interface OrderPage<T> {
   data?: T[];
   nextEndTime?: number | null;
