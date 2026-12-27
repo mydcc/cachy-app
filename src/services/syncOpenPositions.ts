@@ -122,10 +122,10 @@ export function entryOf(entries: readonly JournalEntry[], position: VenuePositio
 
 /**
  * Whether an entry settled before the venue named this position's id is this
- * position's, known by symbol, opening time and side (BUG-1048). `synced` are
- * the account's own entries. Where a side is not known, it can be a hedge's
- * other position unless the account holds one at a time: a result booked twice
- * is seen, a missing loss is not.
+ * position's, known by symbol and opening time (BUG-1048). `synced` are the
+ * account's own entries. Unless the account holds one position at a time, it
+ * can be a hedge's other one, so both sides have to be known and agree: a
+ * result booked twice is seen, a missing loss is not.
  */
 export function settledWithoutId(synced: readonly JournalEntry[], closed: VenuePosition): boolean {
   const openedAt = parseTimestamp(closed.ctime);
@@ -136,9 +136,8 @@ export function settledWithoutId(synced: readonly JournalEntry[], closed: VenueP
     const id = String(entry.tradeId);
     if (awaitsResult(entry) || !id.startsWith(prefix)) return false;
     if (parseTimestamp(id.slice(prefix.length)) !== openedAt) return false;
-    const own = directionOfSide(entry.tradeType);
-    if (side !== undefined && own !== undefined) return side === own;
-    return closed.positionMode === "ONE_WAY";
+    if (closed.positionMode === "ONE_WAY") return true;
+    return side !== undefined && side === directionOfSide(entry.tradeType);
   });
 }
 

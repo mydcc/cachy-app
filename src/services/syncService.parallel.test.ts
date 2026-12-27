@@ -1716,6 +1716,7 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
             ["another account's", settled({ accountId: "acct-other" }), {}],
             ["one that still waits", settled({ status: "Open", exitDate: undefined }), { ctime: opened / 1000 }],
             ["the other side", settled({ tradeType: "long" }), {}],
+            ["the other side of a hedge", settled({ tradeType: "long" }), { positionMode: "HEDGE" }],
             ["the other side, opening time in seconds", settled({ tradeType: "long", tradeId: `OPEN-BTCUSDT-${opened / 1000}` }), {}],
         ])("books the loss: %s", async (_case, entry, over) => {
             journalEntriesMock.current = [entry];
@@ -1751,6 +1752,8 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
         it.each([
             ["the same side", settled(), {}],
             ["no side, but one position at a time", settled({ tradeType: "unknown" }), { positionMode: "ONE_WAY" }],
+            // An older version stored every short as long.
+            ["a wrong side, but one position at a time", settled({ tradeType: "long" }), { positionMode: "ONE_WAY" }],
             ["the same side beside its opposite", settled(), { twin: true }],
             ["the venue's time in seconds", settled(), { ctime: opened / 1000 }],
         ])("does not book it again: %s", async (_case, entry, { twin: both, ...over }: { twin?: boolean; ctime?: number; positionMode?: string }) => {
