@@ -191,6 +191,8 @@ import { mountLiveGrid } from "./liveGridMount";
 import { marketState } from "./market.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { riskState } from "./riskLimits.svelte";
+import { settingsState } from "./settings.svelte";
+import { accountEpoch } from "../services/accountEpoch.svelte";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
 const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
@@ -428,8 +430,11 @@ beforeEach(() => {
         subscribeGaps: onPrivateStreamGap,
     });
     teardown = live.teardown;
+    liveEnv = live.env;
     gridRuntime.configure(live.env);
 });
+
+let liveEnv: ReturnType<typeof mountLiveGrid>["env"];
 
 afterEach(() => {
     teardown();
@@ -491,6 +496,23 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
         },
         30_000,
     );
+
+    it("takes no position mode read with an earlier API key (BUG-1057)", async () => {
+        const settings = () => liveEnv.live!.venueSettings("BTCUSDT", settingsState.activeAccountId);
+        await vi.waitFor(async () => expect(await settings()).toMatchObject({ positionMode: "HEDGE" }), {
+            timeout: 5_000,
+        });
+        const reread = vi.spyOn(tradeService, "fetchPositionMode").mockResolvedValue(undefined);
+        try {
+            accountEpoch.rotate();
+
+            expect(await settings()).toBeNull();
+            // With a deadline: a start must not wait on a hanging read.
+            expect(reread).toHaveBeenCalledWith(expect.any(AbortSignal));
+        } finally {
+            reread.mockRestore();
+        }
+    });
 
     it(
         "places nothing after the private socket dropped mid-run until the venue was read again",

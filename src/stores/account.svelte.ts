@@ -385,6 +385,17 @@ class AccountManager {
   private orderCloseCallback: (() => void) | null = null;
 
   /**
+   * The mode with when it was read, for a caller that has to know how old it
+   * is. A mode read with a previous API key says nothing about this account.
+   */
+  get positionModeReading(): { mode: string | undefined; at: number | undefined } {
+    return {
+      mode: this.#positionMode,
+      at: accountEpoch.isCurrent(this.#positionModeSession) ? this.#positionModeAt : undefined,
+    };
+  }
+
+  /**
    * Record a position mode that a read actually returned.
    *
    * The one way to write this field, so the stamp cannot be forgotten at a

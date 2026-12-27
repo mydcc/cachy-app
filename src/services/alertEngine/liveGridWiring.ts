@@ -76,6 +76,7 @@ import {
   syncOmsPositions,
 } from "./liveGridVenueReads";
 import type { OrderIntent } from "../orderGate";
+import { settlePositionMode, type PositionModeReading } from "../trade/openTradeSide";
 
 export interface LiveGridWiringDeps {
   /** The paper environment the live one wraps. */
@@ -132,8 +133,11 @@ export interface LiveGridWiringDeps {
   removeOmsPosition: (symbol: string, side: "long" | "short") => void;
   /** The account's leverage and margin mode for one symbol, read for it alone. */
   readLeverageMarginMode: (symbol: string) => Promise<{ leverage: Decimal; marginMode: string } | null>;
-  /** The account-wide position mode as last read, or `undefined`. */
-  positionMode: () => string | undefined;
+  /** The account-wide position mode as last read, with when; no time when the
+   * read belongs to an earlier account session. */
+  positionMode: () => PositionModeReading;
+  /** Reads the position mode from the venue again. */
+  refreshPositionMode: () => Promise<void>;
   cancelOrder: (symbol: string, orderId: string, botId: string) => Promise<unknown>;
   placePositionStop: (stop: LivePositionStop) => Promise<HeldPositionStop>;
   grids: () => readonly GridDocument[];
@@ -169,6 +173,10 @@ export const POSITION_LAG_RETRY_MS = 1_000;
 export const RECONCILE_RETRY_MAX_MS = 60_000;
 /** How long one read of a symbol's settings dates openings, well inside the gate's limit. */
 export const ACCOUNT_STATE_REUSE_MS = 30_000;
+/** After a position mode that could not be read, openings wait this long before
+ * reading it again: every level of a pass would otherwise wait for the deadline,
+ * and the closes and a stop behind them with it (BUG-1057). */
+export const POSITION_MODE_RETRY_MS = 5_000;
 /**
  * How often the live grid looks again on its own: a held-back level's price,
  * a position named after its fill, a read that is owed.
@@ -461,7 +469,8 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       // M8: the settings of the account asked about, which is the one that
       // executes; another account's answer would be read off the wrong one.
       if (executingAccount()?.id !== accountId) return null;
-      const positionMode = positionModeOf(deps.positionMode());
+      const settled = await settlePositionMode(deps.positionMode, refreshPositionMode);
+      const positionMode = positionModeOf(settled?.mode);
       if (positionMode === null) return null;
       try {
         const read = await deps.readLeverageMarginMode(symbol);
@@ -538,6 +547,14 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     }),
   );
 
+  // One read at a time, whoever asks.
+  let modeRead: Promise<void> | null = null;
+  const refreshPositionMode = (): Promise<void> =>
+    (modeRead ??= deps.refreshPositionMode().finally(() => {
+      modeRead = null;
+    }));
+  let modeFailed: { at: number; session: number } | null = null;
+
   const settingsReads = new Map<string, { at: number; settings: LiveVenueSettings }>();
   /**
    * The gate refuses an opening whose account state is older than a minute,
@@ -547,20 +564,38 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
     const account = bookAccount();
     if (account === null) throw new Error("account_unavailable");
     const key = `${account.id}:${grid.symbol}`;
+    // BUG-1057: the mode is checked for every opening, also while leverage
+    // and margin mode are reused, and the stamp is never newer than it.
+    const session = deps.accountSession();
+    const since = modeFailed === null || modeFailed.session !== session ? null : now() - modeFailed.at;
+    const failedRecently = since !== null && since >= 0 && since < POSITION_MODE_RETRY_MS;
+    // A mode the balance poll has brought up to date passes either way.
+    const settled = await settlePositionMode(
+      deps.positionMode,
+      failedRecently ? async () => undefined : refreshPositionMode,
+    );
+    const positionMode = positionModeOf(settled?.mode);
+    if (settled === undefined || positionMode === null) {
+      if (!failedRecently) modeFailed = { at: now(), session };
+      throw new Error("live-venue-settings-unknown");
+    }
     let read = settingsReads.get(key);
-    if (read === undefined || now() - read.at >= ACCOUNT_STATE_REUSE_MS) {
+    const age = read === undefined ? undefined : now() - read.at;
+    if (read === undefined || age === undefined || age < 0 || age >= ACCOUNT_STATE_REUSE_MS) {
       const at = now();
       const settings = await ports.venueSettings(grid.symbol, account.id);
       if (settings === null) throw new Error("live-venue-settings-unknown");
       read = { at, settings };
       settingsReads.set(key, read);
     }
-    const mismatch = venueSettingsRefusal(grid, read.settings);
+    const mismatch = venueSettingsRefusal(grid, { ...read.settings, positionMode });
     if (mismatch !== null) {
       settingsReads.delete(key);
       throw new Error(mismatch);
     }
-    return read.at;
+    // Switched while it was read: these are not that account's settings.
+    if (bookAccount()?.id !== account.id) throw new Error("account_unavailable");
+    return Math.min(read.at, settled.at);
   };
 
   const env = createLiveGridEnvironment(

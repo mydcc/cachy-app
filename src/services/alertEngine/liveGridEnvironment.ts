@@ -2046,7 +2046,13 @@ export function createLiveGridEnvironment(
       sent = { ...sent, clientId: cycles.wire(params.clientId) };
       let answer: unknown;
       try {
-        answer = await throttle.place(() => base.placeGridOrder(sent));
+        answer = await throttle.place(() => {
+          // BUG-1057: the reads and the queue take time; a switch meanwhile
+          // must not send this order to the other account.
+          const now = deps.accountId();
+          if (now !== sentFor) throw new OrderRefusedError(mismatch("account", sentFor, now));
+          return base.placeGridOrder(sent);
+        });
       } catch (e) {
         if (isDuplicateClientId(e)) cycles.advance(params.clientId);
         // The gate's refusal never left the device; anything else may have.

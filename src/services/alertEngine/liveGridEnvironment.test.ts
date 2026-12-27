@@ -1748,6 +1748,32 @@ describe("ADR-0031 decisions 5 and 10 — the first fill", () => {
         expect(base.placeGridOrder).toHaveBeenCalledTimes(1);
     });
 
+    it("sends no opening to an account switched to while it waited in the throttle (BUG-1057)", async () => {
+        let account = "acc-1";
+        const place = vi.fn(<T,>(run: () => Promise<T>) => {
+            account = "acc-2";
+            return run();
+        });
+        const d = deps({ throttle: { place }, accountId: () => account });
+        const base = baseEnv();
+        const env = createLiveGridEnvironment(base, d.value);
+
+        await expect(
+            env.placeGridOrder({
+                symbol: "BTCUSDT",
+                gridSide: "long",
+                leg: "open",
+                price: new Decimal(40000),
+                qty: new Decimal("0.01"),
+                clientId: "grid:g-1:s4:open",
+                attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+            }),
+        ).rejects.toThrow();
+
+        expect(place).toHaveBeenCalledTimes(1);
+        expect(base.placeGridOrder).not.toHaveBeenCalled();
+    });
+
     it("sends a grid's cancels and closes through the same throttle as its placements (BUG-0901)", async () => {
         const place = vi.fn(<T,>(run: () => Promise<T>) => run());
         const d = deps({ throttle: { place } });
