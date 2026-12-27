@@ -466,7 +466,7 @@ describe('AccountManager', () => {
             const read = accountState.beginOrdersRead();
             // Unknown until the read answers, so the store has to fill the gaps.
             accountState.updateOrderFromWs({ orderId: '1', orderStatus: 'PART_FILLED', dealAmount: '1' });
-            accountState.updateOrderFromWs({ orderId: '2', orderStatus: 'NEW', symbol: '', price: '', qty: '', dealAmount: '' });
+            accountState.updateOrderFromWs({ orderId: '2', orderStatus: 'PART_FILLED', symbol: '', price: '', qty: '', dealAmount: '' });
             accountState.hydrateOpenOrders([row('1'), row('2', { filled: '1' })], 'live', read);
 
             const facts = accountState.openOrders.map((o) => [
@@ -474,7 +474,7 @@ describe('AccountManager', () => {
             ]);
             expect(facts).toEqual([
                 ['BTCUSDT', 'sell', '42000', '2', '1', 1700000000000, 'PART_FILLED'],
-                ['BTCUSDT', 'sell', '42000', '2', '1', 1700000000000, 'NEW'],
+                ['BTCUSDT', 'sell', '42000', '2', '1', 1700000000000, 'PART_FILLED'],
             ]);
         });
 
@@ -485,12 +485,13 @@ describe('AccountManager', () => {
             push('2', 'CANCELED', older);
             push('3', 'PART_FILLED', { dealAmount: '2', mtime: '2023-11-14T22:13:22.123456789Z' });
             push('4', 'PART_FILLED', { dealAmount: '2' });
-            // The same millisecond, but less filled than the read says.
+            // The same millisecond: filled tells which is the older one.
             push('5', 'PART_FILLED', { dealAmount: '1', mtime: '2023-11-14T22:13:21.000100000Z' });
+            push('6', 'PART_FILLED', { dealAmount: '2', mtime: '2023-11-14T22:13:21.000900000Z' });
             const newer = { filled: '1.5', mtime: 1700000001000 };
-            accountState.hydrateOpenOrders(['1', '2', '3', '4', '5'].map((id) => row(id, newer)), 'live', read);
+            accountState.hydrateOpenOrders(['1', '2', '3', '4', '5', '6'].map((id) => row(id, newer)), 'live', read);
             expect(accountState.openOrders.map((o) => [o.orderId, o.filled.toString()])).toEqual([
-                ['1', '1.5'], ['3', '2'], ['4', '2'], ['5', '1.5'],
+                ['1', '1.5'], ['3', '2'], ['4', '2'], ['5', '1.5'], ['6', '2'],
             ]);
         });
 

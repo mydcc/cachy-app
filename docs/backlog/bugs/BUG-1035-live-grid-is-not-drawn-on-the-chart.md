@@ -69,7 +69,9 @@ A line must not outlive its order either:
 - A read applies the pushes that came while it ran to its own answer. A push that is
   older by its modification time, or names less filled, is left out; the end of an
   order always counts.
-- An empty symbol, price or quantity in a push leaves the known value alone.
+- An empty symbol, price, quantity, leverage, margin mode or position mode in a push
+  leaves the known value alone. An empty TP/SL clears it, as it can mean that none
+  is set.
 - `EXPIRED` and `REJECTED` end an order like `CANCELED` does.
 
 A late push for an order the read no longer lists keeps that order until the next
