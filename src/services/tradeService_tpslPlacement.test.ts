@@ -176,6 +176,22 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
         });
     });
 
+    it("hands an entry's take-profit through to a new plan (BUG-1040)", async () => {
+        const spy = spyRequest();
+
+        await tradeService.holdPositionStop({
+            symbol: "BTCUSDT",
+            positionId: "pos-1",
+            side: "long",
+            price: new Decimal(55000),
+            entryPrice: new Decimal(60000),
+            mark: () => new Decimal(60000),
+            takeProfit: new Decimal(70000),
+        });
+
+        expect(sentParams(spy)).toMatchObject({ slPrice: "55000", tpPrice: "70000" });
+    });
+
     it("refuses a TP on the wrong side of entry before transport", async () => {
         const spy = spyRequest();
 

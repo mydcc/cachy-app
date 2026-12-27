@@ -544,6 +544,7 @@ describe("BUG-0941 — held plans from an earlier read are not edited", () => {
         render();
 
         expect(field("tpsl-create-sl-price").value).toBe("");
+        expect(host.querySelector("[data-testid='tpsl-create-stale']")?.getAttribute("role")).toBe("alert");
         expect(host.querySelector("[data-testid='tpsl-create-stale']")?.textContent).toContain(
             "If a level rests that is not shown here, nothing is sent.",
         );

@@ -415,6 +415,12 @@ describe("BUG-0290 — stop retry re-places the stop", () => {
         expect(args.takeProfit.eq(51000)).toBe(true);
         // A stop that is only missing is never written over an unread plan (BUG-1040).
         expect(holdPositionStop.mock.calls.map(([call]) => call.first)).toEqual([false, false]);
+        const [held] = holdPositionStop.mock.calls[0] as unknown as [{ side: string; entryPrice: Decimal; own: Decimal }];
+        expect([held.side, held.entryPrice.toString(), held.own.toString()]).toEqual([
+            plan().tradeType,
+            plan().entryPrice.toString(),
+            plan().stopLossPrice.toString(),
+        ]);
         // The stop never shows up, so the honest outcome is unchanged.
         expect(result.stopLoss).toBe("failed");
         expect(result.unprotected).toBe(true);
