@@ -78,7 +78,16 @@ import {
   type GridRuntimeEnvironment,
   type LiveGridPorts,
 } from "./gridRuntime";
-import { patchGridState, readGridState, readGridStates, readGrids, saveGrid } from "./gridStore";
+import {
+  patchGridState,
+  readGridState,
+  readGridStates,
+  readGrids,
+  saveGrid,
+  subscribeGridStore,
+} from "./gridStore";
+import { isLiveGrid } from "./botAccount";
+import { runGridLive, type RunGridLiveOptions } from "./runGridLive";
 import { createLiveGridEnvironment } from "./liveGridEnvironment";
 import { createLiveVenueBook } from "./liveVenueBook";
 import type { LiveBookPosition } from "./liveGridBook";
@@ -490,6 +499,139 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
     expect(await first).toEqual({ ok: true });
     expect(await second).toEqual({ ok: true });
     expect(order).toEqual(["read:BTCUSDT", "answer:BTCUSDT", "read:BTCUSDT", "answer:BTCUSDT"]);
+  });
+
+  describe("BUG-1033 — Run live shows its copy only once the start passed", () => {
+    /** Presses "Run live" on the paper grid and notes what a list would have shown meanwhile. */
+    const runLive = async (paper: Partial<GridDocument> = {}, options?: RunGridLiveOptions) => {
+      saveGrid(makeGrid(paper));
+      const shown: Array<string | undefined> = [];
+      const stop = subscribeGridStore(() => {
+        const live = readGrids().find(isLiveGrid);
+        if (live !== undefined) shown.push(readGridState(live.id)?.status);
+      });
+      try {
+        const result = await runGridLive(
+          "grid-1",
+          {
+            start: (id, startOptions) => gridRuntime.startGrid(id, startOptions),
+            newId: () => "grid-live",
+            now: () => clockMs,
+          },
+          options,
+        );
+        return { result, shown };
+      } finally {
+        stop();
+      }
+    };
+    const configureLive = (
+      live: Partial<LiveGridPorts> = {},
+      env: Partial<GridRuntimeEnvironment> = {},
+    ) => {
+      const placeGridOrder = vi.fn(async () => ({ clientId: "c", result: { orderId: "o" } }) as never);
+      gridRuntime.configure(
+        buildTestEnv({ now: () => clockMs, live: livePorts(live), placeGridOrder, ...env }),
+      );
+      return placeGridOrder;
+    };
+    const oneWay: LiveGridPorts["venueSettings"] = async () => ({
+      marginMode: "ISOLATION",
+      leverage: new Decimal(10),
+      positionMode: "ONE_WAY",
+    });
+
+    it("never shows one while a one-way account refuses it", async () => {
+      const place = configureLive({ venueSettings: oneWay });
+
+      const { result, shown } = await runLive();
+
+      expect(result).toEqual({ ok: false, reason: "live-hedge-mode-required" });
+      expect(shown).toEqual([]);
+      expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1"]);
+      expect(place).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Partial<LiveGridPorts>, Partial<GridRuntimeEnvironment>, string]>([
+      ["a held slot", { slotConflict: () => ({ reason: "manual-position" }) as never }, {}, "slot-conflict:manual-position"],
+      ["no price", {}, { referencePrice: () => null }, "price-unavailable"],
+      ["too little balance", {}, { availableBalance: () => new Decimal(0) }, "insufficient-balance"],
+    ])("never shows one refused late, for %s", async (_name, live, env, reason) => {
+      configureLive(live, env);
+
+      const { result, shown } = await runLive();
+
+      expect(result).toEqual({ ok: false, reason });
+      expect(shown).toEqual([]);
+    });
+
+    it("stores the copy with its run before the first order goes out", async () => {
+      let atFirstOrder: string | undefined;
+      configureLive({}, {
+        placeGridOrder: async () => {
+          atFirstOrder ??= readGrids().some((grid) => grid.id === "grid-live")
+            ? readGridState("grid-live")?.status
+            : "not stored";
+          return { clientId: "c", result: { orderId: "o" } } as never;
+        },
+      });
+
+      const { result } = await runLive();
+
+      expect(result).toEqual({ ok: true });
+      expect(atFirstOrder).toBe("active");
+      expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1", "grid-live"]);
+      expect(readGridState("grid-live")).toMatchObject({ status: "active", liveAccountId: "acc-1" });
+    });
+
+    it("stores an armed copy that waits for its trigger", async () => {
+      const place = configureLive();
+
+      const { result } = await runLive({ start_trigger: closeAbove("46000") });
+
+      expect(result).toEqual({ ok: true });
+      expect(place).not.toHaveBeenCalled();
+      expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1", "grid-live"]);
+      expect(readGridState("grid-live")).toMatchObject({ status: "waiting", liveAccountId: "acc-1" });
+    });
+
+    it("waits for another live start, so two cannot both fit the same budget (H9)", async () => {
+      const releases: Array<() => void> = [];
+      configureLive({
+        limits: () => ({ ...readyLimits(), maxLiveGridsTotalBudgetUsdt: new Decimal(6000) }),
+        venueSettings: async () => {
+          await new Promise<void>((resolve) => releases.push(resolve));
+          return { marginMode: "ISOLATION", leverage: new Decimal(10), positionMode: "HEDGE" };
+        },
+      });
+      saveGrid(liveGrid({ id: "grid-2", symbol: "BTCUSDT", side: "long" }));
+      const first = gridRuntime.startGrid("grid-2");
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      const second = runLive();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // The copy has not read the budget while the other start is undecided.
+      expect(releases).toHaveLength(1);
+      releases[0]();
+
+      expect(await first).toEqual({ ok: true });
+      expect((await second).result).toEqual({
+        ok: false,
+        reason: "live-not-ready:budget-above-total-limit",
+      });
+    });
+
+    it("refuses a copy that is not the one the trader confirmed", async () => {
+      configureLive();
+      const copy = liveGrid({ id: "grid-live" });
+
+      expect(
+        await gridRuntime.startGrid("grid-live", {
+          unsavedGrid: copy,
+          expectedGridRevision: gridConfirmationRevision({ ...copy, name: "Another" }),
+        }),
+      ).toEqual({ ok: false, reason: "grid-changed" });
+      expect(readGrids()).toEqual([]);
+    });
   });
 
   describe("BUG-0976 — the account and grid the trader confirmed", () => {

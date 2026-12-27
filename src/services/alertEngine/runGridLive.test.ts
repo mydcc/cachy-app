@@ -33,6 +33,7 @@ vi.mock("../../lib/rules/ruleSchema", () => ({
 
 import { CONSTANTS } from "../../lib/constants";
 import { patchGridState, readGridState, readGrids, saveGrid } from "./gridStore";
+import type { GridStartOptions } from "./gridRuntime";
 import { runGridLive } from "./runGridLive";
 
 const paper = {
@@ -57,6 +58,9 @@ const paper = {
 
 const ports = { newId: () => "grid-live", now: () => 5 };
 
+/** Stores the copy as the runtime does once its checks passed. */
+const store = (options?: GridStartOptions) => saveGrid(options!.unsavedGrid!);
+
 describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -64,7 +68,12 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
   });
 
   it("stores a send copy naming the paper grid's hash and starts it, leaving the paper grid", async () => {
-    const start = vi.fn(async () => ({ ok: true as const }));
+    const start = vi.fn(async (_id: string, options?: GridStartOptions) => {
+      // BUG-1033: nothing is listed before the start has passed its checks.
+      expect(readGrids()).toEqual([paper]);
+      store(options);
+      return { ok: true as const };
+    });
 
     expect(await runGridLive("grid-paper", { ...ports, start })).toEqual({ ok: true });
 
@@ -79,6 +88,7 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
     // BUG-0976: the start checks the exact copy the confirmation described.
     expect(start).toHaveBeenCalledWith("grid-live", {
       expectedGridRevision: JSON.stringify(readGrids()[1]),
+      unsavedGrid: readGrids()[1],
     });
   });
 
@@ -106,8 +116,20 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
     expect(readGrids()).toEqual([paper]);
   });
 
+  it("removes a stored copy whose start recorded and tried nothing", async () => {
+    const start = vi.fn(async (_id: string, options?: GridStartOptions) => {
+      store(options);
+      return { ok: false as const, reason: "interrupted" };
+    });
+
+    await runGridLive("grid-paper", { ...ports, start });
+
+    expect(readGrids()).toEqual([paper]);
+  });
+
   it("keeps the copy of a start that failed after the run was recorded: it may hold orders", async () => {
-    const start = vi.fn(async (id: string) => {
+    const start = vi.fn(async (id: string, options?: GridStartOptions) => {
+      store(options);
       patchGridState(id, { status: "stopping", openSlots: [] });
       return { ok: false as const, reason: "start-failed" };
     });
@@ -118,7 +140,10 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
   });
 
   it("keeps the copy of a refused start that had sent orders, bound to their account — BUG-0887", async () => {
-    const start = vi.fn(async () => ({ ok: false as const, reason: "venue refused", ordersSentOn: "acc-1" }));
+    const start = vi.fn(async (_id: string, options?: GridStartOptions) => {
+      store(options);
+      return { ok: false as const, reason: "venue refused", ordersSentOn: "acc-1" };
+    });
 
     await runGridLive("grid-paper", { ...ports, start });
 
@@ -127,7 +152,8 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
   });
 
   it("keeps the copy while a fill of it waits for the journal — BUG-0887", async () => {
-    const start = vi.fn(async () => {
+    const start = vi.fn(async (_id: string, options?: GridStartOptions) => {
+      store(options);
       localStorage.setItem(
         CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY,
         JSON.stringify({
@@ -148,10 +174,7 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
 
     await runGridLive("grid-paper", { ...ports, start }, options);
 
-    expect(start).toHaveBeenCalledWith("grid-live", {
-      ...options,
-      expectedGridRevision: JSON.stringify(readGrids()[1]),
-    });
+    expect(start).toHaveBeenCalledWith("grid-live", expect.objectContaining(options));
   });
 
   it("refuses a grid that is gone, or is itself live, and writes nothing", async () => {

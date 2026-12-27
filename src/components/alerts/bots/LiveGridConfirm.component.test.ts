@@ -41,6 +41,7 @@ vi.mock("../../../locales/i18n", async () => {
   return { _: readable(translate), locale: readable("en") };
 });
 
+import { accountState } from "../../../stores/account.svelte";
 import LiveGridConfirm from "./LiveGridConfirm.svelte";
 
 const grid = {
@@ -92,6 +93,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
   afterEach(() => {
     if (component) unmount(component);
     component = null;
+    accountState.reset();
     host.remove();
   });
 
@@ -122,6 +124,34 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     expect(fact("autoEngageDailyLossUsdt")).toBe("250 USDT");
     expect(fact("maxLiveGridBudgetUsdt")).toBe("5000 USDT");
     expect(fact("maxLiveGridsTotalBudgetUsdt")).toBe(en.botsList.grid.runLive.unset);
+  });
+
+  const alertText = () => host.querySelector('[role="alert"]')?.textContent?.trim();
+
+  it.each([
+    ["HEDGE", en.botsList.grid.runLive.positionModeHedge, undefined],
+    ["ONE_WAY", en.botsList.grid.runLive.positionModeOneWay, en.botsList.grid.refusal.liveHedgeModeRequired],
+    [undefined, en.botsList.grid.runLive.positionModeUnknown, undefined],
+  ])("BUG-1033: names the hedge mode requirement before a press, account in %s", (mode, text, notice) => {
+    if (mode !== undefined) accountState.setPositionMode(mode);
+    const { onrun } = render();
+
+    expect(fact("positionMode")).toBe(text);
+    expect(alertText()).toBe(notice);
+    expect(onrun).not.toHaveBeenCalled();
+  });
+
+  it("BUG-1033: follows the account's mode while open, and a refusal takes the notice's place", async () => {
+    accountState.setPositionMode("ONE_WAY");
+    render(vi.fn(async () => ({ ok: false as const, reason: "book-unreadable" })));
+    click("live-grid-run");
+    await vi.waitFor(() => expect(alertText()).toBe(en.botsList.grid.refusal.liveBookUnreadable));
+    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
+
+    accountState.setPositionMode("HEDGE");
+    flushSync();
+
+    expect(fact("positionMode")).toBe(en.botsList.grid.runLive.positionModeHedge);
   });
 
   it("starts nothing until confirmed, and nothing at all when cancelled", () => {

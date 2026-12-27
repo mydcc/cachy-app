@@ -122,6 +122,7 @@ import {
   type GridStoreSnapshot,
   type GridRuntimeRecord,
   type GridStopReason,
+  saveGrid,
 } from "./gridStore";
 
 export interface GridSymbolSteps {
@@ -381,6 +382,12 @@ export interface GridStartOptions {
    * grid no longer matches: an edit while queued must be confirmed again.
    */
   expectedGridRevision?: string;
+  /**
+   * BUG-1033 — a "Run live" copy that is not stored yet. The start stores it
+   * together with its run, once every check has passed, so a refused copy is
+   * never listed. Its id is the one the start is asked for.
+   */
+  unsavedGrid?: GridDocument;
 }
 
 /** The canonical form a confirmation names; any edit makes a new revision. */
@@ -987,10 +994,14 @@ export class GridRuntime {
    * same free budget and together exceed it. Always taken before the grid's
    * own lock, never inside one, so the two cannot wait on each other.
    */
-  private withLiveLock<T>(gridId: string, task: () => Promise<T>): Promise<T> {
+  private withLiveLock<T>(
+    gridId: string,
+    task: () => Promise<T>,
+    unsaved?: GridDocument,
+  ): Promise<T> {
     let live: boolean;
     try {
-      const grid = getGrid(gridId);
+      const grid = unsaved ?? getGrid(gridId);
       live = grid !== undefined && isLiveGrid(grid);
     } catch {
       // Unreadable: the task itself reports it; serialising costs nothing.
@@ -1717,7 +1728,11 @@ export class GridRuntime {
    * `waiting` and starts on the first close its trigger reads true (FEAT-0851).
    */
   public async startGrid(gridId: string, options: GridStartOptions = {}): Promise<GridActionResult> {
-    return this.withLiveLock(gridId, () => this.startGridInternal(gridId, undefined, options));
+    return this.withLiveLock(
+      gridId,
+      () => this.startGridInternal(gridId, undefined, options),
+      options.unsavedGrid,
+    );
   }
 
   /** FEAT-0851 — return a waiting grid to `armed`. It holds nothing, so nothing is undone. */
@@ -1748,7 +1763,8 @@ export class GridRuntime {
     options: GridStartOptions = {},
   ): Promise<GridActionResult> {
     const env = this.requireEnv();
-    const grid = getGrid(gridId);
+    const unsaved = options.unsavedGrid;
+    const grid = unsaved ?? getGrid(gridId);
     if (!grid) return { ok: false, reason: "grid-not-found" };
     if (env.bookUnreadable()) return { ok: false, reason: "book-unreadable" };
 
@@ -1849,7 +1865,7 @@ export class GridRuntime {
           : undefined;
       // The await yields: a delete or an edit may have landed meanwhile.
       // Start only the document that is still stored and matches what was validated.
-      const current = getGrid(canonical.id);
+      const current = unsaved ?? getGrid(canonical.id);
       if (!current) return { ok: false, reason: "grid-not-found" };
       // Compare the whole canonical document, not the strategy hash: the hash does not
       // cover every field (level_count, for one), so it would miss a real edit.
@@ -1897,6 +1913,7 @@ export class GridRuntime {
         if (armingGate.risks.length > 0 && !confirmed) {
           return { ok: false, reason: liquidationUnconfirmedReason(armingGate.risks) };
         }
+        if (unsaved !== undefined) saveGrid(canonical);
         patchGridState(canonical.id, {
           status: "waiting",
           liveAccountId,
@@ -1980,6 +1997,7 @@ export class GridRuntime {
         allFills.length > 0 ? allFills[allFills.length - 1].fillId : undefined;
 
       const startEpoch = this.bookEpoch;
+      if (unsaved !== undefined) saveGrid(canonical);
       const startedState = patchGridState(canonical.id, {
         status: "active",
         liveAccountId,

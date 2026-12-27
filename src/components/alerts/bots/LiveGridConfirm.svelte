@@ -34,7 +34,9 @@
         type LiveGridLimitKey,
         type LiveGridLimits,
     } from "../../../services/alertEngine/liveGridReadiness";
+    import { positionModeOf } from "../../../services/alertEngine/liveGrid";
     import { logger } from "../../../services/logger";
+    import { accountState } from "../../../stores/account.svelte";
     import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import Button from "../../shared/Button.svelte";
     import RowConfirm from "../../shared/RowConfirm.svelte";
@@ -110,6 +112,20 @@
         return prices.length === 0 ? "—" : prices.map((p) => p.toString()).join(" / ");
     });
 
+    /* BUG-1033 — the mode the start will check, named before the button is pressed. */
+    let positionMode = $derived(positionModeOf(accountState.positionMode));
+    let positionModeText = $derived<TranslationKey>(
+        positionMode === null
+            ? "botsList.grid.runLive.positionModeUnknown"
+            : positionMode === "HEDGE"
+              ? "botsList.grid.runLive.positionModeHedge"
+              : "botsList.grid.runLive.positionModeOneWay",
+    );
+    /* A one-way account is refused for certain: say so without a press. */
+    let notice = $derived<TranslationKey | null>(
+        refusal ?? (positionMode === "ONE_WAY" ? "botsList.grid.refusal.liveHedgeModeRequired" : null),
+    );
+
     function limitText(key: LiveGridLimitKey): string {
         const value = limits[key];
         if (value === null) return $_("botsList.grid.runLive.unset");
@@ -155,6 +171,8 @@
         <dd data-testid="live-fact-budget">{grid.sizing.amount} USDT</dd>
         <dt>{$_("botsList.grid.runLive.leverage")}</dt>
         <dd data-testid="live-fact-leverage">{grid.leverage ? `${grid.leverage}x` : "—"}</dd>
+        <dt>{$_("botsList.grid.runLive.positionMode")}</dt>
+        <dd data-testid="live-fact-positionMode">{$_(positionModeText)}</dd>
         <dt>{$_("botsList.grid.runLive.venueStop")}</dt>
         <dd data-testid="live-fact-venueStop">{venueStop}</dd>
     </dl>
@@ -166,8 +184,8 @@
         {/each}
     </dl>
     <p class="text-xs text-[var(--warning-ink)]">{$_("botsList.grid.runLive.warning")}</p>
-    {#if refusal}
-        <p class="text-xs text-[var(--danger-ink)]" role="alert">{$_(refusal)}</p>
+    {#if notice}
+        <p class="refusal text-sm font-semibold" role="alert">{$_(notice)}</p>
     {/if}
     {#if offer}
         <ul class="list-disc pl-4 text-xs text-[var(--warning-ink)]" data-testid="live-grid-risks">
@@ -213,6 +231,13 @@
     dd {
         margin: 0;
         font-variant-numeric: tabular-nums;
+    }
+
+    .refusal {
+        padding: var(--space-2);
+        border: 1px solid var(--danger-ink);
+        border-radius: var(--radius-sm);
+        color: var(--danger-ink);
     }
 
     .actions {

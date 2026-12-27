@@ -144,6 +144,14 @@ export function checkLiveGrid(grid: GridDocument, ctx: LiveGridContext): LiveGri
   return mismatch === null ? { ok: true, accountId } : refuse(mismatch);
 }
 
+/** The account's position mode as Cachy last read it, or `null` when it states none. */
+export function positionModeOf(raw: string | undefined): LiveVenueSettings["positionMode"] | null {
+  const text = (raw ?? "").toUpperCase().replace("-", "_");
+  if (text === "HEDGE") return "HEDGE";
+  if (text === "ONE_WAY" || text === "ONEWAY") return "ONE_WAY";
+  return null;
+}
+
 /** Decision 7 — why the account's settings for the symbol do not fit the grid, or `null`. */
 export function venueSettingsRefusal(grid: GridDocument, venue: LiveVenueSettings): string | null {
   if (venue.marginMode !== "ISOLATION") return "live-margin-not-isolated";
