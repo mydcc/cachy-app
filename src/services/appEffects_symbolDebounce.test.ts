@@ -61,8 +61,18 @@ import { setupRealtimeUpdatesEffect } from "./appEffects.svelte";
 import { marketWatcher } from "./marketWatcher";
 import { settingsState } from "../stores/settings.svelte";
 import { tradeState } from "../stores/trade.svelte";
+import { marketState } from "../stores/market.svelte";
+import { Decimal } from "decimal.js";
 
 const DEBOUNCE_MS = 500;
+
+function fakeApp() {
+  return {
+    currentMarketPrice: null as unknown,
+    handleFetchPrice: vi.fn(async () => undefined),
+    fetchAtr: vi.fn(async () => undefined),
+  };
+}
 
 // Let pending effects re-run (rootless effects flush on microtasks), then let
 // one debounce window elapse so a symbol change settles into a registration.
@@ -86,7 +96,7 @@ describe("setupRealtimeUpdatesEffect - symbol debounce cleanup (BUG-0289)", () =
   });
 
   it("registers watchers once per settled symbol and collapses rapid changes (debounce unchanged)", async () => {
-    const stop = setupRealtimeUpdatesEffect({});
+    const stop = setupRealtimeUpdatesEffect(fakeApp());
 
     tradeState.symbol = "BTCUSDT";
     await settleSymbol();
@@ -119,7 +129,7 @@ describe("setupRealtimeUpdatesEffect - symbol debounce cleanup (BUG-0289)", () =
   });
 
   it("never fires a pending debounce callback after the effect root is disposed", async () => {
-    const stop = setupRealtimeUpdatesEffect({});
+    const stop = setupRealtimeUpdatesEffect(fakeApp());
 
     tradeState.symbol = "BTCUSDT";
     await settleSymbol();
@@ -142,5 +152,67 @@ describe("setupRealtimeUpdatesEffect - symbol debounce cleanup (BUG-0289)", () =
 
     expect(marketWatcher.register).not.toHaveBeenCalled();
     expect(marketWatcher.unregister).not.toHaveBeenCalled();
+  });
+
+  describe("BUG-1016 — reads what a change of symbol emptied", () => {
+    beforeEach(() => {
+      tradeState.resetInputs(false, false);
+      settingsState.autoUpdatePriceInput = false;
+    });
+
+    afterEach(() => {
+      settingsState.autoUpdatePriceInput = true;
+      marketState.data = {};
+      tradeState.resetInputs(false, false);
+    });
+
+    it("reads entry and ATR when the change itself did not", async () => {
+      const app = fakeApp();
+      const stop = setupRealtimeUpdatesEffect(app);
+      tradeState.symbol = "SOLUSDT";
+      await settleSymbol();
+      // The app reads both once at start; only a later change is this one's job.
+      expect(app.handleFetchPrice).not.toHaveBeenCalled();
+
+      tradeState.symbol = "LINKUSDT";
+      await settleSymbol();
+
+      expect(app.handleFetchPrice).toHaveBeenCalledExactlyOnceWith(true);
+      expect(app.fetchAtr).toHaveBeenCalledExactlyOnceWith(true);
+      stop();
+    });
+
+    it("leaves alone what is already filled, and the ATR of a manual stop", async () => {
+      const app = fakeApp();
+      const stop = setupRealtimeUpdatesEffect(app);
+      tradeState.symbol = "SOLUSDT";
+      await settleSymbol();
+
+      tradeState.symbol = "LINKUSDT";
+      tradeState.entryPrice = "8";
+      tradeState.useAtrSl = false;
+      await settleSymbol();
+
+      expect(app.handleFetchPrice).not.toHaveBeenCalled();
+      expect(app.fetchAtr).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it("forgets the live price of the previous symbol", async () => {
+      const app = fakeApp();
+      marketState.data = {
+        SOLUSDT: { symbol: "SOLUSDT", lastPrice: new Decimal("63") },
+      } as unknown as typeof marketState.data;
+      const stop = setupRealtimeUpdatesEffect(app);
+      tradeState.symbol = "SOLUSDT";
+      await tick();
+      expect(String(app.currentMarketPrice)).toBe("63");
+
+      tradeState.symbol = "LINKUSDT";
+      await tick();
+
+      expect(app.currentMarketPrice).toBeNull();
+      stop();
+    });
   });
 });

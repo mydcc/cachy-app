@@ -191,4 +191,56 @@ describe("action prices against the context", () => {
     expect(queuedBatch()?.unverifiedPrices).toBeUndefined();
     expect(queuedBatch()?.pricesUnchecked).toBeUndefined();
   });
+
+  describe("BUG-1016 — a suggestion belongs to the symbol it was made for", () => {
+    async function suggest() {
+      vi.mocked(appFetch).mockResolvedValue(
+        actionResponse([{ action: "setEntryPrice", value: "81859.7" }]),
+      );
+      await aiState.sendMessage("analyse the market");
+      const batch = queuedBatch();
+      if (!batch) throw new Error("no batch queued");
+      return batch.id;
+    }
+
+    it("applies nothing to another symbol, says why and keeps the batch", async () => {
+      const id = await suggest();
+      tradeState.symbol = "ETHUSDT";
+
+      aiState.confirmAction(id);
+
+      expect(tradeState.entryPrice).toBeFalsy();
+      expect(aiState.pendingActions.has(id)).toBe(true);
+      const last = aiState.messages.at(-1);
+      expect(last?.role).toBe("system");
+      expect(last?.content).toContain("⛔");
+    });
+
+    it("applies it after going back to its symbol", async () => {
+      const id = await suggest();
+      tradeState.symbol = "ETHUSDT";
+      tradeState.symbol = "BTCUSDT";
+
+      aiState.confirmAction(id);
+
+      expect(tradeState.entryPrice).toBe("81859.7");
+      expect(aiState.pendingActions.size).toBe(0);
+    });
+
+    it("binds it to the symbol of the question when the switch comes before the answer", async () => {
+      let answer!: (response: Response) => void;
+      vi.mocked(appFetch).mockReturnValue(
+        new Promise<Response>((resolve) => { answer = resolve; }),
+      );
+      const sent = aiState.sendMessage("analyse the market");
+      await vi.waitFor(() => expect(appFetch).toHaveBeenCalled());
+      tradeState.symbol = "ETHUSDT";
+      answer(actionResponse([{ action: "setStopLoss", value: "80627" }]));
+      await sent;
+
+      aiState.confirmAction(queuedBatch()!.id);
+
+      expect(tradeState.stopLossPrice).toBeFalsy();
+    });
+  });
 });

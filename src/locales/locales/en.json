@@ -1160,7 +1160,14 @@
     },
     "synchronizingHistory": "Synchronizing History...",
     "cancelOrder": "Cancel Order",
-    "connectionStatus": "Connection Status"
+    "connectionStatus": "Connection Status",
+    "clearedInputs": {
+      "message": "The symbol has changed. Removed because they belonged to the previous one: {fields}. Please enter them again.",
+      "targets": "take-profit prices",
+      "stopLoss": "stop-loss",
+      "positionSize": "locked position size",
+      "dismiss": "Dismiss"
+    }
   },
   "botsList": {
     "state": {
@@ -2320,7 +2327,8 @@
           "setLeverage": "Leverage",
           "setNotes": "Trade notes",
           "setTags": "Tags"
-        }
+        },
+        "otherSymbolNotice": "Nothing applied: this suggestion was made for {symbol}. Switch back to that symbol or ask again."
       },
       "allowSettingsChanges": "Allow Settings Changes",
       "allowSettingsChangesDesc": "Allows the AI to modify general settings (e.g. live price)",
@@ -5199,7 +5207,6 @@
       "exchange": "the exchange",
       "gate": "verification",
       "isApiSupported": "API support",
-      "killSwitch": "the automatic kill switch",
       "killSwitch": "the kill switch",
       "leverage": "leverage",
       "marginMode": "margin mode",

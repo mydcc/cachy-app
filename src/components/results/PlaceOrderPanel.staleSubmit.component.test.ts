@@ -132,6 +132,15 @@ const split = vi.hoisted(() => ({
     /** Legs travel with the order, so a deleted leg is stale too. */
     calculatedTargets: [] as string[],
     inputTargets: [] as string[],
+    /** What the venue last confirmed for the symbol on screen. */
+    venue: {
+        leverage: "10" as string | undefined,
+        marginMode: "CROSSED" as string | undefined,
+        fresh: true,
+    },
+    /** The calculation is dropped when the symbol changes (BUG-1016). */
+    noCalculation: false,
+    read: vi.fn(async () => undefined),
 }));
 
 vi.mock("../../stores/trade.svelte", () => ({
@@ -164,12 +173,18 @@ vi.mock("../../stores/trade.svelte", () => ({
             return split.inputs.risk;
         },
         get remoteMarginMode() {
-            return "CROSSED";
+            return split.venue.marginMode;
+        },
+        get remoteLeverage() {
+            return split.venue.leverage === undefined
+                ? undefined
+                : new Decimal(split.venue.leverage);
         },
         get remoteAccountStateAt() {
-            return Date.now();
+            return split.venue.fresh ? Date.now() : undefined;
         },
         get currentTradeData() {
+            if (split.noCalculation) return null;
             // Built here, not in the hoisted block: `vi.hoisted` runs before the
             // imports, so `Decimal` does not exist yet there.
             return {
@@ -236,7 +251,7 @@ vi.mock("../../services/exchange", () => ({
         capabilities: { tpSlAtEntry: true, tpSlStandalone: true },
         account: {
             fetchTradingPairInfo: vi.fn().mockResolvedValue(undefined),
-            fetchLeverageMarginMode: vi.fn().mockResolvedValue(undefined),
+            fetchLeverageMarginMode: split.read,
         },
     }),
 }));
@@ -302,6 +317,10 @@ beforeEach(() => {
     // false green, wearing the other face.
     split.inputs.symbol = "BTCUSDT";
     split.inputs.tradeType = "long";
+    split.venue = { leverage: "10", marginMode: "CROSSED", fresh: true };
+    split.noCalculation = false;
+    split.read.mockReset();
+    split.read.mockResolvedValue(undefined);
     host = document.createElement("div");
     document.body.appendChild(host);
 });
@@ -757,5 +776,68 @@ describe("BUG-0651 — a rejected submit reaches a surface a screen reader will 
         await submit();
 
         expect(host.textContent ?? "").toContain("signature rejected");
+    });
+});
+
+describe("BUG-1016 — the form can move on while the dialog or a read is open", () => {
+    it("sends nothing when the symbol changed behind the dialog", async () => {
+        showMock.mockImplementation(async () => {
+            split.inputs.symbol = "ETHUSDT";
+            split.noCalculation = true;
+            return true;
+        });
+
+        await submit();
+
+        expect(showMock).toHaveBeenCalledTimes(1);
+        expectRefusal();
+    });
+
+    it("sends nothing when the symbol changed during the leverage read", async () => {
+        split.venue.fresh = false;
+        split.read.mockImplementation(async () => {
+            split.inputs.symbol = "ETHUSDT";
+            split.noCalculation = true;
+        });
+
+        await submit();
+
+        expect(split.read).toHaveBeenCalledExactlyOnceWith("BTCUSDT");
+        expectRefusal();
+    });
+
+    it.each([
+        ["leverage", { leverage: "20", marginMode: "CROSSED" }],
+        ["margin mode", { leverage: "10", marginMode: "ISOLATION" }],
+    ])("sends nothing when the read names another %s than the trader confirmed", async (_what, answer) => {
+        // Right after a change of symbol nothing is confirmed yet, so the
+        // figures still rest on the leverage of the symbol before.
+        split.venue = { leverage: undefined, marginMode: "CROSSED", fresh: false };
+        split.read.mockImplementation(async () => {
+            split.venue = { ...answer, fresh: true };
+        });
+
+        await submit();
+
+        expectRefusal();
+    });
+
+    it("sends the order when the read confirms what the figures used", async () => {
+        split.venue = { leverage: undefined, marginMode: "CROSSED", fresh: false };
+        split.read.mockImplementation(async () => {
+            split.venue = { leverage: "10", marginMode: "CROSS", fresh: true };
+        });
+        placeEntryGroupMock.mockResolvedValueOnce({
+            entryPlaced: true,
+            stopLoss: "attached",
+            takeProfit: "none",
+            unprotected: false,
+        });
+
+        await submit();
+
+        expect(showErrorMock).not.toHaveBeenCalled();
+        expect(placeEntryGroupMock).toHaveBeenCalledTimes(1);
+        expect(placeEntryGroupMock.mock.calls[0]?.[0]).toMatchObject({ symbol: "BTCUSDT" });
     });
 });

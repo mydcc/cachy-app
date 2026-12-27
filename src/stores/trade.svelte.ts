@@ -29,6 +29,13 @@ import { normalizeTradeDirection } from "../lib/tradeDirection";
 import { get } from "svelte/store";
 import { _, i18nReady } from "../locales/i18n";
 import { toastService } from "../services/toastService.svelte";
+import {
+  emptySymbolInputs,
+  enteredInputs,
+  symbolKey,
+  type ClearedInput,
+  type SymbolBoundInputs,
+} from "../lib/symbolInputs";
 
 // Re-using types might require importing AppState or redefining what we need
 // Ideally we import AppState, but let's define the shape here for clarity/independence or import if needed.
@@ -130,14 +137,14 @@ export interface SymbolRefreshReport {
    * BUG-0556 contract. A refresh loads market context; it never changes
    * the risk model. Changing the stop strategy is an explicit user choice
    * (`toggleAtrInputs`, `setAtrMode`, the bound controls, a preset load).
+   * On a change of symbol only the choices stay; the stop price and the ATR
+   * value belonged to the old symbol (BUG-1016).
    */
   preserved: Array<
     "useAtrSl" | "atrMode" | "stopLossPrice" | "atrValue" | "atrMultiplier"
   >;
-  /** Fields this refresh cleared — always empty: refreshes never clear.
-   * Kept as an audit trail (and reserved for future compatibility checks)
-   * so callers can distinguish "kept" from "cleared" without code changes. */
-  cleared: string[];
+  /** What the trader has to enter again; empty for the same symbol. */
+  cleared: ClearedInput[];
   reason?: string;
 }
 
@@ -146,6 +153,13 @@ const STOP_STRATEGY_FIELDS: SymbolRefreshReport["preserved"] = [
   "atrMode",
   "stopLossPrice",
   "atrValue",
+  "atrMultiplier",
+];
+
+/** The part of the stop strategy that is a choice, not a price. */
+const STOP_CHOICE_FIELDS: SymbolRefreshReport["preserved"] = [
+  "useAtrSl",
+  "atrMode",
   "atrMultiplier",
 ];
 
@@ -251,7 +265,15 @@ class TradeManager {
   stopLossPrice = $state<string | null>(INITIAL_TRADE_STATE.stopLossPrice);
   leverage = $state<string | null>(INITIAL_TRADE_STATE.leverage);
   fees = $state<string | null>(INITIAL_TRADE_STATE.fees);
-  symbol = $state<string>(INITIAL_TRADE_STATE.symbol);
+  private activeSymbol = $state<string>(INITIAL_TRADE_STATE.symbol);
+  /**
+   * The symbol the values in the form were entered for. Differs from `symbol`
+   * only while the symbol field is empty: the values then wait for the next
+   * symbol to decide whether they still apply.
+   */
+  private inputsSymbol = INITIAL_TRADE_STATE.symbol;
+  /** What a change of symbol removed and the trader has to enter again. */
+  clearedInputs = $state<ClearedInput[]>([]);
   atrValue = $state<string | null>(INITIAL_TRADE_STATE.atrValue);
   atrMultiplier = $state<string | null>(INITIAL_TRADE_STATE.atrMultiplier);
   useAtrSl = $state<boolean>(INITIAL_TRADE_STATE.useAtrSl);
@@ -301,6 +323,32 @@ class TradeManager {
    * there is nothing to retry into a full quota.
    */
   private draftSaveFailureSurfaced = false;
+
+  get symbol(): string {
+    return this.activeSymbol;
+  }
+
+  /**
+   * BUG-1016: an accessor, so no way of changing the symbol can skip the
+   * clearing — not `update`, not a `bind:`, not a plain assignment.
+   */
+  set symbol(next: string) {
+    this.activeSymbol = next;
+    if (!this.isOtherSymbol(next)) return;
+    this.inputsSymbol = next;
+    // Typing a symbol passes through others ("LIN" on the way to "LINK"), so
+    // what is already missing stays in the notice.
+    const removed = enteredInputs(this);
+    const missing = this.clearedInputs.filter((field) => !removed.includes(field));
+    Object.assign(this, emptySymbolInputs(this));
+    this.clearedInputs = [...missing, ...removed];
+  }
+
+  /** Whether `next` names another contract than the values in the form. */
+  private isOtherSymbol(next: string | undefined): next is string {
+    const key = symbolKey(next);
+    return key !== "" && key !== symbolKey(this.inputsSymbol);
+  }
 
   constructor() {
     if (browser) {
@@ -353,7 +401,11 @@ class TradeManager {
           // available here (the snapshot does not carry one, and pulling in
           // settingsState would invert the store dependency), and since
           // BUG-0599 normalization is venue-independent anyway.
-          this.symbol = normalizeSymbol(data.symbol, "");
+          // Not through the accessor: the draft's values belong to its own
+          // symbol, so restoring it must clear nothing (BUG-1016). An empty
+          // symbol leaves their origin unknown, so the next one clears them.
+          this.activeSymbol = normalizeSymbol(data.symbol, "");
+          this.inputsSymbol = this.activeSymbol;
           this.atrValue = data.atrValue;
           this.atrMultiplier = data.atrMultiplier;
           this.useAtrSl = data.useAtrSl;
@@ -417,7 +469,8 @@ class TradeManager {
     this.stopLossPrice = INITIAL_TRADE_STATE.stopLossPrice;
     this.leverage = INITIAL_TRADE_STATE.leverage;
     this.fees = INITIAL_TRADE_STATE.fees;
-    this.symbol = INITIAL_TRADE_STATE.symbol;
+    this.activeSymbol = INITIAL_TRADE_STATE.symbol;
+    this.inputsSymbol = INITIAL_TRADE_STATE.symbol;
     this.atrValue = INITIAL_TRADE_STATE.atrValue;
     this.atrMultiplier = INITIAL_TRADE_STATE.atrMultiplier;
     this.useAtrSl = INITIAL_TRADE_STATE.useAtrSl;
@@ -532,8 +585,9 @@ class TradeManager {
    * through here so every surface behaves the same: the symbol (normalized)
    * and — when supplied — a fresh entry price are adopted, while `useAtrSl`,
    * `atrMode` and the manual/ATR stop values stay exactly as the user left
-   * them. An invalid symbol changes nothing and reports `ok: false`; the
-   * caller surfaces its own fetch error.
+   * them. Another symbol clears the values of the old one first (BUG-1016).
+   * An invalid symbol changes nothing and reports `ok: false`; the caller
+   * surfaces its own fetch error.
    */
   applySymbolRefresh(input: SymbolRefreshInput): SymbolRefreshReport {
     const provider = input.provider ?? "bitunix";
@@ -549,6 +603,7 @@ class TradeManager {
         reason: "invalid-symbol",
       };
     }
+    const changed = this.isOtherSymbol(normalized);
     this.symbol = normalized;
     if (
       input.entryPrice !== undefined &&
@@ -561,8 +616,8 @@ class TradeManager {
     return {
       ok: true,
       symbol: normalized,
-      preserved: [...STOP_STRATEGY_FIELDS],
-      cleared: [],
+      preserved: changed ? [...STOP_CHOICE_FIELDS] : [...STOP_STRATEGY_FIELDS],
+      cleared: changed ? [...this.clearedInputs] : [],
     };
   }
 
@@ -616,6 +671,8 @@ class TradeManager {
       this.tradeType = currentTradeType;
     }
 
+    this.clearedInputs = [];
+
     // Ensure reactivity for targets array if replaced completely
     // (though Object.assign handles it, explicit re-assignment can help triggers)
     // this.targets = defaults.targets;
@@ -623,7 +680,16 @@ class TradeManager {
 
   update(fn: (curr: TradeStateSnapshot) => Partial<TradeStateSnapshot>) {
     const snap = this.getSnapshot();
-    const next = fn(snap);
+    const next = { ...fn(snap) };
+    if (this.isOtherSymbol(next.symbol)) {
+      this.symbol = next.symbol;
+      // Most callers spread the snapshot, so an unchanged value here is the
+      // old symbol's, not one meant for the new symbol (BUG-1016).
+      const bound = Object.keys(emptySymbolInputs(snap)) as Array<keyof SymbolBoundInputs>;
+      for (const field of bound) {
+        if (next[field] === snap[field]) delete next[field];
+      }
+    }
     Object.assign(this, next);
 
     // Handle nested Decimal if replaced (lockedPositionSize)
@@ -652,6 +718,8 @@ class TradeManager {
   }
 
   set(newState: Partial<TradeStateSnapshot>) {
+    // The symbol first: what comes with it belongs to it (BUG-1016).
+    if (newState.symbol !== undefined) this.symbol = newState.symbol;
     Object.assign(this, newState);
 
     if (
