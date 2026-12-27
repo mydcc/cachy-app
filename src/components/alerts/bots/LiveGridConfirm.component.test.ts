@@ -251,6 +251,30 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     expect(alerts()).toEqual([en.orderGate.killSwitch]);
   });
 
+  it("BUG-1034: settles a kill-switch refusal once a switch engaged after it is released", async () => {
+    render(refusesKilled());
+    click("live-grid-run");
+    await settled();
+
+    riskState.engageKillSwitch();
+    flushSync();
+    riskState.releaseKillSwitch({ confirmed: true });
+    flushSync();
+
+    expect(alerts()).toEqual([]);
+  });
+
+  it("BUG-1034: arming warns about the orders the start condition would send", () => {
+    riskState.engageKillSwitch();
+    component = mount(LiveGridConfirm, {
+      target: host,
+      props: { mode: "arm", grid, accountName: "Main account", limits, onrun: vi.fn(), onclose: vi.fn() },
+    });
+    flushSync();
+
+    expect(alerts()).toEqual([en.botsList.grid.runLive.killSwitchOnArm]);
+  });
+
   it("BUG-1034: shows the kill switch beside another refusal", async () => {
     riskState.engageKillSwitch();
     render(vi.fn(async () => ({ ok: false as const, reason: "book-unreadable" })));

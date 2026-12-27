@@ -47,6 +47,12 @@ const PLACEMENT_KEYS: Readonly<Record<string, TranslationKey>> = {
   "resume-validation-failed": "botsList.grid.refusal.invalidGrid",
   "resume-failed": "botsList.grid.refusal.internal",
   "start-order-refused": "botsList.grid.refusal.internal",
+  "invalid-range": "botsList.grid.refusal.ladderInvalidRange",
+  "levels-collapse": "botsList.grid.refusal.ladderLevelsCollapse",
+  "slot-below-step": "botsList.grid.refusal.ladderSlotBelowStep",
+  "invalid-input": "botsList.grid.refusal.ladderInvalidInput",
+  // The paper book's sentence names the position; a stored refusal has no name.
+  "settings.automation.orderRefusedPositionOpen": "botsList.grid.refusal.positionAlreadyOpen",
   "reconcile-order-refused": "botsList.grid.refusal.internal",
 };
 
@@ -160,7 +166,7 @@ export function gridPlacementHints(
   if (hints.length > 0 || !active || grid.resting > 0 || grid.held || grid.pending) return hints;
   if (grid.record?.openingsWait === "price") return [t("botsList.grid.waitsForPrice")];
   if (grid.record?.openingsWait === "no-price") return [t("botsList.grid.waitsNoPrice")];
-  return [t("botsList.grid.noOrdersUnexplained")];
+  return [t(grid.live ? "botsList.grid.noOrdersUnexplained" : "botsList.grid.noOrdersUnexplainedPaper")];
 }
 
 /** FEAT-0879 — the sentence for a live grid's refusal (ADR-0031), or `null`. */

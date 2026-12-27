@@ -36,6 +36,7 @@
 -->
 
 <script lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
   import { _, locale } from "../../locales/i18n";
   import type { TranslationKey } from "../../locales/schema";
   import { intlTagFor } from "../../lib/i18n/intlTag";
@@ -746,7 +747,7 @@
   let stopConfirmGridId = $state<string | null>(null);
   let stopTrigger: HTMLButtonElement | null = null;
   let gridErrorById = $state<Record<string, string>>({});
-  let pendingGridIds = $state(new Set<string>());
+  const pendingGridIds = new SvelteSet<string>();
 
   /** FEAT-0874/0876 — the risks a refused start or resume named, which the trader may accept. */
   let gridRiskOfferById = $state<Record<string, GridRiskOffer<GridLifeStatus>>>({});

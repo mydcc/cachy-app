@@ -94,13 +94,15 @@
             anyway: "botsList.grid.liveAction.resume.confirmAnyway",
         },
     };
+    type Refused = Extract<GridActionResult, { ok: false }>;
     let copy = $derived(COPY[mode]);
     let title = $derived($_(copy.title, { values: { name: grid.name } }));
 
     const instanceId = $props.id();
     let busy = $state(false);
     /* `about`: the account state that settles the refusal once it has changed. */
-    let refusal = $state<{ text: string; about: "mode" | "killSwitch" | null } | null>(null);
+    /* Codes, not sentences: the text follows the language. No `result`: the run threw. */
+    let refusal = $state<{ result?: Refused; about: "mode" | "killSwitch" | null } | null>(null);
     /* Counts the refusals: each is a new alert, also when it repeats the text before it. */
     let refusals = $state(0);
     let refusedInMode = $state<ReturnType<typeof positionModeOf>>(null);
@@ -136,13 +138,24 @@
             (refusal?.about === "killSwitch" && refusedWhileKilled && !killed),
     );
     let openRefusal = $derived(settled ? null : refusal);
+    let refusalText = $derived.by(() => {
+        if (openRefusal === null) return null;
+        // A live grid's failure is never about the paper book (BUG-0910).
+        return openRefusal.result
+            ? gridRefusalText($_, openRefusal.result, true)
+            : $_("settings.automation.grid.startFailed");
+    });
+    /* A switch engaged after the refusal can be released too. */
+    $effect(() => {
+        if (refusal?.about === "killSwitch" && killed) refusedWhileKilled = true;
+    });
     /* A one-way account is refused for certain: say so without a press. */
-    let notice = $derived(openRefusal?.text ?? (positionMode === "ONE_WAY" ? $_(HEDGE_REQUIRED) : null));
+    let notice = $derived(refusalText ?? (positionMode === "ONE_WAY" ? $_(HEDGE_REQUIRED) : null));
     /* BUG-1034 — so is every opening order while the kill switch is on. */
     let warnKilled = $derived(killed && openRefusal?.about !== "killSwitch");
 
-    function refuse(text: string, about: "mode" | "killSwitch" | null = null): void {
-        refusal = { text, about };
+    function refuse(result?: Refused, about: "mode" | "killSwitch" | null = null): void {
+        refusal = { result, about };
         refusedInMode = positionMode;
         refusedWhileKilled = killed;
         refusals += 1;
@@ -168,9 +181,8 @@
                 onclose();
                 return;
             }
-            // A live grid's failure is never about the paper book (BUG-0910).
             refuse(
-                gridRefusalText($_, result, true),
+                result,
                 result.reason === "live-hedge-mode-required"
                     ? "mode"
                     : result.refusal?.reason === KILL_SWITCH_REFUSAL
@@ -180,7 +192,7 @@
             offer = gridRiskOffer(result.reason, mode === "resume" ? "resume" : "start", "armed");
         } catch (e) {
             logger.error("alerts", "[Automation] Running a grid live failed", e);
-            refuse($_("settings.automation.grid.startFailed"));
+            refuse();
         } finally {
             busy = false;
         }
@@ -215,7 +227,7 @@
     <p class="text-xs text-[var(--warning-ink)]">{$_("botsList.grid.runLive.warning")}</p>
     {#if warnKilled}
         <p class="refusal text-sm font-semibold" role="alert" data-testid="live-grid-kill-switch">
-            {$_("botsList.grid.runLive.killSwitchOn")}
+            {$_(mode === "arm" ? "botsList.grid.runLive.killSwitchOnArm" : "botsList.grid.runLive.killSwitchOn")}
         </p>
     {/if}
     {#key refusals}

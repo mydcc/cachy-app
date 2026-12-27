@@ -152,6 +152,11 @@ describe("gridRefusalText (BUG-1034)", () => {
     "resume-failed",
     "start-order-refused",
     "reconcile-order-refused",
+    "invalid-range",
+    "levels-collapse",
+    "slot-below-step",
+    "invalid-input",
+    "settings.automation.orderRefusedPositionOpen",
   ])("names %s in both languages", (reason) => {
     for (const live of [true, false]) {
       const said = [en, de].map((bundle) => gridRefusalText(translator(bundle), { reason }, live));
@@ -161,6 +166,23 @@ describe("gridRefusalText (BUG-1034)", () => {
         expect(generic).not.toContain(text);
       }
     }
+  });
+
+  it.each([
+    ["exposure-remaining", "exposureRemaining"],
+    ["level-not-supported", "levelNotSupported"],
+    ["invalid-range", "ladderInvalidRange"],
+    ["levels-collapse", "ladderLevelsCollapse"],
+    ["slot-below-step", "ladderSlotBelowStep"],
+    ["invalid-input", "ladderInvalidInput"],
+    ["settings.automation.orderRefusedPositionOpen", "positionAlreadyOpen"],
+  ])("gives %s its own sentence", (reason, key) => {
+    expect(gridRefusalKey(reason)).toBe(`botsList.grid.refusal.${key}`);
+  });
+
+  it("names the field a refused rule's sentence asks for", () => {
+    const refusal = { reason: "rules.refusal.invalidDecimal", values: { field: "range.upper" } };
+    expect(gridRefusalText(translator(en), { reason: refusal.reason, refusal }, true)).toContain("range.upper");
   });
 
   const riskLimit = {
@@ -209,6 +231,7 @@ describe("gridPlacementHints (BUG-1034)", () => {
 
   it.each<[string, Parameters<typeof hints>[0], string[]]>([
     ["nothing rests for no known reason", {}, [text.noOrdersUnexplained]],
+    ["nothing rests on a paper grid", { live: false }, [text.noOrdersUnexplainedPaper]],
     ["the levels wait for the price", { record: { openingsWait: "price" } }, [text.waitsForPrice]],
     ["there is no price", { record: { openingsWait: "no-price" } }, [text.waitsNoPrice]],
     ["orders rest", { resting: 2, record: { openingsWait: "price" } }, []],

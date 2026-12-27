@@ -617,6 +617,32 @@ describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)",
     },
   );
 
+  it("BUG-1034: gives the live grid's answer, and none while held or a press is in flight", () => {
+    vi.spyOn(gridRuntime, "liveBook").mockImplementation(() => ({
+      executingAccount: `live:${activeAccount()!.id}`,
+      positions: [],
+      orders: [],
+    }));
+    vi.spyOn(gridRuntime, "pauseGrid").mockImplementation(() => new Promise(() => {}));
+    listLiveGrid({ paper: false });
+    const setLeverage = (leverage: string | undefined) => {
+      saveGrid(grid("grid-live", { consequence_level: "send", leverage }));
+      alertState.gridsVersion += 1;
+      flushSync();
+    };
+    const hint = () => host.querySelector('[data-testid="control-grid-placement-grid-live"]')?.textContent;
+
+    setLeverage("2");
+    expect(hint()).toContain(translation(en as Record<string, unknown>, "botsList.grid.noOrdersUnexplained"));
+    setLeverage(undefined);
+    expect(hint()).toBeUndefined();
+    setLeverage("2");
+
+    rowButton("control-grid-row-grid-live", translation(en as Record<string, unknown>, "botsList.pause")).click();
+    flushSync();
+    expect(hint()).toBeUndefined();
+  });
+
   it("is not listed under another account", () => {
     const other = settingsState.addAccount("bitunix");
     listLiveGrid({ paper: false, boundTo: other.id });

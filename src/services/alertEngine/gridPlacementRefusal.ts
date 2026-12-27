@@ -93,6 +93,16 @@ function readRefusal(e: unknown): GridPlacementRefusal {
   return { reason: ORDER_UNCONFIRMED, detail: sanitizeErrorText(text) };
 }
 
+/** A refused rule, with the field its sentence names. */
+export function ruleRefusalOf(e: {
+  translationKey: string;
+  refusals?: ReadonlyArray<{ field: string }>;
+}): { reason: string; refusal?: GridPlacementRefusal } {
+  const reason = e.translationKey;
+  const field = e.refusals?.[0]?.field;
+  return field === undefined ? { reason } : { reason, refusal: { reason, values: { field } } };
+}
+
 /** A stored refusal, or `undefined` when it names no reason. */
 export function readPlacementRefusal(raw: unknown): GridPlacementRefusal | undefined {
   const reason = property(raw, "reason");

@@ -21,6 +21,7 @@
  * holds to that binding.
  */
 
+import { RuleRefusedError } from "../../lib/rules/ruleSchema";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -545,6 +546,48 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       configureWith(accepts);
       expect(await gridRuntime.reconcileGrid("grid-1")).toEqual({ ok: true });
       expect(readGridState("grid-1")?.placementRefused).toBeUndefined();
+    });
+
+    it("keeps that a running grid's stored document no longer validates", async () => {
+      configureWith(accepts);
+      saveGrid(liveGrid());
+      await gridRuntime.startGrid("grid-1");
+      const check = vi.spyOn(ruleSchema, "validateGrid").mockImplementation(() => {
+        throw new Error("core unavailable");
+      });
+      try {
+        await gridRuntime.reconcileGrid("grid-1");
+      } finally {
+        check.mockRestore();
+      }
+
+      expect(readGridState("grid-1")?.placementRefused).toEqual({ reason: "reconcile-validation-failed" });
+    });
+
+    it("hands on the field of a rule refused at start and at resume", async () => {
+      configureWith(accepts);
+      saveGrid(liveGrid());
+      const refused = () =>
+        vi.spyOn(ruleSchema, "validateGrid").mockImplementation(() => {
+          throw new RuleRefusedError([
+            { code: "x", field: "range.upper", detail: "x", i18n_key: "rules.refusal.invalidDecimal" },
+          ] as never);
+        });
+      const expected = {
+        ok: false,
+        reason: "rules.refusal.invalidDecimal",
+        refusal: { reason: "rules.refusal.invalidDecimal", values: { field: "range.upper" } },
+      };
+
+      let check = refused();
+      expect(await gridRuntime.startGrid("grid-1")).toMatchObject(expected);
+      check.mockRestore();
+
+      await gridRuntime.startGrid("grid-1");
+      await gridRuntime.pauseGrid("grid-1");
+      check = refused();
+      expect(await gridRuntime.resumeGrid("grid-1")).toMatchObject(expected);
+      check.mockRestore();
     });
 
     it("writes the same refusal once", async () => {

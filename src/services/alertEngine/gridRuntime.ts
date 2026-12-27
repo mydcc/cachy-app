@@ -110,7 +110,7 @@ import {
   type GridBook,
 } from "./gridState";
 import { slotKey } from "./botState";
-import { placementRefusalOf, type GridPlacementRefusal } from "./gridPlacementRefusal";
+import { placementRefusalOf, ruleRefusalOf, type GridPlacementRefusal } from "./gridPlacementRefusal";
 import {
   clearGridState,
   getGrid,
@@ -2107,7 +2107,7 @@ export class GridRuntime {
       }
       const sent = placingOn !== undefined ? { ordersSentOn: placingOn } : {};
       if (isRuleRefusedError(e)) {
-        return { ok: false, reason: e.translationKey, ...sent };
+        return { ok: false, ...ruleRefusalOf(e), ...sent };
       }
       logger.error("alerts", `[GridRuntime] Failed to start grid ${gridId}`, e);
       return { ok: false, reason: "start-failed", ...sent };
@@ -2186,7 +2186,7 @@ export class GridRuntime {
         canonical = ruleSchema.validateGrid(grid);
       } catch (e) {
         if (isRuleRefusedError(e)) {
-          return { ok: false, reason: e.translationKey };
+          return { ok: false, ...ruleRefusalOf(e) };
         }
         logger.error("alerts", `[GridRuntime] Failed to validate grid ${gridId} on resume`, e);
         return { ok: false, reason: "resume-validation-failed" };
@@ -2489,6 +2489,7 @@ export class GridRuntime {
       canonical = ruleSchema.validateGrid(grid);
     } catch (e) {
       logger.error("alerts", `[GridRuntime] Stored grid ${grid.id} failed validation`, e);
+      this.notePlacement(grid.id, { reason: "reconcile-validation-failed" }, undefined);
       return { ok: false, reason: "reconcile-validation-failed" };
     }
     const accountErr = this.checkGridAccount(canonical, env);

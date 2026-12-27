@@ -1087,7 +1087,7 @@
                     killSwitch: riskState.isKillSwitchEngaged,
                     held: trendHint !== null || grid.leverage === undefined,
                     // A Run live start stores its copy before the orders rest.
-                    pending: pendingGridIds.has(grid.id) || runningCopyId !== null,
+                    pending: pendingGridIds.has(grid.id),
                 }),
             };
         });
@@ -1218,10 +1218,13 @@
         }
         runningCopyId = paperGridId;
         pendingGridIds.add(paperGridId);
+        // A Run live start stores its copy before the orders rest.
+        const copyId = `grid-${crypto.randomUUID()}`;
+        pendingGridIds.add(copyId);
         try {
             const res = await runGridLive(
                 paperGridId,
-                { start: startGridBot, newId: () => `grid-${crypto.randomUUID()}`, now: Date.now },
+                { start: startGridBot, newId: () => copyId, now: Date.now },
                 {
                     ...options,
                     expectedAccountId: accountId,
@@ -1237,6 +1240,7 @@
         } finally {
             runningCopyId = null;
             pendingGridIds.delete(paperGridId);
+            pendingGridIds.delete(copyId);
             alertState.gridsVersion += 1;
         }
     }
