@@ -387,7 +387,7 @@ class LiveBalanceSync {
                 const settle = setTimeout(() => {
                     // Positions and orders were cleared with the session too.
                     // Asked first, so this read holds the newer ticket.
-                    accountState.requestSync({ orders: true });
+                    accountState.requestSync("all");
                     void this.refresh();
                     poll = setInterval(() => this.tick(), BALANCE_POLL_MS);
                 }, IDENTITY_DEBOUNCE_MS);

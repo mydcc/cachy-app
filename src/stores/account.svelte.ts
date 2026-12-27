@@ -187,6 +187,70 @@ function storeMarginMode(value: string | undefined, fallback: string): string {
   return (value || fallback).toLowerCase().startsWith("isolat") ? "isolated" : "cross";
 }
 
+/** What a sync reads: account and positions, the open orders, or both. */
+export type SyncScope = "account" | "orders" | "all";
+
+/** A read of the open orders under way, with the pushes that came meanwhile (BUG-1035). */
+export interface OpenOrdersRead {
+  pushes: RawWsOrder[];
+}
+
+const ENDED_ORDER = ["FILLED", "CANCELED", "PART_FILLED_CANCELED", "EXPIRED", "REJECTED"];
+const orderEnded = (data: RawWsOrder) => ENDED_ORDER.includes(data.orderStatus || "");
+
+/** `existing` with what the push says; an empty field says nothing. */
+function updatedOrder(existing: OpenOrder, data: RawWsOrder): OpenOrder {
+  return {
+    orderId: String(data.orderId),
+    // Empty where the venue names none.
+    clientId: data.clientId || existing.clientId,
+    symbol: data.symbol || existing.symbol,
+    side: (data.side ? data.side.toLowerCase() : existing.side) as "buy" | "sell",
+    type: (data.type ? data.type.toLowerCase() : existing.type) as "limit" | "market",
+    price: safeDecimal(data.price || undefined, existing.price),
+    amount: safeDecimal(data.qty || undefined, existing.amount),
+    filled: safeDecimal(data.dealAmount || undefined, existing.filled),
+    status: data.orderStatus || existing.status,
+    timestamp: parseTimestamp(data.ctime) || existing.timestamp,
+    reduceOnly: existing.reduceOnly,
+    mtime: parseTimestamp(data.mtime) || existing.mtime,
+    leverage: data.leverage !== undefined ? String(data.leverage) : existing.leverage,
+    marginMode: data.positionType ?? existing.marginMode,
+    positionMode: data.positionMode ?? existing.positionMode,
+    tpPrice: data.tpPrice ?? existing.tpPrice,
+    tpStopType: data.tpStopType ?? existing.tpStopType,
+    tpOrderType: data.tpOrderType ?? existing.tpOrderType,
+    slPrice: data.slPrice ?? existing.slPrice,
+    slStopType: data.slStopType ?? existing.slStopType,
+    slOrderType: data.slOrderType ?? existing.slOrderType,
+  };
+}
+
+function createdOrder(data: RawWsOrder): OpenOrder {
+  return {
+    orderId: String(data.orderId),
+    clientId: data.clientId || undefined,
+    symbol: data.symbol ?? "",
+    side: (data.side ? data.side.toLowerCase() : "buy") as "buy" | "sell",
+    type: (data.type ? data.type.toLowerCase() : "limit") as "limit" | "market",
+    price: safeDecimal(data.price, new Decimal(0)),
+    amount: safeDecimal(data.qty, new Decimal(0)),
+    filled: safeDecimal(data.dealAmount, new Decimal(0)),
+    status: data.orderStatus || "",
+    timestamp: parseTimestamp(data.ctime) || Date.now(),
+    mtime: parseTimestamp(data.mtime) || undefined,
+    leverage: data.leverage !== undefined ? String(data.leverage) : undefined,
+    marginMode: data.positionType,
+    positionMode: data.positionMode,
+    tpPrice: data.tpPrice,
+    tpStopType: data.tpStopType,
+    tpOrderType: data.tpOrderType,
+    slPrice: data.slPrice,
+    slStopType: data.slStopType,
+    slOrderType: data.slOrderType,
+  };
+}
+
 class AccountManager {
   positions = $state<Position[]>([]);
   openOrders = $state<OpenOrder[]>([]);
@@ -289,13 +353,10 @@ class AccountManager {
   positionsLiveRevision = 0;
   openOrdersLiveRevision = 0;
 
-  /**
-   * BUG-1035 — the revision of each order's last push. A read that started
-   * before it must not undo it. Dropped once no read that old can land.
-   */
-  #orderPushes = new Map<string, number>();
+  /** The reads of the open orders under way; each collects the pushes it must not undo. */
+  #orderReads = new Set<OpenOrdersRead>();
 
-  private syncCallback: ((orders: boolean) => void) | null = null;
+  private syncCallback: ((scope: SyncScope) => void) | null = null;
   // Fired when a WS push closes an open order (FILLED/CANCELED/...) — lets
   // the UI eagerly refresh the (REST-only, non-live) order history instead
   // of only picking up the fill on the next manual tab switch.
@@ -325,21 +386,30 @@ class AccountManager {
     this.#snapshotAt = undefined;
     this.positionsLiveRevision = 0;
     this.openOrdersLiveRevision = 0;
-    this.#orderPushes.clear();
     this.positionModeVerifying = false;
     this.marginModeVerifying = false;
     this.notifyListeners();
   }
 
-  registerSyncCallback(fn: ((orders: boolean) => void) | null) {
+  registerSyncCallback(fn: ((scope: SyncScope) => void) | null) {
     this.syncCallback = fn;
   }
 
-  /** `orders`: the open orders too, whatever is on screen — pushes may have been missed. */
-  requestSync({ orders = false }: { orders?: boolean } = {}) {
+  requestSync(scope: SyncScope = "account") {
     if (this.syncCallback) {
-      this.syncCallback(orders);
+      this.syncCallback(scope);
     }
+  }
+
+  /** Call when a read of the open orders starts, and `endOrdersRead` when it is over. */
+  beginOrdersRead(): OpenOrdersRead {
+    const read: OpenOrdersRead = { pushes: [] };
+    this.#orderReads.add(read);
+    return read;
+  }
+
+  endOrdersRead(read: OpenOrdersRead) {
+    this.#orderReads.delete(read);
   }
 
   registerOrderCloseCallback(fn: (() => void) | null) {
@@ -397,7 +467,7 @@ class AccountManager {
         );
         // [FIX] Trigger sync callback if available to repair state
         if (this.syncCallback) {
-            this.syncCallback(false);
+            this.syncCallback("account");
         }
         return;
       }
@@ -464,7 +534,7 @@ class AccountManager {
         // existing "state we can't trust, get the truth from REST" signal
         // (see the missing-`side` case above) to trigger a backfill.
         if (this.syncCallback) {
-          this.syncCallback(false);
+          this.syncCallback("account");
         }
       }
     }
@@ -477,75 +547,20 @@ class AccountManager {
     this.#snapshotMode = "live";
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
     this.openOrdersLiveRevision += 1;
-    this.#orderPushes.set(String(data.orderId), this.openOrdersLiveRevision);
+    for (const read of this.#orderReads) read.pushes.push(data);
     const index = this.openOrders.findIndex(
       (o) => String(o.orderId) === String(data.orderId),
     );
 
-    const isClosed = ["FILLED", "CANCELED", "PART_FILLED_CANCELED", "EXPIRED", "REJECTED"].includes(
-      data.orderStatus || "",
-    );
-
-    if (isClosed) {
+    if (orderEnded(data)) {
       if (index !== -1) {
         this.openOrders.splice(index, 1);
         this.orderCloseCallback?.();
       }
+    } else if (index !== -1) {
+      this.openOrders[index] = updatedOrder(this.openOrders[index], data);
     } else {
-      // Update or Create
-      const existing = index !== -1 ? this.openOrders[index] : null;
-
-      if (existing) {
-        const newOrder: OpenOrder = {
-          orderId: String(data.orderId),
-          // Empty where the venue names none.
-          clientId: data.clientId || existing.clientId,
-          symbol: data.symbol ?? "",
-          side: (data.side ? data.side.toLowerCase() : existing.side) as "buy" | "sell",
-          type: (data.type ? data.type.toLowerCase() : existing.type) as "limit" | "market",
-          price: safeDecimal(data.price, existing.price),
-          amount: safeDecimal(data.qty, existing.amount),
-          filled: safeDecimal(data.dealAmount, existing.filled),
-          status: data.orderStatus || existing.status,
-          timestamp: parseTimestamp(data.ctime) || existing.timestamp,
-          reduceOnly: existing.reduceOnly,
-          mtime: parseTimestamp(data.mtime) || existing.mtime,
-          leverage: data.leverage !== undefined ? String(data.leverage) : existing.leverage,
-          marginMode: data.positionType ?? existing.marginMode,
-          positionMode: data.positionMode ?? existing.positionMode,
-          tpPrice: data.tpPrice ?? existing.tpPrice,
-          tpStopType: data.tpStopType ?? existing.tpStopType,
-          tpOrderType: data.tpOrderType ?? existing.tpOrderType,
-          slPrice: data.slPrice ?? existing.slPrice,
-          slStopType: data.slStopType ?? existing.slStopType,
-          slOrderType: data.slOrderType ?? existing.slOrderType,
-        };
-        this.openOrders[index] = newOrder;
-      } else {
-        const newOrder: OpenOrder = {
-          orderId: String(data.orderId),
-          clientId: data.clientId || undefined,
-          symbol: data.symbol ?? "",
-          side: (data.side ? data.side.toLowerCase() : "buy") as "buy" | "sell",
-          type: (data.type ? data.type.toLowerCase() : "limit") as "limit" | "market",
-          price: safeDecimal(data.price, new Decimal(0)),
-          amount: safeDecimal(data.qty, new Decimal(0)),
-          filled: safeDecimal(data.dealAmount, new Decimal(0)),
-          status: data.orderStatus || "",
-          timestamp: parseTimestamp(data.ctime) || Date.now(),
-          mtime: parseTimestamp(data.mtime) || undefined,
-          leverage: data.leverage !== undefined ? String(data.leverage) : undefined,
-          marginMode: data.positionType,
-          positionMode: data.positionMode,
-          tpPrice: data.tpPrice,
-          tpStopType: data.tpStopType,
-          tpOrderType: data.tpOrderType,
-          slPrice: data.slPrice,
-          slStopType: data.slStopType,
-          slOrderType: data.slOrderType,
-        };
-        this.openOrders.push(newOrder);
-      }
+      this.openOrders.push(createdOrder(data));
     }
   }
 
@@ -694,13 +709,13 @@ class AccountManager {
     this.notifyListeners();
   }
 
-  /** `since`: `openOrdersLiveRevision` when the read started; a later push outranks it. */
-  hydrateOpenOrders(raw: NormalizedOrder[], mode: AccountSnapshotMode, since = this.openOrdersLiveRevision) {
+  /** `read`: from `beginOrdersRead`, so the answer does not undo what was pushed meanwhile. */
+  hydrateOpenOrders(raw: NormalizedOrder[], mode: AccountSnapshotMode, read?: OpenOrdersRead) {
     // BUG-0565: `mode` is required — see hydratePositions.
     this.#snapshotMode = mode;
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
     if (mode === "live") this.openOrdersLiveRevision += 1;
-    const read: OpenOrder[] = raw.map((o) => ({
+    const rows: OpenOrder[] = raw.map((o) => ({
       orderId: String(o.orderId ?? o.id ?? ""),
       clientId: o.clientId,
       symbol: o.symbol,
@@ -728,19 +743,22 @@ class AccountManager {
       slStopType: o.slStopType,
       slOrderType: o.slOrderType,
     }));
-    const pushed = (o: OpenOrder) => (this.#orderPushes.get(o.orderId) ?? 0) > since;
-    const newer = new Map(this.openOrders.filter(pushed).map((o) => [o.orderId, o]));
-    const merged = read.flatMap((o) => {
-      if (!pushed(o)) return [o];
-      const push = newer.get(o.orderId);
-      newer.delete(o.orderId);
-      // Ended meanwhile, or changed: a push leaves out what it does not know.
-      return push ? [{ ...o, ...Object.fromEntries(Object.entries(push).filter(([, v]) => v !== undefined)) }] : [];
-    });
-    this.openOrders = [...merged, ...newer.values()];
-    for (const [orderId, revision] of this.#orderPushes) {
-      if (revision <= since) this.#orderPushes.delete(orderId);
+    const orders = new Map(rows.map((o) => [o.orderId, o]));
+    for (const push of read?.pushes ?? []) {
+      const orderId = String(push.orderId);
+      const row = orders.get(orderId);
+      if (orderEnded(push)) {
+        orders.delete(orderId);
+      } else if (row) {
+        // A delayed push can be older than the answer.
+        const delayed = (row.mtime ?? 0) > (parseTimestamp(push.mtime) || Infinity);
+        if (!delayed) orders.set(orderId, updatedOrder(row, push));
+      } else {
+        const known = this.openOrders.find((o) => o.orderId === orderId);
+        if (known) orders.set(orderId, known);
+      }
     }
+    this.openOrders = [...orders.values()];
     this.notifyListeners();
   }
 

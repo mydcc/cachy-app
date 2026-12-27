@@ -17,7 +17,7 @@
 
 // @vitest-environment happy-dom
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
 import { Decimal } from "decimal.js";
 import {
     PriceLineManager,
@@ -576,6 +576,7 @@ describe("PriceLineManager — pending (unfilled) orders", () => {
         const container = document.createElement("div");
         vi.spyOn(container, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
         manager.attach(container);
+        onTestFinished(() => manager.detach());
         const show = (grid: boolean) =>
             manager.update(
                 baseInput({
@@ -612,7 +613,6 @@ describe("PriceLineManager — pending (unfilled) orders", () => {
         expect(drawn()[0]).toEqual(["Sell Limit: 95", 2]);
         show(true);
         expect(drawn()[0]).toEqual(["Grid Sell Limit", 1]);
-        manager.detach();
     });
 
     it("renders every grid level, distinguishes filled levels, keeps them read-only, and removes them on stop", () => {

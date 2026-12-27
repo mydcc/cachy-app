@@ -47,6 +47,7 @@ describe("the private stream names its gaps", () => {
     unsubscribe?.();
     unsubscribe = null;
     internals.cleanup("private");
+    accountState.registerSyncCallback(null);
   });
 
   it("tells a listener when the private stream is torn down", () => {
@@ -112,8 +113,7 @@ describe("the private stream names its gaps", () => {
 
     internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
 
-    expect(sync.mock.calls).toEqual([[true]]);
-    accountState.registerSyncCallback(null);
+    expect(sync.mock.calls).toEqual([["orders"]]);
   });
 
   it("tells nobody once the listener unsubscribed, and survives a throwing one", () => {

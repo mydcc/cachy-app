@@ -470,7 +470,6 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         if (accountState.openOrders.length > 0) return;
         // BUG-0587: own lane, own ticket — see hydratePositionsIfEmpty above.
         const ticket = pendingOrdersReadOrder.begin();
-        const since = accountState.openOrdersLiveRevision;
         // BUG-0565: same paper-first rule as hydratePositionsIfEmpty above.
         const paper = paperAccountFeed();
         if (paper) {
@@ -482,6 +481,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         const provider = settingsState.apiProvider || "bitunix";
         const keys = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, provider);
         if (!keys.key || !keys.secret) return;
+        const read = accountState.beginOrdersRead();
         try {
             // FEAT-0405 A5 — signed in the browser; `action` is the `?action=`
             // the route resolves the signature shape from, and without it this
@@ -498,10 +498,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             });
             const json = await response.json();
             if (json?.orders && pendingOrdersReadOrder.mayApply(ticket)) {
-                accountState.hydrateOpenOrders(json.orders as NormalizedOrder[], "live", since);
+                accountState.hydrateOpenOrders(json.orders as NormalizedOrder[], "live", read);
             }
         } catch (e) {
             console.error("[CandleChartView] FEAT-0247: open order hydration failed:", e);
+        } finally {
+            accountState.endOrdersRead(read);
         }
     }
 

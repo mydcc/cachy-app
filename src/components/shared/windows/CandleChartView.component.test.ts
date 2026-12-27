@@ -1862,12 +1862,12 @@ describe("FEAT-0820 — grid ladder overlay wiring", () => {
  * brought it with its REST read, and the lines vanished.
  */
 describe("BUG-1035 — a live grid's resting orders stay on the chart", () => {
-    const push = (orderId: string, clientId: string, orderStatus = "NEW") =>
+    const push = (orderId: string, clientId: string, orderStatus = "NEW", side = "SELL") =>
         accountState.updateOrderFromWs({
-            orderId, clientId, orderStatus, symbol: "BTCUSDT", side: "SELL", type: "LIMIT", price: "42000", qty: "1",
+            orderId, clientId, orderStatus, symbol: "BTCUSDT", side, type: "LIMIT", price: "42000", qty: "1",
         });
-    const rest = (orderId: string, clientId: string) => ({
-        orderId, clientId, symbol: "BTCUSDT", side: "sell", type: "limit",
+    const rest = (orderId: string, clientId: string, side = "sell") => ({
+        orderId, clientId, symbol: "BTCUSDT", side, type: "limit",
         price: "42000", amount: "1", filled: "0", status: "NEW", time: Date.now(),
     });
     const titles = () => [...chart.priceLines.values()].filter((line) => line.price === 42000).map((line) => line.title);
@@ -1891,18 +1891,22 @@ describe("BUG-1035 — a live grid's resting orders stay on the chart", () => {
 
         push("1", "grid:g1:s2:open");
         push("2", "manual");
+        push("3", "grid:g1:s1:open", "NEW", "BUY");
         await settle();
-        const drawn = titles();
-        expect(drawn).toHaveLength(2);
-        expect(drawn.filter((title) => title.includes("Grid"))).toHaveLength(1);
+        const drawn = ["Grid-Verkauf", "Verkauf: 42000", "Grid-Kauf"];
+        expect(titles()).toEqual(drawn);
 
-        accountState.hydrateOpenOrders([rest("1", "grid:g1:s2:open"), rest("2", "manual")] as never, "live");
+        accountState.hydrateOpenOrders(
+            [rest("1", "grid:g1:s2:open"), rest("2", "manual"), rest("3", "grid:g1:s1:open", "buy")] as never,
+            "live",
+        );
         await settle();
         expect(titles()).toEqual(drawn);
 
         push("1", "grid:g1:s2:open", "CANCELED");
+        push("3", "grid:g1:s1:open", "CANCELED", "BUY");
         await settle();
-        expect(titles()).toEqual(drawn.filter((title) => !title.includes("Grid")));
+        expect(titles()).toEqual(["Verkauf: 42000"]);
     });
 
     it("does not bring back an order that ended while the chart read the orders", async () => {
