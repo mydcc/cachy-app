@@ -5756,6 +5756,8 @@
       "stopLoss": "SL",
       "buyLimit": "Kauf",
       "sellLimit": "Verkauf",
+      "gridBuyLimit": "Grid-Kauf",
+      "gridSellLimit": "Grid-Verkauf",
       "gridLevel": "Grid",
       "gridLevelFilled": "Grid (gefüllt)"
     },

@@ -79,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
     stop();
+    accountState.registerSyncCallback(null);
     vi.useRealTimers();
 });
 
@@ -155,6 +156,23 @@ describe("liveBalanceSync", () => {
 
         await settle();
         expect(tradeState.accountSize).toBe("7");
+    });
+
+    it("has the open orders read again with the account (BUG-1035)", async () => {
+        const sync = vi.fn();
+        accountState.registerSyncCallback(sync);
+        saveKeys();
+        await settle();
+        expect(sync.mock.calls).toEqual([["all"]]);
+
+        settingsState.accounts = [
+            ...settingsState.accounts,
+            { id: "second", name: "Second", exchange: "bitunix", keys: { key: "k2", secret: "s2" } },
+        ];
+        settingsState.activeAccountId = "second";
+        accountEpoch.rotate("account-switch");
+        await settle();
+        expect(sync.mock.calls).toEqual([["all"], ["all"]]);
     });
 
     it("follows a changed balance on the next poll", async () => {

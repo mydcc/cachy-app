@@ -92,6 +92,11 @@ export interface PendingOrderLineInput {
      * position's TP/SL line.
      */
     kind?: "entry" | "takeProfit" | "stopLoss";
+    /**
+     * The entry line of a live grid's order: named as the grid's and dotted
+     * like a grid level. No price in the title, as there can be up to 100.
+     */
+    grid?: boolean;
 }
 
 /**
@@ -112,6 +117,9 @@ interface PriceLineLabels {
     /** Side word for a resting entry order, e.g. "Buy Limit" (en) / "Kauf" (de). */
     buyLimit: string;
     sellLimit: string;
+    /** The same for a live grid's order. */
+    gridBuyLimit: string;
+    gridSellLimit: string;
 }
 
 /** FEAT-0820 — one read-only horizontal grid ladder level on the chart. */
@@ -425,13 +433,16 @@ export class PriceLineManager {
                     ? `${labels.takeProfit}: ${order.price.toFixed()}`
                     : kind === "stopLoss"
                       ? `${labels.stopLoss}: ${order.price.toFixed()}`
-                      : `${order.side === "buy" ? labels.buyLimit : labels.sellLimit}: ${order.price.toFixed()}`;
+                      : order.grid
+                        ? order.side === "buy" ? labels.gridBuyLimit : labels.gridSellLimit
+                        : `${order.side === "buy" ? labels.buyLimit : labels.sellLimit}: ${order.price.toFixed()}`;
+            const lineStyle = order.grid ? LINE_STYLE_DOTTED : LINE_STYLE_DASHED;
             const color =
                 kind === "takeProfit" ? colors.takeProfit : kind === "stopLoss" ? colors.stopLoss : colors.pendingOrder;
             const priceNum = order.price.toNumber();
             const existing = this.pendingOrderLines.get(order.orderId);
             if (existing) {
-                existing.applyOptions({ price: priceNum, title });
+                existing.applyOptions({ price: priceNum, title, lineStyle });
             } else {
                 this.pendingOrderLines.set(
                     order.orderId,
@@ -439,7 +450,7 @@ export class PriceLineManager {
                         price: priceNum,
                         color,
                         lineWidth: 1,
-                        lineStyle: LINE_STYLE_DASHED,
+                        lineStyle,
                         axisLabelVisible: true,
                         title,
                     }),

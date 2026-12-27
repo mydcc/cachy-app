@@ -559,6 +559,7 @@
 
     loadingOrders = true;
     errorOrders = "";
+    const read = accountState.beginOrdersRead();
     try {
       // FEAT-0405 A5 — /api/orders is signed in the browser now, so the secret
       // never reaches this side. `action` is required: it is the `?action=` the
@@ -588,7 +589,7 @@
         // this list is live afterwards (WS order-channel pushes update it),
         // instead of a snapshot that never changes until the tab is
         // revisited.
-        accountState.hydrateOpenOrders(data.orders || [], "live");
+        accountState.hydrateOpenOrders(data.orders || [], "live", read);
       }
     } catch {
       // A stale failure must not clear a fresher snapshot's state either.
@@ -596,6 +597,7 @@
         errorOrders = $_("apiErrors.failedToLoadOrders");
       }
     } finally {
+      accountState.endOrdersRead(read);
       loadingOrders = false;
     }
   }
@@ -967,10 +969,12 @@
   $effect(() => {
     // BUG-0423: same single-owner reasoning as the order-close callback above.
     if (!fetchEnabled) return;
-    accountState.registerSyncCallback(() => {
-      fetchAccount("sync");
-      fetchPositions();
-      if (activeTab === "orders") fetchPendingOrders();
+    accountState.registerSyncCallback((scope) => {
+      if (scope !== "orders") {
+        fetchAccount("sync");
+        fetchPositions();
+      }
+      if (scope !== "account" || activeTab === "orders") fetchPendingOrders();
     });
     return () => accountState.registerSyncCallback(null);
   });

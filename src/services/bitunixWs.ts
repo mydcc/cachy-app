@@ -1159,6 +1159,8 @@ export class BitunixWebSocketService {
               this.subscribePrivate();
               // Back after a gap: what the venue sent meanwhile is unknown here.
               announcePrivateStreamGap("resume");
+              // An order that ended meanwhile would stay on the chart (BUG-1035).
+              accountState.requestSync("orders");
             }
           } else if (validatedMessage.op === "login" && loginResult !== false) {
             // Swarm #1: an unrecognized reply shape (drift, hiccup) must

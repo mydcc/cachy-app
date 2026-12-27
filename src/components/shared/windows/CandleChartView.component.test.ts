@@ -1856,6 +1856,99 @@ describe("FEAT-0820 — grid ladder overlay wiring", () => {
     });
 });
 
+/*
+ * BUG-1035 — in live mode the grid overlay is empty, yet the chart left a
+ * grid's orders to it as soon as their client id was known. The Orders tab
+ * brought it with its REST read, and the lines vanished.
+ */
+describe("BUG-1035 — a live grid's resting orders stay on the chart", () => {
+    const push = (orderId: string, clientId: string, orderStatus = "NEW", side = "SELL") =>
+        accountState.updateOrderFromWs({
+            orderId, clientId, orderStatus, symbol: "BTCUSDT", side, type: "LIMIT", price: "42000", qty: "1",
+        });
+    const rest = (orderId: string, clientId: string, side = "sell") => ({
+        orderId, clientId, symbol: "BTCUSDT", side, type: "limit",
+        price: "42000", amount: "1", filled: "0", status: "NEW", time: Date.now(),
+    });
+    const titles = () => [...chart.priceLines.values()].filter((line) => line.price === 42000).map((line) => line.title);
+
+    async function mountChart() {
+        seedHistory();
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+    }
+
+    // An earlier test may have left the paper book, which takes no pushes.
+    beforeEach(() => accountState.reset());
+    afterEach(() => accountState.reset());
+
+    it("from the push through the REST read of the Orders tab until they are cancelled", async () => {
+        await mountChart();
+        expect(titles()).toEqual([]);
+
+        push("1", "grid:g1:s2:open");
+        push("2", "manual");
+        push("3", "grid:g1:s1:open", "NEW", "BUY");
+        await settle();
+        const drawn = ["Grid-Verkauf", "Verkauf: 42000", "Grid-Kauf"];
+        expect(titles()).toEqual(drawn);
+
+        accountState.hydrateOpenOrders(
+            [rest("1", "grid:g1:s2:open"), rest("2", "manual"), rest("3", "grid:g1:s1:open", "buy")] as never,
+            "live",
+        );
+        await settle();
+        expect(titles()).toEqual(drawn);
+
+        push("1", "grid:g1:s2:open", "CANCELED");
+        push("3", "grid:g1:s1:open", "CANCELED", "BUY");
+        await settle();
+        expect(titles()).toEqual(["Verkauf: 42000"]);
+    });
+
+    it("does not bring back an order that ended while the chart read the orders", async () => {
+        settingsState.accountFor("bitunix").keys = { key: "test-key-1234", secret: "test-secret-1234" };
+        let answer: (() => void) | undefined;
+        appFetchMock.mockImplementation((async (url: string) => {
+            if (!String(url).includes("/api/orders")) return { json: async () => ({ data: { positions: [] } }) };
+            await new Promise<void>((resolve) => (answer = resolve));
+            return { json: async () => ({ orders: [rest("1", "grid:g1:s2:open"), rest("2", "manual")] }) };
+        }) as never);
+        const begin = vi.spyOn(accountState, "beginOrdersRead");
+        await mountChart();
+        await settleUntil(() => answer !== undefined);
+        const read = begin.mock.results[0].value as { pushes: unknown[] };
+        begin.mockRestore();
+
+        push("1", "grid:g1:s2:open");
+        push("1", "grid:g1:s2:open", "FILLED");
+        answer!();
+        await settleUntil(() => accountState.openOrders.length > 0);
+        await settle();
+        expect(accountState.openOrders.map((order) => order.orderId)).toEqual(["2"]);
+        expect(titles()).toHaveLength(1);
+
+        // The read is over and collects nothing more.
+        push("3", "manual");
+        expect(read.pushes).toHaveLength(2);
+    });
+
+    it("leaves a simulated grid's orders to its overlay", async () => {
+        paperFeedMock.current = {
+            positions: () => [],
+            pendingOrders: () => [rest("1", "grid:g1:s2:open"), rest("2", "manual")],
+            gridChartOverlay: () => ({ levels: [], gridOrderIds: new Set<string>() }),
+        };
+        accountState.hydrateOpenOrders([rest("1", "grid:g1:s2:open"), rest("2", "manual")] as never, "paper");
+        await mountChart();
+        expect(titles()).toHaveLength(1);
+        expect(titles()[0]).not.toContain("Grid");
+    });
+});
+
 describe("BUG-0565 — chart hydrates from the paper feed in paper mode", () => {
     it("takes positions and orders from the feed and never reaches the network", async () => {
         paperFeedMock.current = {

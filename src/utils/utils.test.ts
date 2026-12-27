@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, vi, onTestFinished } from "vitest";
 import { Decimal } from "decimal.js";
 import { parseDateString, parseTimestamp, escapeHtml, parseAiValue, parseDecimal, safeDecimal, formatApiNum, formatDynamicDecimal, unwrapApiEnvelope, deriveTickSizeFromPrice, generateId } from "./utils";
 
@@ -89,6 +89,18 @@ describe("parseTimestamp", () => {
     const iso = "2025-12-23T10:00:00.000Z";
     const ts = new Date(iso).getTime();
     expect(parseTimestamp(iso)).toBe(ts);
+  });
+
+  it.each([
+    ["2023-11-14T22:13:20.123456789Z", "2023-11-14T22:13:20.123Z"],
+    ["2023-11-14T22:13:20.1234Z", "2023-11-14T22:13:20.123Z"],
+    ["2023-11-14T23:13:20.123456+01:00", "2023-11-14T23:13:20.123+01:00"],
+  ])("reads %s without leaving its fraction to the engine (BUG-1035)", (stamp, specified) => {
+    // Only three fractional digits are specified for Date.parse.
+    const parse = vi.spyOn(Date, "parse");
+    onTestFinished(() => parse.mockRestore());
+    expect(parseTimestamp(stamp)).toBe(1700000000123);
+    expect(parse).toHaveBeenCalledWith(specified);
   });
 
   it("should return 0 for invalid string", () => {

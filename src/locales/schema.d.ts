@@ -4772,6 +4772,8 @@ export type TranslationKey =
   | "chart.lines.stopLoss"
   | "chart.lines.buyLimit"
   | "chart.lines.sellLimit"
+  | "chart.lines.gridBuyLimit"
+  | "chart.lines.gridSellLimit"
   | "chart.lines.gridLevel"
   | "chart.lines.gridLevelFilled"
   | "chart.pane.collapse"

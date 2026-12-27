@@ -443,3 +443,89 @@ describe("BUG-0587 — a pending-orders read that lands after an account switch"
         expect(accountState.openOrders.map((o) => o.orderId)).toEqual([]);
     });
 });
+
+/*
+ * BUG-1035 — opening the Orders tab reads the orders again. The chart tells a
+ * live grid's orders by their client id, so that read must not lose it.
+ */
+describe("BUG-1035 — the read of the Orders tab", () => {
+    it("keeps the client id of a live grid's order, from the read and from a push during it", async () => {
+        const order = { symbol: "BTCUSDT", side: "sell", type: "limit", price: "42000", amount: "2", filled: "0", status: "NEW", time: 1 };
+        routePendingOrders([
+            { ...order, orderId: "1", clientId: "grid:g1:s1:open" },
+            { ...order, orderId: "2" },
+        ]);
+        await mountSidebar();
+        host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
+        await settleUntil(() => pendingOrders.length >= 1);
+        await settle();
+        accountState.updateOrderFromWs({
+            orderId: "2", clientId: "grid:g1:s2:open", orderStatus: "PART_FILLED", symbol: "BTCUSDT",
+            side: "SELL", type: "LIMIT", price: "42000", qty: "2", dealAmount: "1",
+        });
+        await resolvePendingOrders();
+
+        expect(accountState.openOrders.map((o) => [o.orderId, o.clientId, o.filled.toString()])).toEqual([
+            ["1", "grid:g1:s1:open", "0"],
+            ["2", "grid:g1:s2:open", "1"],
+        ]);
+    });
+
+    it("does not bring back an order that was filled during the read", async () => {
+        const order = {
+            orderId: "1", symbol: "BTCUSDT", side: "sell", type: "limit",
+            price: "42000", amount: "2", filled: "0", status: "NEW", time: 1,
+        };
+        routePendingOrders([order]);
+        await mountSidebar();
+        accountState.updateOrderFromWs({ orderId: "1", orderStatus: "NEW", symbol: "BTCUSDT", side: "SELL", price: "42000" });
+        host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
+        await settle();
+        accountState.updateOrderFromWs({ orderId: "1", orderStatus: "FILLED" });
+        await resolvePendingOrders();
+
+        expect(accountState.openOrders).toEqual([]);
+    });
+
+    it.each(["answers", "fails"])("is over once the venue %s", async (outcome) => {
+        const begin = vi.spyOn(accountState, "beginOrdersRead");
+        appFetchMock.mockImplementation((async (url: string) => {
+            if (outcome === "fails" && String(url).includes("/api/orders")) throw new Error("offline");
+            return { ok: true, json: async () => ({ orders: [] }) };
+        }) as never);
+        await mountSidebar();
+        host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
+        await settle();
+        const reads = begin.mock.results.map((result) => result.value as { pushes: unknown[] });
+        begin.mockRestore();
+        expect(reads.length).toBeGreaterThan(0);
+
+        accountState.updateOrderFromWs({ orderId: "1", orderStatus: "NEW", symbol: "BTCUSDT" });
+        expect(reads.flatMap((read) => read.pushes)).toEqual([]);
+    });
+
+    it("runs on any tab when messages may have been missed", async () => {
+        const readsOf = (path: string) => appFetchMock.mock.calls.filter(([url]) => String(url).includes(path)).length;
+        const reads = () => readsOf("/api/orders");
+        appFetchMock.mockImplementation((async () => ({ ok: true, json: async () => ({ orders: [] }) })) as never);
+        await mountSidebar();
+        const before = reads();
+
+        accountState.requestSync();
+        await settle();
+        expect(reads()).toBe(before);
+
+        // After a login only the orders: a venue that keeps closing the stream
+        // must not set off the account and position reads each time.
+        const others = readsOf("/api/account") + readsOf("/api/positions");
+        accountState.requestSync("orders");
+        await settle();
+        expect(reads()).toBe(before + 1);
+        expect(readsOf("/api/account") + readsOf("/api/positions")).toBe(others);
+
+        accountState.requestSync("all");
+        await settle();
+        expect(reads()).toBe(before + 2);
+        expect(readsOf("/api/account") + readsOf("/api/positions")).toBeGreaterThan(others);
+    });
+});

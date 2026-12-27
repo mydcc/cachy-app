@@ -481,6 +481,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         const provider = settingsState.apiProvider || "bitunix";
         const keys = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, provider);
         if (!keys.key || !keys.secret) return;
+        const read = accountState.beginOrdersRead();
         try {
             // FEAT-0405 A5 — signed in the browser; `action` is the `?action=`
             // the route resolves the signature shape from, and without it this
@@ -497,10 +498,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             });
             const json = await response.json();
             if (json?.orders && pendingOrdersReadOrder.mayApply(ticket)) {
-                accountState.hydrateOpenOrders(json.orders as NormalizedOrder[], "live");
+                accountState.hydrateOpenOrders(json.orders as NormalizedOrder[], "live", read);
             }
         } catch (e) {
             console.error("[CandleChartView] FEAT-0247: open order hydration failed:", e);
+        } finally {
+            accountState.endOrdersRead(read);
         }
     }
 
@@ -1677,14 +1680,17 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         const gridOverlay = paperFeed
             ? paperFeed.gridChartOverlay(normalized, overlayPriceStep)
             : { levels: [], gridOrderIds: new Set<string>() };
-        // Exclude resting limit orders belonging to a grid ladder from generic
-        // pending-order lines so the chart renders the grid overlay cleanly once.
+        const isGridOrder = (o: (typeof accountState.openOrders)[number]) =>
+            parseGridOrderClientId(o.clientId) !== null;
+        // A simulated grid's orders are drawn by its overlay, so they are left
+        // out here. A live grid has none: its orders are drawn like any other
+        // resting order, marked as the grid's (BUG-1035).
         const matchingOrders = accountState.openOrders.filter(
             (o) =>
                 o.symbol === normalized &&
                 o.type === "limit" &&
                 !gridOverlay.gridOrderIds.has(o.orderId) &&
-                parseGridOrderClientId(o.clientId) === null,
+                !(paperFeed && isGridOrder(o)),
         );
         // FEAT-0247 diagnostic: bracket TP/SL on a resting order was
         // reported as invisible even though the exchange has it set. Log
@@ -1720,8 +1726,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             );
         }
         const pendingOrders = matchingOrders.flatMap((o) => {
-            const lines: { orderId: string; price: Decimal; side: "buy" | "sell"; kind: "entry" | "takeProfit" | "stopLoss" }[] = [
-                { orderId: o.orderId, price: o.price, side: o.side, kind: "entry" },
+            const lines: { orderId: string; price: Decimal; side: "buy" | "sell"; kind: "entry" | "takeProfit" | "stopLoss"; grid?: boolean }[] = [
+                { orderId: o.orderId, price: o.price, side: o.side, kind: "entry", grid: isGridOrder(o) },
             ];
             if (o.tpPrice) {
                 lines.push({ orderId: `${o.orderId}-tp`, price: new Decimal(o.tpPrice), side: o.side, kind: "takeProfit" as const });
@@ -1756,6 +1762,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             stopLoss: $_("chart.lines.stopLoss"),
             buyLimit: $_("chart.lines.buyLimit"),
             sellLimit: $_("chart.lines.sellLimit"),
+            gridBuyLimit: $_("chart.lines.gridBuyLimit"),
+            gridSellLimit: $_("chart.lines.gridSellLimit"),
         };
 
         // The price scale's own label already carries the price; the title names the line.
