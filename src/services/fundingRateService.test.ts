@@ -164,12 +164,13 @@ describe('fundingRateService', () => {
     });
 
     it('fetches history, computes the average using decimal.js, and caches the result', async () => {
-      const historyItems = settled(2, 8, (i) => ['0.0003', '0.0001'][i]);
+      const historyItems = settled(3, 8, (i) => ['0.0003', '0.0001', '0.9'][i]);
       const res = await load('btcusdt', historyItems);
 
       // The venue's maximum: more than 7 days even at hourly settlements.
       expect(apiService.fetchBitunixFundingRateHistory).toHaveBeenCalledWith('BTCUSDT', 200);
-      expect(res.items).toEqual(historyItems);
+      // The oldest only marks where the time of the others starts.
+      expect(res.items).toEqual(historyItems.slice(1));
       // (0.0001 + 0.0003) / 2 = 0.0002
       expect(res.avg7d?.toString()).toBe('0.0002');
       expect(res.minRate.toString()).toBe('0.0001');

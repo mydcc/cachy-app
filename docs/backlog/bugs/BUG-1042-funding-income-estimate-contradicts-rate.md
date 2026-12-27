@@ -28,7 +28,7 @@ settlements on 43.9 USDT are about +0.01 USDT.
 **Demonstrated** (public endpoint, 2026-12-26): `get_funding_rate_history`
 returned 0.002808 to 0.01 for SOLUSDT, the same scale as the single-rate endpoint
 (0.006961). The rate 0.007684 read as percent gives 0.73 x 60 x 0.007684 % =
-0.00336559 USDT, exactly the funding the venue credited.
+0.003365592 USDT, which matches the 0.00336559 USDT the venue credited.
 
 ## Cause
 
@@ -49,7 +49,11 @@ but the label already says "Income".
 - The estimate takes the funding per day from those settlements and the time they
   cover, not from an interval. That one was taken as 8 hours while unknown, half the
   funding of the many 4 h contracts, and it is wrong for a week in which it changed.
-- A pause in the settlements ends the average, and the days named are those after it.
+- A pause of more than 9 hours ends the average, and the days named are those after
+  it. A narrower gap counts as time without funding.
+- An interval that is not known is shown as "-", not as 8h. The estimate, the rate
+  and its popover write numbers the way the app language does, and the popover's
+  trigger tells assistive technology what it says.
 - A test in `apiService_fundingRate.test.ts` pins the wrong scale and has to
   change.
 - Correct every place in `docs/bitunix-api/` that calls the history rate a
@@ -73,4 +77,5 @@ states the same wrong funding.
 
 ## Out of scope
 
-Funding in the journal (FEAT-0904); Bitget, which delivers no funding history here.
+Funding in the journal (FEAT-0904). Bitget: the estimate and the popover read the
+Bitunix history there too, and the grid backtest gets none.

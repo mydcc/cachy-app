@@ -47,16 +47,33 @@ describe("fundingWeek (BUG-1042)", () => {
     expect(week.coveredDays).toBe(7);
   });
 
+  it("takes a settlement half an hour late for no pause", () => {
+    const rows = settled(40, 8).map((row, i) => ({ ...row, fundingTime: row.fundingTime + (i === 30 ? HOUR / 2 : 0) }));
+    const week = fundingWeek(rows, NOW);
+    expect(week.items).toHaveLength(21);
+    expect(week.coveredDays).toBe(7);
+  });
+
   it.each([
-    ["three days old", settled(9, 8), 3],
-    ["sixteen hours old", settled(2, 8), 0.7],
-    ["two hours old", settled(2, 1), 0.1],
-    ["with a row of no readable time", [{ fundingRate: new Decimal(9), fundingTime: 0 }, ...settled(9, 8)], 3],
-    ["whose oldest row lies beyond a pause", [...settled(30, 8, () => "9", 24 * 10), ...settled(9, 8)], 3],
+    ["three days old", settled(10, 8), 3],
+    ["whose days would round up", settled(3, 8), 0.6],
+    ["an hour short of a week", settled(168, 1), 6.9],
+    ["three hours old", settled(4, 1), 0.1],
+    ["with a row of no readable time", [{ fundingRate: new Decimal(9), fundingTime: 0 }, ...settled(10, 8)], 3],
+    ["that paused within the week", [...settled(30, 8, () => "9", 24 * 4), ...settled(10, 8)], 3],
   ])("names the days of a contract %s", (_case, rows, days) => {
     const week = fundingWeek(rows, NOW);
     expect(week.avg7d?.toString()).toBe("0.0001");
     expect(week.coveredDays).toBe(days);
+  });
+
+  it("does not invent the time before the first settlement of a new contract", () => {
+    // Listed an hour before it: its rate pays for no known span.
+    const week = fundingWeek([at(16.5, "9"), at(8.5, "0.0002"), at(0.5, "0.0004")], NOW);
+    expect(week.items).toHaveLength(2);
+    expect(week.avg7d?.toString()).toBe("0.0003");
+    // 0.0006 in 16 hours
+    expect(week.perDay?.toString()).toBe("0.0009");
   });
 
   it("weighs a changed interval by time", () => {
@@ -92,6 +109,7 @@ describe("fundingWeek (BUG-1042)", () => {
   it.each([
     ["no settlement at all", []],
     ["one settlement, which names no span", settled(1, 8)],
+    ["less than a tenth of a day", settled(3, 1)],
     ["two rows of one moment", [at(1), at(1)]],
     ["one settlement after a pause", [...settled(9, 8, undefined, 40), at(1)]],
     ["no settlement for more than a day", settled(20, 8, undefined, 25)],

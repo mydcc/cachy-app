@@ -112,7 +112,8 @@ vi.mock("../../lib/windows/implementations/SymbolPickerWindow.svelte", () => ({
 // The real en.json, so a label assertion checks the copy that actually ships.
 vi.mock("../../locales/i18n", async () => {
     const { i18nModule } = await import("../../tests/helpers/i18nMessages");
-    return i18nModule();
+    const { writable } = await import("svelte/store");
+    return { ...i18nModule(), locale: writable("en") };
 });
 
 import TradeSetupInputs from "./TradeSetupInputs.svelte";
@@ -120,6 +121,7 @@ import { fundingRateService } from "../../services/fundingRateService.svelte";
 import { marketState } from "../../stores/market.svelte";
 import { resultsState } from "../../stores/results.svelte";
 import { trackCustomEvent } from "../../services/trackingService";
+import { locale } from "../../locales/i18n";
 
 const track = vi.mocked(trackCustomEvent);
 
@@ -374,6 +376,19 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         fundingRateService.historyState.BTCUSDT.perDay = new Decimal("0.000302468");
         render();
         expect(estimateText()).toBe("15.12 USDT");
+        unmount(component as never);
+
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("0.000024688");
+        render();
+        expect(estimateText()).toBe("1.23 USDT");
+    });
+
+    it.each([["0.0000002", "0,01 USDT"], ["0.0000000002", "<0,0001 USDT"]])("writes the amount the German way: %s a day", (perDay, text) => {
+        (locale as unknown as { set: (value: string) => void }).set("de");
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal(perDay);
+        render();
+        expect(estimateText()).toBe(text);
+        (locale as unknown as { set: (value: string) => void }).set("en");
     });
 
     it("does not round the estimate of a small position to 0", () => {

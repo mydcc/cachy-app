@@ -156,8 +156,8 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/market/get_fun
 > Evidence (BUG-1042, 2026-12-26 and 2026-12-27):
 >
 > - The rate `0.007684`, read as percent on 0.73 SOL at a mark price of 60 USDT,
->   gives 0.003365592 USDT. The venue credited 0.00336559 USDT, the same to its 8
->   decimals.
+>   gives 0.003365592 USDT, which matches the 0.00336559 USDT the venue credited (it
+>   states 8 decimals).
 > - History and batch values of BTCUSDT, SOLUSDT and CGPTUSDT are on one scale
 >   (CGPTUSDT: `0.005` on both).
 >
