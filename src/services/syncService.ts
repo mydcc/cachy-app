@@ -46,6 +46,8 @@ import {
   closedElsewhere,
   entryOf,
   fundingCost,
+  isUnreadable,
+  markFor,
   venueAmount,
   venueResult,
   withoutResult,
@@ -563,6 +565,8 @@ export const syncService = {
         allStoredJournal,
         settingsState.activeAccountId ?? undefined,
       );
+      // Waiting entries whose position the venue lists as closed, without a result.
+      const closedUnnamed = new Map<JournalEntry, RawSyncPosition>();
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const side = directionOf(p.side || "");
         // An entry only goes for a result the grid has booked and the venue confirms.
@@ -596,6 +600,7 @@ export const syncService = {
         // Listed as open, not known to be closed, without a close day or a
         // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);
+        if (open !== undefined && result === null) closedUnnamed.set(open, p);
         if (open !== undefined && (!unresolved.includes(open) || !namesCloseTime(p) || result === null))
           return false;
         const lifetime = {
@@ -681,6 +686,10 @@ export const syncService = {
           const netPnl = result ?? new Decimal(0);
           const funding = venueAmount(p.funding) ?? new Decimal(0);
           const fee = venueAmount(p.fee) ?? new Decimal(0);
+          if (isUnreadable(p.fee) || isUnreadable(p.funding)) {
+            console.warn(`[Sync] Fee or funding of ${p.symbol} could not be read; the result stands without them`);
+            isPartialSync = true;
+          }
           const entryPrice = new Decimal(p.entryPrice || 0);
           const closePrice = new Decimal(p.closePrice || 0);
           const qty = new Decimal(p.maxQty || p.qty || p.amount || 0);
@@ -864,11 +873,10 @@ export const syncService = {
           if (before && open && settledByHand(before, open)) return [];
           return [{ ...(open ? closeOpenEntry(open, entry) : entry), accountId: syncAccountId }];
         });
-        const unresolvedSince = new Date().toISOString();
         const marked = unresolved.flatMap((before) => {
           const open = storedNow.get(String(before.id));
           return open !== undefined && open.unresolvedSince === undefined && !settledByHand(before, open)
-            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince }]
+            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince: markFor(closedUnnamed.get(before)) }]
             : [];
         });
         const emptied = duplicates.flatMap((before) => {

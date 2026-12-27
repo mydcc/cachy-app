@@ -55,6 +55,10 @@ export function venueAmount(raw: unknown): Decimal | null {
   }
 }
 
+/** Whether the venue wrote something in place of an amount that is none; an absent one is just absent. */
+export const isUnreadable = (raw: unknown): boolean =>
+  raw !== undefined && raw !== null && raw !== "" && venueAmount(raw) === null;
+
 /** The venue states received funding as positive (FEAT-0913); the journal keeps funding as a cost. */
 export const fundingCost = (position: { funding?: string | number }): Decimal =>
   new Decimal(0).minus(venueAmount(position.funding) ?? 0);
@@ -97,7 +101,7 @@ export function entryOf(entries: readonly JournalEntry[], position: VenuePositio
   const openedAt = parseTimestamp(position.ctime);
   const ids = [
     ...(position.positionId ? [String(position.positionId)] : []),
-    ...(openedAt > 0 ? [openFallbackId(position)] : []),
+    ...(openedAt > 0 || !position.positionId ? [openFallbackId(position)] : []),
   ];
   return (
     entries.find(({ tradeId }) => ids.includes(String(tradeId))) ??
@@ -214,19 +218,19 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
   return answer;
 }
 
-/**
- * A closed position without a result, as an entry that waits for one. The mark
- * is the time it closed where the venue names it, so it holds that day only.
- */
+/** The mark of a position without a result: when it closed where the venue says so, to hold that day only. */
+export const markFor = (closed: VenuePosition | undefined): string =>
+  new Date(closed && namesCloseTime(closed) ? parseTimestamp(closed.mtime) : Date.now()).toISOString();
+
+/** A closed position without a result, as an entry that waits for one. */
 export function withoutResult(entry: JournalEntry, closed: VenuePosition): JournalEntry {
-  const now = new Date().toISOString();
   return {
     ...entry,
     tradeId: closed.positionId ? String(closed.positionId) : openFallbackId(closed),
     status: "Open",
     date: entry.entryDate ?? entry.date,
     exitDate: undefined,
-    unresolvedSince: namesCloseTime(closed) ? new Date(parseTimestamp(closed.mtime)).toISOString() : now,
+    unresolvedSince: markFor(closed),
   };
 }
 

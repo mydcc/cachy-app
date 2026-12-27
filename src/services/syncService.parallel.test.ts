@@ -1207,6 +1207,29 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
             expect(only()).toMatchObject({ status: "Lost", totalNetProfit: "-20" });
         });
 
+        it("holds the day it closed, not today, also for an entry that waited", async () => {
+            const days = (n: number) => Date.now() - n * 86_400_000;
+            const times = { ctime: days(4), mtime: days(3) };
+            await sync({ pending: [pending(times)] });
+            await sync({ history: [closed({ ...times, realizedPNL: undefined })] });
+
+            expect(only()).toMatchObject({ status: "Open", unresolvedSince: new Date(times.mtime).toISOString() });
+            expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
+        });
+
+        it.each([undefined, 0])("is one entry also without an id and an opening time: %s", async (ctime) => {
+            const nameless = { positionId: undefined, ctime };
+            await sync({ history: [closed({ ...nameless, realizedPNL: undefined })] });
+            const { id } = only();
+            await sync({ history: [closed({ ...nameless, realizedPNL: undefined })] });
+            expect(only().id).toBe(id);
+
+            await sync({ history: [closed({ ...nameless, realizedPNL: "-20" })] });
+            expect(only()).toMatchObject({ id, status: "Lost", unresolvedSince: undefined });
+            await sync({ history: [closed({ ...nameless, realizedPNL: "-20" })] });
+            expect(only().id).toBe(id);
+        });
+
         it("does not hold today for one that closed on an earlier day", async () => {
             const days = (n: number) => Date.now() - n * 86_400_000;
             await sync({ history: [closed({ realizedPNL: undefined, ctime: days(4), mtime: days(3) })] });
@@ -1224,6 +1247,13 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
     it("books the venue's result also when it names no readable fee or funding", async () => {
         await sync({ history: [closed({ realizedPNL: "-20", fee: "NaN", funding: "n/a" })] });
         expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "0", marked: true }]);
+        expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
+    });
+
+    it("takes absent costs for none", async () => {
+        await sync({ history: [closed({ realizedPNL: "-20", fee: undefined, funding: "" })] });
+        expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "0", marked: true }]);
+        expect(uiMocks.showError).not.toHaveBeenCalled();
     });
 
     it("leaves live grid, bot, paper, manual and already closed entries as they are", async () => {
