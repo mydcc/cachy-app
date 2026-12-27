@@ -44,6 +44,7 @@ vi.mock("../../../locales/i18n", () => {
 import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
 import { journalState } from "../../../stores/journal.svelte";
 import { modalState } from "../../../stores/modal.svelte";
+import { windowManager } from "../../../lib/windows/WindowManager.svelte";
 
 const NOW = Date.parse("2026-12-26T18:00:00.000Z");
 const MARKED = "2026-12-26T17:00:00.000Z";
@@ -229,16 +230,19 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
 
     describe("a status set by hand (BUG-1014)", () => {
         const open = (over: Partial<JournalEntry> = {}) => marked({ unresolvedSince: undefined, resultIsNet: true, ...over });
-        async function pick(status: string, answer: boolean | string = true, meanwhile = () => {}) {
-            const asked = vi.spyOn(modalState, "show").mockImplementation(async () => {
-                meanwhile();
-                return answer;
-            });
+        function choose(status: string) {
             host.querySelector<HTMLButtonElement>('[data-testid="trade-detail-status"]')!.click();
             flushSync();
             const option = [...host.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === status);
             expect(option).toBeDefined();
             option!.click();
+        }
+        async function pick(status: string, answer: boolean | string = true, meanwhile = () => {}) {
+            const asked = vi.spyOn(modalState, "show").mockImplementation(async () => {
+                meanwhile();
+                return answer;
+            });
+            choose(status);
             // Until the answer has been acted on; earlier, "changed nothing" would always hold.
             await new Promise((r) => setTimeout(r, 0));
             const calls = asked.mock.calls.length;
@@ -270,12 +274,23 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
             expect(onUpdateTrade).not.toHaveBeenCalled();
         });
 
-        it("stays open while the question stands", async () => {
+        it.each([
+            ["a click beside it", () => host.querySelector<HTMLElement>(".drawer-backdrop")!.click()],
+            ["the close button", () => host.querySelector<HTMLElement>("#drawer-close-btn")!.click()],
+            ["Escape", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))],
+        ])("takes %s as a no to the question, and closes only after it", async (_case, leave) => {
+            const questions = () => windowManager.windows.filter((w) => w.windowType === "dialog").length;
             render(open());
-            const backdrop = () => host.querySelector<HTMLElement>(".drawer-backdrop")!.click();
-            await pick("journal.filterLost", false, backdrop);
+            choose("journal.filterLost");
+            expect(questions()).toBe(1);
+
+            leave();
+            await new Promise((r) => setTimeout(r, 0));
+            expect(questions()).toBe(0);
             expect(onClose).not.toHaveBeenCalled();
-            backdrop();
+            expect(onUpdateTrade).not.toHaveBeenCalled();
+
+            leave();
             expect(onClose).toHaveBeenCalledTimes(1);
         });
 

@@ -24,6 +24,7 @@
   import { coerceJournalStatus } from "../../../lib/journalStatus";
   import { withResultAsked } from "../../../lib/journalEntry";
   import { modalState } from "../../../stores/modal.svelte";
+  import { windowManager } from "../../../lib/windows/WindowManager.svelte";
   import { isClosedTradeStatus, calculateTradeRMultiple } from "../../../lib/calculators/stats";
   import {
     dataRepairService,
@@ -89,9 +90,11 @@
     onUpdateTrade?.(id, update);
   }
 
-  /** The question belongs to the trade shown: a click beside it must not take the trade away. */
+  /** While the question stands, closing means "no" to it: nothing changes, and its trade stays in view. */
   function close(): void {
-    if (!asking) onClose();
+    if (!asking) return onClose();
+    const question = windowManager.windows.find((w) => w.windowType === "dialog");
+    if (question) windowManager.close(question.id);
   }
 
   let localNotes = $state("");
