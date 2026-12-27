@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
+import { calculatePerformanceStats } from "../../../lib/calculators/stats";
 import type { JournalEntry } from "../../../stores/types";
 
 vi.mock("../../../services/dataRepairService", () => ({
@@ -194,16 +195,40 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(hint()).toBeNull();
     });
 
+    const gridClose = (entry: JournalEntry): JournalEntry => ({
+        ...entry, id: "g-1", origin: "bot", isManual: true, unresolvedSince: undefined, venuePositionId: "POS-1",
+        status: "Lost", exitOrigin: "bot", totalNetProfit: new Decimal(-20),
+    });
+
+    // Beside a grid's results a 0 says that the grid booked it all; elsewhere it is a result.
+    it.each([
+        ["unknown", true, "0", { status: "Closed", counted: 1, fees: "0" }],
+        ["unknown", true, "-5", { status: "Lost", counted: 2, fees: "1" }],
+        ["unknown", false, "0", { status: "Won", counted: 2, fees: "1" }],
+        ["short", true, "0", { status: "Won", counted: 2, fees: "1" }],
+    ])("counts a trade once: direction %s, beside a grid %s, entered %s (BUG-1048)", (tradeType, besideGrid, amount, expected) => {
+        const entry = marked({ tradeId: "POS-1", tradeType, totalFees: new Decimal(1), entryFee: new Decimal(1), resultIsNet: true });
+        const close = gridClose(entry);
+        journalState.entries = besideGrid ? [close] : [];
+        render(entry);
+        enter(amount);
+        submit();
+
+        const saved = { ...entry, ...onUpdateTrade.mock.calls[0][1] } as JournalEntry;
+        expect(saved).toMatchObject({ status: expected.status, exitDate: MARKED });
+        expect(saved.unresolvedSince).toBeUndefined();
+        expect([String(saved.totalNetProfit), String(saved.totalFees)]).toEqual([amount, expected.fees]);
+        expect(calculatePerformanceStats([close, saved])!.totalTrades).toBe(expected.counted);
+    });
+
     it.each([
         ["long", "journal.unresolved.maybeInGrid"],
+        ["short", "journal.unresolved.maybeInGrid"],
         ["unknown", "journal.unresolved.maybeInGridDirection"],
     ])("says what to do beside a grid's results for direction %s (BUG-1048)", (tradeType, text) => {
-        const entry = marked({ tradeType });
+        const entry = marked({ tradeId: "POS-1", tradeType });
         render(entry);
-        journalState.entries = [{
-            ...entry, id: "g-1", origin: "bot", isManual: true, unresolvedSince: undefined, venuePositionId: String(entry.tradeId),
-            status: "Lost", exitOrigin: "bot", totalNetProfit: new Decimal(-20),
-        }];
+        journalState.entries = [gridClose(entry)];
         flushSync();
         expect(host.querySelector('[data-testid="journal-unresolved-grid-maybe"]')?.textContent?.trim()).toBe(text);
     });

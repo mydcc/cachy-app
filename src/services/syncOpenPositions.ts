@@ -128,10 +128,9 @@ export const settledByHand = (before: JournalEntry, now: JournalEntry): boolean 
   (before.unresolvedSince !== undefined ||
     !new Decimal(now.totalNetProfit ?? 0).eq(before.totalNetProfit ?? 0));
 
-/** A second entry of a position whose result another entry holds: kept, but it counts nothing. */
-export const closedElsewhere = (entry: JournalEntry): JournalEntry => ({
-  ...entry,
-  status: "Closed",
+/** What an entry holds whose result other entries hold: it counts nothing, and as no trade. */
+export const heldElsewhere = () => ({
+  status: "Closed" as const,
   totalNetProfit: new Decimal(0),
   totalFees: new Decimal(0),
   fundingFee: new Decimal(0),
@@ -140,6 +139,9 @@ export const closedElsewhere = (entry: JournalEntry): JournalEntry => ({
   resultInCloseRow: true,
   unresolvedSince: undefined,
 });
+
+/** A second entry of a position whose result another entry holds: kept, but it counts nothing. */
+export const closedElsewhere = (entry: JournalEntry): JournalEntry => ({ ...entry, ...heldElsewhere() });
 
 const isGridRow = (row: JournalEntry): boolean => row.origin === "bot" && row.isPaper !== true;
 

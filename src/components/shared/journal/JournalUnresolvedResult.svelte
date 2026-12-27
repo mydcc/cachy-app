@@ -30,7 +30,7 @@
   import { intlTagFor } from "../../../lib/i18n/intlTag";
   import { unresolvedMarkTime } from "../../../lib/journalEntry";
   import type { JournalEntry } from "../../../stores/types";
-  import { bookedInGrid } from "../../../services/syncOpenPositions";
+  import { bookedInGrid, heldElsewhere } from "../../../services/syncOpenPositions";
   import { journalState } from "../../../stores/journal.svelte";
   import Button from "../Button.svelte";
 
@@ -51,7 +51,7 @@
   const latestClose = untrack(() => latestCloseOf(trade));
   const latestDay = latestClose.slice(0, 10);
   let inGrid = $derived(bookedInGrid(trade, journalState.allStoredEntries()));
-  // Without a direction the sync cannot match a grid's results (BUG-1048), so it settles nothing here.
+  // Without a direction the sync matches a grid's results by position id only (BUG-1048).
   let directionKnown = $derived(directionOfSide(trade.tradeType) !== undefined);
   let amount = $state("");
   let closedOn = $state(latestDay);
@@ -98,6 +98,8 @@
       date: exitDate,
       exitDate,
       unresolvedSince: undefined,
+      // The hint asks for 0 where the grid booked it all; that is no second trade.
+      ...(inGrid === "maybe" && !directionKnown && result.isZero() ? heldElsewhere() : {}),
     });
   }
 </script>

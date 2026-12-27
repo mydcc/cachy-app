@@ -1672,23 +1672,41 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
         });
     });
 
-    // The form tells the trader to enter 0 where the grid booked it all, not to delete the entry.
-    it("comes back when deleted beside a grid's row, and stays settled at 0 without counting twice", async () => {
-        const row = gridRow();
-        const own = () => journal().filter((e) => e.id !== row.id);
-        journalEntriesMock.current = [row];
-        await sync({ history: [closed({ side: "?" })] });
-        journalEntriesMock.current = [row];
-        await sync({ history: [closed({ side: "?" })] });
-        expect(own()).toHaveLength(1);
-
+    const settledAt = (entry: Entry, totalNetProfit: string): Entry => {
         const now = new Date().toISOString();
-        const settled = { ...own()[0], status: "Won", totalNetProfit: "0", date: now, exitDate: now, unresolvedSince: undefined };
+        return { ...entry, status: Number(totalNetProfit) < 0 ? "Lost" : "Won", totalNetProfit, date: now, exitDate: now, unresolvedSince: undefined };
+    };
+
+    // The form tells the trader to enter 0 where the grid booked it all.
+    it.each(["POS-1", undefined])("stays settled at 0 beside a grid's row, also once the venue names the id: entry of %s", async (positionId) => {
+        const row = gridRow();
+        await sync({ pending: [pending({ side: "?", positionId })] });
+        await sync({ history: [] });
+        const settled = { ...settledAt(only(), "0"), status: "Closed", resultInCloseRow: true };
         journalEntriesMock.current = [row, settled];
         await sync({ history: [closed({ side: "?" })] });
-        expect(own()).toEqual([settled]);
+        await sync({ history: [closed()] });
+        expect(journal()).toHaveLength(2);
+        expect(journal().find((e) => e.id === settled.id)).toEqual(settled);
         const day = rmsService.assessDailyLoss();
         expect([day.loss.toString(), day.complete]).toEqual(["-20", true]);
+    });
+
+    it("does not book a result again that was entered before the venue named the position's id", async () => {
+        await sync({ pending: [pending({ positionId: undefined })] });
+        await sync({ history: [] });
+        const settled = settledAt(only(), "-20");
+        journalEntriesMock.current = [settled];
+        await sync({ history: [closed()] });
+        expect(only()).toEqual(settled);
+        expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+    });
+
+    it("does not take a position without an opening time for one already settled", async () => {
+        const other = settledAt({ id: "other", ...gridRow({ origin: undefined, botId: undefined, isManual: false }), tradeId: "OPEN-BTCUSDT-undefined" } as Entry, "-5");
+        journalEntriesMock.current = [other];
+        await sync({ history: [closed({ ctime: undefined })] });
+        expect(journal().map((e) => e.tradeId).sort()).toEqual(["OPEN-BTCUSDT-undefined", "POS-1"]);
     });
 
     it("leaves out a closed position without a side that a grid's row names", async () => {
