@@ -28,7 +28,10 @@ const TOLERANCE_MS = HOUR_MS / 2;
 const JITTER_MS = 60_000;
 
 export interface FundingWeek<T> {
-  /** The settlements of the last 7 days without a pause, oldest first. */
+  /**
+   * The settlements of the last 7 days without a pause, oldest first. The one
+   * they start after is not among them: the time its rate pays for is before.
+   */
   items: T[];
   /** Their average rate; `null` without any. */
   avg7d: Decimal | null;

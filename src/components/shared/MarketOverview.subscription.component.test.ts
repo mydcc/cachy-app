@@ -67,12 +67,16 @@ import { marketState } from "../../stores/market.svelte";
 import { settingsState } from "../../stores/settings.svelte";
 
 describe("MarketOverview subscription lifecycle", () => {
+  let mounted: ReturnType<typeof mount> | undefined;
+
   beforeEach(() => {
     vi.clearAllMocks();
     settingsState.showMarketActivity = false;
   });
 
   afterEach(() => {
+    if (mounted) unmount(mounted);
+    mounted = undefined;
     document.body.innerHTML = "";
     marketState.data = {};
     vi.restoreAllMocks();
@@ -108,7 +112,7 @@ describe("MarketOverview subscription lifecycle", () => {
       lastPrice: new Decimal(60000),
       fundingRate: new Decimal("0.00007684"),
     });
-    const component = mount(MarketOverview, { target: document.body, props: { customSymbol: "BTCUSDT" } });
+    mounted = mount(MarketOverview, { target: document.body, props: { customSymbol: "BTCUSDT" } });
     flushSync();
     const trigger = document.querySelector(".funding-popover-container")!;
     expect(trigger.textContent).toContain("0,0077%");
@@ -119,6 +123,5 @@ describe("MarketOverview subscription lifecycle", () => {
     expect(popover).toContain("0,0077%");
     // The market data names no interval yet.
     expect(popover).toContain("marketOverview.fundingRateInterval: -");
-    unmount(component);
   });
 });

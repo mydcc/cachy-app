@@ -68,7 +68,7 @@ describe("fundingWeek (BUG-1042)", () => {
   });
 
   it("does not invent the time before the first settlement of a new contract", () => {
-    // Listed an hour before it: its rate pays for no known span.
+    // Nothing tells how long the first rate was paid for, so it only marks the start.
     const week = fundingWeek([at(16.5, "9"), at(8.5, "0.0002"), at(0.5, "0.0004")], NOW);
     expect(week.items).toHaveLength(2);
     expect(week.avg7d?.toString()).toBe("0.0003");
