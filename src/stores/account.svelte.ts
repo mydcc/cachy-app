@@ -385,15 +385,6 @@ class AccountManager {
   private orderCloseCallback: (() => void) | null = null;
 
   /**
-   * Record a position mode that a read actually returned.
-   *
-   * The one way to write this field, so the stamp cannot be forgotten at a
-   * call site — an unstamped write would look infinitely old to the chip's
-   * skew check, or worse, infinitely fresh if the stamp defaulted to now.
-   * A read that failed must not call this at all: leaving the previous value
-   * *and* its previous stamp is what lets it age out honestly.
-   */
-  /**
    * The mode with when it was read, for a caller that has to know how old it
    * is. A mode read with a previous API key says nothing about this account.
    */
@@ -404,6 +395,15 @@ class AccountManager {
     };
   }
 
+  /**
+   * Record a position mode that a read actually returned.
+   *
+   * The one way to write this field, so the stamp cannot be forgotten at a
+   * call site — an unstamped write would look infinitely old to the chip's
+   * skew check, or worse, infinitely fresh if the stamp defaulted to now.
+   * A read that failed must not call this at all: leaving the previous value
+   * *and* its previous stamp is what lets it age out honestly.
+   */
   setPositionMode(value: string | undefined) {
     this.#positionMode = value || undefined;
     this.#positionModeAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
