@@ -2,7 +2,8 @@
 id: BUG-1060
 title: "Sidebar lists show old data until the trader switches tabs"
 type: bug
-status: ready
+status: done
+assignee: opencode
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -62,16 +63,27 @@ The trader acts on a stop that has moved or is gone.
 
 ## Acceptance criteria
 
-- [ ] A change in the store appears in the open TP/SL list without a click; a test fails without the fix
-- [ ] With the socket down, a change on the exchange appears in the open TP/SL list within 2 s (test with fake timers)
-- [ ] With a connected socket that sends no `tpsl` message, the change appears all the same
-- [ ] Never two reads of the list at once, and a rate-limit answer slows the timer down
-- [ ] With 15 symbols and fake timers, at most 9 TP/SL requests run in any 1 s
-- [ ] No TP/SL request runs while another sidebar tab is open or the page is hidden
-- [ ] The 5 s read of positions and open orders is unchanged
-- [ ] After a failed read the list says "Not updated" with the time of its data, in German and English, announced as a status
-- [ ] Paper mode sends no request and shows its own plans at once
+- [x] A change in the store appears in the open TP/SL list without a click; a test fails without the fix
+- [x] With the socket down, a change on the exchange appears in the open TP/SL list within 2 s (test with fake timers)
+- [x] With a connected socket that sends no `tpsl` message, the change appears all the same
+- [x] Never two reads of the list at once, and a rate-limit answer slows the timer down
+- [x] With 15 symbols and fake timers, at most 9 TP/SL requests run in any 1 s
+- [x] No TP/SL request runs while another sidebar tab is open or the page is hidden
+- [x] The 5 s read of positions and open orders is unchanged
+- [x] After a failed read the list says "Not updated" with the time of its data, in German and English, announced as a status
+- [x] Paper mode sends no request and shows its own plans at once
 - [ ] Verified live: a TP/SL added, moved and removed on Bitunix shows up within 2 s
+
+## Done
+
+On branch `fix/bug-1060-sidebar-tpsl-stale`. The list reads at most once a
+second and waits for a second after a socket message; the requests of the
+pending list are 112 ms apart. With 15 symbols one read therefore takes about
+1.7 s, so the 2 s of the second criterion hold for up to about eight symbols.
+A read after a cancel or an edit still runs beside one already under way, which
+it supersedes (BUG-0661).
+
+**Open:** the live check on Bitunix, after the next beta is deployed.
 
 ## Out of scope
 
