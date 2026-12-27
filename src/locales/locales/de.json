@@ -334,7 +334,13 @@
       "slSliderLabel": "Stop-Loss-Ziel",
       "grossBeforeFees": "Brutto",
       "netAfterFees": "Nach Gebühren",
-      "invalidPrice": "Kein gültiger Preis — vorheriger Wert behalten."
+      "invalidPrice": "Kein gültiger Preis — vorheriger Wert behalten.",
+      "status": {
+        "filled": "Ausgeführt",
+        "filledUnnamed": "Ausgeführt (welches Level, meldet die Börse nicht)",
+        "canceled": "Abgebrochen",
+        "systemCanceled": "Von der Börse abgebrochen"
+      }
     },
     "viewMode": "Ansichtsmodus",
     "detailed": "Detailliert",

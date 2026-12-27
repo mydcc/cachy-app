@@ -2,7 +2,7 @@
 id: BUG-1017
 title: "TP/SL history tab stays empty after TP/SL orders were placed, changed and removed"
 type: bug
-status: ready
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -65,15 +65,15 @@ The trader cannot check afterwards whether a stop was triggered and at what pric
 ## Acceptance criteria
 
 - [x] The venue response for an account with ended TP/SL orders is recorded as field names only
-- [ ] The tab shows those orders; a test with the recorded shape fails without the fix
-- [ ] The history of a position that was just closed appears although its symbol is not on the screen
-- [ ] A filled, a cancelled and a system-cancelled plan are told apart in words
-- [ ] A row with two levels does not claim which one fired
-- [ ] An empty list with `total` 0 says "no orders"; an answer without a list is shown as a failed read
-- [ ] More than one page of rows is read completely; fewer rows than `total` show the incomplete notice
-- [ ] If one symbol fails, the others are shown with a notice that the list is incomplete
-- [ ] The pending list is unchanged
-- [ ] New texts exist in German and English
+- [x] The tab shows those orders; a test with the recorded shape fails without the fix
+- [x] The history of a position that was just closed appears although its symbol is not on the screen
+- [x] A filled, a cancelled and a system-cancelled plan are told apart in words
+- [x] A row with two levels does not claim which one fired
+- [x] An empty list with `total` 0 says "no orders"; an answer without a list is shown as a failed read
+- [x] More than one page of rows is read completely; fewer rows than `total` show the incomplete notice
+- [x] If one symbol fails, the others are shown with a notice that the list is incomplete
+- [x] The pending list is unchanged
+- [x] New texts exist in German and English
 
 ## Out of scope
 

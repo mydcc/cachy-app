@@ -416,7 +416,7 @@ class PaperExchange {
                 // No plan history is modelled: a cancelled plan leaves the
                 // book. Reporting an empty list is the honest answer, not the
                 // placeholder it used to be for every action here.
-                return flat({ rows: [] });
+                return flat({ total: 0, orderList: [] });
             case "place":
             case "place-position":
                 return this.placeTpSlPlan(params, action === "place-position");
