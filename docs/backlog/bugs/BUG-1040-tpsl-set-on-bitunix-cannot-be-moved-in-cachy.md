@@ -90,18 +90,30 @@ counts; null, empty and `"0"` mean "none".
 | Both prices, equal quantities below the position size | partial |
 | Both prices, equal quantities, size not known or smaller than the quantity | unknown |
 
-- **Unknown sends nothing** and says why.
+- **Unknown sends nothing** and says why. A row of this kind also blocks placing a
+  new plan while no position plan is found.
 - The size is read from the exchange in the same step as the plan, not taken from the
   screen.
 - The window reads the plan again right before it sends, in the per-symbol queue that
-  the chart drag and the grid use. If a level rests that the form did not show, or at
-  another price, nothing is sent and the form says so.
+  the chart drag and the grid use. If the resting levels differ from the form in any
+  way (added, removed, moved, or another kind), nothing is sent and the form says so.
 - An existing position plan is changed with **both** levels (`modify-position`), never
   replaced. `place-position` is only used when no row of this position can be its plan.
-- If the plan cannot be read, nothing is sent, also when a stop is named. The one
-  exception is the one ADR-0031 (decision 5) already has: the first stop of a position
-  that was just opened, read back afterwards.
-- A partial level never becomes one for the whole position.
+- After a new plan was placed, the levels that rested before are read again. A level
+  that is gone is named to the trader.
+- If the plan cannot be read, nothing is sent from the window, the chart or the tab,
+  also when a stop is named. The one exception belongs to the live grid, as
+  [BUG-1039](BUG-1039-live-grid-silently-resets-a-manually-set-stop.md) built it under
+  ADR-0031 (decision 5): the first stop of a position that this session's own fills
+  opened in full, read back afterwards, with a lost take-profit named.
+- A partial level never becomes one for the whole position, apart from the two
+  full-size cases below.
+
+**Decided residual:** a row with one level over the full size stays partial. It has the
+same shape as a stop that an entry attaches, and such a stop stayed when a position
+plan was placed beside it. Refusing would block the most common case. The deformed
+shape in the last row of the first table comes from Cachy's old partial change, which
+this item ends. Should a level be lost all the same, the read after placing names it.
 
 **Decided trade-off:** a partial plan with both levels over the full size looks exactly
 like a position plan. It is treated as one, because `modify-position` names both
@@ -121,12 +133,13 @@ runs unprotected.
 - [x] The real shape of the plan is recorded here (field names, which are empty)
 - [ ] The window shows both levels of a Bitunix position plan and offers **Save**; the test fails without the fix
 - [ ] A take-profit set where a stop rests is sent together with that stop; the test fails without the fix
-- [ ] A level that was added or moved on the exchange after the form opened stops the request; the test fails without the fix
-- [ ] An unreadable plan sends nothing, except for the first stop of a position just opened; the test fails without the fix
+- [ ] A level that was added, moved or removed on the exchange after the form opened stops the request; the test fails without the fix
+- [ ] An unreadable plan sends nothing from the window, the chart and the tab; the grid exception above is unchanged; the test fails without the fix
+- [ ] A level that a new plan removed is named to the trader; the test fails without the fix
 - [ ] An unknown kind sends nothing and names the reason; the test fails without the fix
 - [ ] Each row of the table above has a test, including a quantity of `"0"` and an unknown position size
 - [ ] Both levels of a position plan can be moved in the chart and in the tab; the other one keeps its price
-- [ ] A partial level never becomes one for the whole position; the test fails without the fix
+- [ ] A partial level never becomes one for the whole position, apart from the two full-size cases decided above; the test fails without the fix
 - [ ] A socket message that names a quantity does not turn a position plan into a partial one
 - [ ] A live grid that sets its stop keeps the take-profit of the position plan; the test fails without the fix
 - [ ] A live grid still keeps a stop that is its own or closer ([BUG-1039](BUG-1039-live-grid-silently-resets-a-manually-set-stop.md))

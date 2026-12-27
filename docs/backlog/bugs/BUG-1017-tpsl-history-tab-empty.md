@@ -48,6 +48,9 @@ neither if the trader has moved on.
 ## Fix
 
 - The Bitunix history reads `orderList`. The pending list keeps reading `rows`.
+- The venue returns 10 rows unless asked (`limit`, at most 100). Read with 100 and page
+  with `skip` until `total` rows are there. Fewer rows than `total`, also an empty list
+  with a `total` above 0, is an incomplete read.
 - An empty `orderList` means "no orders". An answer without it counts as a failed read
   of that symbol. The rows of the other symbols stay, with a notice that the list is
   incomplete.
@@ -66,7 +69,8 @@ The trader cannot check afterwards whether a stop was triggered and at what pric
 - [ ] The history of a position that was just closed appears although its symbol is not on the screen
 - [ ] A filled, a cancelled and a system-cancelled plan are told apart in words
 - [ ] A row with two levels does not claim which one fired
-- [ ] An empty list says "no orders"; an answer without a list is shown as a failed read
+- [ ] An empty list with `total` 0 says "no orders"; an answer without a list is shown as a failed read
+- [ ] More than one page of rows is read completely; fewer rows than `total` show the incomplete notice
 - [ ] If one symbol fails, the others are shown with a notice that the list is incomplete
 - [ ] The pending list is unchanged
 - [ ] New texts exist in German and English

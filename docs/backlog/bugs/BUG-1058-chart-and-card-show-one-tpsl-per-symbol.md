@@ -47,16 +47,20 @@ to read all plans (`ordersFor`), and left the card on one pair. This item change
 
 ## Fix
 
-- The chart draws every resting take-profit and stop of the symbol. Each line can
+- The chart draws every resting position take-profit and stop plan of the symbol.
+  Bracket levels of pending orders stay as today and read-only. Each line can
   be dragged by itself, and the drag addresses the plan it belongs to
   ([BUG-0385](BUG-0385-tpsl-drag-coexisting-plan-and-bracket-misattribution.md)).
 - The card names the level that fires first and says in words how many more there are.
-  Seen from the mark price, for a long that is the highest stop and the lowest
-  take-profit, for a short the lowest stop and the highest take-profit.
+  Each level is measured against the price that triggers it (last or mark). For a long
+  that is the stop and the take-profit closest to that price from their side, for a
+  short likewise. If that price is unknown, the card makes no claim about which one
+  fires first.
 - On a hedge account the lines of both sides are drawn and named Long or Short. A card
   shows only the levels of its own position.
-- Two levels at the same price share a place in the chart. Both are named, and each can
-  still be changed in the TP/SL tab.
+- Two levels at the same price share a place in the chart. Both are named. A drag there
+  sends nothing, because it cannot tell which one is meant; each is changed in the
+  TP/SL tab.
 - The TP/SL tab lists every level as text, which is the way for keyboard and screen
   reader.
 - Paper positions behave the same.
@@ -74,7 +78,7 @@ take-profit is gone and places another one.
 - [ ] The card names the stop and the take-profit that fire first, for a long and for a short; a test fails without the fix
 - [ ] The card says how many more levels exist, in German and English
 - [ ] On a hedge account both sides are drawn and named, and a card shows no level of the other side
-- [ ] Two levels at the same price are both named and both can be changed
+- [ ] Two levels at the same price are both named, a drag there sends nothing, and both can be changed in the tab
 - [ ] The existing tests for dragging coexisting plans stay green
 - [ ] Paper mode shows the same
 

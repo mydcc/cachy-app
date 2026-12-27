@@ -42,9 +42,10 @@ two minutes.
 
 ## Cause
 
-The position mode is renewed all the time by the socket. The margin mode is read only
-on a symbol change, on focus or on a click. So the gap between the two always reaches
-the limit.
+The position mode is stamped again by the account read that repeats every 5 s
+(`src/stores/liveBalanceSync.svelte.ts`). The margin mode is read only on a symbol
+change, on focus, when the chip is opened or when a push disagrees with it. So the gap
+between the two always reaches the limit.
 
 ## Fix
 
@@ -60,7 +61,8 @@ The trader cannot see whether the next order is isolated or cross.
 
 ## Acceptance criteria
 
-- [ ] With live Bitunix keys and stamps more than 120 s apart, the chip keeps both halves; the test uses fake timers and fails without the fix
+- [ ] With mocked reads and fake timers, stamps that start 60 s apart and time that advances 180 s, the older half is read again before the gap reaches 120 s and the chip never blanks; the test fails without the fix
+- [ ] Verified live: an idle panel keeps both halves for five minutes
 - [ ] An idle, connected panel does not blank and restore the margin mode by itself
 - [ ] A half that cannot be re-read is not shown as current, and the reason is available to a screen reader
 - [ ] No extra read runs while the page is hidden, the chip is not on the screen, in paper mode or for an exchange without account settings

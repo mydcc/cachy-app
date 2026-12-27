@@ -39,10 +39,11 @@ the open TP/SL list 57 s later. A tab switch showed it at once.
 
 - The pending TP/SL list shows the store directly, without a copy. The private
   WebSocket channels already write to the store.
-- While the socket is down or silent and the TP/SL tab is visible, its list is read on
-  a timer: one read at a time, at most one per second, slower after a rate-limit
-  answer. All reads of that list together stay below the documented 10 requests per
-  second and account, also with several symbols.
+- While the TP/SL tab is visible, its list is read on a timer unless a `tpsl` message
+  arrived within the last second, whatever else the socket carries: one read at a time,
+  at most one per second, slower after a rate-limit answer. All reads of that list together stay below the documented 10 requests per
+  second and account, also with several symbols (one list read is one request per
+  symbol).
 - The existing 5 s read of positions and open orders stays as it is.
 - A list that could not be refreshed says so and names the time of its data.
 
@@ -62,7 +63,9 @@ The trader acts on a stop that has moved or is gone.
 
 - [ ] A change in the store appears in the open TP/SL list without a click; a test fails without the fix
 - [ ] With the socket down, a change on the exchange appears in the open TP/SL list within 2 s (test with fake timers)
+- [ ] With a connected socket that sends no `tpsl` message, the change appears all the same
 - [ ] Never two reads of the list at once, and a rate-limit answer slows the timer down
+- [ ] With 15 symbols and fake timers, at most 9 TP/SL requests run in any 1 s
 - [ ] No TP/SL request runs while another sidebar tab is open or the page is hidden
 - [ ] The 5 s read of positions and open orders is unchanged
 - [ ] After a failed read the list says "Not updated" with the time of its data, in German and English, announced as a status

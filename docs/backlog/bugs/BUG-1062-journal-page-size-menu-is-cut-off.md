@@ -32,9 +32,11 @@ their lower edge.
 
 ## Fix
 
-`SelectDropdown` gets an optional opening direction, and the journal lets this menu open
-upwards. Every other place that uses the component stays as it is. The rounded corners
-of the table stay.
+The open menu must not be clipped by the table. With one row there is too little room
+both below and above, so opening upwards is not enough: the menu is rendered outside
+the clipping containers, or its height is capped to the free space and it scrolls.
+Every other place that uses `SelectDropdown` stays as it is. The rounded corners of the
+table stay.
 
 ## Money consequence
 
@@ -42,7 +44,7 @@ None.
 
 ## Acceptance criteria
 
-- [ ] All page sizes are visible and can be clicked, with one and with many rows
+- [ ] All page sizes can be reached and clicked, the first and the last too, with one and with many rows
 - [ ] The same holds at phone width and at 200 % zoom
 - [ ] The menu can be used with the keyboard: arrows, Enter, Escape, and the focus stays on the field
 - [ ] A browser test clicks a page size and fails without the fix
