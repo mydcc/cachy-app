@@ -378,7 +378,10 @@ class TradeService {
         pinSession: () => this.pinSession(),
         accountPositionMode: () => ({
             mode: accountState.positionMode,
-            at: accountState.positionModeAt,
+            // A mode read with a previous API key says nothing about this account.
+            at: accountEpoch.isCurrent(accountState.positionModeSession)
+                ? accountState.positionModeAt
+                : undefined,
         }),
         // With a deadline: a confirmed order must not go out long after the click.
         refreshAccountPositionMode: () => this.fetchPositionMode(reconcileReadSignal()),

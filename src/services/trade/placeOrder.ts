@@ -123,16 +123,27 @@ export function createPlaceOrderService(ports: PlaceOrderPorts) {
         }
         const venue = ports.activeVenue();
         let tradeSide = params.tradeSide;
-        if (tradeSide === undefined && venue === "bitunix" && !ports.isPaperMode()) {
+        if (
+            tradeSide === undefined &&
+            venue === "bitunix" &&
+            !ports.isPaperMode() &&
+            // A bot order never goes out live. The gate refuses it and says so;
+            // an unknown mode must not hide that reason (BUG-0494).
+            params.origin !== "bot"
+        ) {
             // The mode may have to be read first. No await follows before the
             // gate reads the account, so a switch during that read is refused
-            // here instead of sending this order to another account.
+            // here instead of sending this order to another account. `finally`:
+            // after a switch that is the reason to name, not the mode.
             const assertSameSession = ports.pinSession();
-            tradeSide = await resolveOpenTradeSide(
-                () => ports.accountPositionMode(),
-                () => ports.refreshAccountPositionMode(),
-            );
-            assertSameSession();
+            try {
+                tradeSide = await resolveOpenTradeSide(
+                    () => ports.accountPositionMode(),
+                    () => ports.refreshAccountPositionMode(),
+                );
+            } finally {
+                assertSameSession();
+            }
         }
         const orderType = params.orderType ?? "MARKET";
         const clientId = params.clientId ?? newClientOrderId();

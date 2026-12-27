@@ -146,6 +146,19 @@ describe("BUG-1041 — the account's position mode decides whether the open name
         expect(wire().tradeSide).toBe("OPEN");
     });
 
+    it("reads the mode again after the API key was edited", async () => {
+        // An edited key ends the session but keeps what is displayed.
+        accountState.setPositionMode("ONE_WAY");
+        accountEpoch.rotate("account-switch");
+        expect(accountState.positionMode).toBe("ONE_WAY");
+        const read = vi
+            .spyOn(tradeService, "fetchPositionMode")
+            .mockImplementation(async () => accountState.setPositionMode("HEDGE"));
+        await tradeService.placeOrder(baseParams());
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(wire().tradeSide).toBe("OPEN");
+    });
+
     it("refuses when the mode stays unknown", async () => {
         accountState.reset();
         vi.spyOn(tradeService, "fetchPositionMode").mockResolvedValue(undefined);

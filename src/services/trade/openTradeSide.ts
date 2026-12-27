@@ -25,7 +25,10 @@ import { MAX_ACCOUNT_STATE_AGE_MS, OrderRefusedError } from "../orderGate";
 import { readPositionMode, type BitunixPositionMode } from "./closeOrderFields";
 import { TRADE_ERRORS } from "./tradeErrors";
 
-/** The account's position mode and when a read last confirmed it (epoch ms). */
+/**
+ * The account's position mode and when a read last confirmed it (epoch ms);
+ * `at` is undefined when no read under the current session did.
+ */
 export interface PositionModeReading {
     mode: string | undefined;
     at: number | undefined;
@@ -36,7 +39,10 @@ export interface PositionModeReading {
  * be. The stamp alone proves nothing: it is also set by an answer without a mode.
  */
 function currentMode({ mode, at }: PositionModeReading): BitunixPositionMode | undefined {
-    if (at === undefined || Date.now() - at > MAX_ACCOUNT_STATE_AGE_MS) return undefined;
+    if (at === undefined) return undefined;
+    const age = Date.now() - at;
+    // A stamp ahead of the clock (the clock was set back) has no known age.
+    if (age < 0 || age > MAX_ACCOUNT_STATE_AGE_MS) return undefined;
     return readPositionMode(mode);
 }
 

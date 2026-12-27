@@ -151,6 +151,16 @@ describe("BUG-0494 — paper provenance", () => {
         }
     });
 
+    it("names paper trading, not the position mode, when both are missing (BUG-1041)", async () => {
+        // Switching paper off also clears the account's position mode.
+        accountState.reset();
+
+        await expect(tradeService.placeOrder(entryParams("bot"))).rejects.toMatchObject({
+            refusal: { messageKey: BOT_PAPER_ONLY_MESSAGE_KEY },
+        });
+        expect(exchangeSignedFetchMock).not.toHaveBeenCalled();
+    });
+
     it("still sends a manual order while paper is off", async () => {
         exchangeSignedFetchMock.mockResolvedValue({
             ok: true,

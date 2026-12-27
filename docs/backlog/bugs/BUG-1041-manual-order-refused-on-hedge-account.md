@@ -61,11 +61,14 @@ in hedge mode and has to use the venue, without Cachy's size and risk checks.
 - `resolveOpenTradeSide` (`services/trade/openTradeSide.ts`) decides in the open
   lane, so market and limit entries share it. An `OPEN` the caller already set
   is sent as before.
-- The second read has a 5 s deadline. A switch of account, venue or paper mode
-  during that read is refused.
+- A mode counts only for the account session it was read in: after an edited API
+  key it is read again. The second read has a 5 s deadline. A switch of account,
+  venue or paper mode during that read is refused.
+- Bot orders skip the check. They are paper-only, and the gate refuses a live one
+  with that reason.
 - Add-to-position is unchanged: it always names `tradeSide: "OPEN"`. That a
-  one-way account ignores the field is the finding of BUG-1001 (orders with
-  `tradeSide: "CLOSE"` filled as plain buys), not a new live check of an add.
+  one-way account accepts this is inferred from BUG-1001, where it ignored
+  `tradeSide: "CLOSE"`; an add itself was not checked live.
 
 ## Acceptance criteria
 

@@ -340,6 +340,7 @@ describe("BUG-1041 — a Bitunix open names its side only on a hedge account", (
         ["not a mode", { mode: "PORTFOLIO", at: NOW }],
         ["never stamped", { mode: "ONE_WAY", at: undefined }],
         ["older than the limit", { mode: "ONE_WAY", at: NOW - LIMIT_MS - 1 }],
+        ["stamped ahead of the clock", { mode: "ONE_WAY", at: NOW + 1 }],
     ])("reads a mode again that was %s, and goes by the answer", async (_name, before) => {
         const { svc, sent, refresh } = lane(before, { mode: "HEDGE", at: NOW });
 
@@ -382,7 +383,10 @@ describe("BUG-1041 — a Bitunix open names its side only on a hedge account", (
         expect(sent).toEqual([]);
     });
 
-    it("sends nothing when the account changed during the read", async () => {
+    it.each([
+        ["settled the mode", { mode: "HEDGE", at: NOW }],
+        ["did not settle it", { mode: undefined, at: undefined }],
+    ])("names the switch when the account changed during a read that %s", async (_name, after) => {
         let session = "a";
         const { svc, sent } = lane({ mode: undefined, at: undefined }, undefined, {
             pinSession: () => {
@@ -392,7 +396,7 @@ describe("BUG-1041 — a Bitunix open names its side only on a hedge account", (
                 };
             },
             accountPositionMode: () =>
-                session === "a" ? { mode: undefined, at: undefined } : { mode: "HEDGE", at: NOW },
+                session === "a" ? { mode: undefined, at: undefined } : after,
             refreshAccountPositionMode: async () => {
                 session = "b";
             },
@@ -401,6 +405,15 @@ describe("BUG-1041 — a Bitunix open names its side only on a hedge account", (
         await expect(svc.placeOrder(params())).rejects.toThrow("session changed");
 
         expect(sent).toEqual([]);
+    });
+
+    it("leaves a bot order to the gate, which names the real reason", async () => {
+        const { svc, sent, refresh } = lane({ mode: undefined, at: undefined });
+
+        await svc.placeOrder(params({ origin: "bot" }));
+
+        expect(refresh).not.toHaveBeenCalled();
+        expect(sent).toHaveLength(1);
     });
 
     it.each([
