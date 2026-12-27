@@ -148,6 +148,24 @@ describe("FEAT-0012 — paper mode reaches no network", () => {
         expect(appFetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("holds a simulated read back for no venue spacing (BUG-1060)", async () => {
+        paperState.setEnabled(true);
+        const beforeSend = vi.fn(async () => {});
+
+        await tradeService.signedRequest(
+            "/api/tpsl",
+            { exchange: "bitunix", action: "pending", params: {} },
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            beforeSend,
+        );
+
+        expect(beforeSend).not.toHaveBeenCalled();
+    });
+
     it("sends nothing for a cancel in paper mode", async () => {
         paperState.setEnabled(true);
         await expect(

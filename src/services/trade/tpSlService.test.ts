@@ -1489,7 +1489,8 @@ describe("fetchTpSlOrders — one budget for the pending list (BUG-1060)", () =>
     function counting(over: Partial<TpSlPorts> = {}) {
         const made = makePorts({ activeSymbol: () => undefined, ...over });
         const at: number[] = [];
-        made.signedRequest.mockImplementation((async () => {
+        made.signedRequest.mockImplementation((async (...args: unknown[]) => {
+            await (args[5] as (() => Promise<void>) | undefined)?.();
             at.push(Date.now());
             return { rows: [] };
         }) as never);
@@ -1510,7 +1511,8 @@ describe("fetchTpSlOrders — one budget for the pending list (BUG-1060)", () =>
     it("lets a read somebody waits on pass the timer's reads", async () => {
         const made = makePorts({ activeSymbol: () => undefined });
         const sent: number[] = [];
-        made.signedRequest.mockImplementation((async () => {
+        made.signedRequest.mockImplementation((async (...args: unknown[]) => {
+            await (args[5] as (() => Promise<void>) | undefined)?.();
             sent.push(Date.now());
             return { rows: [] };
         }) as never);
@@ -1524,14 +1526,6 @@ describe("fetchTpSlOrders — one budget for the pending list (BUG-1060)", () =>
 
         expect(order).toEqual(["waited", "background"]);
         expect(sent).toHaveLength(30);
-    });
-
-    it("spreads nothing in paper mode, which sends nothing", async () => {
-        const { svc, at } = counting({ isPaperMode: () => true });
-
-        await svc.fetchTpSlOrders("pending");
-
-        expect(new Set(at).size).toBe(1);
     });
 
     it("throws the rows away when the account changed while they were read", async () => {

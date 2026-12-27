@@ -221,6 +221,8 @@ export interface TpSlPorts {
         pass?: GatePass,
         queryParams?: Record<string, string>,
         origin?: OrderOrigin,
+        /** Run on the live path only, right before the request. */
+        beforeSend?: () => Promise<void>,
     ) => Promise<T>;
     activeVenue(): TpSlVenue;
     /** Whether the active account carries both key and secret for that venue. */
@@ -351,13 +353,15 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                             const params: Record<string, unknown> = {};
                             if (sym) params.symbol = sym;
 
-                            const read = (query: Record<string, unknown>) =>
+                            const read = (query: Record<string, unknown>, beforeSend?: () => Promise<void>) =>
                                 ports
                                     .signedRequest<Record<string, unknown>>(
                                         "/api/tpsl",
                                         { exchange: "bitunix", action: view, params: query },
                                         undefined,
                                         buildTpslReadQueryParams(query),
+                                        undefined,
+                                        beforeSend,
                                     )
                                     .catch((e): Record<string, unknown> => {
                                         // Preserve rawMessage for classification if available
@@ -373,13 +377,11 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                             const history = view === "history" ? await readTpSlHistory(sym, read) : undefined;
                             const data: Record<string, unknown> = history
                                 ? { error: history.error, rows: history.rows }
-                                : ports.isPaperMode()
-                                  ? await read(params)
-                                  : await pendingSlot(options.background === true).then(() => {
-                                        // A queued request must not go out under another account.
-                                        assertSameSession();
-                                        return read(params);
-                                    });
+                                : await read(params, async () => {
+                                      await pendingSlot(options.background === true);
+                                      // A queued request must not go out under another account.
+                                      assertSameSession();
+                                  });
 
                             if (data.error) {
                                 if (!isSymbolNotFound(String(data.error))) {
