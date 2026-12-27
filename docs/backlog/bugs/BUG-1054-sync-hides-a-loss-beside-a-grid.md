@@ -57,7 +57,12 @@ in full instead could count the grid's part twice.
 - An entry that already waits beside such rows holds the day its position closed, not the
   day of the sync. A later mark it already carries stays.
 - A grid row opened before the position is not part of its result, even if it ended as
-  the position opened and holds the same amount.
+  the position opened and holds the same amount. The trade details follow the same rule.
+- A row that only knows its close counts by that close, except within five seconds of the
+  position's opening, where it can be the end of an earlier trade.
+- A paper row that names the position no longer hides it. Only an edited import has one.
+- A mark set without a close time is never before the opening, also when the device clock
+  is behind. No mark before the opening counts as a date, so it would hold every day.
 - Symbols are compared without regard to case, as a grid keeps what the trader typed.
 - A closed record without a close time was booked on the day the position opened, which
   hid the loss from the day it was made. It is kept without a result, marked today.
@@ -86,9 +91,11 @@ An entry from an earlier day holds only that day, not today.
 
 - Why a grid's row can stay open or miss a part.
 - Two trades within five seconds of each other on one side can be taken for one: the
-  later one is then kept without a result instead of being booked. If the grid's trade
-  also opened within these five seconds, never learned its position id and made the same
-  amount up to the costs, nothing tells the two apart and the later one is left out.
+  later one is then kept without a result instead of being booked.
+- A grid row without a position id that opened within the position's lifetime, or up to
+  five seconds before, counts as part of it: the venue holds one position per symbol and
+  side. If it was another trade after all and made the same amount up to the costs,
+  nothing tells the two apart and the position is left out.
 - A row that names the position counts whatever its account: one exchange account can be
   set up twice in the app, and the daily loss counts all accounts.
 - A grid's position the sync sees before the grid wrote any row of it:

@@ -62,7 +62,8 @@
    */
   function amountOf(typed: string): Decimal | null {
     const text = typed.trim().replace("−", "-");
-    if (!/^[+-]?\d+([.,]\d+)?$/.test(text)) return null;
+    // No more places than the button can show: a small amount shown as 0 would mean something else.
+    if (!/^[+-]?\d+([.,]\d{1,20})?$/.test(text)) return null;
     if (/^[+-]?[1-9]\d{0,2}[.,]\d{3}$/.test(text)) return null;
     return new Decimal(text.replace(",", "."));
   }
@@ -74,7 +75,7 @@
   // Every place typed: beside a grid 0 means something else than 0.001.
   let written = $derived(
     result &&
-      `${formatDecimalDynamic(result, Math.min(result.decimalPlaces(), 20), intlTagFor($locale))} ${currency}`,
+      `${formatDecimalDynamic(result, result.decimalPlaces(), intlTagFor($locale))} ${currency}`,
   );
   // "explain" asks for the exchange's whole result, which would count a grid's part twice.
   let explanation = $derived(

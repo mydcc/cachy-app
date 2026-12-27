@@ -1075,6 +1075,8 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
             ["a row closed without a result, by its id", { status: "Closed", resultInCloseRow: true, exitOrigin: undefined, totalNetProfit: "0", venuePositionId: "POS-1" }],
             // It ended as this one opened, so the same amount is another loss.
             ["the same amount of a trade from before it opened", { entryDate: at(opened - 60_000), date: at(opened - 2_000), exitDate: at(opened - 2_000), totalNetProfit: "-20" }],
+            // Dated by its close alone, it can be the end of an earlier trade.
+            ["the same amount closed as it opened, its own opening unknown", { entryDate: at(opened + 2_000), date: at(opened + 2_000), exitDate: at(opened + 2_000), totalNetProfit: "-20" }],
         ])("holds the day beside %s, and does not count it", async (_case, over) => {
             const row = gridRow(over);
             journalEntriesMock.current = [row];
@@ -1097,6 +1099,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
             ["by its id", { venuePositionId: "POS-1" }],
             ["in the same time", {}],
             ["under a symbol written differently", { symbol: "btcusdt" }],
+            ["in rows that only know their close", { entryDate: undefined, date: at(opened - 3_600_000) }],
         ])("leaves out what the grid booked itself: %s", async (_case, over) => {
             const rows = [gridRow(over), gridRow({ ...over, id: "live:o-2:0.1", totalNetProfit: "-15" })];
             journalEntriesMock.current = rows;
@@ -1202,6 +1205,32 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
             await sync({ history: [closedPos({ positionId: undefined, mtime: undefined })] });
             expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
             expect(rmsService.assessDailyLoss()).toMatchObject(held);
+            expect(journal()).toHaveLength(2);
+            expect(journal()[1]).toMatchObject({ tradeId: `OPEN-BTCUSDT-${opened}`, status: "Open", unresolvedSince: at(Date.now()) });
+        });
+
+        it("does not book a record without an id beside a grid's close at its opening", async () => {
+            const time = at(opened + 2_000);
+            journalEntriesMock.current = [gridRow({ venuePositionId: "POS-1", entryDate: time, date: time, exitDate: time, totalNetProfit: "-20" })];
+            await sync({ history: [closedPos({ positionId: undefined })] });
+            expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+        });
+
+        it("books a position that only a paper row names", async () => {
+            const paper = gridRow({ venuePositionId: "POS-1", isPaper: true, totalNetProfit: "-20" });
+            journalEntriesMock.current = [paper];
+            await sync({ history: [closedPos()] });
+            expect(own()).toMatchObject({ status: "Lost" });
+            expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
+            expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+        });
+
+        it("marks an entry no earlier than it opened when this clock is behind", async () => {
+            const ahead = Date.now() + 60_000;
+            journalEntriesMock.current = [synced("POS-1", { date: at(ahead) })];
+            await sync({});
+            expect(only()).toMatchObject({ unresolvedSince: at(ahead) });
         });
 
         it("does not stop at an imported row without a symbol", async () => {

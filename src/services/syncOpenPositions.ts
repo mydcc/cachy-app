@@ -189,12 +189,31 @@ const sameSymbol = (a: string, b: string): boolean => {
   return own !== "" && own === other;
 };
 
-/** Whether a grid row opened or closed within this time; rows that never learned a position id are told apart by it. */
+/** Whether a grid row opened or closed around this time, so that it could be of a position held then. */
 const tradedWithin = (row: JournalEntry, from: number, to: number): boolean =>
   [row.entryDate ?? row.date, row.exitDate].some((iso) => {
     const at = Date.parse(iso ?? "");
-    return at >= from - GRID_TIME_SLACK_MS && at <= to;
+    return at >= from - GRID_TIME_SLACK_MS && at <= to + GRID_TIME_SLACK_MS;
   });
+
+/** A grid dates a close whose opening it does not know by the close alone; an older export has no opening at all. */
+const knowsOpening = (row: JournalEntry): boolean =>
+  row.status === "Open" || (row.entryDate !== undefined && row.entryDate !== row.exitDate);
+
+/**
+ * Whether a grid row is of the position held in this time. The venue holds one
+ * per symbol and side, so what opened within it is. A row that only knows its
+ * close counts by that, but not right at the opening: there it can be the end
+ * of an earlier trade.
+ */
+const tradedAsPart = (row: JournalEntry, from: number, to: number): boolean => {
+  if (knowsOpening(row)) {
+    const openedAt = Date.parse(row.entryDate ?? row.date);
+    return openedAt >= from - GRID_TIME_SLACK_MS && openedAt <= to;
+  }
+  const closedAt = Date.parse(row.exitDate ?? row.date);
+  return closedAt > from + GRID_TIME_SLACK_MS && closedAt <= to + GRID_TIME_SLACK_MS;
+};
 
 type ClosedPosition = Omit<VenuePosition, "side"> & { side: TradeDirection | undefined };
 
@@ -203,7 +222,12 @@ type ClosedPosition = Omit<VenuePosition, "side"> & { side: TradeDirection | und
  * where either names none. Without a side only the id tells: rows of the other
  * side could match by chance, and a real loss would go for them (BUG-1048).
  */
-export function gridRowsOf(stored: readonly JournalEntry[], closed: ClosedPosition, accountId: string): JournalEntry[] {
+function gridRowsOf(
+  stored: readonly JournalEntry[],
+  closed: ClosedPosition,
+  accountId: string,
+  inTime: typeof tradedWithin,
+): JournalEntry[] {
   const from = parseTimestamp(closed.ctime);
   const to = parseTimestamp(closed.mtime);
   return stored.filter((row) => {
@@ -211,11 +235,13 @@ export function gridRowsOf(stored: readonly JournalEntry[], closed: ClosedPositi
     if (row.venuePositionId && closed.positionId) return row.venuePositionId === String(closed.positionId);
     if (!sameSymbol(row.symbol, closed.symbol) || row.accountId !== accountId) return false;
     if (closed.side === undefined || row.tradeType !== closed.side) return false;
-    // By its opening: a trade from before that only ended as this position opened is not part of it.
-    const openedAt = Date.parse(row.entryDate ?? row.date);
-    return from > 0 && to > 0 && openedAt >= from - GRID_TIME_SLACK_MS && openedAt <= to + GRID_TIME_SLACK_MS;
+    return from > 0 && to > 0 && inTime(row, from, to);
   });
 }
+
+/** Whether a live grid has rows that could be of this closed position. */
+export const hasGridRowsBeside = (stored: readonly JournalEntry[], closed: ClosedPosition, accountId: string): boolean =>
+  gridRowsOf(stored, closed, accountId, tradedWithin).length > 0;
 
 /**
  * Whether a live grid's own rows hold the result the venue names for this
@@ -229,7 +255,7 @@ export function gridBookedResult(
   closed: ClosedPosition & { realizedPnl: Decimal; costs: Decimal },
   accountId: string,
 ): boolean {
-  const rows = gridRowsOf(stored, closed, accountId);
+  const rows = gridRowsOf(stored, closed, accountId, tradedAsPart);
   if (rows.some((row) => row.status === "Open")) return false;
   const results = rows.filter(isGridResult);
   if (results.length === 0) return false;
@@ -258,7 +284,9 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
       if (!sameSymbol(row.symbol, entry.symbol)) continue;
       // Entries from before accounts were recorded count as the synced account's.
       if (entry.accountId !== undefined && row.accountId !== entry.accountId) continue;
-      if (!tradedWithin(row, Date.parse(entry.entryDate ?? entry.date), markedAt ?? Infinity)) continue;
+      // One that may or may not be part of it leaves the comparison to the trader.
+      const inTime = knowsOpening(row) ? tradedAsPart : tradedWithin;
+      if (!inTime(row, Date.parse(entry.entryDate ?? entry.date), markedAt ?? Infinity)) continue;
     }
     // Without a usable mark any later grid trade is in time; that must not hide the form for good.
     if (row.status === "Open" && (own || markedAt !== null)) return "yes";
@@ -267,9 +295,17 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
   return answer;
 }
 
+/**
+ * The mark of a position whose close time is not known: now. A clock behind the
+ * venue's must not put it before the opening, where no mark counts as a date.
+ */
+export const markNow = (openedAt: number): string => new Date(Math.max(Date.now(), openedAt || 0)).toISOString();
+
 /** The mark of a position without a result: when it closed where the venue says so, to hold that day only. */
 export const markFor = (closed: VenuePosition | undefined): string =>
-  new Date(closed && namesCloseTime(closed) ? parseTimestamp(closed.mtime) : Date.now()).toISOString();
+  closed && namesCloseTime(closed)
+    ? new Date(parseTimestamp(closed.mtime)).toISOString()
+    : markNow(parseTimestamp(closed?.ctime));
 
 /**
  * The later of two marks. One set before the position closed, by hand or by an

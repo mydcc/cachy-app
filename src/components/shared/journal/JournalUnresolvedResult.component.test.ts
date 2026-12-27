@@ -196,6 +196,16 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(hint()).toBeNull();
     });
 
+    // It would be shown as 0, which means something else beside a grid.
+    it("takes no more places than it can show", () => {
+        render(marked());
+        enter(`0.${"0".repeat(19)}1`);
+        expect(button().disabled).toBe(false);
+        expect(button().textContent).toContain(`0.${"0".repeat(19)}1 USDT`);
+        enter(`0.${"0".repeat(20)}1`);
+        expect(button().disabled).toBe(true);
+    });
+
     const gridClose = (entry: JournalEntry): JournalEntry => ({
         ...entry, id: "g-1", origin: "bot", isManual: true, unresolvedSince: undefined, venuePositionId: "POS-1",
         status: "Lost", exitOrigin: "bot", totalNetProfit: new Decimal(-20),

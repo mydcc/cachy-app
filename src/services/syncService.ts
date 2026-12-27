@@ -57,7 +57,8 @@ import {
   isSyncedEntry,
   namesCloseTime,
   gridBookedResult,
-  gridRowsOf,
+  hasGridRowsBeside,
+  markNow,
   isGridRow,
   openFallbackId,
   settledWithoutId,
@@ -409,10 +410,12 @@ export const syncService = {
 
       // FEAT-0879 review #8: a live grid journals its own position fill by
       // fill, fees included. Imported again as one position, its loss would
-      // count twice against the day's limit, so the sync leaves it alone.
+      // count twice against the day's limit, so the sync leaves it alone. A
+      // paper row never counts, so it must not hide a real position.
       const allStoredJournal = journalState.allStoredEntries();
       const gridPositionIds = new Set(
         allStoredJournal
+          .filter((j) => j.isPaper !== true)
           .map((j) => j.venuePositionId)
           .filter((id): id is string => typeof id === "string" && id !== ""),
       );
@@ -512,7 +515,7 @@ export const syncService = {
       const gridRows = allStoredJournal.filter(isGridRow);
       const namedByGrid = new Set(gridRows.flatMap((j) => (j.venuePositionId ? [j.venuePositionId] : [])));
       const ownIds = new Set(allStoredJournal.flatMap((j) => [String(j.tradeId), String(j.id)]));
-      for (const id of namedByGrid) if (!ownIds.has(id)) existingHistoryIds.delete(id);
+      for (const { venuePositionId: id } of allStoredJournal) if (id && !ownIds.has(id)) existingHistoryIds.delete(id);
 
       // BUG-1047: entries of positions the venue no longer lists as open wait
       // for their result, so their ids must not hide it. One whose result a
@@ -572,7 +575,7 @@ export const syncService = {
         const besideGrid =
           named ||
           (side !== undefined && anyGridRows.matches({ ...lifetime, side })) ||
-          (!p.positionId && gridRowsOf(gridRows, { ...p, side }, syncAccountId).length > 0);
+          (!p.positionId && hasGridRowsBeside(gridRows, { ...p, side }, syncAccountId));
         const inGrid =
           result !== null &&
           (held !== undefined || besideGrid) &&
@@ -888,7 +891,7 @@ export const syncService = {
         const marked = unresolved.flatMap((before) => {
           const open = storedNow.get(String(before.id));
           return open !== undefined && open.unresolvedSince === undefined && !settledByHand(before, open)
-            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince: new Date().toISOString() }]
+            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince: markNow(Date.parse(open.date)) }]
             : [];
         });
         const emptied = duplicates.flatMap((before) => {
