@@ -104,6 +104,9 @@ Gortex and jCodeMunch are required MCP servers — both mandatory for every agen
 - **Store hygiene** — keeps generations and store growth bounded. The store file never shrinks (freed pages are reused); there is no reset routine:
   - Linked worktrees are automatic checkouts: never `gortex track` them. After `git worktree add`, run `gortex repos reconcile <abs-main-checkout>` and `gortex repos explain-view <abs-worktree>`. Gortex CLI resolves relative paths against the daemon's cwd, not yours — pass absolute paths.
   - Edit in batches; wait for the write receipt before the next batch. Do not edit a checkout while its generation is building.
+  - Before an edit batch, if WAL is at/over the 256 MB mark, new `failed` generations appeared, or the build lane has been held > 5 min: stop stacking edits, poll drain ≤ 10 min (60 s), then report a blocker.
+  - Fast interactive answers with queueing background builds are the pause signal, not a cue to add more edits.
+  - Hand off and close the session between major tasks; a day-long session holding leases blocks retirement for everyone.
   - Open MCP sessions hold generations. Close sessions you no longer use. If `retiring` in `gortex daemon status` does not fall after that, report it; restarting the OpenCode server or the daemon is a human decision.
   - After work stops, `retiring` must drain to 0 within minutes. If it does not, check in this order: WAL size (`store.sqlite-wal`, over the 256 MB retirement mark pauses deletion), `leases`, open sessions (close unused ones).
   - Before changing Gortex config, check the key's scope in Gortex `docs/configuration.md`. Daemon-only keys (`views.*`, `semantic.*`) in the repo `.gortex.yaml` are ignored; an unknown-key warning means the change did nothing — revert it. Daemon settings live on the machine, not in this repo.
