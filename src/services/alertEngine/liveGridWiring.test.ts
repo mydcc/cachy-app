@@ -1099,6 +1099,19 @@ describe("BUG-1057 — a live grid trusts no old position mode", () => {
     expect(r.place).not.toHaveBeenCalled();
   });
 
+  it("checks the mode against reused leverage and margin mode as well", async () => {
+    let reading = { mode: "HEDGE", at: Date.now() };
+    const r = await remembering(0, { positionMode: () => reading });
+    await r.s.wiring.env.placeGridOrder(opening);
+
+    reading = { mode: "ONE_WAY", at: Date.now() };
+
+    await expect(r.s.wiring.env.placeGridOrder({ ...opening, clientId: "grid:g-1:s1:open" })).rejects.toThrow(
+      "live-hedge-mode-required",
+    );
+    expect(r.place).toHaveBeenCalledTimes(1);
+  });
+
   it("never dates an opening newer than the position mode", async () => {
     const r = await remembering(45_000);
 
