@@ -24,6 +24,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { Decimal } from "decimal.js";
+  import { directionOfSide } from "../../../lib/tradeDirection";
   import { _, locale } from "../../../locales/i18n";
   import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
   import { intlTagFor } from "../../../lib/i18n/intlTag";
@@ -111,7 +112,7 @@
   class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] space-y-3 text-sm"
   data-testid="journal-unresolved"
 >
-  <p>{$_("journal.unresolved.explain")}</p>
+  <p>{$_(directionOfSide(trade.tradeType) ? "journal.unresolved.explain" : "journal.unresolved.explainDirection")}</p>
   {#if inGrid === "maybe"}
     <p class="font-semibold text-[var(--warning-ink)]" data-testid="journal-unresolved-grid-maybe">
       {$_("journal.unresolved.maybeInGrid")}

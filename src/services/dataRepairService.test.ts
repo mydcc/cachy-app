@@ -337,6 +337,8 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
       date: "2026-01-10T10:00:00.000Z",
       entryDate: "2026-01-10T10:00:00.000Z",
       exitDate: "2026-01-10T11:00:00.000Z",
+      tradeType: "long",
+      entryPrice: "100",
       isPaper: false,
     } as never);
     expect(withPrereqs.atr).toEqual({ status: "failed", reason: "api-error" });
@@ -358,6 +360,24 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
       } as never).atr,
     ).toEqual({ status: "open-trade" });
   });
+
+  it.each([{ tradeType: "unknown" }, { entryPrice: undefined }, { entryPrice: "0" }])(
+    "measures no MFE/MAE without a direction or an entry price (BUG-1048): %j",
+    (over) => {
+      const trade = {
+        id: "dir-1", symbol: "BTCUSDT", status: "Won", tradeType: "short", entryPrice: "100", isPaper: false,
+        date: "2026-01-10T10:00:00.000Z", entryDate: "2026-01-10T10:00:00.000Z", exitDate: "2026-01-10T11:00:00.000Z",
+      };
+      journalState.entries = [trade] as never[];
+      expect(dataRepairService.scanForMissingMfeMae()).toBe(1);
+
+      journalState.entries = [{ ...trade, ...over }] as never[];
+      expect(dataRepairService.scanForMissingMfeMae()).toBe(0);
+      expect(dataRepairService.getRepairDiagnostic({ ...trade, ...over } as never).mfeMae).toEqual({
+        status: "missing-direction-or-entry",
+      });
+    },
+  );
 
   it("repairTradeAtr repairs only the requested trade and discards stale results if timeframe changes mid-flight", async () => {
     const entryTs = Date.UTC(2026, 2, 1, 10, 0, 0);

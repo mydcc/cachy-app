@@ -16,7 +16,7 @@
  */
 
 import { Decimal } from "decimal.js";
-import { CONSTANTS } from "../constants";
+import { directionOfSide } from "../tradeDirection";
 import { parseTimestamp, isUnsafeObjectKey } from "../../utils/utils";
 import type { JournalEntry } from "../../stores/types";
 import type { TranslationKey } from "../../locales/schema";
@@ -64,10 +64,10 @@ export function calculateTradeRMultiple(
 
   const entry = toDecimalOrNull(trade.entryPrice);
   const exit = toDecimalOrNull(trade.exitPrice);
-  const isLong = trade.tradeType?.toLowerCase() !== "short";
+  const direction = directionOfSide(trade.tradeType);
 
-  if (entry && exit) {
-    const gainDist = isLong ? exit.minus(entry) : entry.minus(exit);
+  if (entry && exit && direction !== undefined) {
+    const gainDist = direction === "long" ? exit.minus(entry) : entry.minus(exit);
     const sl = toDecimalOrNull(trade.stopLossPrice);
     if (sl && !sl.isZero()) {
       const riskDist = entry.minus(sl).abs();
@@ -270,10 +270,11 @@ export function calculatePerformanceStats(
       if (drawdown.gt(maxDrawdown)) maxDrawdown = drawdown;
 
       // Long/Short Breakdown
-      if (trade.tradeType === CONSTANTS.TRADE_TYPE_LONG) {
+      const direction = directionOfSide(trade.tradeType);
+      if (direction === "long") {
           if (pnl.gte(0)) totalProfitLong = totalProfitLong.plus(pnl);
           else totalLossLong = totalLossLong.plus(pnl.abs());
-      } else {
+      } else if (direction === "short") {
           if (pnl.gte(0)) totalProfitShort = totalProfitShort.plus(pnl);
           else totalLossShort = totalLossShort.plus(pnl.abs());
       }

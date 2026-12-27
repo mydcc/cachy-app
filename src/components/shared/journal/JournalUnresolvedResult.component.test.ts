@@ -121,6 +121,14 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect([saved.totalNetProfit, saved.totalFees, saved.fundingFee, saved.resultIsNet].map(String)).toEqual(["-12.5", "0", "-0.5", "true"]);
     });
 
+    it.each([["long", "journal.unresolved.explain"], ["unknown", "journal.unresolved.explainDirection"]])("says why the result is missing for direction %s (BUG-1048)", (tradeType, text) => {
+        render(marked({ tradeType, entryPrice: undefined }));
+        expect(host.querySelector('[data-testid="journal-unresolved"] p')?.textContent).toBe(text);
+        expect(host.querySelector('[data-testid="trade-detail-direction"]')?.textContent?.trim()).toBe(
+            tradeType === "long" ? "journal.labels.long" : "journal.labels.directionUnknown",
+        );
+    });
+
     it("asks for a result instead of a status, and only on a marked trade", () => {
         render(marked());
         expect(button()).not.toBeNull();

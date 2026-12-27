@@ -2,7 +2,8 @@
 id: BUG-1048
 title: "A synced open position has entry price 0, and a documented short is stored as long"
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -45,19 +46,24 @@ affected.
 - Read `avgOpenPrice`, and use one direction function for the whole file.
 - An unknown side is never stored as long, and the entry is never dropped: a
   dropped loss would be missing from the day. It is kept and marked as
-  unresolved ([BUG-1047](BUG-1047-synced-open-position-never-closes-in-the-journal.md)).
+  unresolved ([BUG-1047](BUG-1047-synced-open-position-never-closes-in-the-journal.md))
+  once the position closed; while open it only shows its direction as unknown.
+  A side known from while the position was open is used.
 - A missing entry price is stored as unknown, not as 0.
-- Where the file asks whether a live grid holds the position, an unknown side
-  counts as held, so nothing is imported twice.
+- An open position with an unknown side counts as held by a live grid that runs
+  on either side of the symbol, so nothing is imported twice.
+- A closed one with an unknown side beside a grid's rows is left out only if the
+  grid booked the venue's amount. Otherwise it is kept as unresolved, which
+  counts nothing twice: leaving it out could hide the loss of the other side.
 
 ## Acceptance criteria
 
-- [ ] The real field names and `side` values of both endpoints are recorded here (names and spelling only)
-- [ ] A test with `SHORT` and with `SELL` stores a short in both branches and fails without the fix
-- [ ] An open position carries its entry price
-- [ ] An unknown side is not stored as long; the entry is visible as unresolved, its loss is not lost, and it is left out of the long/short statistics
-- [ ] A missing entry price is not stored as 0
-- [ ] A position held by a live grid is not imported when its side is unknown
+- [ ] The real field names and `side` values of both endpoints are recorded here (names and spelling only) — still open, needs a live answer; both spellings are read until then
+- [x] A test with `SHORT` and with `SELL` stores a short in both branches and fails without the fix
+- [x] An open position carries its entry price
+- [x] An unknown side is not stored as long; the entry is visible as unresolved, its loss is not lost, and it is left out of the long/short statistics
+- [x] A missing entry price is not stored as 0
+- [x] A position held by a live grid is not imported when its side is unknown
 
 ## Out of scope
 

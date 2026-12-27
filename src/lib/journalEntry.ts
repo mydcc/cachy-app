@@ -143,6 +143,9 @@ export function normalizeJournalEntry(trade: any): JournalEntry {
     "efficiency",
   ];
 
+  // An entry price nobody named stays unknown; parsed, it would become a zero.
+  if (newTrade.entryPrice === undefined || newTrade.entryPrice === null) delete newTrade.entryPrice;
+
   decimalFields.forEach((key) => {
     if (Object.prototype.hasOwnProperty.call(newTrade, key)) {
       newTrade[key] = parseDecimal(newTrade[key]);

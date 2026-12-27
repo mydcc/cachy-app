@@ -42,6 +42,7 @@
     import { sortJournalEntries } from "../../../lib/journalSort";
     import { calculateTradeRMultiple } from "../../../lib/calculators/stats";
     import { Decimal } from "decimal.js";
+    import { directionOfSide } from "../../../lib/tradeDirection";
     import type { JournalEntry, JournalTableRow, JournalGroupSummary } from "../../../stores/types";
     import { icons } from "../../../lib/constants";
     import SelectDropdown from "../SelectDropdown.svelte";
@@ -287,6 +288,12 @@
         if (cost.isZero()) return "0";
         return `${cost.gt(0) ? "-" : "+"}${formatDecimalDynamic(cost.abs(), 4, intlTag)}`;
     }
+
+    const DIRECTION_LABEL = {
+        long: "journal.labels.long",
+        short: "journal.labels.short",
+        unknown: "journal.labels.directionUnknown",
+    } as const;
 
     function getEntryFee(row: JournalTableRow): Decimal | null {
         if ("isGroup" in row) return row.entryFee || null;
@@ -649,19 +656,22 @@
                             {#if visibility.type && !groupBySymbol}
                                 <td class="whitespace-nowrap">
                                     {#if entryItem}
+                                        {@const direction = directionOfSide(entryItem.tradeType) ?? "unknown"}
                                         <span
                                             class="text-[10px] px-1.5 py-0.5 rounded font-bold uppercase"
-                                            class:bg-success-paired={entryItem.tradeType === "long"}
-                                            class:bg-danger-paired={entryItem.tradeType !== "long"}
+                                            class:bg-success-paired={direction === "long"}
+                                            class:bg-danger-paired={direction === "short"}
+                                            class:bg-warning-paired={direction === "unknown"}
+                                            data-testid="journal-direction"
                                         >
-                                            {entryItem.tradeType === "long" ? $_("journal.labels.long") : $_("journal.labels.short")}
+                                            {$_(DIRECTION_LABEL[direction])}
                                         </span>
                                     {/if}
                                 </td>
                             {/if}
                             {#if visibility.entry && !groupBySymbol}
                                 <td class="font-mono text-xs text-right whitespace-nowrap">
-                                    {entryItem ? formatDecimalDynamic(entryItem.entryPrice, 4, intlTag) : "—"}
+                                    {entryItem?.entryPrice?.gt(0) ? formatDecimalDynamic(entryItem.entryPrice, 4, intlTag) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.exit && !groupBySymbol}
@@ -932,18 +942,20 @@
                                         </td>
                                     {/if}
                                     {#if visibility.type && !groupBySymbol}
+                                        {@const direction = directionOfSide(subTrade.tradeType) ?? "unknown"}
                                         <td>
                                             <span
                                                 class="text-[10px] px-1 py-0.2 rounded font-bold uppercase"
-                                                class:bg-success-paired={subTrade.tradeType === "long"}
-                                                class:bg-danger-paired={subTrade.tradeType !== "long"}
+                                                class:bg-success-paired={direction === "long"}
+                                                class:bg-danger-paired={direction === "short"}
+                                                class:bg-warning-paired={direction === "unknown"}
                                             >
-                                                {subTrade.tradeType}
+                                                {$_(DIRECTION_LABEL[direction])}
                                             </span>
                                         </td>
                                     {/if}
                                     {#if visibility.entry && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right">{formatDecimalDynamic(subTrade.entryPrice, 4, intlTag)}</td>
+                                        <td class="font-mono text-xs text-right">{subTrade.entryPrice?.gt(0) ? formatDecimalDynamic(subTrade.entryPrice, 4, intlTag) : "—"}</td>
                                     {/if}
                                     {#if visibility.exit && !groupBySymbol}
                                         <td class="font-mono text-xs text-right">{subTrade.exitPrice ? formatDecimalDynamic(subTrade.exitPrice, 4, intlTag) : "—"}</td>

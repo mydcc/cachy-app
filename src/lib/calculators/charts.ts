@@ -126,13 +126,15 @@ export function getQualityData(journal: JournalEntry[], context?: JournalContext
     else if (t.status === "Lost") lost++;
 
     const pnl = getTradePnL(t);
-    const isLong = t.tradeType?.toLowerCase() === CONSTANTS.TRADE_TYPE_LONG;
+    const direction = normalizeTradeDirection(t.tradeType);
+    const isLong = direction === CONSTANTS.TRADE_TYPE_LONG;
+    const isShort = direction === CONSTANTS.TRADE_TYPE_SHORT;
 
     // Stats Aggregation
     if (isLong) {
       countLong++;
       if (pnl.gt(0)) countLongWin++;
-    } else {
+    } else if (isShort) {
       countShort++;
       if (pnl.gt(0)) countShortWin++;
     }
@@ -148,14 +150,14 @@ export function getQualityData(journal: JournalEntry[], context?: JournalContext
     // Segment Logic
     if (pnl.gt(0)) {
       if (isLong) winLong++;
-      else winShort++;
+      else if (isShort) winShort++;
     } else if (pnl.lt(0)) {
       if (isLong) lossLong++;
-      else lossShort++;
+      else if (isShort) lossShort++;
     } else {
       // Break Even (PnL == 0)
       if (isLong) beLong++;
-      else beShort++;
+      else if (isShort) beShort++;
     }
 
     // R-Multiple Logic & Cumulative R
@@ -270,9 +272,10 @@ export function getDirectionData(journal: JournalEntry[], context?: JournalConte
 
   sortedByDate.forEach((t) => {
     const pnl = getTradePnL(t);
-    if (t.tradeType === CONSTANTS.TRADE_TYPE_LONG) {
+    const direction = normalizeTradeDirection(t.tradeType);
+    if (direction === CONSTANTS.TRADE_TYPE_LONG) {
       cumLong = cumLong.plus(pnl);
-    } else {
+    } else if (direction === CONSTANTS.TRADE_TYPE_SHORT) {
       cumShort = cumShort.plus(pnl);
     }
     longCurve.push({ x: t.date, y: cumLong.toNumber() }); // chart edge (f64 per ADR-0021)
@@ -487,10 +490,11 @@ export function getMarketData(journal: JournalEntry[], context?: JournalContext)
   tradesToIterate.forEach((t) => {
     if (!context && t.status === "Open") return;
 
-    if (t.tradeType === CONSTANTS.TRADE_TYPE_LONG) {
+    const direction = normalizeTradeDirection(t.tradeType);
+    if (direction === CONSTANTS.TRADE_TYPE_LONG) {
       longTotal++;
       if (t.status === "Won") longWin++;
-    } else {
+    } else if (direction === CONSTANTS.TRADE_TYPE_SHORT) {
       shortTotal++;
       if (t.status === "Won") shortWin++;
     }

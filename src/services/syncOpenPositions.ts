@@ -19,6 +19,7 @@ import { Decimal } from "decimal.js";
 import { unresolvedMarkTime } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import { parseTimestamp } from "../utils/utils";
+import { directionOfSide, type TradeDirection } from "../lib/tradeDirection";
 
 /**
  * BUG-1047 — the journal entries the history sync wrote for positions that
@@ -30,8 +31,11 @@ import { parseTimestamp } from "../utils/utils";
 interface VenuePosition {
   positionId?: string;
   symbol: string;
+  side?: string;
   ctime?: number;
   mtime?: number;
+  /** An open position names its entry price `avgOpenPrice`, a closed one `entryPrice`. */
+  avgOpenPrice?: string | number;
   entryPrice?: string | number;
   leverage?: string | number;
   unrealizedPNL?: string | number;
@@ -54,6 +58,10 @@ export function venueAmount(raw: unknown): Decimal | null {
     return null;
   }
 }
+
+/** The first of these that is a price. A zero is none: stored, it would read as one (BUG-1048). */
+export const priceOf = (...raw: unknown[]): Decimal | undefined =>
+  raw.map((r) => (Decimal.isDecimal(r) ? new Decimal(r) : venueAmount(r))).find((price) => price?.gt(0)) ?? undefined;
 
 /** Whether the venue wrote something in place of an amount that is none; an absent one is just absent. */
 export const isUnreadable = (raw: unknown): boolean =>
@@ -154,16 +162,20 @@ const tradedWithin = (row: JournalEntry, from: number, to: number): boolean =>
     return at >= from - GRID_TIME_SLACK_MS && at <= to;
   });
 
-type ClosedPosition = VenuePosition & { side: "long" | "short" };
+type ClosedPosition = Omit<VenuePosition, "side"> & { side: TradeDirection | undefined };
 
-/** A live grid's rows of this closed position: by its id, or by side and time where either names none. */
+/**
+ * A live grid's rows of this closed position: by its id, or by side and time
+ * where either names none. Without a side, rows of both can be the position's.
+ */
 export function gridRowsOf(stored: readonly JournalEntry[], closed: ClosedPosition, accountId: string): JournalEntry[] {
   const from = parseTimestamp(closed.ctime);
   const to = parseTimestamp(closed.mtime);
   return stored.filter((row) => {
     if (!isGridRow(row)) return false;
     if (row.venuePositionId && closed.positionId) return row.venuePositionId === String(closed.positionId);
-    if (row.symbol !== closed.symbol || row.tradeType !== closed.side || row.accountId !== accountId) return false;
+    if (row.symbol !== closed.symbol || row.accountId !== accountId) return false;
+    if (closed.side !== undefined && row.tradeType !== closed.side) return false;
     return from > 0 && to > 0 && tradedWithin(row, from, to + GRID_TIME_SLACK_MS);
   });
 }
@@ -240,12 +252,17 @@ export function withoutResult(entry: JournalEntry, closed: VenuePosition): Journ
 /** Whether an entry without a result already has every price and cost this record names, so it is not written again. */
 export function holdsFiguresOf(
   entry: JournalEntry,
-  closed: { closePrice?: string | number; fee?: string | number; funding?: string | number },
+  closed: Pick<VenuePosition, "side" | "avgOpenPrice" | "entryPrice" | "funding"> & {
+    closePrice?: string | number;
+    fee?: string | number;
+  },
 ): boolean {
   const holds = (own: Decimal | undefined, venue: Decimal | undefined) =>
     venue === undefined || new Decimal(own ?? 0).eq(venue);
   return (
     entry.unresolvedSince !== undefined &&
+    (directionOfSide(closed.side) ?? entry.tradeType) === entry.tradeType &&
+    holds(entry.entryPrice, priceOf(closed.entryPrice, closed.avgOpenPrice)) &&
     holds(entry.exitPrice, venueAmount(closed.closePrice) ?? undefined) &&
     holds(entry.totalFees, venueAmount(closed.fee)?.abs()) &&
     holds(entry.fundingFee, venueAmount(closed.funding) === null ? undefined : fundingCost(closed))
@@ -266,7 +283,8 @@ export function refreshOpenEntry(entry: JournalEntry, position: VenuePosition): 
     ...entry,
     // An entry from before the venue named the position can be asked for by id from here on.
     tradeId: position.positionId ? String(position.positionId) : entry.tradeId,
-    entryPrice: new Decimal(position.entryPrice || 0),
+    tradeType: directionOfSide(position.side) ?? entry.tradeType,
+    entryPrice: priceOf(position.avgOpenPrice, position.entryPrice, entry.entryPrice),
     leverage: new Decimal(position.leverage || 0),
     totalNetProfit: new Decimal(position.unrealizedPNL || 0),
     positionSize: new Decimal(position.qty || position.size || 0),

@@ -187,6 +187,21 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
         }
     });
 
+    it("BUG-1048: keeps an unknown direction and entry price through a round trip", () => {
+        const first = csvService.parseCSVContent(
+            [
+                "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg",
+                "1,2026-12-26,10:00:00,SOLUSDT,unknown,Lost,",
+                "2,2026-12-26,10:00:00,SOLUSDT,short,Lost,60.12",
+            ].join("\n"),
+            { useUtcDateParsing: true },
+        );
+        const again = csvService.parseCSVContent(csvService.generateCSVContent(first), { useUtcDateParsing: true });
+        for (const list of [first, again]) {
+            expect(list.map((e) => [e.tradeType, String(e.entryPrice)])).toEqual([["unknown", "undefined"], ["short", "60.12"]]);
+        }
+    });
+
     it("BUG-1047: keeps what tells a grid's result from its opening, and hides no loss behind it", () => {
         const head = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Gesamt Netto-Gewinn,Exit Origin,Venue Position ID,Result In Close Row";
         const parse = (rows: string[]) => csvService.parseCSVContent([head, ...rows].join("\n"), { useUtcDateParsing: true });

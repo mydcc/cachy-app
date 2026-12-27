@@ -119,13 +119,15 @@ export interface JournalEntry {
    */
   exitDate?: string;
   symbol: string;
+  /** "long" or "short"; "unknown" where a venue named no side that can be read (BUG-1048). */
   tradeType: string;
   status: JournalStatus;
   accountSize: Decimal;
   riskPercentage: Decimal;
   leverage: Decimal;
   fees: Decimal;
-  entryPrice: Decimal;
+  /** Absent when the venue named none; a zero would read as a price (BUG-1048). */
+  entryPrice?: Decimal;
   exitPrice?: Decimal;
   stopLossPrice: Decimal;
   atrValue?: Decimal;

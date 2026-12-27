@@ -57,6 +57,7 @@
     import { getComputedColor } from "../../utils/colors";
     import type { WindowBase } from "../../lib/windows/WindowBase.svelte";
     import type { JournalEntry, JournalTableRow, JournalGroupSummary } from "../../stores/types";
+    import { directionOfSide } from "../../lib/tradeDirection";
 
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
     import JournalSyncButton from "./journal/JournalSyncButton.svelte";
@@ -1752,7 +1753,7 @@
             { label: $_("journal.symbol"), value: pendingDeleteTrade.symbol, tone: "neutral" as const },
             {
                 label: $_("journal.table.type"),
-                value: pendingDeleteTrade.tradeType.toUpperCase(),
+                value: (directionOfSide(pendingDeleteTrade.tradeType) ?? $_("journal.labels.directionUnknown")).toUpperCase(),
                 tone: "neutral" as const,
             },
             {

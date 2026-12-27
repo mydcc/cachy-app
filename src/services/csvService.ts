@@ -29,6 +29,7 @@ import {
   CLOSED_JOURNAL_STATUSES,
 } from "../lib/journalStatus";
 import { Decimal } from "decimal.js";
+import { UNKNOWN_DIRECTION } from "../lib/tradeDirection";
 
 /**
  * CSV import validation (BUG-0727).
@@ -38,12 +39,13 @@ import { Decimal } from "decimal.js";
  * `<img src>`, so a `javascript:` or `data:` URL must not survive the import.
  */
 // Common export spellings are accepted; the journal itself only knows the two
-// canonical directions (BUG-0727 review).
+// canonical directions (BUG-0727 review), and the one it could not read (BUG-1048).
 const TRADE_TYPE_ALIASES: Record<string, string> = {
   long: "long",
   buy: "long",
   short: "short",
   sell: "short",
+  [UNKNOWN_DIRECTION]: UNKNOWN_DIRECTION,
 };
 
 function normalizeTradeType(raw: string): string {
@@ -236,7 +238,7 @@ export const csvService = {
         this.formatCsvDecimal(trade.riskPercentage || new Decimal(0), 2),
         this.formatCsvDecimal(trade.leverage || new Decimal(0), 2),
         this.formatCsvDecimal(trade.fees || new Decimal(0), 2),
-        this.formatCsvDecimal(trade.entryPrice || new Decimal(0), 4),
+        trade.entryPrice ? this.formatCsvDecimal(trade.entryPrice, 4) : "",
         trade.exitPrice ? this.formatCsvDecimal(trade.exitPrice, 4) : "",
         trade.mae ? this.formatCsvDecimal(trade.mae, 4) : "",
         trade.mfe ? this.formatCsvDecimal(trade.mfe, 4) : "",
@@ -556,7 +558,7 @@ export const csvService = {
             riskPercentage: parseDecimal(entry["Risiko %"] || "0"),
             leverage: parseDecimal(entry.Hebel || "1"),
             fees: parseDecimal(entry["Gebuehren %"] || "0.1"),
-            entryPrice: parseDecimal(entry.Einstieg),
+            entryPrice: entry.Einstieg ? parseDecimal(entry.Einstieg) : undefined,
             exitPrice: entry.Exit ? parseDecimal(entry.Exit) : undefined,
             mae: entry.MAE ? parseDecimal(entry.MAE) : undefined,
             mfe: entry.MFE ? parseDecimal(entry.MFE) : undefined,

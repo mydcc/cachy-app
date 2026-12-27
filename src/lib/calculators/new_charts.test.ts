@@ -25,6 +25,8 @@ import {
   getDirectionData,
   getCostData,
   getConfluenceData,
+  getMarketData,
+  getQualityData,
 } from "./charts";
 import type { JournalEntry } from "../../stores/types";
 
@@ -242,5 +244,26 @@ describe("getCostData — a synced trade (BUG-1014)", () => {
   it("draws what was paid for funding, also beside received funding", () => {
     const data = getCostData([synced({ fundingFee: new Decimal("0.02") }), synced({ fundingFee: new Decimal("-0.05") })]);
     expect(data.feeStructure.funding.toString()).toBe("0.02");
+  });
+});
+
+describe("long and short figures (BUG-1048)", () => {
+  const figures = (tradeType: string) => {
+    const trades = [createTrade({ tradeType, status: "Won", totalNetProfit: new Decimal(20) })];
+    const { longPnl, shortPnl, longCurve, shortCurve } = getDirectionData(trades);
+    return {
+      pnl: [longPnl, shortPnl].map(Number),
+      curve: [longCurve, shortCurve].map((c) => c.at(-1)?.y),
+      winRate: getMarketData(trades).longShortWinRate,
+      segments: getQualityData(trades).sixSegmentData.slice(0, 2),
+    };
+  };
+
+  it.each([
+    ["Long", { pnl: [20, 0], curve: [20, 0], winRate: [100, 0], segments: [1, 0] }],
+    ["short", { pnl: [0, 20], curve: [0, 20], winRate: [0, 100], segments: [0, 1] }],
+    ["unknown", { pnl: [0, 0], curve: [0, 0], winRate: [0, 0], segments: [0, 0] }],
+  ])("count a trade on its own side only: %s", (tradeType, expected) => {
+    expect(figures(tradeType)).toEqual(expected);
   });
 });

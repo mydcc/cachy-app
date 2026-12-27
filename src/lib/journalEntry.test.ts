@@ -36,6 +36,13 @@ describe("normalizeJournalEntry", () => {
     expect(loaded).toMatchObject({ status: "Open", unresolvedSince: stored.unresolvedSince });
   });
 
+  it("does not turn an unknown entry price into a zero (BUG-1048)", () => {
+    const stored = { id: "a", date: "2026-12-26T10:00:00.000Z", status: "Open", tradeType: "unknown" };
+    expect(normalizeJournalEntry({ ...stored, entryPrice: undefined }).entryPrice).toBeUndefined();
+    expect(normalizeJournalEntry(stored)).toMatchObject({ tradeType: "unknown" });
+    expect(String(normalizeJournalEntry({ ...stored, entryPrice: "50000" }).entryPrice)).toBe("50000");
+  });
+
   it("keeps the net mark of a synced trade, and marks no older one (BUG-1014)", () => {
     const stored = { id: "a", date: "2026-12-26T10:00:00.000Z", status: "Won", fundingFee: "-0.00336559", resultIsNet: true };
     const loaded = normalizeJournalEntry(JSON.parse(JSON.stringify(stored)));
