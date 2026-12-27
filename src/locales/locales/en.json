@@ -1111,6 +1111,10 @@
     },
     "account": {
       "balance": "Available",
+      "outdated": "Outdated",
+      "keyRejected": "The exchange rejects the API key of “{account}”. Balance, positions and orders are not current. Manual orders that add risk are blocked; closing and cancelling can still be tried. Check the key in the settings.",
+      "unconfirmed": "“{account}” cannot be read at the moment. Balance, positions and orders may be out of date.",
+      "listsOutdated": "Last known state, not current.",
       "confirmCancelOrder": "Cancel this order?",
       "margin": "Margin",
       "pnl": "Total PnL",
@@ -5172,6 +5176,7 @@
     "minTradeVolume": "Order refused: the order size {actual} is below the minimum trade volume of {limit}. The order was not sent.",
     "maxOrderVolume": "Order refused: the order size {actual} exceeds the maximum order volume of {limit}. The order was not sent.",
     "insufficientMargin": "Order refused: the order needs {actual} margin but only {limit} is available. The order was not sent.",
+    "apiKeyRejected": "Order refused: the exchange rejects the API key of this account. Check the key in the settings. The order was not sent.",
     "liveBalanceUnconfirmed": "Order refused: the live account balance is not confirmed yet. Wait a moment and retry. The order was not sent.",
     "accountSizeAboveBalance": "Order refused: the account balance field ({actual}) is above the confirmed balance ({limit}). The order was not sent.",
     "availableMarginUnmeasured": "Order refused: the account balance has not loaded, so {field} cannot be measured. Wait for the balance sync and retry. The order was not sent.",

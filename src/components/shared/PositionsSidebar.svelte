@@ -30,6 +30,7 @@
   } from "../../services/accountFetchSingleflight";
   import ActiveAccountChip from "./ActiveAccountChip.svelte";
   import { accountState } from "../../stores/account.svelte";
+  import { liveBalanceSync } from "../../stores/liveBalanceSync.svelte";
   import { marketState } from "../../stores/market.svelte";
   import { marketWatcher } from "../../services/marketWatcher";
   import { normalizeSymbol } from "../../utils/symbolUtils";
@@ -161,6 +162,18 @@
   // belongs to; a rotation makes the old stamp stale without a second write.
   let accountReadSeq = $state(-1);
   const accountRead = $derived(accountReadSeq === accountEpoch.seq);
+
+  // BUG-1020 — names the account, never the key.
+  const accountNotice = $derived(
+    liveBalanceSync.problem === null
+      ? ""
+      : $_(
+          liveBalanceSync.problem === "rejected"
+            ? "dashboard.account.keyRejected"
+            : "dashboard.account.unconfirmed",
+          { values: { account: activeAccountLabel() } },
+        ),
+  );
 
   // Loading State
   let loadingPositions = $state(false);
@@ -1572,7 +1585,9 @@
       crossFrozen={activeAsset?.crossFrozen}
       expMoney={activeAsset?.expMoney}
       totalPositionSize={totalPositionSize}
-      error={errorAccount}
+      error={accountNotice ? "" : errorAccount}
+      notice={accountNotice}
+      noticeUrgent={liveBalanceSync.problem === "rejected"}
     />
 
     <!-- Tabs -->
@@ -1650,6 +1665,14 @@
 
     <!-- Content Area -->
     <div class="bg-[var(--bg-secondary)] rounded-b-xl">
+      {#if accountNotice && (activeTab === "positions" || activeTab === "orders" || activeTab === "tpsl")}
+        <p
+          class="px-3 pt-2 text-xs text-[var(--warning-ink)]"
+          data-testid="account-lists-outdated"
+        >
+          {$_("dashboard.account.listsOutdated")}
+        </p>
+      {/if}
       {#if activeTab === "positions"}
         <PositionsList
           positions={mappedPositions}

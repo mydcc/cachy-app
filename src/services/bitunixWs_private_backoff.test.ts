@@ -16,8 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { bitunixWs } from "./bitunixWs";
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
+import { bitunixWs, onPrivateLoginRejected } from "./bitunixWs";
 import { logger } from "./logger";
 
 vi.mock("./logger", () => ({
@@ -35,6 +35,7 @@ type WsInternals = {
   isDestroyed: boolean;
   cleanup: (type: "public" | "private") => void;
   destroy: () => void;
+  login: (apiKey: string, apiSecret: string) => void;
   wsPrivate: WebSocket | null;
 };
 
@@ -161,6 +162,32 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
     expect(send).not.toHaveBeenCalled();
     expect(internals.wsPrivate).toBeNull();
     expect(internals.reconnectTimerPrivate).toBeNull();
+  });
+
+  it("tells its listeners which key the venue rejected, and only then (BUG-1020)", () => {
+    const rejected = vi.fn();
+    const stop = onPrivateLoginRejected(rejected);
+    onTestFinished(stop);
+    const socket = () => ({ send: vi.fn(), close: vi.fn(), onclose: null, readyState: 1 }) as unknown as WebSocket;
+    const reply = (data: Record<string, unknown>) => {
+      internals.isDestroyed = false;
+      internals.wsPrivate = socket();
+      internals.login("the-key", "the-secret");
+      internals.handleMessage({ op: "login", data }, "private");
+    };
+
+    reply({ nonce: "abc123", result: true });
+    reply({ nonce: "abc123" });
+    expect(rejected).not.toHaveBeenCalled();
+
+    // Live reply to an unknown key, observed 2026-12-27.
+    reply({ nonce: "abc123", result: false, msg: "invalid params，Authorize: Token invalid" });
+    expect(rejected.mock.calls).toEqual([["the-key"]]);
+    expect((bitunixWs as unknown as { loginApiKey: string }).loginApiKey).toBe("");
+
+    stop();
+    reply({ nonce: "abc123", result: false });
+    expect(rejected).toHaveBeenCalledTimes(1);
   });
 
   it("retries under backoff instead of dying when the op-login reply shape is unrecognized (swarm #1)", () => {

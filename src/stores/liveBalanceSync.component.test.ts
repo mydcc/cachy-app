@@ -16,17 +16,29 @@ vi.mock("../services/logger", () => ({ logger: { log: vi.fn(), warn: vi.fn(), er
 
 import { liveBalanceSync, sizingBasis, BALANCE_POLL_MS, registerBalanceReconcileObserver } from "./liveBalanceSync.svelte";
 import { accountEpoch } from "../services/accountEpoch.svelte";
+import { accountReadOrder } from "../services/accountReadOrder";
 import { accountState } from "./account.svelte";
 import { settingsState } from "./settings.svelte";
 import { tradeState } from "./trade.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { orderGate, type OrderIntent } from "../services/orderGate";
+import { accountVerification, credentialFingerprint, subjectFor } from "./accountVerification.svelte";
 
 function answer(available: string, pnl = "0") {
     return {
         json: async () => ({
             success: true,
             data: { available, margin: "0", frozen: "0", totalUnrealizedPnL: pnl, positionMode: "ONE_WAY" },
+        }),
+    };
+}
+
+/** How `/api/account` hands on a venue's refusal. */
+function refusal(venueCode: string, message = "Token invalid") {
+    return {
+        json: async () => ({
+            success: false,
+            error: { code: "UPSTREAM_REJECTED", message, details: { venueCode, venueMessage: message } },
         }),
     };
 }
@@ -61,7 +73,27 @@ function balanceRefusal(intent: OrderIntent) {
     return gate.checkBalanceBasis(intent, [])?.messageKey ?? null;
 }
 
+/** The refusal of the exposure checks, which is where a rejected key is named. */
+function exposureRefusal(intent: OrderIntent) {
+    const gate = orderGate as unknown as {
+        checkExposure(i: OrderIntent, c: string[]): { messageKey: string } | null;
+    };
+    return gate.checkExposure(intent, [])?.messageKey ?? null;
+}
+
+/** The next read answers only when the returned function is called. */
+function hold(response: unknown): () => void {
+    let release = () => {};
+    signedFetch.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => (release = resolve));
+        return response;
+    });
+    return () => release();
+}
+
 let stop: () => void;
+/** What the private stream calls when the venue rejects its login. */
+let rejectLogin: (apiKey: string) => void;
 
 beforeEach(() => {
     vi.useFakeTimers();
@@ -73,13 +105,20 @@ beforeEach(() => {
     paperState.setEnabled(false);
     tradeState.update((s) => ({ ...s, accountSize: "1000" }));
     localStorage.clear();
-    stop = liveBalanceSync.start();
+    accountVerification.resetForTest();
+    stop = liveBalanceSync.start((listener) => {
+        rejectLogin = listener;
+        return () => {
+            rejectLogin = () => {};
+        };
+    });
     flushSync();
 });
 
 afterEach(() => {
     stop();
     accountState.registerSyncCallback(null);
+    vi.restoreAllMocks();
     vi.useRealTimers();
 });
 
@@ -263,6 +302,385 @@ describe("liveBalanceSync", () => {
         });
         await settle();
         expect(balanceRefusal({ ...open(100), kind: "reduce" } as OrderIntent)).toBeNull();
+    });
+});
+
+describe("liveBalanceSync — BUG-1020 a rejected API key", () => {
+    async function loaded() {
+        saveKeys();
+        await settle();
+        expect(liveBalanceSync.problem).toBeNull();
+        expect(exposureRefusal(open(100))).toBeNull();
+    }
+
+    it.each(["403", "10003", "10004", "10007"])("names Bitunix code %s at once and refuses an open", async (code) => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal(code));
+        await settle(BALANCE_POLL_MS);
+
+        expect(liveBalanceSync.problem).toBe("rejected");
+        expect(liveBalanceSync.confirmedBasis()).toBeNull();
+        expect(exposureRefusal(open(100))).toBe("orderGate.apiKeyRejected");
+        expect(accountVerification.statusFor(subjectFor("bitunix"))).toBe("rejected");
+    });
+
+    it.each(["10001", "10005", "10006", "10011"])("does not blame the key for code %s", async (code) => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal(code, "busy"));
+        await settle(BALANCE_POLL_MS);
+        expect(liveBalanceSync.problem).toBeNull();
+
+        await settle(BALANCE_POLL_MS * 2);
+        expect(liveBalanceSync.problem).toBe("unconfirmed");
+        expect(exposureRefusal(open(100))).toBe("orderGate.liveBalanceUnconfirmed");
+        expect(accountVerification.statusFor(subjectFor("bitunix"))).not.toBe("rejected");
+    });
+
+    it("says the account is unconfirmed when reads never end", async () => {
+        await loaded();
+        signedFetch.mockImplementation(() => new Promise(() => {}));
+        await settle(BALANCE_POLL_MS * 4);
+        expect(liveBalanceSync.problem).toBe("unconfirmed");
+    });
+
+    it("keeps naming the key while the venue is unreachable afterwards", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        signedFetch.mockImplementation(async () => {
+            throw new Error("offline");
+        });
+        await settle(BALANCE_POLL_MS * 3);
+        expect(liveBalanceSync.problem).toBe("rejected");
+    });
+
+    it("clears once the venue accepts the same key again, and reads the rest", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10004"));
+        await settle(BALANCE_POLL_MS);
+        const sync = vi.fn();
+        accountState.registerSyncCallback(sync);
+        signedFetch.mockImplementation(async () => answer("149.47"));
+        await settle(BALANCE_POLL_MS);
+
+        expect(liveBalanceSync.problem).toBeNull();
+        expect(exposureRefusal(open(100))).toBeNull();
+        expect(accountVerification.statusFor(subjectFor("bitunix"))).toBe("verified");
+        await settle(BALANCE_POLL_MS);
+        expect(sync.mock.calls).toEqual([["all"]]);
+    });
+
+    it("does not blame a new key, but trusts it only after a read", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+
+        signedFetch.mockImplementation(async () => answer("149.47"));
+        saveKeys("k2", "s2");
+        flushSync();
+        expect(liveBalanceSync.problem).toBe("unconfirmed");
+        expect(exposureRefusal(open(100))).toBe("orderGate.liveBalanceUnconfirmed");
+
+        await settle();
+        expect(liveBalanceSync.problem).toBeNull();
+        expect(exposureRefusal(open(100))).toBeNull();
+    });
+
+    it("keeps the doubt while the new key is still being typed", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        saveKeys("k2", "");
+        await settle();
+        expect(liveBalanceSync.problem).toBe("unconfirmed");
+    });
+
+    it.each([
+        ["accepted", () => answer("149.47")],
+        ["rejected", () => refusal("10003")],
+    ])("ignores an old key's late answer: %s", async (_name, response) => {
+        await loaded();
+        const release = hold(response());
+        await settle(BALANCE_POLL_MS);
+        signedFetch.mockImplementation(() => new Promise(() => {}));
+        saveKeys("k2", "s2");
+        await settle(0);
+        release();
+        await settle(0);
+        expect(liveBalanceSync.problem).toBeNull();
+        expect(liveBalanceSync.confirmedBasis()).toBeNull();
+        expect(liveBalanceSync.status).toBe("loading");
+    });
+
+    it("ignores an old key's late failure", async () => {
+        await loaded();
+        const release = hold({ json: async () => Promise.reject(new Error("offline")) });
+        await settle(BALANCE_POLL_MS);
+        signedFetch.mockImplementation(() => new Promise(() => {}));
+        saveKeys("k2", "s2");
+        await settle(0);
+        release();
+        await settle(0);
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("does not let a refusal overrule a newer account read", async () => {
+        await loaded();
+        const release = hold(refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        // The side panel reads the account too.
+        expect(accountReadOrder.mayApply(accountReadOrder.begin())).toBe(true);
+        release();
+        await settle(0);
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("does not let an older refusal overrule its own newer read that was outranked", async () => {
+        await loaded();
+        const release = hold(refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        const releaseNewer = hold(answer("149.47"));
+        void liveBalanceSync.refresh();
+        const panel = accountReadOrder.begin();
+        expect(accountReadOrder.mayApply(panel)).toBe(true);
+        releaseNewer();
+        await settle(0);
+        release();
+        await settle(0);
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("does not replace a newer verdict of the settings check", async () => {
+        await loaded();
+        const release = hold(refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        const subject = subjectFor("bitunix")!;
+        const fingerprint = credentialFingerprint(subject.keys);
+        const newer = accountVerification.readIssued(subject, fingerprint);
+        accountVerification.recordSuccess(subject, { fingerprint, seq: newer.seq });
+        newer.release();
+        release();
+        await settle(0);
+        expect(liveBalanceSync.problem).toBe("rejected");
+        expect(accountVerification.statusFor(subject)).toBe("verified");
+    });
+
+    it("does not lift the block when the settings check was refused later than the read", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        const release = hold(answer("149.47"));
+        await settle(BALANCE_POLL_MS);
+        const subject = subjectFor("bitunix")!;
+        const fingerprint = credentialFingerprint(subject.keys);
+        const newer = accountVerification.readIssued(subject, fingerprint);
+        accountVerification.recordFailure(subject, "rejected", { fingerprint, seq: newer.seq });
+        newer.release();
+        release();
+        await settle(0);
+        expect(liveBalanceSync.problem).toBe("rejected");
+        expect(exposureRefusal(open(100))).toBe("orderGate.apiKeyRejected");
+        expect(accountVerification.statusFor(subject)).toBe("rejected");
+
+        signedFetch.mockImplementation(async () => answer("149.47"));
+        await settle(BALANCE_POLL_MS);
+        expect(liveBalanceSync.problem).toBeNull();
+        expect(accountVerification.statusFor(subject)).toBe("verified");
+    });
+
+    it("carries no problem into paper mode", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        paperState.setEnabled(true);
+        flushSync();
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("carries no problem to another account", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        const first = settingsState.accounts.find((a) => a.exchange === "bitunix")!;
+        settingsState.accounts = [
+            ...settingsState.accounts,
+            { ...first, id: "second", name: "second", keys: { key: "k3", secret: "s3" } },
+        ];
+        settingsState.activeAccountId = "second";
+        flushSync();
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("does not carry a rejected login to another account", async () => {
+        await loaded();
+        signedFetch.mockImplementation(() => new Promise(() => {}));
+        rejectLogin("k");
+        const first = settingsState.accounts.find((a) => a.exchange === "bitunix")!;
+        settingsState.accounts = [
+            ...settingsState.accounts,
+            { ...first, id: "second", name: "second", keys: { key: "k3", secret: "s3" } },
+        ];
+        settingsState.activeAccountId = "second";
+        signedFetch.mockImplementation(async () => answer("149.47"));
+        await settle();
+        signedFetch.mockImplementation(async () => refusal("10001", "Network Error"));
+        await settle(BALANCE_POLL_MS);
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("ignores a Bitunix login while another venue is active", async () => {
+        await loaded();
+        const account = settingsState.accounts.find((a) => a.exchange === "bitunix")!;
+        settingsState.accounts = [
+            ...settingsState.accounts,
+            {
+                ...account,
+                id: "second",
+                name: "second",
+                exchange: "bitget",
+                keys: { key: "k", secret: "s", passphrase: "p" },
+            },
+        ];
+        settingsState.apiProvider = "bitget";
+        settingsState.activeAccountId = "second";
+        flushSync();
+        rejectLogin("k");
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("reports the verdict once, not with every poll", async () => {
+        await loaded();
+        const recorded = vi.spyOn(accountVerification, "recordFailure");
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS * 4);
+        expect(recorded).toHaveBeenCalledTimes(1);
+        expect(recorded.mock.calls[0][2].errorCode).toBe("10003");
+    });
+
+    it("leaves no block behind once it is stopped", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        stop();
+        expect(exposureRefusal(open(100))).toBeNull();
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("raises the same problem for a rejected private login", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        rejectLogin("k");
+        expect(liveBalanceSync.problem).toBe("rejected");
+        expect(exposureRefusal(open(100))).toBe("orderGate.apiKeyRejected");
+        await settle(0);
+        expect(liveBalanceSync.problem).toBe("rejected");
+    });
+
+    it("asks at once after a rejected login; only a read sent later can clear it", async () => {
+        await loaded();
+        let release = () => {};
+        signedFetch.mockImplementationOnce(async () => {
+            await new Promise<void>((resolve) => (release = resolve));
+            return answer("149.47");
+        });
+        await settle(BALANCE_POLL_MS);
+        signedFetch.mockImplementation(() => new Promise(() => {}));
+        const before = signedFetch.mock.calls.length;
+        rejectLogin("k");
+        expect(signedFetch.mock.calls.length).toBe(before + 1);
+        release();
+        await settle(0);
+        expect(liveBalanceSync.problem).toBe("rejected");
+
+        signedFetch.mockImplementation(async () => answer("149.47"));
+        await settle(BALANCE_POLL_MS * 3);
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("stops blaming the key for a rejected login when the venue then answers something else", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10001", "Network Error"));
+        const recorded = vi.spyOn(accountVerification, "recordFailure");
+        rejectLogin("k");
+        await settle(0);
+        expect(liveBalanceSync.problem).toBe("unconfirmed");
+        expect(recorded.mock.calls.map(([, failure]) => failure)).toEqual(["rejected", "unreachable"]);
+        expect(exposureRefusal(open(100))).toBe("orderGate.liveBalanceUnconfirmed");
+
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        expect(liveBalanceSync.problem).toBe("rejected");
+    });
+
+    it("keeps blaming the key when the answer was asked for before the login or names no venue code", async () => {
+        await loaded();
+        const release = hold(refusal("10001", "Network Error"));
+        await settle(BALANCE_POLL_MS);
+        signedFetch.mockImplementation(async () => ({
+            json: async () => ({ success: false, error: { code: "INTERNAL_ERROR", message: "proxy" } }),
+        }));
+        rejectLogin("k");
+        release();
+        await settle(BALANCE_POLL_MS * 2);
+        expect(liveBalanceSync.problem).toBe("rejected");
+    });
+
+    it("forgets a rejected login once the account was read", async () => {
+        await loaded();
+        rejectLogin("k");
+        await settle(0);
+        expect(liveBalanceSync.problem).toBeNull();
+        signedFetch.mockImplementation(async () => refusal("10001", "Network Error"));
+        await settle(BALANCE_POLL_MS);
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("keeps blaming the key when a login is rejected after an account read was", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        signedFetch.mockImplementation(async () => refusal("10005", "busy"));
+        rejectLogin("k");
+        await settle(BALANCE_POLL_MS);
+        expect(liveBalanceSync.problem).toBe("rejected");
+    });
+
+    it("keeps blaming the key for a rejected login while the venue is unreachable", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => {
+            throw new Error("offline");
+        });
+        rejectLogin("k");
+        await settle(BALANCE_POLL_MS * 3);
+        expect(liveBalanceSync.problem).toBe("rejected");
+    });
+
+    it("keeps blaming the key once an account read was refused too", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        rejectLogin("k");
+        await settle(0);
+        signedFetch.mockImplementation(async () => refusal("10005", "busy"));
+        await settle(BALANCE_POLL_MS * 2);
+        expect(liveBalanceSync.problem).toBe("rejected");
+    });
+
+    it("ignores a rejected login of a key that is no longer in use", async () => {
+        await loaded();
+        rejectLogin("an-old-key");
+        expect(liveBalanceSync.problem).toBeNull();
+    });
+
+    it("blocks neither closes, cancels nor bots", async () => {
+        await loaded();
+        signedFetch.mockImplementation(async () => refusal("10003"));
+        await settle(BALANCE_POLL_MS);
+        for (const kind of ["reduce", "cancel", "bulk"] as const) {
+            expect(exposureRefusal({ ...open(100), kind } as OrderIntent)).toBeNull();
+        }
+        expect(exposureRefusal({ ...open(100), origin: "bot" } as OrderIntent)).toBeNull();
+        // A grid without a measured margin is refused for that, not for the key.
+        expect(exposureRefusal({ ...open(100), kind: "grid" } as OrderIntent)).toBe("orderGate.availableMarginUnmeasured");
     });
 });
 

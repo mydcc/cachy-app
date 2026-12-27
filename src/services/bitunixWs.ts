@@ -89,6 +89,29 @@ function announcePrivateStreamGap(phase: PrivateStreamGapPhase): void {
   }
 }
 
+const privateLoginRejectedListeners = new Set<(apiKey: string) => void>();
+
+/**
+ * BUG-1020 — told when the venue rejects the private login, with the key that
+ * login used. The returned function removes the listener.
+ */
+export function onPrivateLoginRejected(fn: (apiKey: string) => void): () => void {
+  privateLoginRejectedListeners.add(fn);
+  return () => {
+    privateLoginRejectedListeners.delete(fn);
+  };
+}
+
+function announcePrivateLoginRejected(apiKey: string): void {
+  for (const listener of privateLoginRejectedListeners) {
+    try {
+      listener(apiKey);
+    } catch (e) {
+      logger.error("network", "[BitunixWS] A private login listener failed", e);
+    }
+  }
+}
+
 export class BitunixWebSocketService {
   // Trade Listeners
 
@@ -1017,6 +1040,7 @@ export class BitunixWebSocketService {
       const hadSession = this.isAuthenticated;
       this.isAuthenticated = false;
       this.privateSubscribed = false;
+      this.loginApiKey = "";
       // BUG-0565 / IDEA-0563: single funnel for private teardown (close,
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
       // see the onclose hook above for why this is also needed there.
@@ -1047,6 +1071,9 @@ export class BitunixWebSocketService {
       this.scheduleReconnect("private");
     }
   }
+
+  /** The key the open private socket last sent a login with. */
+  private loginApiKey = "";
 
   private login(apiKey: string, apiSecret: string) {
     try {
@@ -1084,6 +1111,7 @@ export class BitunixWebSocketService {
         op: "login",
         args: [{ apiKey, timestamp, nonce, sign }],
       };
+      this.loginApiKey = apiKey;
       this.wsPrivate.send(JSON.stringify(payload));
     } catch (e) {
       // Swarm #6: a failed login send must leave a trace — login() is the
@@ -1181,7 +1209,9 @@ export class BitunixWebSocketService {
             this.scheduleReconnect("private");
           } else {
             logger.error("network", `[BitunixWS] Private login failed: ${validatedMessage.msg || validatedMessage.code || loginResult}`);
+            const rejectedKey = this.loginApiKey;
             this.cleanup("private");
+            announcePrivateLoginRejected(rejectedKey);
           }
           return;
         }
