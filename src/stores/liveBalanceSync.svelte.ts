@@ -37,6 +37,7 @@ import {
     credentialFingerprint,
     hasCompleteCredentials,
     subjectFor,
+    type AccountVerificationFailure,
 } from "./accountVerification.svelte";
 import { accountState } from "./account.svelte";
 import { tradeState } from "./trade.svelte";
@@ -309,13 +310,14 @@ class LiveBalanceSync {
                     this.rejectedByLoginOnly = false;
                     this.problem = "unconfirmed";
                     this.basis = null;
+                    this.recordFailure("unreachable", provider, fingerprint, verdictSeq, venueCode);
                 }
                 this.readFailed();
                 return false;
             }
-            this.appliedSeq = seq;
             // A newer read already landed; it is the better answer.
             if (!accountReadOrder.mayApply(ticket)) return this.confirmedBasis() ? true : null;
+            this.appliedSeq = seq;
             // A wallet push that arrived while this was in flight is newer.
             const applied = accountState.balanceWsAt === wsAt;
             const held = applied ? heldBalance() : undefined;
@@ -391,19 +393,31 @@ class LiveBalanceSync {
         // Recorded on a change only, so the settings card does not flicker.
         if (known) return;
         this.problem = "rejected";
+        this.recordFailure("rejected", provider, fingerprint, verdictSeq, errorCode);
+    }
+
+    /** Tells the settings card, unless a newer read has already settled there. */
+    private recordFailure(
+        failure: AccountVerificationFailure,
+        provider: ExchangeProvider,
+        fingerprint: string,
+        seq: number,
+        errorCode?: string,
+    ): void {
         const subject = subjectFor(provider);
-        if (!subject || accountVerification.isSuperseded(subject, verdictSeq)) return;
-        accountVerification.recordFailure(subject, "rejected", { fingerprint, seq: verdictSeq, errorCode });
+        if (!subject || accountVerification.isSuperseded(subject, seq)) return;
+        accountVerification.recordFailure(subject, failure, { fingerprint, seq, errorCode });
     }
 
     /** The account answers again: positions and orders may have moved meanwhile. */
     private recovered(provider: ExchangeProvider, fingerprint: string, verdictSeq: number): void {
+        const subject = subjectFor(provider);
+        // The settings check asked later and may have been refused: the next
+        // poll decides.
+        if (!subject || accountVerification.isSuperseded(subject, verdictSeq)) return;
         this.problem = null;
         this.rejectedByLoginOnly = false;
-        const subject = subjectFor(provider);
-        if (subject && !accountVerification.isSuperseded(subject, verdictSeq)) {
-            accountVerification.recordSuccess(subject, { fingerprint, seq: verdictSeq });
-        }
+        accountVerification.recordSuccess(subject, { fingerprint, seq: verdictSeq });
         accountState.requestSync("all");
     }
 

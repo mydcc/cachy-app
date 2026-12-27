@@ -63,9 +63,9 @@ relies on stops and closes Cachy can no longer send.
   a read failed and none succeeded within ten seconds, or none yet with this key. Rate
   limits and outages do not blame the key.
 - An answer to an old key is dropped, and a refusal does not overrule a newer read.
-- The panel shows a notice with the account's name above the balance and marks every
-  figure of the account card, and the lists of positions, orders and stops, as not
-  current. The last known figures stay. The panel's own error line is hidden meanwhile.
+- The panel shows a notice with the account's name above the balance and marks the
+  figures of the account card (a PnL of zero excepted) and the lists of positions, orders
+  and stops as not current. The last known figures stay. The panel's own error line is hidden meanwhile.
 - With a rejected key the order gate refuses a manual live order that adds risk and names
   the key as the reason, at once rather than after ten seconds. Closing, reducing and
   cancelling are not checked for it.
@@ -92,9 +92,12 @@ relies on stops and closes Cachy can no longer send.
 - Automatic key rotation; Bitget's private stream (BUG-1019).
 - Orders of bots and live grids are not held back, the same exemption the balance check
   has (ADR-0037 rule 5). They go out and the venue rejects them.
-- A refusal seen only by the side panel's own read reaches notice and gate with the next
-  poll, at most about five seconds later. Until then the venue rejects the order.
+- A refusal seen only by the side panel's own read or the settings check reaches notice
+  and gate with the next poll: usually within five seconds, about ten if a poll is still
+  waiting for its answer. Until then the venue rejects the order.
 - Changing an order whose old price is unknown counts as adding risk, as before, and is
   refused while the key is rejected. It can still be cancelled.
+- Deleting all keys of a rejected account leaves the `unconfirmed` notice until the
+  account, venue or mode changes. It cannot be told apart from a new key being typed.
 - After a rejected login the private stream stays down until the next reconnect or key
   change, as before. The regular reads go on.

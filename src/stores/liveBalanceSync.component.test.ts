@@ -465,7 +465,7 @@ describe("liveBalanceSync — BUG-1020 a rejected API key", () => {
         expect(accountVerification.statusFor(subject)).toBe("verified");
     });
 
-    it("does not replace a newer refusal of the settings check when it recovers", async () => {
+    it("does not lift the block when the settings check was refused later than the read", async () => {
         await loaded();
         signedFetch.mockImplementation(async () => refusal("10003"));
         await settle(BALANCE_POLL_MS);
@@ -478,8 +478,14 @@ describe("liveBalanceSync — BUG-1020 a rejected API key", () => {
         newer.release();
         release();
         await settle(0);
-        expect(liveBalanceSync.problem).toBeNull();
+        expect(liveBalanceSync.problem).toBe("rejected");
+        expect(exposureRefusal(open(100))).toBe("orderGate.apiKeyRejected");
         expect(accountVerification.statusFor(subject)).toBe("rejected");
+
+        signedFetch.mockImplementation(async () => answer("149.47"));
+        await settle(BALANCE_POLL_MS);
+        expect(liveBalanceSync.problem).toBeNull();
+        expect(accountVerification.statusFor(subject)).toBe("verified");
     });
 
     it("carries no problem into paper mode", async () => {
@@ -594,9 +600,11 @@ describe("liveBalanceSync — BUG-1020 a rejected API key", () => {
     it("stops blaming the key for a rejected login when the venue then answers something else", async () => {
         await loaded();
         signedFetch.mockImplementation(async () => refusal("10001", "Network Error"));
+        const recorded = vi.spyOn(accountVerification, "recordFailure");
         rejectLogin("k");
         await settle(0);
         expect(liveBalanceSync.problem).toBe("unconfirmed");
+        expect(recorded.mock.calls.map(([, failure]) => failure)).toEqual(["rejected", "unreachable"]);
         expect(exposureRefusal(open(100))).toBe("orderGate.liveBalanceUnconfirmed");
 
         signedFetch.mockImplementation(async () => refusal("10003"));
