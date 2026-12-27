@@ -52,6 +52,7 @@ vi.mock("../../../services/alertEngine/gridStore", async (original) => ({
 }));
 
 import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
+import { GRID_STATE_STORAGE_KEY, writeGridState } from "../../../services/alertEngine/gridStore";
 import { journalState } from "../../../stores/journal.svelte";
 import { modalState } from "../../../stores/modal.svelte";
 import { windowManager } from "../../../lib/windows/WindowManager.svelte";
@@ -265,14 +266,16 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         };
         const show = (over: Partial<JournalEntry> = {}) => render(marked({ tradeId: "POS-1", accountId: "a-1", ...over }));
         const warning = () => host.querySelector('[data-testid="journal-unresolved-grid-running"]');
-        const changed = () => {
-            window.dispatchEvent(new Event("storage"));
+        const changedIn = (tab: string) => {
+            if (tab === "another") window.dispatchEvent(new Event("storage"));
+            else writeGridState("g-1", { status: "active" } as never);
             flushSync();
         };
         afterEach(() => {
             gridStore.grids = [];
             gridStore.states = {};
             localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY);
+            localStorage.removeItem(GRID_STATE_STORAGE_KEY);
         });
 
         // The grid's own row would come on top of what the trader enters now.
@@ -323,15 +326,17 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
             expect(texts()).toEqual(["journal.unresolved.explainGrid", "journal.unresolved.gridMayBook"]);
         });
 
-        it("warns as soon as a grid starts while the details are open, and stops when it is gone", () => {
+        it.each(["this", "another"])("warns as soon as a grid starts in %s tab, stops when it is gone, and keeps the input", (tab) => {
             show();
+            enter("-5");
             expect(warning()).toBeNull();
             useGrid();
-            changed();
+            changedIn(tab);
             expect(warning()).not.toBeNull();
             gridStore.grids = [];
-            changed();
+            changedIn(tab);
             expect(warning()).toBeNull();
+            expect(host.querySelector<HTMLInputElement>("#journal-unresolved-amount")!.value).toBe("-5");
         });
 
         it("stops warning once the grid has been over for more than ten minutes", () => {
@@ -345,6 +350,10 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
             vi.advanceTimersByTime(60_000);
             flushSync();
             expect(warning()).toBeNull();
+            const timers = vi.getTimerCount();
+            unmount(mounted!);
+            mounted = null;
+            expect(vi.getTimerCount()).toBeLessThan(timers);
         });
     });
 

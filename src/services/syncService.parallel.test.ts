@@ -1113,6 +1113,7 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
             ["is stopping", { status: "stopping" }, {}],
             ["holds both sides", {}, { side: "neutral" }],
             ["names no start", { startedAt: undefined }, {}],
+            ["names no account", { liveAccountId: undefined }, {}],
             ["started after it opened, but within the clock difference", { startedAt: opened + 5 * MINUTE }, {}],
             ["ended ten minutes ago", { status: "closed", endedAt: NOON - 10 * MINUTE }, {}],
         ])("waits when the grid %s", async (_case, state, grid) => {
@@ -1175,10 +1176,11 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         });
 
         it.each([
-            ["another grid", "g-2", {}],
-            ["a grid on another account", "g-1", { liveAccountId: "acct-other" }],
-        ])("books it when the owed fill is of %s", async (_case, gridId, state) => {
-            useGrid({ status: "closed", ...state });
+            ["another grid", "g-2", {}, {}],
+            ["a grid on another account", "g-1", { liveAccountId: "acct-other" }, {}],
+            ["a paper grid", "g-1", {}, { consequence_level: "paper" }],
+        ])("books it when the owed fill is of %s", async (_case, gridId, state, grid) => {
+            useGrid({ status: "closed", ...state }, grid);
             owe(gridId);
             await sync({ history: [position()] });
             expect(only()).toMatchObject({ status: "Lost" });

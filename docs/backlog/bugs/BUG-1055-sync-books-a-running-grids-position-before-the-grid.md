@@ -52,12 +52,15 @@ Keep a closed position without a result, as in
 account on its symbol and side may still book it and the grid's rows do not hold its
 result. The next sync takes the entry away once they do. A grid may still book it when
 
-- it owes the journal a fill, or its fills cannot be read, whatever its state;
+- it owes the journal a fill, or its fills cannot be read, whatever its state and for as
+  long as that lasts;
 - or it runs, and the position opened after its start. A start refuses a position already
   on the grid's side, so an older one is not the grid's. `startedAt` is optional in the
   grid's state: a running grid without it holds the position too;
 - or it ended within the last ten minutes and the position opened before that end, as a
   read it began before can still write a row.
+
+A grid that names no account counts as one of the synced account.
 
 The venue's and the device's clocks may differ by five minutes, as for a grid's funding.
 After that a sync books the position in the same entry.
@@ -82,7 +85,11 @@ After that a sync books the position in the same entry.
 - Why a grid's fills can reach the journal late.
 - A position the trader opened at the exchange on the side of a running grid. It waits
   until the trader enters its result or the grid has ended.
-- A fill the app learns of only after the sync still counts beside a booked position when
+- Fills that cannot be read, or that wait for the trader's decision, hold every closed
+  position that may be the grid's until the trader settles them or enters the result.
+- A position opened at the exchange just before a grid started, while the app did not know
+  it yet: the start is not refused then, and a sync books the position.
+- A fill the app learns of only after the sync began still counts beside a booked position when
   the grid ended more than ten minutes before, was armed or started again, or its end was
   not recorded. So does one when the clocks differ by more than five minutes, or when the
   same exchange account is set up twice and the sync runs on the other one.
