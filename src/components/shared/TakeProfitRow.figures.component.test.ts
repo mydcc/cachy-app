@@ -146,3 +146,22 @@ describe("BUG-1028 — an unreadable share changes no other row", () => {
         expect(write({ targets: tradeStateMock.targets }).targets[0].percent).toBeNull();
     });
 });
+
+describe("BUG-1028 — an unreadable target price", () => {
+    it("stores nothing and keeps the text", () => {
+        tradeStateMock.targets = [{ price: "70000", percent: "30", isLocked: false }];
+        render("1", "1");
+        const input = host.querySelector<HTMLInputElement>("#tp-price-0")!;
+        tradeStateMock.update.mockClear();
+
+        input.value = "1.000,5";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        flushSync();
+
+        const write = tradeStateMock.update.mock.lastCall![0] as (s: object) => {
+            targets: Array<{ price: unknown }>;
+        };
+        expect(write({ targets: tradeStateMock.targets }).targets[0].price).toBeNull();
+        expect(input.value).toBe("1.000,5");
+    });
+});
