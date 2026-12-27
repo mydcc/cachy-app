@@ -53,6 +53,7 @@ const PLACEMENT_KEYS: Readonly<Record<string, TranslationKey>> = {
   "invalid-input": "botsList.grid.refusal.ladderInvalidInput",
   // The paper book's sentence names the position; a stored refusal has no name.
   "settings.automation.orderRefusedPositionOpen": "botsList.grid.refusal.positionAlreadyOpen",
+  "tradeErrors.positionNotFound": "botsList.grid.refusal.positionNotFound",
   "reconcile-order-refused": "botsList.grid.refusal.internal",
 };
 

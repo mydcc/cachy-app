@@ -2670,6 +2670,37 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     await vi.waitFor(() => expect(dialog()).toBeNull());
   });
 
+  it("BUG-1034: a starting Run live copy silences its own hint only, until it is done", async () => {
+    let finish: () => void = () => {};
+    vi.spyOn(gridRuntime, "startGrid").mockImplementation((_id, options) => {
+      const copy = options!.unsavedGrid!;
+      saveGrid(copy);
+      writeGridState(copy.id, { status: "active", openSlots: [], liveAccountId: activeAccount()!.id });
+      return new Promise((resolve) => (finish = () => resolve({ ok: true })));
+    });
+    listLiveGrid("armed", { leverage: "2" });
+    writeGridState("grid-live", { status: "active", openSlots: [], liveAccountId: activeAccount()!.id });
+    saveGrid(grid("grid-a", { leverage: "2" }));
+    alertState.gridsVersion += 1;
+    flushSync();
+    const hint = (id: string) => host.querySelector(`[data-testid="control-grid-placement-${id}"]`);
+
+    rowButton("control-grid-row-grid-a", t("botsList.grid.runLive.action")).click();
+    flushSync();
+    run().click();
+    flushSync();
+    const copyId = readGrids().find((entry) => !["grid-a", "grid-live"].includes(entry.id))!.id;
+    alertState.gridsVersion += 1;
+    flushSync();
+
+    expect(host.querySelector(`[data-testid="control-grid-row-${copyId}"]`)).not.toBeNull();
+    expect(hint(copyId)).toBeNull();
+    expect(hint("grid-live")).not.toBeNull();
+
+    finish();
+    await vi.waitFor(() => expect(hint(copyId)).not.toBeNull());
+  });
+
   it("opens no second live question while a Run live copy is starting", async () => {
     let finish: (result: { ok: true }) => void = () => {};
     const start = vi

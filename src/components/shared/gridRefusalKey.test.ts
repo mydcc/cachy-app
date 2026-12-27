@@ -157,6 +157,7 @@ describe("gridRefusalText (BUG-1034)", () => {
     "slot-below-step",
     "invalid-input",
     "settings.automation.orderRefusedPositionOpen",
+    "tradeErrors.positionNotFound",
   ])("names %s in both languages", (reason) => {
     for (const live of [true, false]) {
       const said = [en, de].map((bundle) => gridRefusalText(translator(bundle), { reason }, live));
@@ -176,6 +177,7 @@ describe("gridRefusalText (BUG-1034)", () => {
     ["slot-below-step", "ladderSlotBelowStep"],
     ["invalid-input", "ladderInvalidInput"],
     ["settings.automation.orderRefusedPositionOpen", "positionAlreadyOpen"],
+    ["tradeErrors.positionNotFound", "positionNotFound"],
   ])("gives %s its own sentence", (reason, key) => {
     expect(gridRefusalKey(reason)).toBe(`botsList.grid.refusal.${key}`);
   });

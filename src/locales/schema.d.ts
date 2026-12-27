@@ -1164,6 +1164,7 @@ export type TranslationKey =
   | "botsList.grid.refusal.ladderSlotBelowStep"
   | "botsList.grid.refusal.ladderInvalidInput"
   | "botsList.grid.refusal.positionAlreadyOpen"
+  | "botsList.grid.refusal.positionNotFound"
   | "botsList.grid.refusal.liveRuntimeMissing"
   | "botsList.grid.refusal.accountUnavailable"
   | "botsList.grid.refusal.liveVenueUnsupported"

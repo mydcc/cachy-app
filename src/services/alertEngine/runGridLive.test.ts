@@ -24,7 +24,7 @@ vi.mock("../logger", () => ({
   logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 vi.mock("../../lib/rules/ruleSchema", () => ({
-  isRuleRefusedError: () => false,
+  isRuleRefusedError: (e: unknown) => typeof e === "object" && e !== null && "translationKey" in e,
   ruleSchema: {
     validateGrid: (doc: unknown) => doc,
     gridContentHash: (doc: GridDocument) => `hash-${doc.id}`,
@@ -32,6 +32,7 @@ vi.mock("../../lib/rules/ruleSchema", () => ({
 }));
 
 import { CONSTANTS } from "../../lib/constants";
+import { ruleSchema } from "../../lib/rules/ruleSchema";
 import { patchGridState, readGridState, readGrids, saveGrid } from "./gridStore";
 import type { GridStartOptions } from "./gridRuntime";
 import { runGridLive } from "./runGridLive";
@@ -179,6 +180,22 @@ describe("FEAT-0879 — Run live (ADR-0031 decision 2)", () => {
     await runGridLive("grid-paper", { ...ports, start });
 
     expect(readGrids().map((grid) => grid.id)).toEqual(["grid-paper", "grid-live"]);
+  });
+
+  it("says which field of the copy a rule refuses (BUG-1034)", async () => {
+    const reason = "rules.refusal.invalidDecimal";
+    const hash = vi.spyOn(ruleSchema, "gridContentHash").mockImplementation(() => {
+      throw { translationKey: reason, refusals: [{ field: "range.upper" }] };
+    });
+    const start = vi.fn(async () => ({ ok: true as const }));
+
+    expect(await runGridLive("grid-paper", { ...ports, start })).toEqual({
+      ok: false,
+      reason,
+      refusal: { reason, values: { field: "range.upper" } },
+    });
+    expect(start).not.toHaveBeenCalled();
+    hash.mockRestore();
   });
 
   it("passes the accepted liquidation risks to the start", async () => {

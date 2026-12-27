@@ -2489,7 +2489,13 @@ export class GridRuntime {
       canonical = ruleSchema.validateGrid(grid);
     } catch (e) {
       logger.error("alerts", `[GridRuntime] Stored grid ${grid.id} failed validation`, e);
-      this.notePlacement(grid.id, { reason: "reconcile-validation-failed" }, undefined);
+      // A refused document says which rule; anything else only that the check failed.
+      const rule = isRuleRefusedError(e) ? ruleRefusalOf(e) : undefined;
+      this.notePlacement(
+        grid.id,
+        rule ? (rule.refusal ?? { reason: rule.reason }) : { reason: "reconcile-validation-failed" },
+        undefined,
+      );
       return { ok: false, reason: "reconcile-validation-failed" };
     }
     const accountErr = this.checkGridAccount(canonical, env);

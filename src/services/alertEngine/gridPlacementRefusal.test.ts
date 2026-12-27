@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest";
 import { OrderRefusedError } from "../orderGate";
 import { PaperExchangeError } from "../paperExchange";
 import { BitunixApiError } from "../trade/tradeErrors";
-import { placementRefusalOf, readPlacementRefusal } from "./gridPlacementRefusal";
+import { placementRefusalOf, readPlacementRefusal, ruleRefusalOf } from "./gridPlacementRefusal";
 
 describe("placementRefusalOf", () => {
   it("keeps the gate's refusal with its field and values", () => {
@@ -101,6 +101,20 @@ describe("placementRefusalOf", () => {
   it("never keeps a secret an error carries", () => {
     const secret = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
     expect(JSON.stringify(placementRefusalOf(new Error(`apiKey=${secret} was rejected`)))).not.toContain(secret);
+  });
+
+  it("quotes venue text up to 23 joined characters and no token from 24", () => {
+    const quoted = (token: string) => placementRefusalOf(new Error(`rejected ${token} now`)).detail;
+    expect(quoted("a".repeat(23))).toContain("a".repeat(23));
+    expect(quoted("a".repeat(24))).toBeUndefined();
+  });
+
+  it("names the field of the rule whose sentence is shown, the first", () => {
+    const translationKey = "rules.refusal.invalidDecimal";
+    expect(ruleRefusalOf({ translationKey, refusals: [{ field: "range.lower" }, { field: "range.upper" }] })).toEqual({
+      reason: translationKey,
+      refusal: { reason: translationKey, values: { field: "range.lower" } },
+    });
   });
 
   it.each([undefined, "", new Error("")])("still says that something failed for %s", (e) => {
