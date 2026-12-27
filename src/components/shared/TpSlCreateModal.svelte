@@ -261,8 +261,7 @@ import { Decimal } from "decimal.js";
       tpSlState.invalidate();
       if (lost.length > 0) {
         // Every level that is gone is named, the stops first.
-        positionWideError = [...lost]
-          .sort((a, b) => Number(b.leg === "stopLoss") - Number(a.leg === "stopLoss"))
+        positionWideError = [...lost.filter((l) => l.leg === "stopLoss"), ...lost.filter((l) => l.leg !== "stopLoss")]
           .map(({ leg, price }) =>
             $_(leg === "stopLoss" ? "modals.createTpSl.stopLost" : "modals.createTpSl.takeProfitLost", {
               values: { price: price.toString() },
