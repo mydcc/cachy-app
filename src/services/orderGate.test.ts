@@ -828,6 +828,25 @@ describe("orderGate — account state freshness", () => {
         expect(orderGate.verify(intent).refusal?.field).toBe("accountState");
     });
 
+    it("refuses a stamp ahead of the clock, and names no age (BUG-1056)", () => {
+        vi.setSystemTime(1_800_000_000_000);
+        const intent = openIntent();
+        intent.displayed.accountStateAt = Date.now() + 1;
+        const refusal = orderGate.verify(intent).refusal;
+        expect(refusal?.field).toBe("accountState");
+        expect(refusal?.messageKey).toBe("orderGate.clockChanged");
+        expect(translateRefusal(refusal!, (key) => key)).not.toContain("-");
+        vi.useRealTimers();
+    });
+
+    it.each([0, MAX_ACCOUNT_STATE_AGE_MS])("accepts a read %i ms old (BUG-1056)", (age) => {
+        vi.setSystemTime(1_800_000_000_000);
+        const intent = openIntent();
+        intent.displayed.accountStateAt = Date.now() - age;
+        expect(orderGate.verify(intent).approved).toBe(true);
+        vi.useRealTimers();
+    });
+
     it("names the age and the limit, so the message can say them", () => {
         // The refusal text interpolates {field}, {age} and {max}. A caller that
         // renders `messageKey` without these values shows the trader the raw

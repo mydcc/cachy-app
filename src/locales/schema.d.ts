@@ -4368,6 +4368,7 @@ export type TranslationKey =
   | "orderGate.missing"
   | "orderGate.sizeMismatch"
   | "orderGate.stale"
+  | "orderGate.clockChanged"
   | "orderGate.killSwitch"
   | "orderGate.riskLimit"
   | "orderGate.unconfirmed"

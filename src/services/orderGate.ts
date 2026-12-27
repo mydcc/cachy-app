@@ -789,6 +789,17 @@ export function registerConfirmationCheck(fn: ConfirmationCheck | null): void {
 export const MAX_ACCOUNT_STATE_AGE_MS = 60_000;
 
 /**
+ * Whether an account read stamped `at` is recent enough to rely on. The one
+ * rule for the gate, the order panel and the position mode (BUG-1056). A stamp
+ * ahead of the clock (the clock was set back) has no known age.
+ */
+export function isAccountStateCurrent(at: number | undefined): boolean {
+    if (at === undefined) return false;
+    const age = Date.now() - at;
+    return age >= 0 && age <= MAX_ACCOUNT_STATE_AGE_MS;
+}
+
+/**
  * Relative component of the size window: the floor under the downward
  * tolerance when the step is finer than 0.1 % of the position, and the
  * entire upward allowance (BUG-0506). Tight enough that no sizing error of a
@@ -2462,15 +2473,15 @@ class OrderGate {
             // `assertGatePass` re-reads the real mode at transmit time and
             // refuses a pass whose paperMode disagrees.
             if (displayed.paperMode === true) return null;
-            const age =
-                displayed.accountStateAt === undefined
-                    ? Number.POSITIVE_INFINITY
-                    : Date.now() - displayed.accountStateAt;
-            if (!(age <= MAX_ACCOUNT_STATE_AGE_MS)) {
+            if (!isAccountStateCurrent(displayed.accountStateAt)) {
+                const age =
+                    displayed.accountStateAt === undefined
+                        ? Number.POSITIVE_INFINITY
+                        : Date.now() - displayed.accountStateAt;
                 return {
                     field: "accountState",
                     reason: "stale",
-                    messageKey: "orderGate.stale",
+                    messageKey: age < 0 ? "orderGate.clockChanged" : "orderGate.stale",
                     values: {
                         field: "accountState",
                         age: Number.isFinite(age) ? String(Math.round(age / 1000)) : "∞",

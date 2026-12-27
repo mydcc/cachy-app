@@ -2,7 +2,7 @@
 id: BUG-1056
 title: "The order gate accepts leverage and margin mode stamped in the future"
 type: bug
-status: ready
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -59,13 +59,13 @@ the account.
 
 ## Acceptance criteria
 
-- [ ] A test with a stamp 1 ms ahead of the clock fails without the fix, for an
+- [x] A test with a stamp 1 ms ahead of the clock fails without the fix, for an
       order that opens and for one that adds
-- [ ] The refusal text shows no negative age
-- [ ] The panel treats such a reading as stale and reads the account again before
+- [x] The refusal text shows no negative age
+- [x] The panel treats such a reading as stale and reads the account again before
       it sends the order; a test covers it
-- [ ] A stamp exactly at the clock and one exactly 60 s old are still accepted
-- [ ] Paper orders are still not checked
+- [x] A stamp exactly at the clock and one exactly 60 s old are still accepted
+- [x] Paper orders are still not checked
 
 ## Out of scope
 
