@@ -194,6 +194,20 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(hint()).toBeNull();
     });
 
+    it.each([
+        ["long", "journal.unresolved.maybeInGrid"],
+        ["unknown", "journal.unresolved.maybeInGridDirection"],
+    ])("says what to do beside a grid's results for direction %s (BUG-1048)", (tradeType, text) => {
+        const entry = marked({ tradeType });
+        render(entry);
+        journalState.entries = [{
+            ...entry, id: "g-1", origin: "bot", isManual: true, unresolvedSince: undefined, venuePositionId: String(entry.tradeId),
+            status: "Lost", exitOrigin: "bot", totalNetProfit: new Decimal(-20),
+        }];
+        flushSync();
+        expect(host.querySelector('[data-testid="journal-unresolved-grid-maybe"]')?.textContent?.trim()).toBe(text);
+    });
+
     it("shows no amount from while the position was open", () => {
         render(marked());
         expect(host.querySelector('[data-testid="trade-detail-net-pnl"]')!.textContent?.trim()).toBe("—");

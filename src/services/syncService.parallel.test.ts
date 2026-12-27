@@ -21,7 +21,7 @@
  * failure of a non-critical endpoint must not discard valid history trades.
  */
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterAll, beforeEach, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
 const appFetchMock = vi.hoisted(() => vi.fn());
@@ -138,6 +138,17 @@ import { rmsService } from "./rmsService";
 import { riskState } from "../stores/riskLimits.svelte";
 import { getLeakageData } from "../lib/calculators/stats";
 import type { JournalEntry } from "../stores/types";
+
+// The day's limit is read against the clock: a run across midnight UTC would
+// put the fixtures' close times on the day before.
+const NOON = Date.parse("2026-12-27T12:00:00.000Z");
+vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+beforeEach(() => {
+    vi.setSystemTime(NOON);
+});
+afterAll(() => {
+    vi.useRealTimers();
+});
 
 function okResponse(body: unknown) {
     return { ok: true, json: async () => body };
@@ -1213,9 +1224,10 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
 
         it("keeps the day of an entry marked before, and fills in what was missing", async () => {
             await sync({ pending: [pending()] });
+            vi.setSystemTime(NOON + 60_000);
             await sync({ history: [] });
             const { unresolvedSince } = only();
-            expect(unresolvedSince).toEqual(expect.any(String));
+            expect(unresolvedSince).toBe(new Date(NOON + 60_000).toISOString());
             await sync({ history: [closed({ realizedPNL: "" })] });
 
             expect(figures()).toEqual(named);
@@ -1658,6 +1670,25 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
             expect(own()).toMatchObject({ id, status: "Open", unresolvedSince: expect.any(String) });
             expect(rmsService.assessDailyLoss()).toMatchObject(held);
         });
+    });
+
+    // The form tells the trader to enter 0 where the grid booked it all, not to delete the entry.
+    it("comes back when deleted beside a grid's row, and stays settled at 0 without counting twice", async () => {
+        const row = gridRow();
+        const own = () => journal().filter((e) => e.id !== row.id);
+        journalEntriesMock.current = [row];
+        await sync({ history: [closed({ side: "?" })] });
+        journalEntriesMock.current = [row];
+        await sync({ history: [closed({ side: "?" })] });
+        expect(own()).toHaveLength(1);
+
+        const now = new Date().toISOString();
+        const settled = { ...own()[0], status: "Won", totalNetProfit: "0", date: now, exitDate: now, unresolvedSince: undefined };
+        journalEntriesMock.current = [row, settled];
+        await sync({ history: [closed({ side: "?" })] });
+        expect(own()).toEqual([settled]);
+        const day = rmsService.assessDailyLoss();
+        expect([day.loss.toString(), day.complete]).toEqual(["-20", true]);
     });
 
     it("leaves out a closed position without a side that a grid's row names", async () => {

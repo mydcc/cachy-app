@@ -260,7 +260,7 @@ export function withoutResult(entry: JournalEntry, closed: VenuePosition, waited
   };
 }
 
-/** Whether an entry without a result already has the direction and every price and cost this record names, so it is not written again. */
+/** Whether an entry without a result already has the direction and every price and cost this record names, and a mark not before its close time. Then it is not written again. */
 export function holdsFiguresOf(
   entry: JournalEntry,
   closed: Pick<VenuePosition, "side" | "mtime" | "avgOpenPrice" | "entryPrice" | "funding"> & {

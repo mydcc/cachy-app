@@ -256,10 +256,10 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
 
     it("names an unknown direction in the trader's language when deleting a trade (BUG-1048)", async () => {
         await i18nReady;
-        setLocale("de");
-        await updateEffectiveLocale(false);
-        await vi.waitFor(() => expect(get(svelteLocale)).toBe("de"), { timeout: 3_000 });
         try {
+            setLocale("de");
+            await updateEffectiveLocale(false);
+            await vi.waitFor(() => expect(get(svelteLocale)).toBe("de"), { timeout: 3_000 });
             journalState.entries = [makeEntry({ tradeType: "unknown", entryPrice: undefined })];
             render();
             host.querySelector<HTMLButtonElement>('td.col-action button[aria-label="Löschen"], td.col-action button[title="Löschen"]')!.click();

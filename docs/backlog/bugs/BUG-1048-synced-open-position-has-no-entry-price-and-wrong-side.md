@@ -65,7 +65,7 @@ affected.
 - [x] An open position carries its entry price
 - [x] An unknown side is not stored as long; the entry is visible as unresolved, its loss is not lost, and it is left out of the long/short statistics
 - [x] A missing entry price is not stored as 0
-- [x] A position held by a live grid is not imported when its side is unknown
+- [x] An open position beside a live grid is not imported when its side is unknown; a closed one is not booked, but kept as unresolved unless a grid's row names its position id
 
 ## Out of scope
 

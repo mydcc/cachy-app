@@ -51,6 +51,8 @@
   const latestClose = untrack(() => latestCloseOf(trade));
   const latestDay = latestClose.slice(0, 10);
   let inGrid = $derived(bookedInGrid(trade, journalState.allStoredEntries()));
+  // Without a direction the sync cannot match a grid's results (BUG-1048), so it settles nothing here.
+  let directionKnown = $derived(directionOfSide(trade.tradeType) !== undefined);
   let amount = $state("");
   let closedOn = $state(latestDay);
 
@@ -112,10 +114,10 @@
   class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] space-y-3 text-sm"
   data-testid="journal-unresolved"
 >
-  <p>{$_(directionOfSide(trade.tradeType) ? "journal.unresolved.explain" : "journal.unresolved.explainDirection")}</p>
+  <p>{$_(directionKnown ? "journal.unresolved.explain" : "journal.unresolved.explainDirection")}</p>
   {#if inGrid === "maybe"}
     <p class="font-semibold text-[var(--warning-ink)]" data-testid="journal-unresolved-grid-maybe">
-      {$_("journal.unresolved.maybeInGrid")}
+      {$_(directionKnown ? "journal.unresolved.maybeInGrid" : "journal.unresolved.maybeInGridDirection")}
     </p>
   {/if}
   <div class="flex flex-wrap items-end gap-3">
