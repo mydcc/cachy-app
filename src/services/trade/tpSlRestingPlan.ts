@@ -154,7 +154,9 @@ export const rowPositionId = (row: Record<string, unknown>): string => text(row.
 
 /** Whether the row holds a level at all. One without says nothing about its kind. */
 export const hasLevel = (row: Record<string, unknown>): boolean =>
-    readLeg(row, "tp") !== undefined || readLeg(row, "sl") !== undefined;
+    (["tp", "sl"] as const).some(
+        (leg) => readLeg(row, leg) !== undefined || garbled(readLegFields(row, leg).price),
+    );
 
 /** What the row covers (BUG-1040). Without a size, some rows stay `unclear`. */
 export const rowScope = (row: Record<string, unknown>, positionSize?: Decimal): TpSlRowScope =>

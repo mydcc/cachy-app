@@ -1295,6 +1295,34 @@ describe("BUG-1040 — a bot or a placement never costs a level the trader set",
         expect(fresh.sent()).toMatchObject([["place-position", { slPrice: "39000", tpPrice: "45000" }]]);
     });
 
+    it.each([
+        ["a limit take-profit", { tpOrderType: "LIMIT" }],
+        ["a take-profit quantity that is no number", { tpQty: "x" }],
+        ["a take-profit of no named position", { positionId: "" }],
+    ])("does not count %s as unread for a new position", async (_name, over) => {
+        const { hold, sent } = holding([{ ...BRACKET, slPrice: null, ...over }]);
+
+        await expect(hold({ first: true })).resolves.toEqual({ kind: "unread" });
+        expect(sent()).toEqual([]);
+    });
+
+    it.each([
+        ["at the wanted price", "39000"],
+        ["closer than wanted", "39500"],
+    ])("adds a missing take-profit beside a stop %s without moving it", async (_name, slPrice) => {
+        const { hold, sent } = holding([{ ...BRACKET, tpPrice: null, slPrice }]);
+
+        await expect(hold({ takeProfit: D("45000") })).resolves.toMatchObject({ kind: "kept", price: D(slPrice) });
+        expect(sent()).toMatchObject([["modify-position", { slPrice, tpPrice: "45000" }]]);
+    });
+
+    it("leaves a take-profit that rests beside a kept stop", async () => {
+        const { hold, sent } = holding([BRACKET], position("0.27"));
+
+        await expect(hold({ price: D("38000"), takeProfit: D("45000") })).resolves.toMatchObject({ kind: "kept" });
+        expect(sent()).toEqual([]);
+    });
+
     it.each(["tpOrderType", "slOrderType"])("moves no level of a position plan with a limit %s", async (field) => {
         const made = makePorts(position("0.27"));
         made.signedRequest.mockImplementation((async () => ({ rows: [{ ...BRACKET, [field]: "LIMIT" }] })) as never);

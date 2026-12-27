@@ -476,6 +476,19 @@ describe("BUG-0290 — stop retry re-places the stop", () => {
  * a venue, the confirmation returns the honest outcome immediately instead
  * of spending the retry budget around a no-op.)
  */
+describe("BUG-1040 — a closer stop that was kept protects the entry", () => {
+    it("reports no unprotected position and re-places nothing further", async () => {
+        holdPositionStop.mockResolvedValue({ kind: "kept", price: new Decimal(49900), verdict: "unjudged" });
+        account.positions = [{ positionId: "pos-1", symbol: "BTCUSDT", side: "long" }];
+        plans.value = { profit: { triggerPrice: "51000" } };
+
+        const result = await orderPlacementService.placeEntryGroup(plan());
+
+        expect(result.unprotected).toBe(false);
+        expect(holdPositionStop).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe("BUG-0503 — exchanges with no standalone stop path", () => {
     it("does not send tp/sl with the entry on Bitget", async () => {
         await orderPlacementService.placeEntryGroup(plan({ exchange: "bitget" }));

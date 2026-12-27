@@ -21,7 +21,7 @@
  * The calculator proves the arithmetic; these prove the gate applies it on
  * the wire values for both sides, refuses an unreadable side instead of
  * defaulting it to short, and refuses an empty-string level as invalid
- * rather than skipping it. Intents mirror `tradeService.placePositionTpSl`
+ * rather than skipping it. Intents mirror the position-plan write of `tpSlService`
  * (kind "modify", endpoint "/api/tpsl", `params.*` price paths).
  */
 

@@ -224,8 +224,9 @@ import { Decimal } from "decimal.js";
      * BUG-0688 — a leg that is set cannot be emptied here.
      * `position/modify_order` documents "at least one of tpPrice/slPrice" and
      * says nothing about the leg a request omits; guessing would risk clearing
-     * the leg the trader only meant to leave alone. Removing a leg stays where
-     * it is unambiguous: the cancel action in the TP/SL list.
+     * the leg the trader only meant to leave alone. Removing a leg stays in the
+     * TP/SL list's cancel action; whether that cancels only the one level is
+     * not verified (BUG-1065).
      */
     if ((tpCoveredByPositionPlan && !tpPrice) || (slCoveredByPositionPlan && !slPrice)) {
       positionWideError = $_(`modals.createTpSl.legCannotBeCleared`);
@@ -369,6 +370,7 @@ import { Decimal } from "decimal.js";
       >
       <select
         id="tpsl-create-trigger-type"
+        disabled={positionWideLoading || positionWideSent}
         bind:value={stopType}
         class="w-full bg-[var(--bg-primary)] border border-[var(--input-border-color)] rounded p-2 text-[var(--text-primary)] text-xs"
       >

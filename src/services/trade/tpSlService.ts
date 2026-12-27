@@ -892,8 +892,11 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             const rows: unknown[] = [];
             let plan: PositionStopPlan | undefined;
             const deadlineMs = first ? FIRST_STOP_READ_DEADLINE_MS : undefined;
+            // Plans that were read and then refused are not "unread".
+            let readComplete = false;
             try {
                 await readRestingRows(symbol, deadlineMs, rows);
+                readComplete = true;
                 plan = readPositionStopPlan(
                     rows,
                     positionId,
@@ -903,7 +906,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 logger.warn("market", `TP/SL plan of position ${positionId} could not be read`, e, true);
                 // A plan that names a stop protects somehow, also one seen before
                 // the read broke off; only a position without any gets one unread.
-                if (!first || namesStop(rows, positionId)) return { kind: "unread" };
+                if (!first || readComplete || namesStop(rows, positionId)) return { kind: "unread" };
             }
             const mark = params.mark();
             if (plan !== undefined) {
@@ -911,7 +914,23 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 if (verdict === "passed") {
                     if (!params.restorePassed) return { kind: "passed" };
                 } else if (verdict !== "insufficient") {
-                    return { kind: "kept", price: plan.stop?.price ?? price, verdict };
+                    const kept = { kind: "kept" as const, price: plan.stop?.price ?? price, verdict };
+                    const target = plan.takeProfit === undefined ? params.takeProfit : undefined;
+                    if (!target) return kept;
+                    if (plan.stop) {
+                        // Only the missing target is new: the resting stop goes
+                        // along as it rests, never widened to the wanted price.
+                        assertSameSession();
+                        await modifyPositionTpSl({
+                            symbol,
+                            positionId,
+                            context: { side, entryPrice: params.entryPrice, referencePrice: mark ?? params.entryPrice },
+                            stopLoss: { price: plan.stop.price, stopType: plan.stop.stopType },
+                            takeProfit: { price: target, stopType: "MARK_PRICE" },
+                            auditBotId: params.auditBotId,
+                        });
+                        return kept;
+                    }
                 }
             }
             // No await follows before the gate reads the account.

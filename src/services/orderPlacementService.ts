@@ -430,6 +430,8 @@ class OrderPlacementService {
         };
 
         let replacedOnce = false;
+        // A stop that rests at least as close as the wanted one was left alone.
+        let stopHeld = false;
         for (let attempt = 0; attempt <= STOP_RETRY_ATTEMPTS; attempt++) {
             const read = await this.readOrders(plan.symbol);
             // BUG-0941: rows held from an earlier read prove nothing.
@@ -441,7 +443,7 @@ class OrderPlacementService {
             // entry's position (BUG-0524). Read over the whole list, not
             // first-pick per leg: in hedge mode both sides hold plans and
             // the first one is an arbitrary one.
-            const stop = want.wantsStop
+            const onPlan = want.wantsStop
                 ? await this.anyOnPosition(
                       orders.filter(
                           (o) =>
@@ -451,6 +453,7 @@ class OrderPlacementService {
                       resolveEntryPosition,
                   )
                 : false;
+            const stop = onPlan || stopHeld;
             const target = want.wantsTarget
                 ? await this.anyOnPosition(
                       orders.filter(
@@ -507,7 +510,7 @@ class OrderPlacementService {
                     `[Placement] Stop not present for ${plan.symbol}, retry ${attempt + 1}/${STOP_RETRY_ATTEMPTS}`,
                 );
                 replacedOnce = true;
-                await this.replaceStop(plan, want);
+                stopHeld = await this.replaceStop(plan, want);
                 await new Promise((resolve) => setTimeout(resolve, STOP_RETRY_DELAY_MS));
                 continue;
             }
@@ -602,9 +605,9 @@ class OrderPlacementService {
         want: { wantsTarget: boolean },
         /** Send without a readable plan, for a position that was just opened. */
         opts: { unreadOk?: boolean } = {},
-    ): Promise<void> {
+    ): Promise<boolean> {
         if (!capabilitiesOf(plan.exchange).tpSlStandalone) {
-            return;
+            return false;
         }
 
         const positionId = await this.resolvePositionId(plan);
@@ -613,7 +616,7 @@ class OrderPlacementService {
                 "market",
                 `[Placement] No position id for ${plan.symbol}, cannot re-place stop`,
             );
-            return;
+            return false;
         }
 
         try {
@@ -633,7 +636,10 @@ class OrderPlacementService {
             });
             if (held.kind !== "sent") {
                 logger.warn("market", `[Placement] Stop for ${plan.symbol} not sent: ${held.kind}`);
+            } else if (held.takeProfitMayBeLost) {
+                logger.warn("market", `[Placement] Stop for ${plan.symbol} sent unread; check the take-profit`);
             }
+            return held.kind === "kept";
         } catch (error) {
             // The retry window ends in the loud UNPROTECTED result either way;
             // this only explains why the re-place did not go through.
@@ -641,6 +647,7 @@ class OrderPlacementService {
                 "market",
                 `[Placement] Re-placing stop for ${plan.symbol} failed: ${getDisplayMessage(error)}`,
             );
+            return false;
         }
     }
 

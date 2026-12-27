@@ -89,6 +89,7 @@ describe("readPositionStopPlan", () => {
         ["two plans for the whole position", [row(), row({ id: "2", slPrice: "62" })], "PLAN_AMBIGUOUS"],
         ["a stop that names no position", [row({ positionId: undefined })], "PLAN_AMBIGUOUS"],
         ["a quantity that is no number", [row({ slQty: "x" })], "LEG_UNREADABLE"],
+        ["a level whose price is no number", [row({ slPrice: "x" })], "SCOPE_UNCLEAR"],
         ["a trigger type it does not know", [row({ slStopType: "INDEX" })], "LEG_UNREADABLE"],
         ["a take-profit it could not repeat", [row({ tpPrice: "60", tpStopType: "MARK_PRICE", tpOrderType: "LIMIT" })], "LEG_UNREADABLE"],
         ["a take-profit without its trigger type", [row({ tpPrice: "60" })], "LEG_UNREADABLE"],

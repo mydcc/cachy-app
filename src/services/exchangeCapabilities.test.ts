@@ -74,7 +74,7 @@ describe("exchange capabilities (FEAT-0017)", () => {
         /*
          * BUG-0503 — attachment and standalone placement are different facts.
          * Bitunix has a verified shape for both (place-order carries
-         * tpPrice/slPrice; `placePositionTpSl` writes the position-wide plan,
+         * tpPrice/slPrice; `holdPositionStop` writes the position-wide plan,
          * FEAT-0070). Bitget has neither: no verified attach shape and every
          * TP/SL verb refused on `SUPPORTS.tpSl: false`.
          */
