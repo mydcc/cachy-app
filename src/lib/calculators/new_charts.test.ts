@@ -269,4 +269,18 @@ describe("long and short figures (BUG-1048)", () => {
   ])("count a trade on its own side only: %s", (tradeType, expected) => {
     expect(figures(tradeType)).toEqual(expected);
   });
+
+  it.each([
+    ["long", [1, 0, 1, 0, 1, 0], [(1 / 3) * 100, 0]],
+    ["short", [0, 1, 0, 1, 0, 1], [0, (1 / 3) * 100]],
+    ["unknown", [0, 0, 0, 0, 0, 0], [0, 0]],
+  ])("sort wins, losses and break-evens by side: %s", (tradeType, segments, rates) => {
+    const { sixSegmentData, detailedStats } = getQualityData([
+      createTrade({ tradeType, status: "Won", totalNetProfit: new Decimal(20) }),
+      createTrade({ tradeType, status: "Lost", totalNetProfit: new Decimal(-20) }),
+      createTrade({ tradeType, status: "Won", totalNetProfit: new Decimal(0) }),
+    ]);
+    expect(sixSegmentData).toEqual(segments);
+    expect([detailedStats.winRateLong, detailedStats.winRateShort]).toEqual(rates);
+  });
 });

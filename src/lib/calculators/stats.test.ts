@@ -404,12 +404,15 @@ describe("BUG-0950 — R-multiple, realized loss, Closed status, and null-denomi
 
 describe("a trade without a direction (BUG-1048)", () => {
     const sides = (tradeType: string) => {
-        const s = calculatePerformanceStats([createTrade({ tradeType, status: "Lost", totalNetProfit: new Decimal(-20) })])!;
-        return [s.totalTrades, s.totalLossLong, s.totalLossShort].map(Number);
+        const s = calculatePerformanceStats([
+            createTrade({ id: 1, tradeType, status: "Lost", totalNetProfit: new Decimal(-20) }),
+            createTrade({ id: 2, tradeType, status: "Won", totalNetProfit: new Decimal(30) }),
+        ])!;
+        return [s.totalTrades, s.totalLossLong, s.totalLossShort, s.totalProfitLong, s.totalProfitShort].map(Number);
     };
 
     it("counts as a trade, but as neither a long nor a short", () => {
-        expect([sides("Long"), sides("short"), sides("unknown")]).toEqual([[1, 20, 0], [1, 0, 20], [1, 0, 0]]);
+        expect([sides("Long"), sides("short"), sides("unknown")]).toEqual([[2, 20, 0, 30, 0], [2, 0, 20, 0, 30], [2, 0, 0, 0, 0]]);
     });
 
     it("gets no R from its prices, which would need a direction", () => {

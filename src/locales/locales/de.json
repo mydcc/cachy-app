@@ -4440,7 +4440,7 @@
     "fetchFailed": "Fetch failed",
     "missingCredentials": "API keys missing or incomplete",
     "invalidAmount": "Invalid order amount",
-    "syncIncomplete": "Sync incomplete (Timeout).",
+    "syncIncomplete": "Synchronisierung unvollständig: Einige Daten der Börse fehlen oder waren nicht lesbar.",
     "syncNoNewData": "No new positions found.",
     "syncUnresolved": "Geschlossen, aber noch ohne gebuchtes Ergebnis: {symbols}. Synchronisiere später erneut oder trage das Ergebnis im Journal in den Details des Trades ein.",
     "syncFailed": "Sync failed: {error}",

@@ -148,6 +148,24 @@ describe("dataRepairService truncation guards (BUG-0479)", () => {
     expect(written.mae.toString()).toBe("1000");
   });
 
+  it("measures no MFE/MAE without a direction or an entry price, also beside a trade that has both (BUG-1048)", async () => {
+    const exitTs = Date.parse("2026-09-10T00:00:00.000Z");
+    const entryTs = exitTs - 99 * MS_5M;
+    vi.mocked(apiService.fetchBitunixKlines).mockImplementation(mockWindowedEndpoint(buildSeries(exitTs, 100)));
+    const trade = longTrade(new Date(entryTs).toISOString(), new Date(exitTs).toISOString());
+    journalState.entries = [
+      trade,
+      { ...trade, id: "no-direction", tradeType: "unknown" },
+      { ...trade, id: "no-price", entryPrice: undefined },
+    ] as never[];
+
+    const progress = vi.fn();
+    await dataRepairService.repairMfeMae(progress);
+
+    expect(vi.mocked(journalState.updateEntry).mock.calls.map(([e]) => e.id)).toEqual(["long-trade-1"]);
+    expect(new Set(progress.mock.calls.map(([, total]) => total))).toEqual(new Set([1]));
+  });
+
   it("batch-fetches history for trades longer than one request so extremes are not missed", async () => {
     // 1152-candle trade with full history available, but each request returns
     // at most 1000 candles. The all-time high sits in the oldest 152 candles.

@@ -108,6 +108,26 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
     expect(host.textContent).toContain("journal.drawer.repairDiagnostics.missingExitDate");
   });
 
+  it.each([
+    ["long", "50000", "journal.labels.long", "bg-success-paired", "50,000 USDT"],
+    ["short", "50000", "journal.labels.short", "bg-danger-paired", "50,000 USDT"],
+    ["unknown", undefined, "journal.labels.directionUnknown", "bg-warning-paired", "—"],
+    ["unknown", "0", "journal.labels.directionUnknown", "bg-warning-paired", "—"],
+  ])("shows direction %s with entry price %s, and neither where it is not known (BUG-1048)", (tradeType, entryPrice, label, tone, price) => {
+    repairMocks.getRepairDiagnostic.mockReturnValue({ atr: { status: "ok" }, mfeMae: { status: "missing-direction-or-entry" } });
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: { trade: makeTrade({ tradeType, entryPrice: entryPrice === undefined ? undefined : new Decimal(entryPrice) }), isOpen: true, onClose: vi.fn() },
+    });
+    flushSync();
+
+    const badge = host.querySelector('[data-testid="trade-detail-direction"]')!;
+    expect(badge.textContent?.trim()).toBe(label);
+    expect([...badge.classList].filter((name) => name.endsWith("-paired"))).toEqual([tone]);
+    expect(host.querySelector('[data-testid="trade-detail-entry"]')!.textContent).toBe(price);
+    expect(host.textContent).toContain("journal.drawer.repairDiagnostics.missingDirectionOrEntry");
+  });
+
   // FEAT-0998 slice 2 — a German trader must not read 61.500,5 as 61.5005.
   it("writes the net P/L and the entry price with German separators", () => {
     uiLocale.current = "de";

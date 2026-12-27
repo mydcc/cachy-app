@@ -34,12 +34,11 @@ import { UNKNOWN_DIRECTION } from "../lib/tradeDirection";
 /**
  * CSV import validation (BUG-0727).
  *
- * The journal only has two directions; anything else would render as "short"
- * in the table while carrying an arbitrary string. The screenshot becomes an
+ * The journal knows long, short and a direction the sync could not read
+ * (BUG-1048); any other string would pass for that one. The screenshot becomes an
  * `<img src>`, so a `javascript:` or `data:` URL must not survive the import.
  */
-// Common export spellings are accepted; the journal itself only knows the two
-// canonical directions (BUG-0727 review), and the one it could not read (BUG-1048).
+// Common export spellings are accepted and stored as the canonical ones.
 const TRADE_TYPE_ALIASES: Record<string, string> = {
   long: "long",
   buy: "long",

@@ -18,6 +18,8 @@
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
+import { get } from "svelte/store";
+import { locale as svelteLocale } from "svelte-i18n";
 import { Decimal } from "decimal.js";
 
 const mockDeleteTrade = vi.fn();
@@ -36,6 +38,7 @@ vi.mock("../../services/app", () => ({
 import JournalContent from "./JournalContent.svelte";
 import WindowContainer from "./windows/WindowContainer.svelte";
 import { journalState } from "../../stores/journal.svelte";
+import { i18nReady, setLocale, updateEffectiveLocale } from "../../locales/i18n";
 import { marketState } from "../../stores/market.svelte";
 import { windowManager } from "../../lib/windows/WindowManager.svelte";
 import type { JournalEntry } from "../../stores/types";
@@ -249,6 +252,24 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
 
         expect(mockDeleteTrade).toHaveBeenCalledWith("e-wave1");
         confirmSpy.mockRestore();
+    });
+
+    it("names an unknown direction in the trader's language when deleting a trade (BUG-1048)", async () => {
+        await i18nReady;
+        setLocale("de");
+        await updateEffectiveLocale(false);
+        await vi.waitFor(() => expect(get(svelteLocale)).toBe("de"), { timeout: 3_000 });
+        try {
+            journalState.entries = [makeEntry({ tradeType: "unknown", entryPrice: undefined })];
+            render();
+            host.querySelector<HTMLButtonElement>('td.col-action button[aria-label="Löschen"], td.col-action button[title="Löschen"]')!.click();
+            flushSync();
+            expect(windowHost.querySelector("#confirm-delete-trade-btn")).not.toBeNull();
+            expect(windowHost.textContent).toContain("UNBEKANNT");
+        } finally {
+            setLocale("en");
+            await updateEffectiveLocale(false);
+        }
     });
 
     it("does not clutter Tab I with a manual Data Maintenance modal button", () => {

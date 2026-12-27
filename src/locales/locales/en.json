@@ -3873,7 +3873,7 @@
     "fetchFailed": "Fetch failed",
     "missingCredentials": "API keys missing or incomplete",
     "invalidAmount": "Invalid order amount",
-    "syncIncomplete": "Sync incomplete (Timeout).",
+    "syncIncomplete": "Sync incomplete: some data from the exchange is missing or could not be read.",
     "syncNoNewData": "No new positions found.",
     "syncUnresolved": "Closed, but no result booked yet: {symbols}. Sync again later, or enter the result in the trade's details in the journal.",
     "syncFailed": "Sync failed: {error}",

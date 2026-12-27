@@ -52,9 +52,11 @@ affected.
 - A missing entry price is stored as unknown, not as 0.
 - An open position with an unknown side counts as held by a live grid that runs
   on either side of the symbol, so nothing is imported twice.
-- A closed one with an unknown side beside a grid's rows is left out only if the
-  grid booked the venue's amount. Otherwise it is kept as unresolved, which
-  counts nothing twice: leaving it out could hide the loss of the other side.
+- A closed one with an unknown side is left out only if a grid's row names its
+  position id. An equal amount is not enough: it could be the grid's other side,
+  and a real loss would vanish. Kept as unresolved, it counts nothing twice.
+- An entry marked before the position closed takes the venue's close time, so the
+  day of the loss is held.
 
 ## Acceptance criteria
 

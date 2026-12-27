@@ -16,9 +16,9 @@
 -->
 
 <!--
-  BUG-1047 — a synced position closed and the exchange named no result. The
-  trader books it here; until then the daily limit holds new orders on the day
-  the entry was marked.
+  BUG-1047 — a synced position closed and the exchange named no result, or its
+  direction could not be read (BUG-1048). The trader books it here; until then
+  the daily limit holds new orders on the day the entry was marked.
 -->
 
 <script lang="ts">

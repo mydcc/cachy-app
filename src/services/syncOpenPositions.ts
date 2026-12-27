@@ -166,7 +166,8 @@ type ClosedPosition = Omit<VenuePosition, "side"> & { side: TradeDirection | und
 
 /**
  * A live grid's rows of this closed position: by its id, or by side and time
- * where either names none. Without a side, rows of both can be the position's.
+ * where either names none. Without a side only the id tells: rows of the other
+ * side could match by chance, and a real loss would go for them (BUG-1048).
  */
 export function gridRowsOf(stored: readonly JournalEntry[], closed: ClosedPosition, accountId: string): JournalEntry[] {
   const from = parseTimestamp(closed.ctime);
@@ -175,7 +176,7 @@ export function gridRowsOf(stored: readonly JournalEntry[], closed: ClosedPositi
     if (!isGridRow(row)) return false;
     if (row.venuePositionId && closed.positionId) return row.venuePositionId === String(closed.positionId);
     if (row.symbol !== closed.symbol || row.accountId !== accountId) return false;
-    if (closed.side !== undefined && row.tradeType !== closed.side) return false;
+    if (closed.side === undefined || row.tradeType !== closed.side) return false;
     return from > 0 && to > 0 && tradedWithin(row, from, to + GRID_TIME_SLACK_MS);
   });
 }
@@ -234,8 +235,18 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
 export const markFor = (closed: VenuePosition | undefined): string =>
   new Date(closed && namesCloseTime(closed) ? parseTimestamp(closed.mtime) : Date.now()).toISOString();
 
-/** A closed position without a result, as an entry that waits for one. */
-export function withoutResult(entry: JournalEntry, closed: VenuePosition): JournalEntry {
+/**
+ * The later of two marks. One set before the position closed, by hand or by an
+ * older sync, would leave the day unheld on which the loss was made (BUG-1048).
+ */
+const laterMark = (own: string | undefined, other: string): string =>
+  own !== undefined && Date.parse(own) >= Date.parse(other) ? own : other;
+
+/**
+ * A closed position without a result, as an entry that waits for one. Without
+ * a close time, the mark of the entry that already waited stays.
+ */
+export function withoutResult(entry: JournalEntry, closed: VenuePosition, waited?: JournalEntry): JournalEntry {
   return {
     ...entry,
     tradeId: closed.positionId ? String(closed.positionId) : openFallbackId(closed),
@@ -245,14 +256,14 @@ export function withoutResult(entry: JournalEntry, closed: VenuePosition): Journ
     // Both would measure a result that is not there.
     totalRR: new Decimal(0),
     efficiency: undefined,
-    unresolvedSince: markFor(closed),
+    unresolvedSince: namesCloseTime(closed) ? markFor(closed) : (waited?.unresolvedSince ?? markFor(closed)),
   };
 }
 
-/** Whether an entry without a result already has every price and cost this record names, so it is not written again. */
+/** Whether an entry without a result already has the direction and every price and cost this record names, so it is not written again. */
 export function holdsFiguresOf(
   entry: JournalEntry,
-  closed: Pick<VenuePosition, "side" | "avgOpenPrice" | "entryPrice" | "funding"> & {
+  closed: Pick<VenuePosition, "side" | "mtime" | "avgOpenPrice" | "entryPrice" | "funding"> & {
     closePrice?: string | number;
     fee?: string | number;
   },
@@ -261,6 +272,7 @@ export function holdsFiguresOf(
     venue === undefined || new Decimal(own ?? 0).eq(venue);
   return (
     entry.unresolvedSince !== undefined &&
+    !(Date.parse(entry.unresolvedSince) < parseTimestamp(closed.mtime)) &&
     (directionOfSide(closed.side) ?? entry.tradeType) === entry.tradeType &&
     holds(entry.entryPrice, priceOf(closed.entryPrice, closed.avgOpenPrice)) &&
     holds(entry.exitPrice, venueAmount(closed.closePrice) ?? undefined) &&
@@ -362,7 +374,7 @@ export async function readClosedPositions<T>(
 
 /**
  * The open entry as the closed trade: the venue's figures, the trader's own
- * words and settings. One still without a result keeps its opening and its mark.
+ * words and settings. One still without a result keeps its opening and the later mark.
  */
 export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): JournalEntry {
   const ownTimeframe = open.timeframe !== undefined && open.timeframe !== closed.timeframe;
@@ -385,7 +397,7 @@ export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): Journa
       : {
           date: open.date,
           entryDate: open.entryDate,
-          unresolvedSince: open.unresolvedSince ?? closed.unresolvedSince,
+          unresolvedSince: laterMark(open.unresolvedSince, closed.unresolvedSince),
         }),
   };
 }

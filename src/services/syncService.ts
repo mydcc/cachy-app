@@ -582,10 +582,9 @@ export const syncService = {
         // An entry only goes for a result the grid has booked and the venue confirms.
         const result = venueResult(p);
         let held = entryOf(unresolved, p);
-        // A record without an id cannot name the grid's position, whose rows may
-        // carry one; one without a side cannot be told from the grid's other side.
+        // A record without an id cannot name the grid's position, whose rows may carry one.
         const besideGrid =
-          (!p.positionId || side === undefined) && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0;
+          !p.positionId && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0;
         const inGrid =
           result !== null &&
           (held !== undefined || besideGrid) &&
@@ -619,8 +618,8 @@ export const syncService = {
           openedAt: parseTimestamp(p.ctime),
           closedAt: parseTimestamp(p.mtime || p.ctime),
         };
-        // Without a side only the amounts tell (`inGrid`): the grid's rows may be
-        // the other side's, and leaving this record out would hide its loss.
+        // Without a side the grid's rows may be the other side's, and leaving this
+        // record out would hide its loss. It is kept as unresolved instead.
         if (side !== undefined && anyGridRows.matches({ ...lifetime, side })) return false;
         // Left out only where the grid booked this result or an entry of the
         // position holds or awaits it; dropped otherwise, a loss would vanish.
@@ -860,7 +859,7 @@ export const syncService = {
           };
           // BUG-1048: nor is one booked whose side cannot be read; the trader settles it.
           const waits = result === null || side === undefined || (waited !== undefined && !namesCloseTime(p));
-          const entry = waits ? withoutResult(closedEntry, p) : closedEntry;
+          const entry = waits ? withoutResult(closedEntry, p, waited) : closedEntry;
           if (waited !== undefined) settledBy.set(entry, waited);
           if (waited === undefined || !waits) addedCount++;
           return entry;

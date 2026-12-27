@@ -455,7 +455,7 @@
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs">
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.entry")}</span>
-            <span class="font-mono font-bold">{trade.entryPrice?.gt(0) ? `${formatDecimalDynamic(trade.entryPrice, 4, intlTag)} ${currency}` : "—"}</span>
+            <span class="font-mono font-bold" data-testid="trade-detail-entry">{trade.entryPrice?.gt(0) ? `${formatDecimalDynamic(trade.entryPrice, 4, intlTag)} ${currency}` : "—"}</span>
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.exit")}</span>

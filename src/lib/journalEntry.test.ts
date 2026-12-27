@@ -39,6 +39,7 @@ describe("normalizeJournalEntry", () => {
   it("does not turn an unknown entry price into a zero (BUG-1048)", () => {
     const stored = { id: "a", date: "2026-12-26T10:00:00.000Z", status: "Open", tradeType: "unknown" };
     expect(normalizeJournalEntry({ ...stored, entryPrice: undefined }).entryPrice).toBeUndefined();
+    expect(normalizeJournalEntry({ ...stored, entryPrice: null }).entryPrice).toBeUndefined();
     expect(normalizeJournalEntry(stored)).toMatchObject({ tradeType: "unknown" });
     expect(String(normalizeJournalEntry({ ...stored, entryPrice: "50000" }).entryPrice)).toBe("50000");
   });
