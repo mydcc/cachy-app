@@ -24,6 +24,7 @@
  * runtime's environment does.
  */
 
+import { reconcileReadSignal } from "../services/trade/accountSettings";
 import { Decimal } from "decimal.js";
 import { CONSTANTS } from "../lib/constants";
 import { ruleSchema } from "../lib/rules/ruleSchema";
@@ -220,7 +221,9 @@ export function mountLiveGrid(deps: LiveGridMountDeps): LiveGridWiring {
           buildLeverageMarginModeQueryParams({ symbol }),
         ),
       ),
-    positionMode: () => accountState.positionMode,
+    positionMode: () => accountState.positionModeReading,
+    // With a deadline: a start must not wait on a hanging read.
+    refreshPositionMode: () => tradeService.fetchPositionMode(reconcileReadSignal()),
     cancelOrder: (symbol, orderId, botId) => tradeService.cancelOrder(symbol, orderId, botId),
     placePositionStop: (stop) => tradeService.holdPositionStop(positionStopParams(stop)),
     grids: () => readGrids(),

@@ -38,30 +38,42 @@ export interface PositionModeReading {
  * The mode, if it is known and as recent as leverage and margin mode have to
  * be. The stamp alone proves nothing: it is also set by an answer without a mode.
  */
-function currentMode({ mode, at }: PositionModeReading): BitunixPositionMode | undefined {
+export function currentPositionMode({ mode, at }: PositionModeReading): BitunixPositionMode | undefined {
     if (!isAccountStateCurrent(at)) return undefined;
     return readPositionMode(mode);
 }
 
 /**
- * `"OPEN"` on a hedge account, `undefined` on a one-way account. An unknown or
- * outdated mode is read again once; if that does not settle it, the order is
- * refused before anything is sent.
+ * The current mode and when it was read. An unknown or outdated one is read
+ * again once; `undefined` when that does not settle it.
  */
-export async function resolveOpenTradeSide(
+export async function settlePositionMode(
     reading: () => PositionModeReading,
     refresh: () => Promise<void>,
-): Promise<"OPEN" | undefined> {
-    let mode = currentMode(reading());
-    if (!mode) {
+): Promise<{ mode: BitunixPositionMode; at: number } | undefined> {
+    let read = reading();
+    if (!currentPositionMode(read)) {
         try {
             await refresh();
         } catch {
             // A failed read changes nothing; the check below then refuses.
         }
-        mode = currentMode(reading());
+        read = reading();
     }
-    if (!mode) {
+    const mode = currentPositionMode(read);
+    return mode && read.at !== undefined ? { mode, at: read.at } : undefined;
+}
+
+/**
+ * `"OPEN"` on a hedge account, `undefined` on a one-way account. A mode that
+ * cannot be settled refuses the order before anything is sent.
+ */
+export async function resolveOpenTradeSide(
+    reading: () => PositionModeReading,
+    refresh: () => Promise<void>,
+): Promise<"OPEN" | undefined> {
+    const settled = await settlePositionMode(reading, refresh);
+    if (!settled) {
         throw new OrderRefusedError({
             field: "positionMode",
             reason: "missing",
@@ -69,5 +81,5 @@ export async function resolveOpenTradeSide(
             values: {},
         });
     }
-    return mode === "HEDGE" ? "OPEN" : undefined;
+    return settled.mode === "HEDGE" ? "OPEN" : undefined;
 }

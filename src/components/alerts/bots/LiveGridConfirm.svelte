@@ -35,6 +35,7 @@
         type LiveGridLimits,
     } from "../../../services/alertEngine/liveGridReadiness";
     import { positionModeOf } from "../../../services/alertEngine/liveGrid";
+    import { currentPositionMode } from "../../../services/trade/openTradeSide";
     import { logger } from "../../../services/logger";
     import { accountState } from "../../../stores/account.svelte";
     import { riskState } from "../../../stores/riskLimits.svelte";
@@ -121,7 +122,17 @@
     });
 
     /* BUG-1033 — the mode the start will check, named before the button is pressed. */
-    let positionMode = $derived(positionModeOf(accountState.positionMode));
+    /* BUG-1057 — only a mode the start would accept is named. The clock ticks
+       because a reading ages without anything being written. */
+    let clock = $state(Date.now());
+    $effect(() => {
+        const timer = setInterval(() => (clock = Date.now()), 1_000);
+        return () => clearInterval(timer);
+    });
+    let positionMode = $derived.by(() => {
+        void clock;
+        return positionModeOf(currentPositionMode(accountState.positionModeReading));
+    });
     let positionModeText = $derived<TranslationKey>(
         positionMode === null
             ? "botsList.grid.runLive.positionModeUnknown"

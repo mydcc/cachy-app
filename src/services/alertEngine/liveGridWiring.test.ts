@@ -111,7 +111,8 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     removeOmsPosition: () => undefined,
     readOrderDetail: async () => null,
     readLeverageMarginMode: async () => ({ leverage: new Decimal(5), marginMode: "ISOLATION" }),
-    positionMode: () => "HEDGE",
+    positionMode: () => ({ mode: "HEDGE", at: Date.now() }),
+    refreshPositionMode: async () => undefined,
     cancelOrder: async () => undefined,
     placePositionStop: async () => ({ kind: "sent" }),
     grids: () => grids,
@@ -174,7 +175,7 @@ describe("FEAT-0879 stage 3b — the account a live grid executes on", () => {
 describe("FEAT-0879 stage 3c — the venue's settings for the grid's own symbol", () => {
   it("reads leverage and margin mode for the symbol asked, with the account's position mode", async () => {
     const read = vi.fn(async () => ({ leverage: new Decimal(7), marginMode: "CROSS" }));
-    const s = setup({ readLeverageMarginMode: read, positionMode: () => "HEDGE" });
+    const s = setup({ readLeverageMarginMode: read, positionMode: () => ({ mode: "HEDGE", at: Date.now() }) });
 
     expect(await s.wiring.env.live?.venueSettings("ETHUSDT", "acc-1")).toEqual({
       leverage: new Decimal(7),
@@ -193,7 +194,7 @@ describe("FEAT-0879 stage 3c — the venue's settings for the grid's own symbol"
   });
 
   it("answers nothing when any of the three is unknown, and never guesses", async () => {
-    const noMode = setup({ positionMode: () => undefined });
+    const noMode = setup({ positionMode: () => ({ mode: undefined, at: Date.now() }) });
     const noRead = setup({ readLeverageMarginMode: async () => null });
     const thrown = setup({
       readLeverageMarginMode: async () => {
@@ -1021,6 +1022,98 @@ describe("FEAT-0879 review 3 R7 — each live opening carries a fresh read of it
 
     await expect(r.s.wiring.env.placeGridOrder(opening)).rejects.toThrow("live-leverage-mismatch");
     expect(r.place).not.toHaveBeenCalled();
+  });
+});
+
+describe("BUG-1057 — a live grid trusts no old position mode", () => {
+  const opening = {
+    symbol: "BTCUSDT",
+    gridSide: "long" as const,
+    leg: "open" as const,
+    price: new Decimal(40000),
+    qty: new Decimal("0.01"),
+    clientId: "grid:g-1:s0:open",
+    attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+  };
+  /** A wiring over a remembered mode that a new read may or may not replace. */
+  async function remembering(ageMs: number | undefined, over: Partial<LiveGridWiringDeps> = {}) {
+    let reading = {
+      mode: "HEDGE" as string,
+      at: ageMs === undefined ? undefined : Date.now() - ageMs,
+    };
+    const refresh = vi.fn(async () => undefined as void);
+    const place = vi.fn(async (_params: unknown) => ({ clientId: "c", result: { orderId: "o-1" } }));
+    const s = setup({
+      base: { paperEnabled: () => false, bookUnreadable: () => false, now: () => Date.now(), placeGridOrder: place } as never,
+      positionMode: () => reading,
+      refreshPositionMode: refresh,
+      ...over,
+    });
+    await s.wiring.reconcile();
+    const reread = (mode: string) =>
+      refresh.mockImplementation(async () => {
+        reading = { mode, at: Date.now() };
+      });
+    return { s, refresh, place, reread, at: () => reading.at };
+  }
+  // A start and a resume both ask `venueSettings`; an opening asks on its own.
+  const outdated: Array<[string, number | undefined]> = [
+    ["older than a minute", 61_000],
+    ["from an earlier account session", undefined],
+    ["stamped ahead of the clock", -5_000],
+  ];
+
+  it.each(outdated)("starts and resumes nothing on a mode %s that cannot be read again", async (_label, age) => {
+    const r = await remembering(age);
+
+    expect(await r.s.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
+    expect(r.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(outdated)("sends no opening on a mode %s that cannot be read again", async (_label, age) => {
+    const r = await remembering(age);
+    r.refresh.mockRejectedValue(new Error("offline"));
+
+    await expect(r.s.wiring.env.placeGridOrder(opening)).rejects.toThrow("live-venue-settings-unknown");
+    expect(r.refresh).toHaveBeenCalledTimes(1);
+    expect(r.place).not.toHaveBeenCalled();
+  });
+
+  it("goes on with the mode read again", async () => {
+    const r = await remembering(61_000);
+    r.reread("HEDGE");
+
+    expect(await r.s.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toMatchObject({ positionMode: "HEDGE" });
+    await r.s.wiring.env.placeGridOrder(opening);
+
+    expect(r.refresh).toHaveBeenCalledTimes(1);
+    expect(r.place).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no opening once the account turns out to be one-way", async () => {
+    const r = await remembering(61_000);
+    r.reread("ONE_WAY");
+
+    await expect(r.s.wiring.env.placeGridOrder(opening)).rejects.toThrow("live-hedge-mode-required");
+    expect(r.place).not.toHaveBeenCalled();
+  });
+
+  it("never dates an opening newer than the position mode", async () => {
+    const r = await remembering(45_000);
+
+    await r.s.wiring.env.placeGridOrder(opening);
+
+    expect(r.refresh).not.toHaveBeenCalled();
+    expect(r.place.mock.calls[0][0]).toMatchObject({ accountStateAt: r.at() });
+  });
+
+  it("does not hold up a close", async () => {
+    const r = await remembering(61_000);
+
+    await r.s.wiring.env.placeGridOrder({ ...opening, leg: "close" as never, clientId: "grid:g-1:s0:close" });
+
+    expect(r.refresh).not.toHaveBeenCalled();
+    expect(r.place).toHaveBeenCalledTimes(1);
   });
 });
 

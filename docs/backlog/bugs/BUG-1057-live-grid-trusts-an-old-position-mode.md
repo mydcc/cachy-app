@@ -2,7 +2,8 @@
 id: BUG-1057
 title: "A live grid trusts a position mode of any age"
 type: bug
-status: ready
+status: done
+assignee: opencode
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -65,14 +66,22 @@ verified. Refusing costs one new read of the account.
 
 ## Acceptance criteria
 
-- [ ] A test with a remembered hedge mode older than 60 s fails without the fix,
+- [x] A test with a remembered hedge mode older than 60 s fails without the fix,
       for a start, a resume and an opening order of a running grid
-- [ ] A mode read in an earlier session is not accepted either
-- [ ] An outdated mode is read again once; if that fails, nothing is sent and the
+- [x] A mode read in an earlier session is not accepted either
+- [x] An outdated mode is read again once; if that fails, nothing is sent and the
       reason is shown
-- [ ] The stamp the order gate checks is never newer than the position mode
-- [ ] The dialog shows such a mode as not read yet
-- [ ] Orders that close a position are not held up by this check
+- [x] The stamp the order gate checks is never newer than the position mode
+- [x] The dialog shows such a mode as not read yet
+- [x] Orders that close a position are not held up by this check
+
+## Done
+
+On branch `fix/bug-1057-grid-position-mode`. The live grid and the "Run live"
+dialog use the rule of manual orders (`settlePositionMode`,
+`currentPositionMode`). The mode is checked for every opening, also while
+leverage and margin mode are reused for 30 s. A read stamped ahead of the clock
+is no longer reused either.
 
 ## Out of scope
 

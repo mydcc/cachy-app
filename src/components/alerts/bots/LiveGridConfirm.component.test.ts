@@ -42,6 +42,7 @@ vi.mock("../../../locales/i18n", async () => {
   return { _: writable(translate), locale: readable("en") };
 });
 
+import { accountEpoch } from "../../../services/accountEpoch.svelte";
 import { accountState } from "../../../stores/account.svelte";
 import { riskState } from "../../../stores/riskLimits.svelte";
 import LiveGridConfirm from "./LiveGridConfirm.svelte";
@@ -142,6 +143,31 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     expect(fact("positionMode")).toBe(text);
     expect(alertText()).toBe(notice);
     expect(onrun).not.toHaveBeenCalled();
+  });
+
+  it("BUG-1057: shows a mode as not read yet once it is too old for a start", async () => {
+    vi.useFakeTimers();
+    try {
+      accountState.setPositionMode("ONE_WAY");
+      render();
+      expect(fact("positionMode")).toBe(en.botsList.grid.runLive.positionModeOneWay);
+
+      await vi.advanceTimersByTimeAsync(62_000);
+      flushSync();
+
+      expect(fact("positionMode")).toBe(en.botsList.grid.runLive.positionModeUnknown);
+      expect(alertText()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("BUG-1057: shows a mode read with an earlier API key as not read yet", () => {
+    accountState.setPositionMode("HEDGE");
+    accountEpoch.rotate();
+    render();
+
+    expect(fact("positionMode")).toBe(en.botsList.grid.runLive.positionModeUnknown);
   });
 
   it("BUG-1033: follows the account's mode while open, and a refusal takes the notice's place", async () => {
