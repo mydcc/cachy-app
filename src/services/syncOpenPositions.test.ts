@@ -206,6 +206,7 @@ describe("a closed position without a result (BUG-1014)", () => {
         it.each([
             ["all of it", has, venue, true],
             ["nothing named, nothing held", { unresolvedSince: has.unresolvedSince } as JournalEntry, { closePrice: "" }, true],
+            ["a price the record no longer names", has, { fee: "0.04" }, true],
             ["no exit price yet", { ...has, exitPrice: new Decimal(0) }, venue, false],
             ["no fee yet", { ...has, totalFees: new Decimal(0) }, venue, false],
             ["the funding of an older version", { ...has, fundingFee: new Decimal("0.003") }, venue, false],

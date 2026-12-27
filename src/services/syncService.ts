@@ -695,14 +695,21 @@ export const syncService = {
           );
           const result = venueResult(p);
           const netPnl = result ?? new Decimal(0);
-          const funding = venueAmount(p.funding) ?? new Decimal(0);
-          const fee = venueAmount(p.fee) ?? new Decimal(0);
-          if (isUnreadable(p.fee) || isUnreadable(p.funding)) {
-            console.warn(`[Sync] Fee or funding of ${p.symbol} could not be read; the result stands without them`);
+          const rawPos = p as unknown as Record<string, unknown>;
+          const rawEntryFee = rawPos.openFee ?? rawPos.entryFee;
+          const rawExitFee = rawPos.closeFee ?? rawPos.exitFee;
+          if ([p.fee, p.funding, p.entryPrice, p.closePrice, rawEntryFee, rawExitFee].some(isUnreadable)) {
+            console.warn(`[Sync] A price or cost of ${p.symbol} could not be read; the result stands without it`);
             isPartialSync = true;
           }
-          const entryPrice = venueAmount(p.entryPrice) ?? new Decimal(0);
-          const closePrice = venueAmount(p.closePrice) ?? new Decimal(0);
+          // What the record does not name is not zero: the entry that waited may
+          // know it. One from an older version holds its costs differently (BUG-1014).
+          const waited = settles.get(p);
+          const known = waited?.resultIsNet === true ? waited : undefined;
+          const fee = venueAmount(p.fee) ?? new Decimal(known?.totalFees ?? 0);
+          const fundingFee = venueAmount(p.funding) === null ? new Decimal(known?.fundingFee ?? 0) : fundingCost(p);
+          const entryPrice = venueAmount(p.entryPrice) ?? new Decimal(waited?.entryPrice ?? 0);
+          const closePrice = venueAmount(p.closePrice) ?? new Decimal(waited?.exitPrice ?? 0);
           const qty = new Decimal(p.maxQty || p.qty || p.amount || 0);
           const posTime = parseTimestamp(p.ctime);
           let closeTime = parseTimestamp(p.mtime || p.ctime);
@@ -751,6 +758,11 @@ export const syncService = {
                   (p.side || "").toLowerCase().includes("short");
 
                 if (minLow.isFinite() && maxHigh.gt(0)) {
+                  // ATR calculation using the same klines
+                  // Note: calculateATR expects Kline[] which matches
+                  atrValue = calculator.calculateATR(klines, 14);
+                }
+                if (minLow.isFinite() && maxHigh.gt(0) && entryPrice.gt(0)) {
                   if (isShort) {
                     mae = Decimal.max(0, maxHigh.minus(entryPrice));
                     mfe = Decimal.max(0, entryPrice.minus(minLow));
@@ -758,10 +770,6 @@ export const syncService = {
                     mae = Decimal.max(0, entryPrice.minus(minLow));
                     mfe = Decimal.max(0, maxHigh.minus(entryPrice));
                   }
-
-                  // ATR calculation using the same klines
-                  // Note: calculateATR expects Kline[] which matches
-                  atrValue = calculator.calculateATR(klines, 14);
 
                   if (mfe.gt(0) && qty.gt(0)) {
                     efficiency = netPnl.div(mfe.times(qty));
@@ -782,16 +790,13 @@ export const syncService = {
             if (riskAmount.gt(0)) totalRR = netPnl.div(riskAmount);
           }
 
-          const rawPos = p as unknown as Record<string, unknown>;
-          const rawEntryFee = rawPos.openFee ?? rawPos.entryFee;
-          const rawExitFee = rawPos.closeFee ?? rawPos.exitFee;
           let entryFee = venueAmount(rawEntryFee)?.abs();
           let exitFee = venueAmount(rawExitFee)?.abs();
           if (!entryFee && !exitFee && fee.abs().gt(0)) {
             const entryNotional = entryPrice.times(qty);
             const exitNotional = closePrice.times(qty);
             const totalNotional = entryNotional.plus(exitNotional);
-            if (totalNotional.gt(0)) {
+            if (entryNotional.gt(0) && exitNotional.gt(0)) {
               entryFee = fee.abs().times(entryNotional).div(totalNotional);
               exitFee = fee.abs().minus(entryFee);
             } else {
@@ -826,7 +831,7 @@ export const syncService = {
             exitFee,
             entryFeeType: "taker" as const,
             exitFeeType: "taker" as const,
-            notes: `Synced Position. Funding: ${funding.toFixed(4)}`,
+            notes: `Synced Position. Funding: ${new Decimal(0).minus(fundingFee).toFixed(4)}`,
             isManual: false,
             positionSize: qty,
             accountSize: new Decimal(0),
@@ -836,17 +841,16 @@ export const syncService = {
             targets: [],
             calculatedTpDetails: [],
             tags: [],
-            fundingFee: fundingCost(p),
+            fundingFee,
             resultIsNet: true,
             atrValue,
             timeframe: syncedTimeframe,
             exitDate: new Date(closeTime).toISOString(),
           };
-          const open = settles.get(p);
-          const waits = result === null || (open !== undefined && !namesCloseTime(p));
+          const waits = result === null || (waited !== undefined && !namesCloseTime(p));
           const entry = waits ? withoutResult(closedEntry, p) : closedEntry;
-          if (open !== undefined) settledBy.set(entry, open);
-          if (open === undefined || !waits) addedCount++;
+          if (waited !== undefined) settledBy.set(entry, waited);
+          if (waited === undefined || !waits) addedCount++;
           return entry;
         });
 

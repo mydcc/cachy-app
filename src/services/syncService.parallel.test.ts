@@ -22,6 +22,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { Decimal } from "decimal.js";
 
 const appFetchMock = vi.hoisted(() => vi.fn());
 vi.mock("../lib/appAuth", () => ({ appFetch: appFetchMock }));
@@ -1357,9 +1358,60 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
         }
     });
 
-    it.each([{ closePrice: "n/a" }, { entryPrice: "n/a" }, { openFee: "n/a", closeFee: "NaN" }])("books the venue's result beside another unreadable field: %j", async (over) => {
+    it.each([{ closePrice: "n/a" }, { entryPrice: "n/a" }, { openFee: "n/a" }, { closeFee: "NaN" }])("books the venue's result beside another unreadable field, and says so: %j", async (over) => {
         await sync({ history: [closed({ realizedPNL: "-20", ...over })] });
         expect(amounts()).toMatchObject([{ status: "Lost", net: "-20", fees: "0.03683799" }]);
+        expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
+    });
+
+    it.each(["n/a", undefined])("keeps the entry price known from while the position was open: %s", async (entryPrice) => {
+        await sync({ pending: [pending()] });
+        await sync({ history: [closed({ realizedPNL: "-20", entryPrice })] });
+        const [entry] = journalEntriesMock.current as Entry[];
+        expect([entry.status, String(entry.entryPrice), String(entry.exitPrice)]).toEqual(["Lost", "60.12", "60.03"]);
+    });
+
+    it.each([{ closePrice: "" }, { entryPrice: "" }])("measures nothing against a price that is missing: %j", async (over) => {
+        await sync({ history: [closed({ realizedPNL: "-20", fee: "0.04", ...over })] });
+        const [entry] = journalEntriesMock.current as Entry[];
+        // Neither leg can be weighted by its notional.
+        expect([String(entry.entryFee), String(entry.exitFee)]).toEqual(["0.02", "0.02"]);
+    });
+
+    it.each(["n/a", ""])("keeps costs it already knows when a later record names none: %j", async (none) => {
+        await sync({ pending: [pending()] });
+        await sync({ history: [closed({ realizedPNL: "" })] });
+        await sync({ history: [closed({ realizedPNL: "-20", fee: none, funding: none })] });
+        expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0.03683799", funding: "-0.00336559", marked: true }]);
+    });
+
+    it.each(["n/a", ""])("keeps the exit price it already knows when a later record names none: %j", async (closePrice) => {
+        await sync({ pending: [pending()] });
+        await sync({ history: [closed({ realizedPNL: "" })] });
+        await sync({ history: [closed({ realizedPNL: "-20", closePrice })] });
+        const [entry] = journalEntriesMock.current as Entry[];
+        expect([entry.status, String(entry.exitPrice)]).toEqual(["Lost", "60.03"]);
+    });
+
+    it("takes no costs from an entry of an older version", async () => {
+        await sync({ pending: [pending()] });
+        journalEntriesMock.current = (journalEntriesMock.current as Entry[]).map((e) => ({ ...e, resultIsNet: undefined, totalFees: "0.5", fundingFee: "0.5" }));
+        await sync({ history: [closed({ realizedPNL: "-20", fee: "", funding: "" })] });
+        expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "0", marked: true }]);
+    });
+
+    it.each([["60.12", ["1.88", "1.12"]], ["", [undefined, undefined]]])("measures the excursion only from a known entry price: %j", async (entryPrice, excursion) => {
+        const { apiService } = await import("./apiService");
+        const bar = { open: new Decimal(60), high: new Decimal(62), low: new Decimal(59), close: new Decimal(60), volume: new Decimal(1), time: opened };
+        vi.mocked(apiService.fetchBitunixKlines).mockImplementation(async () => [bar] as never);
+        try {
+            await sync({ history: [closed({ entryPrice })] });
+        } finally {
+            vi.mocked(apiService.fetchBitunixKlines).mockImplementation(async () => []);
+        }
+        const [entry] = journalEntriesMock.current as Entry[];
+        expect(entry.timeframe).toEqual(expect.any(String));
+        expect([entry.mae, entry.mfe].map((d) => d?.toString())).toEqual(excursion);
     });
 
     it("takes absent costs for none", async () => {

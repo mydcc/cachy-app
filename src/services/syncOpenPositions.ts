@@ -237,17 +237,18 @@ export function withoutResult(entry: JournalEntry, closed: VenuePosition): Journ
   };
 }
 
-/** Whether an entry without a result already has the exit price and costs of this record, so it is not written again. */
+/** Whether an entry without a result already has every price and cost this record names, so it is not written again. */
 export function holdsFiguresOf(
   entry: JournalEntry,
   closed: { closePrice?: string | number; fee?: string | number; funding?: string | number },
 ): boolean {
-  const same = (own: Decimal | undefined, venue: Decimal) => new Decimal(own ?? 0).eq(venue);
+  const holds = (own: Decimal | undefined, venue: Decimal | undefined) =>
+    venue === undefined || new Decimal(own ?? 0).eq(venue);
   return (
     entry.unresolvedSince !== undefined &&
-    same(entry.exitPrice, venueAmount(closed.closePrice) ?? new Decimal(0)) &&
-    same(entry.totalFees, (venueAmount(closed.fee) ?? new Decimal(0)).abs()) &&
-    same(entry.fundingFee, fundingCost(closed))
+    holds(entry.exitPrice, venueAmount(closed.closePrice) ?? undefined) &&
+    holds(entry.totalFees, venueAmount(closed.fee)?.abs()) &&
+    holds(entry.fundingFee, venueAmount(closed.funding) === null ? undefined : fundingCost(closed))
   );
 }
 
