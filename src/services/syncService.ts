@@ -26,6 +26,7 @@ import { keysForActiveAccount } from "../stores/settings/accounts";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { apiService } from "./apiService";
 import type { JournalEntry } from "../stores/types";
+import { UNKNOWN_DIRECTION, directionOfSide, type TradeDirection } from "../lib/tradeDirection";
 import { Decimal } from "decimal.js";
 import { get } from "svelte/store";
 import { _ } from "../locales/i18n";
@@ -56,7 +57,9 @@ import {
   gridBookedResult,
   gridRowsOf,
   openFallbackId,
+  settledWithoutId,
   openPositionNote,
+  priceOf,
   readClosedPositions,
   refreshOpenEntry,
   settledByHand,
@@ -79,8 +82,10 @@ interface RawSyncPosition {
   positionId?: string;
   symbol: string;
   side?: string;
+  positionMode?: string;
   ctime?: number;
   mtime?: number;
+  avgOpenPrice?: string | number;
   entryPrice?: string | number;
   closePrice?: string | number;
   leverage?: string | number;
@@ -460,30 +465,38 @@ export const syncService = {
         console.warn("[Sync] Live grids could not be read; their open positions are left alone", e);
         liveHeld = new Set(["*"]);
       }
-      const directionOf = (side: string): "long" | "short" => {
-        const s = side.toLowerCase();
-        return s.includes("sell") || s.includes("short") ? "short" : "long";
-      };
-      const heldByLiveGrid = (symbol: string, side: string): boolean => {
+      // A position whose side cannot be read may be the grid's on either side.
+      const heldByLiveGrid = (symbol: string, side: TradeDirection | undefined): boolean => {
         if (liveHeld.has("*")) return true;
-        const dir = directionOf(side);
-        return liveHeld.has(`${String(symbol).trim().toUpperCase()}:${dir}`);
+        const sides = side === undefined ? ["long", "short"] : [side];
+        return sides.some((s) => liveHeld.has(`${String(symbol).trim().toUpperCase()}:${s}`));
       };
 
       // Process Pending (Open) Positions
       const refreshes: Array<{ known: JournalEntry; position: RawSyncPosition }> = [];
       const stillOpenIds = new Set<string>();
       const synced = allStoredJournal.filter((j) => isSyncedEntry(j, syncAccountId, syncProvider));
+      // BUG-1048: read from the venue, else known from while it was open, never
+      // guessed: an entry settled without this id can be a hedge's other position.
+      const directionOf = (p: RawSyncPosition): TradeDirection | undefined => {
+        const own = (j: JournalEntry) =>
+          !p.positionId || awaitsResult(j) || String(j.tradeId) === String(p.positionId);
+        return directionOfSide(p.side) ?? directionOfSide(entryOf(synced.filter(own), p)?.tradeType);
+      };
       for (const p of pendingPositions) {
         const uniqueId = String(p.positionId || openFallbackId(p));
         stillOpenIds.add(uniqueId);
         if (gridPositionIds.has(uniqueId)) continue;
-        if (heldByLiveGrid(p.symbol, p.side || "")) continue;
-
-        if (isUnreadable(p.funding)) {
-          console.warn(`[Sync] Funding of the open ${p.symbol} position could not be read`);
+        const side = directionOf(p);
+        const held = heldByLiveGrid(p.symbol, side);
+        // The grid's own position needs no figures here. Without a side it may
+        // be another one, so leaving it out is reported.
+        if (held && side !== undefined) continue;
+        if ([p.funding, p.avgOpenPrice, p.entryPrice].some(isUnreadable) || side === undefined) {
+          console.warn(`[Sync] Side, entry price or funding of the open ${p.symbol} position could not be read`);
           isPartialSync = true;
         }
+        if (held) continue;
 
         const existingEntry = entryOf(synced, p);
         if (existingEntry) {
@@ -501,12 +514,10 @@ export const syncService = {
           tradeId: uniqueId,
           date: new Date(parseTimestamp(p.ctime)).toISOString(),
           symbol: p.symbol,
-          tradeType: (p.side || "").toLowerCase().includes("sell")
-            ? "short"
-            : "long",
+          tradeType: side ?? UNKNOWN_DIRECTION,
           status: "Open",
           leverage: new Decimal(p.leverage || 0),
-          entryPrice: new Decimal(p.entryPrice || 0),
+          entryPrice: priceOf(p.avgOpenPrice, p.entryPrice),
           exitPrice: new Decimal(0), // Open
           stopLossPrice: new Decimal(0), // Pending
           totalNetProfit: new Decimal(p.unrealizedPNL || 0), // Unrealized
@@ -573,7 +584,7 @@ export const syncService = {
       // Waiting entries whose position the venue lists as closed, without a result or a close time.
       const closedUnnamed = new Map<JournalEntry, RawSyncPosition>();
       const isUnbooked = (p: RawSyncPosition): boolean => {
-        const side = directionOf(p.side || "");
+        const side = directionOf(p);
         // An entry only goes for a result the grid has booked and the venue confirms.
         const result = venueResult(p);
         let held = entryOf(unresolved, p);
@@ -602,19 +613,21 @@ export const syncService = {
         if (existingHistoryIds.has(uniqueId)) return false;
         // The entry of a position without an id goes by the id it was written with.
         if (!p.positionId && existingHistoryIds.has(openFallbackId(p))) return false;
-        // Listed as open, not known to be closed, without a close day or a
+        // Listed as open, not known to be closed, without a close day, a side or a
         // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);
-        if (open !== undefined && (result === null || !namesCloseTime(p))) closedUnnamed.set(open, p);
-        if (open !== undefined && (!unresolved.includes(open) || !namesCloseTime(p) || result === null))
-          return false;
+        const settles = result !== null && side !== undefined && namesCloseTime(p);
+        if (open !== undefined && !settles) closedUnnamed.set(open, p);
+        if (open !== undefined && (!unresolved.includes(open) || !settles)) return false;
+        if (open === undefined && settledWithoutId(synced, p)) return false;
         const lifetime = {
           symbol: p.symbol,
-          side,
           openedAt: parseTimestamp(p.ctime),
           closedAt: parseTimestamp(p.mtime || p.ctime),
         };
-        if (anyGridRows.matches(lifetime)) return false;
+        // Without a side the grid's rows may be the other side's, and leaving this
+        // record out would hide its loss. It is kept as unresolved instead.
+        if (side !== undefined && anyGridRows.matches({ ...lifetime, side })) return false;
         // Left out only where the grid booked this result or an entry of the
         // position holds or awaits it; dropped otherwise, a loss would vanish.
         if (besideGrid && (inGrid || entryOf(synced, p) !== undefined)) return false;
@@ -660,9 +673,10 @@ export const syncService = {
       }
       const reportUnreadable = (p: RawSyncPosition): void => {
         const { openFee, entryFee, closeFee, exitFee } = p as unknown as Record<string, unknown>;
-        const figures = [p.fee, p.funding, p.entryPrice, p.closePrice, openFee ?? entryFee, closeFee ?? exitFee];
-        if (!figures.some(isUnreadable)) return;
-        console.warn(`[Sync] A price or cost of ${p.symbol} could not be read; its entry stands without it`);
+        const prices = [p.avgOpenPrice, p.entryPrice, p.closePrice];
+        const figures = [p.fee, p.funding, ...prices, openFee ?? entryFee, closeFee ?? exitFee];
+        if (!figures.some(isUnreadable) && directionOf(p) !== undefined) return;
+        console.warn(`[Sync] Side, price or cost of ${p.symbol} could not be read; its entry stands without it`);
         isPartialSync = true;
       };
       // What the venue does name of the others, its costs and exit price, is kept once.
@@ -716,7 +730,8 @@ export const syncService = {
           const known = waited?.resultIsNet === true ? waited : undefined;
           const fee = venueAmount(p.fee) ?? new Decimal(known?.totalFees ?? 0);
           const fundingFee = venueAmount(p.funding) === null ? new Decimal(known?.fundingFee ?? 0) : fundingCost(p);
-          const entryPrice = venueAmount(p.entryPrice) ?? new Decimal(waited?.entryPrice ?? 0);
+          const side = directionOf(p);
+          const entryPrice = priceOf(p.entryPrice, p.avgOpenPrice, waited?.entryPrice);
           const closePrice = venueAmount(p.closePrice) ?? new Decimal(waited?.exitPrice ?? 0);
           const qty = new Decimal(p.maxQty || p.qty || p.amount || 0);
           const posTime = parseTimestamp(p.ctime);
@@ -761,17 +776,13 @@ export const syncService = {
                   if (k.high.gt(maxHigh)) maxHigh = k.high;
                   if (k.low.lt(minLow)) minLow = k.low;
                 });
-                const isShort =
-                  (p.side || "").toLowerCase().includes("sell") ||
-                  (p.side || "").toLowerCase().includes("short");
-
                 if (minLow.isFinite() && maxHigh.gt(0)) {
                   // ATR calculation using the same klines
                   // Note: calculateATR expects Kline[] which matches
                   atrValue = calculator.calculateATR(klines, 14);
                 }
-                if (minLow.isFinite() && maxHigh.gt(0) && entryPrice.gt(0)) {
-                  if (isShort) {
+                if (minLow.isFinite() && maxHigh.gt(0) && entryPrice !== undefined && side !== undefined) {
+                  if (side === "short") {
                     mae = Decimal.max(0, maxHigh.minus(entryPrice));
                     mfe = Decimal.max(0, entryPrice.minus(minLow));
                   } else {
@@ -793,7 +804,7 @@ export const syncService = {
 
           let riskAmount = new Decimal(0),
             totalRR = new Decimal(0);
-          if (stopLoss.gt(0) && entryPrice.gt(0) && qty.gt(0)) {
+          if (stopLoss.gt(0) && entryPrice !== undefined && qty.gt(0)) {
             riskAmount = entryPrice.minus(stopLoss).abs().times(qty);
             if (riskAmount.gt(0)) totalRR = netPnl.div(riskAmount);
           }
@@ -801,7 +812,7 @@ export const syncService = {
           let entryFee = venueAmount(rawEntryFee)?.abs();
           let exitFee = venueAmount(rawExitFee)?.abs();
           if (!entryFee && !exitFee && fee.abs().gt(0)) {
-            const entryNotional = entryPrice.times(qty);
+            const entryNotional = (entryPrice ?? new Decimal(0)).times(qty);
             const exitNotional = closePrice.times(qty);
             const totalNotional = entryNotional.plus(exitNotional);
             if (entryNotional.gt(0) && exitNotional.gt(0)) {
@@ -820,9 +831,7 @@ export const syncService = {
             entryDate:
               posTime > 0 ? new Date(posTime).toISOString() : undefined,
             symbol: p.symbol,
-            tradeType: (p.side || "").toLowerCase().includes("sell")
-              ? "short"
-              : "long",
+            tradeType: side ?? UNKNOWN_DIRECTION,
             status: netPnl.gt(0) ? "Won" : "Lost",
             leverage: new Decimal(p.leverage || 0),
             entryPrice,
@@ -855,8 +864,9 @@ export const syncService = {
             timeframe: syncedTimeframe,
             exitDate: new Date(closeTime).toISOString(),
           };
-          const waits = result === null || (waited !== undefined && !namesCloseTime(p));
-          const entry = waits ? withoutResult(closedEntry, p) : closedEntry;
+          // BUG-1048: nor is one booked whose side cannot be read; the trader settles it.
+          const waits = result === null || side === undefined || (waited !== undefined && !namesCloseTime(p));
+          const entry = waits ? withoutResult(closedEntry, p, waited) : closedEntry;
           if (waited !== undefined) settledBy.set(entry, waited);
           if (waited === undefined || !waits) addedCount++;
           return entry;

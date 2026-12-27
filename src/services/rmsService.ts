@@ -611,7 +611,12 @@ class RiskManagementService {
             }
             // Counted in the row that closed it; reading it here would find
             // no amount and leave the whole day unmeasured.
-            if (CLOSED_STATUSES.has(entry.status) && entry.resultInCloseRow === true) continue;
+            if (CLOSED_STATUSES.has(entry.status) && entry.resultInCloseRow === true) {
+                // Closed today, it still shows that a venue's positions close
+                // today. One without a close time would ask for a sync every day.
+                if (entry.isManual === false && entry.exitDate) hasSyncedSource = true;
+                continue;
+            }
             // Only synced entries that survived the day-scope above can
             // demand a fresh sync: a 2024 Bitunix row must not force a
             // same-day history sync every trading day forever.

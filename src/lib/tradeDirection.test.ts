@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { isTradeDirection, normalizeTradeDirection } from "./tradeDirection";
+import { UNKNOWN_DIRECTION, directionOfSide, isTradeDirection, normalizeTradeDirection } from "./tradeDirection";
 
 describe("normalizeTradeDirection", () => {
   it("trims and lowercases canonical directions", () => {
@@ -33,5 +33,15 @@ describe("normalizeTradeDirection", () => {
     expect(normalizeTradeDirection(null)).toBe("");
     expect(normalizeTradeDirection(42)).toBe("");
     expect(isTradeDirection("")).toBe(false);
+  });
+});
+
+describe("directionOfSide (BUG-1048)", () => {
+  it.each([["LONG", "long"], [" buy ", "long"], ["SHORT", "short"], ["Sell", "short"]])("reads %s as %s", (side, direction) => {
+    expect(directionOfSide(side)).toBe(direction);
+  });
+
+  it.each([undefined, null, "", 1, "BOTH", "LONG/SHORT", UNKNOWN_DIRECTION])("guesses none for %s", (side) => {
+    expect(directionOfSide(side)).toBeUndefined();
   });
 });

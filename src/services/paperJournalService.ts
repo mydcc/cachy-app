@@ -372,7 +372,7 @@ class PaperJournalService {
 
         const unchanged =
             existing.positionSize?.eq(size) === true &&
-            existing.entryPrice.eq(entryPrice) &&
+            existing.entryPrice?.eq(entryPrice) === true &&
             existing.totalFees.eq(totals.entryFee.plus(totals.exitFee)) &&
             (existing.realizedPnl ?? new Decimal(0)).eq(realized) &&
             existing.stopLossPrice.eq(stop);

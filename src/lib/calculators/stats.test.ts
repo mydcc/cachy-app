@@ -21,6 +21,7 @@ import { getJournalContext } from "./aggregator";
 import {
     calculateJournalStats,
     calculatePerformanceStats,
+    calculateTradeRMultiple,
     getTagData,
     getCalendarData,
     getDurationStats,
@@ -398,5 +399,32 @@ describe("BUG-0950 — R-multiple, realized loss, Closed status, and null-denomi
         expect(ctx.performanceStats?.totalTrades).toBe(2);
         expect(ctx.journalStats.wonTrades).toBe(1);
         expect(ctx.journalStats.winRate.toNumber()).toBe(50);
+    });
+});
+
+describe("a trade without a direction (BUG-1048)", () => {
+    const sides = (tradeType: string) => {
+        const s = calculatePerformanceStats([
+            createTrade({ id: 1, tradeType, status: "Lost", totalNetProfit: new Decimal(-20) }),
+            createTrade({ id: 2, tradeType, status: "Won", totalNetProfit: new Decimal(30) }),
+        ])!;
+        return [s.totalTrades, s.totalLossLong, s.totalLossShort, s.totalProfitLong, s.totalProfitShort].map(Number);
+    };
+
+    it("counts as a trade, but as neither a long nor a short", () => {
+        expect([sides("Long"), sides("short"), sides("unknown")]).toEqual([[2, 20, 0, 30, 0], [2, 0, 20, 0, 30], [2, 0, 0, 0, 0]]);
+    });
+
+    it("gets no R from its prices, which would need a direction", () => {
+        const r = (over: Partial<JournalEntry>) =>
+            calculateTradeRMultiple(
+                createTrade({
+                    entryPrice: new Decimal(100), exitPrice: new Decimal(80), stopLossPrice: new Decimal(110),
+                    riskAmount: new Decimal(0), totalRR: new Decimal(0), ...over,
+                }),
+            )?.toString();
+        expect(r({ tradeType: "short" })).toBe("2");
+        expect(r({ tradeType: "unknown" })).toBeUndefined();
+        expect(r({ tradeType: "short", entryPrice: undefined })).toBeUndefined();
     });
 });

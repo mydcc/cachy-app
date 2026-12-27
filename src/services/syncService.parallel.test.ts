@@ -21,7 +21,7 @@
  * failure of a non-critical endpoint must not discard valid history trades.
  */
 
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterAll, beforeEach, vi } from "vitest";
 import { Decimal } from "decimal.js";
 
 const appFetchMock = vi.hoisted(() => vi.fn());
@@ -138,6 +138,17 @@ import { rmsService } from "./rmsService";
 import { riskState } from "../stores/riskLimits.svelte";
 import { getLeakageData } from "../lib/calculators/stats";
 import type { JournalEntry } from "../stores/types";
+
+// The day's limit is read against the clock: a run across midnight UTC would
+// put the fixtures' close times on the day before.
+const NOON = Date.parse("2026-12-27T12:00:00.000Z");
+vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+beforeEach(() => {
+    vi.setSystemTime(NOON);
+});
+afterAll(() => {
+    vi.useRealTimers();
+});
 
 function okResponse(body: unknown) {
     return { ok: true, json: async () => body };
@@ -1065,6 +1076,8 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
 describe("BUG-1014 — the venue's result is net, and its funding is positive when received", () => {
     type Entry = Record<string, unknown>;
     const opened = Date.now() - 3_600_000;
+    // One record names one close time, however often it is read.
+    const closedAt = Date.now();
     /** The live example: SOLUSDT short, venue result +0.0657 before costs. */
     const closed = (over: Entry = {}) => ({
         ...historyPosition(),
@@ -1072,6 +1085,7 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
         symbol: "SOLUSDT",
         side: "SELL",
         ctime: opened,
+        mtime: closedAt,
         maxQty: "0.73",
         entryPrice: "60.12",
         closePrice: "60.03",
@@ -1210,9 +1224,10 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
 
         it("keeps the day of an entry marked before, and fills in what was missing", async () => {
             await sync({ pending: [pending()] });
+            vi.setSystemTime(NOON + 60_000);
             await sync({ history: [] });
             const { unresolvedSince } = only();
-            expect(unresolvedSince).toEqual(expect.any(String));
+            expect(unresolvedSince).toBe(new Date(NOON + 60_000).toISOString());
             await sync({ history: [closed({ realizedPNL: "" })] });
 
             expect(figures()).toEqual(named);
@@ -1429,6 +1444,20 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
         expect([entry.mae, entry.mfe].map((d) => d?.toString())).toEqual(excursion);
     });
 
+    it("measures no excursion for a side that cannot be read (BUG-1048)", async () => {
+        const { apiService } = await import("./apiService");
+        const bar = { open: new Decimal(60), high: new Decimal(62), low: new Decimal(59), close: new Decimal(60), volume: new Decimal(1), time: opened };
+        vi.mocked(apiService.fetchBitunixKlines).mockImplementation(async () => [bar] as never);
+        try {
+            await sync({ history: [closed({ side: "?" })] });
+        } finally {
+            vi.mocked(apiService.fetchBitunixKlines).mockImplementation(async () => []);
+        }
+        const [entry] = journalEntriesMock.current as Entry[];
+        expect(entry.timeframe).toEqual(expect.any(String));
+        expect([entry.mae, entry.mfe]).toEqual([undefined, undefined]);
+    });
+
     it("takes absent costs for none", async () => {
         await sync({ history: [closed({ realizedPNL: "-20", fee: undefined, funding: "" })] });
         expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "0", marked: true }]);
@@ -1457,5 +1486,337 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
         const after = journalEntriesMock.current as Entry[];
         expect(after).toHaveLength(others.length + 2);
         for (const entry of others) expect(after.find((e) => e.id === entry.id)).toEqual(entry);
+    });
+});
+
+describe("BUG-1048 — side and entry price as the venue names them", () => {
+    type Entry = Record<string, unknown> & { id: string };
+    // Not on a full second: such a time may be rounded.
+    const opened = Date.now() - 3_600_000 + 123;
+    // One record names one close time, however often it is read.
+    const closedAt = Date.now();
+    const base = { positionId: "POS-1", symbol: "BTCUSDT", side: "SHORT", ctime: opened };
+    const pending = (over: Record<string, unknown> = {}) => ({ ...base, qty: "0.1", avgOpenPrice: "50000", unrealizedPNL: "3", ...over });
+    const closed = (over: Record<string, unknown> = {}) => ({
+        ...base, maxQty: "0.1", entryPrice: "50000", closePrice: "50200", realizedPNL: "-20", fee: "1", funding: "0", mtime: closedAt, ...over,
+    });
+    async function sync(venue: { pending?: unknown[]; history?: unknown[] }): Promise<void> {
+        appFetchMock.mockImplementation(async (url: string) => {
+            if (url === "/api/sync/positions-pending") return okResponse({ data: venue.pending ?? [] });
+            return okResponse({ data: url === "/api/sync/positions-history" ? (venue.history ?? []) : [] });
+        });
+        await syncService.syncBitunixPositions();
+    }
+    const journal = () => journalEntriesMock.current as Entry[];
+    const only = () => {
+        expect(journal()).toHaveLength(1);
+        return journal()[0];
+    };
+    const held = { complete: false, cause: "unresolved-position" };
+    const gridRow = (over: Record<string, unknown> = {}) => ({
+        id: "live:exit:1", origin: "bot", botId: "g-1", isManual: true, isPaper: false, provider: "bitunix", accountId: "acct-active",
+        status: "Lost", exitOrigin: "bot", symbol: "BTCUSDT", tradeType: "long", totalNetProfit: "-20",
+        entryDate: new Date(opened + 60_000).toISOString(), exitDate: new Date().toISOString(), date: new Date().toISOString(), ...over,
+    });
+
+    beforeEach(() => {
+        journalEntriesMock.current = [];
+        journalBeyondLimitMock.current = [];
+        uiMocks.showError.mockClear();
+    });
+
+    it.each([["SHORT", "short"], ["SELL", "short"], ["LONG", "long"], ["BUY", "long"]])("stores %s as %s, open and closed", async (side, tradeType) => {
+        await sync({ pending: [pending({ side })] });
+        expect(only()).toMatchObject({ status: "Open", tradeType });
+        expect(String(only().entryPrice)).toBe("50000");
+
+        journalEntriesMock.current = [];
+        await sync({ history: [closed({ side })] });
+        expect(only()).toMatchObject({ status: "Lost", tradeType });
+    });
+
+    it("corrects an open entry an older version stored as long without a price", async () => {
+        await sync({ pending: [pending()] });
+        journalEntriesMock.current = [{ ...only(), tradeType: "long", entryPrice: "0" }];
+        await sync({ pending: [pending()] });
+        expect(only().tradeType).toBe("short");
+        expect(String(only().entryPrice)).toBe("50000");
+    });
+
+    it("keeps an entry price unknown until the venue names one, and then keeps that", async () => {
+        const price = () => (only().entryPrice === undefined ? null : String(only().entryPrice));
+        await sync({ pending: [pending({ avgOpenPrice: undefined })] });
+        expect(price()).toBeNull();
+        await sync({ pending: [pending()] });
+        expect(price()).toBe("50000");
+        await sync({ pending: [pending({ avgOpenPrice: "0" })] });
+        expect(price()).toBe("50000");
+
+        journalEntriesMock.current = [];
+        await sync({ history: [closed({ entryPrice: undefined })] });
+        expect(only()).toMatchObject({ status: "Lost" });
+        expect(price()).toBeNull();
+
+        journalEntriesMock.current = [];
+        await sync({ history: [closed({ entryPrice: undefined, avgOpenPrice: "50000" })] });
+        expect(price()).toBe("50000");
+    });
+
+    describe.each([undefined, "", "1", "BOTH"])("without a side that can be read: %s", (side) => {
+        it("stores an open position without guessing one, and says so", async () => {
+            await sync({ pending: [pending({ side })] });
+            expect(only()).toMatchObject({ status: "Open", tradeType: "unknown" });
+            expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
+        });
+
+        it("keeps a closed one as unresolved and holds the day, once", async () => {
+            await sync({ history: [closed({ side })] });
+            const entry = only();
+            expect(entry).toMatchObject({ tradeId: "POS-1", status: "Open", tradeType: "unknown", unresolvedSince: expect.any(String) });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+            expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncUnresolved apiErrors.syncIncomplete");
+
+            await sync({ history: [closed({ side })] });
+            expect(only()).toBe(entry);
+        });
+    });
+
+    it.each(["POS-1", undefined])("books a closed position whose side is known from while it was open: entry of %s", async (positionId) => {
+        await sync({ pending: [pending({ positionId })] });
+        await sync({ history: [closed({ side: undefined })] });
+        expect(only()).toMatchObject({ status: "Lost", tradeType: "short", unresolvedSince: undefined });
+        expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+    });
+
+    it("settles the same entry once the venue names the side", async () => {
+        await sync({ pending: [pending({ side: "?" })] });
+        const { id } = only();
+        await sync({ history: [closed({ side: "?" })] });
+        expect(only()).toMatchObject({ id, status: "Open", tradeType: "unknown" });
+        expect(rmsService.assessDailyLoss()).toMatchObject(held);
+
+        await sync({ history: [closed()] });
+        expect(only()).toMatchObject({ id, status: "Lost", tradeType: "short", unresolvedSince: undefined });
+        expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
+    });
+
+    it.each([{ avgOpenPrice: "n/a" }, { avgOpenPrice: undefined, entryPrice: "n/a" }])("says that an entry price could not be read: %j", async (over) => {
+        await sync({ pending: [pending(over)] });
+        expect(only()).toMatchObject({ status: "Open", entryPrice: undefined });
+        expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
+
+        journalEntriesMock.current = [];
+        uiMocks.showError.mockClear();
+        await sync({ history: [closed({ entryPrice: undefined, ...over })] });
+        expect(only()).toMatchObject({ status: "Lost", entryPrice: undefined });
+        expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
+    });
+
+    it.each([{ side: "?" }, { entryPrice: undefined }])("fills in what a waiting entry did not know: %j", async (over) => {
+        await sync({ history: [closed({ realizedPNL: "", ...over })] });
+        await sync({ history: [closed({ realizedPNL: "" })] });
+        expect(only()).toMatchObject({ status: "Open", tradeType: "short" });
+        expect(String(only().entryPrice)).toBe("50000");
+    });
+
+    it.each(["long", "short"])("does not import an open position without a side while a live grid holds the %s one", async (gridSide) => {
+        gridStoreMock.grids = [{ id: "g-1", symbol: "BTCUSDT", side: gridSide, consequence_level: "send" }];
+        gridStoreMock.states = { "g-1": { status: "active", liveAccountId: "acct-active" } };
+        try {
+            await sync({ pending: [pending({ side: "?" }), pending({ side: "?", positionId: "POS-2", symbol: "ETHUSDT" })] });
+        } finally {
+            gridStoreMock.grids = [];
+            gridStoreMock.states = {};
+        }
+        expect(only()).toMatchObject({ symbol: "ETHUSDT" });
+    });
+
+    it.each([
+        ["nothing about the grid's own position", "SHORT", false],
+        ["that it left out one that may not be the grid's", "?", true],
+    ])("says %s", async (_case, side, reported) => {
+        gridStoreMock.grids = [{ id: "g-1", symbol: "BTCUSDT", side: "short", consequence_level: "send" }];
+        gridStoreMock.states = { "g-1": { status: "active", liveAccountId: "acct-active" } };
+        try {
+            await sync({ pending: [pending({ side, avgOpenPrice: "n/a", funding: "n/a" })] });
+        } finally {
+            gridStoreMock.grids = [];
+            gridStoreMock.states = {};
+        }
+        expect(journal()).toHaveLength(0);
+        const said = uiMocks.showError.mock.calls.some(([key]) => String(key).includes("apiErrors.syncIncomplete"));
+        expect(said).toBe(reported);
+    });
+
+    // The amounts agree in all of these; the rows name no position, or another one.
+    describe.each([
+        ["long", undefined], ["short", undefined], ["long", "POS-9"],
+    ])("without a side, beside a %s grid's equal result of position %s", (tradeType, venuePositionId) => {
+        const row = gridRow({ tradeType, venuePositionId });
+        const own = () => journal().find((e) => e.tradeId === "POS-1");
+
+        it.each([["with an id", "POS-1"], ["without one", undefined]])("is kept as unresolved: a record %s", async (_case, positionId) => {
+            journalEntriesMock.current = [row];
+            await sync({ history: [closed({ side: "?", positionId })] });
+            expect(journal()).toHaveLength(2);
+            expect(journal().find((e) => e.id !== row.id)).toMatchObject({ status: "Open", tradeType: "unknown" });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+        });
+
+        it("does not delete the entry that waited", async () => {
+            await sync({ pending: [pending({ side: "?" })] });
+            const { id } = only();
+            journalEntriesMock.current = [...journal(), row];
+            await sync({ history: [closed({ side: "?" })] });
+            expect(own()).toMatchObject({ id, status: "Open", unresolvedSince: expect.any(String) });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+        });
+    });
+
+    const settledAt = (entry: Entry, totalNetProfit: string): Entry => {
+        const now = new Date().toISOString();
+        return { ...entry, status: Number(totalNetProfit) < 0 ? "Lost" : "Won", totalNetProfit, date: now, exitDate: now, unresolvedSince: undefined };
+    };
+
+    // The form tells the trader to enter 0 where the grid booked it all.
+    it.each(["POS-1", undefined])("stays settled at 0 beside a grid's row, also once the venue names the id: entry of %s", async (positionId) => {
+        const row = gridRow();
+        const oneWay = { positionMode: "ONE_WAY" };
+        await sync({ pending: [pending({ ...oneWay, side: "?", positionId })] });
+        await sync({ history: [] });
+        const settled = { ...settledAt(only(), "0"), status: "Closed", resultInCloseRow: true };
+        journalEntriesMock.current = [row, settled];
+        await sync({ history: [closed({ ...oneWay, side: "?" })] });
+        await sync({ history: [closed(oneWay)] });
+        expect(journal()).toHaveLength(2);
+        expect(journal().find((e) => e.id === settled.id)).toEqual(settled);
+        const day = rmsService.assessDailyLoss();
+        expect([day.loss.toString(), day.complete]).toEqual(["-20", true]);
+    });
+
+    it("does not book a result again that was entered before the venue named the position's id", async () => {
+        await sync({ pending: [pending({ positionId: undefined })] });
+        await sync({ history: [] });
+        const settled = settledAt(only(), "-20");
+        journalEntriesMock.current = [settled];
+        await sync({ history: [closed()] });
+        expect(only()).toEqual(settled);
+        expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
+    });
+
+    describe("beside an entry settled without the position's id, opened in the same moment", () => {
+        const settled = (over: Record<string, unknown> = {}): Entry => ({
+            ...settledAt({ id: "other" }, "-5"), symbol: "BTCUSDT", tradeType: "short", isManual: false, accountId: "acct-active",
+            tradeId: `OPEN-BTCUSDT-${opened}`, entryDate: new Date(opened).toISOString(), ...over,
+        });
+        const second = opened - 123;
+        const inSecond = (over: Record<string, unknown> = {}) =>
+            settled({ tradeId: `OPEN-BTCUSDT-${second}`, entryDate: new Date(second).toISOString(), ...over });
+        const booked = () => journal().find((e) => e.tradeId === "POS-1");
+        const twin = closed({ positionId: "POS-2", side: "LONG", realizedPNL: "-5" });
+
+        it.each([
+            ["a paper trade", settled({ isPaper: true }), {}],
+            ["an open paper trade", settled({ isPaper: true, status: "Open", exitDate: undefined }), {}],
+            ["another account's", settled({ accountId: "acct-other" }), {}],
+            ["one that still waits, its time written differently", settled({ status: "Open", exitDate: undefined, tradeId: `OPEN-BTCUSDT-${opened}.0` }), {}],
+            ["the other side", settled({ tradeType: "long" }), {}],
+            ["the other side of a hedge", settled({ tradeType: "long" }), { positionMode: "HEDGE" }],
+            // Two positions, one after the other, can share a time that only names the second.
+            ["the same side, time in seconds", inSecond(), { ctime: second / 1000 }],
+            ["the same side, time rounded to seconds", inSecond(), { ctime: second }],
+            ["the other side, one position at a time, time in seconds", inSecond({ tradeType: "long" }), { positionMode: "ONE_WAY", ctime: second / 1000 }],
+            ["no side, one position at a time, time rounded to seconds", inSecond({ tradeType: "unknown" }), { positionMode: "ONE_WAY", ctime: second }],
+        ])("books the loss: %s", async (_case, entry, over) => {
+            journalEntriesMock.current = [entry];
+            await sync({ history: [closed(over)] });
+            expect(booked()).toMatchObject({ status: "Lost" });
+            expect(String(booked()!.totalNetProfit)).toBe("-20");
+        });
+
+        // The other of two positions may have closed long ago, or its list may not be readable.
+        it.each(["HEDGE", undefined, "?"])("hides no loss where a side is unknown and there can be two positions: mode %s", async (positionMode) => {
+            const unknown = settled({ tradeType: "unknown" });
+            journalEntriesMock.current = [unknown];
+            await sync({ history: [closed({ positionMode })] });
+            expect(booked()).toMatchObject({ status: "Lost" });
+
+            journalEntriesMock.current = [unknown];
+            await sync({ history: [closed({ positionMode, side: "?" })] });
+            expect(booked()).toMatchObject({ status: "Open", unresolvedSince: expect.any(String) });
+            expect(rmsService.assessDailyLoss()).toMatchObject(held);
+
+            journalEntriesMock.current = [settled()];
+            await sync({ history: [closed({ positionMode, side: "?" })] });
+            expect(booked()).toMatchObject({ status: "Open" });
+        });
+
+        it("books the loss for an entry that waits under the position's own id", async () => {
+            await sync({ pending: [pending()] });
+            journalEntriesMock.current = [...journal(), settled({ tradeType: "unknown" })];
+            await sync({ history: [closed()] });
+            expect(booked()).toMatchObject({ status: "Lost", unresolvedSince: undefined });
+        });
+
+        it.each([
+            ["the same side", settled(), {}],
+            ["no side, but one position at a time", settled({ tradeType: "unknown" }), { positionMode: "ONE_WAY" }],
+            // An older version stored every short as long.
+            ["a wrong side, but one position at a time", settled({ tradeType: "long" }), { positionMode: "ONE_WAY" }],
+            ["the same side beside its opposite", settled(), { twin: true }],
+        ])("does not book it again: %s", async (_case, entry, { twin: both, ...over }: { twin?: boolean; positionMode?: string }) => {
+            journalEntriesMock.current = [entry];
+            await sync({ history: [closed(over), ...(both ? [twin] : [])] });
+            expect(booked()).toBeUndefined();
+        });
+    });
+
+    it("does not take a position without an opening time for one already settled", async () => {
+        const other = settledAt({ id: "other", ...gridRow({ origin: undefined, botId: undefined, isManual: false, tradeType: "short" }), tradeId: "OPEN-BTCUSDT-undefined" } as Entry, "-5");
+        journalEntriesMock.current = [other];
+        await sync({ history: [closed({ ctime: undefined })] });
+        expect(journal().map((e) => e.tradeId).sort()).toEqual(["OPEN-BTCUSDT-undefined", "POS-1"]);
+    });
+
+    it("leaves out a closed position without a side that a grid's row names", async () => {
+        journalEntriesMock.current = [gridRow({ venuePositionId: "POS-1" })];
+        await sync({ history: [closed({ side: "?" })] });
+        expect(only()).toMatchObject({ id: "live:exit:1" });
+    });
+
+    it("holds the day the position closed, also when it was marked before", async () => {
+        const marked = new Date(Date.now() - 2 * 86_400_000).toISOString();
+        const ctime = Date.now() - 3 * 86_400_000;
+        await sync({ pending: [pending({ side: "?", ctime })] });
+        journalEntriesMock.current = [{ ...only(), unresolvedSince: marked }];
+        expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true });
+
+        const mtime = Date.now();
+        await sync({ history: [closed({ side: "?", ctime, mtime })] });
+        expect(only()).toMatchObject({ status: "Open", unresolvedSince: new Date(mtime).toISOString() });
+        expect(rmsService.assessDailyLoss()).toMatchObject(held);
+
+        // The same figures under an earlier mark: they alone do not make it complete.
+        journalEntriesMock.current = [{ ...only(), unresolvedSince: marked }];
+        await sync({ history: [closed({ side: "?", ctime, mtime })] });
+        expect(only().unresolvedSince).toBe(new Date(mtime).toISOString());
+    });
+
+    it("does not move a mark for a record that names no close time", async () => {
+        const marked = new Date(Date.now() - 2 * 86_400_000).toISOString();
+        const ctime = Date.now() - 3 * 86_400_000;
+        await sync({ pending: [pending({ ctime })] });
+        journalEntriesMock.current = [{ ...only(), unresolvedSince: marked }];
+        await sync({ history: [closed({ ctime, mtime: undefined })] });
+        expect(only()).toMatchObject({ status: "Open", unresolvedSince: marked });
+        expect(String(only().exitPrice)).toBe("50200");
+    });
+
+    it("keeps it unresolved beside a grid that booked something else, so no loss is hidden", async () => {
+        journalEntriesMock.current = [gridRow({ totalNetProfit: "4" })];
+        await sync({ history: [closed({ side: "?" })] });
+        expect(journal()).toHaveLength(2);
+        expect(journal().find((e) => e.tradeId === "POS-1")).toMatchObject({ status: "Open", tradeType: "unknown" });
+        expect(rmsService.assessDailyLoss()).toMatchObject(held);
     });
 });

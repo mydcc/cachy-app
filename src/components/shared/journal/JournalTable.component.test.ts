@@ -112,6 +112,20 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         expect(target.textContent).not.toContain("98.45");
     });
 
+    it.each([
+        ["long", new Decimal(60000), en.journal.labels.long, "bg-success-paired", "60,000"],
+        ["short", new Decimal(60000), en.journal.labels.short, "bg-danger-paired", "60,000"],
+        ["unknown", undefined, en.journal.labels.directionUnknown, "bg-warning-paired", "—"],
+        ["unknown", new Decimal(0), en.journal.labels.directionUnknown, "bg-warning-paired", "—"],
+    ])("shows direction %s and entry price %s for what they are (BUG-1048)", (tradeType, entryPrice, label, colour, price) => {
+        component = mount(JournalTable, { target, props: { trades: [{ ...mockTrade, tradeType, entryPrice }], currency: "USDT" } });
+        flushSync();
+        const badge = target.querySelector('[data-testid="journal-direction"]')!;
+        expect(badge.textContent?.trim()).toBe(label);
+        expect([...badge.classList].filter((name) => name.endsWith("-paired"))).toEqual([colour]);
+        expect(badge.closest("td")!.nextElementSibling!.textContent?.trim()).toBe(price);
+    });
+
     // BUG-1014 — the same sign as in the trade's details: a cost with a minus.
     it.each([
         ["received", "-0.00336559", "+0.0034", "success"],

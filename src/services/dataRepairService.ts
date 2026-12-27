@@ -19,12 +19,14 @@ import { apiService, ApiStatusError, type Kline } from "./apiService";
 import { calculator } from "../lib/calculator";
 import { isClosedTradeStatus } from "../lib/calculators/stats";
 import { normalizeSymbol } from "../utils/symbolUtils";
+import { parseDecimal } from "../utils/utils";
 import { logger } from "./logger";
 import { journalRepairPort } from "./journalRepairPort";
 import {
   VALID_REPAIR_TIMEFRAMES,
   normalizeRepairTimeframe,
 } from "../lib/journalEntry";
+import { directionOfSide } from "../lib/tradeDirection";
 import type { JournalEntry } from "../stores/types";
 import {
   clearRepairCooldown,
@@ -45,6 +47,7 @@ export type RepairMetricDiagnostic =
   | { status: "open-trade" }
   | { status: "missing-timeframe" }
   | { status: "missing-exit-date" }
+  | { status: "missing-direction-or-entry" }
   | { status: "invalid-date-range" }
   | { status: "failed"; reason: RepairFailureReason }
   | { status: "pending" };
@@ -584,6 +587,11 @@ async function repairAtrTargets(
   return { processed, failed, lastFailureReason };
 }
 
+/** BUG-1048: how far a trade ran for or against it needs its direction and where it started. */
+const canMeasureExcursion = (trade: JournalEntry): boolean =>
+  directionOfSide(trade.tradeType) !== undefined &&
+  parseDecimal(trade.entryPrice).gt(0);
+
 export const dataRepairService = {
   /**
    * Returns truthful per-metric repair diagnostics for a trade, always checking
@@ -624,6 +632,8 @@ export const dataRepairService = {
       mfeMae = { status: "ok" };
     } else if (!trade.entryDate || !trade.exitDate) {
       mfeMae = { status: "missing-exit-date" };
+    } else if (!canMeasureExcursion(trade)) {
+      mfeMae = { status: "missing-direction-or-entry" };
     } else {
       const s = new Date(trade.entryDate).getTime();
       const e = new Date(trade.exitDate).getTime();
@@ -801,6 +811,7 @@ export const dataRepairService = {
         isClosedTradeStatus(t.status) &&
         (t.mfe === undefined || t.mae === undefined) &&
         Boolean(t.entryDate && t.exitDate) &&
+        canMeasureExcursion(t) &&
         (!respectCooldown || !isOnRepairCooldown("mfe", t.id))
       ) {
         const s = new Date(t.entryDate!).getTime();
@@ -827,6 +838,7 @@ export const dataRepairService = {
         isClosedTradeStatus(t.status) &&
         (t.mfe === undefined || t.mae === undefined) &&
         Boolean(t.entryDate && t.exitDate) &&
+        canMeasureExcursion(t) &&
         (!respectCooldown || !isOnRepairCooldown("mfe", t.id)),
     );
 
@@ -971,11 +983,11 @@ export const dataRepairService = {
                   if (new Decimal(lowest).eq(0)) lowest = l;
                 }
 
-                const entryPrice = new Decimal(trade.entryPrice);
+                const entryPrice = new Decimal(trade.entryPrice!);
                 let mfe = new Decimal(0);
                 let mae = new Decimal(0);
 
-                if (trade.tradeType?.toLowerCase() === "long") {
+                if (directionOfSide(trade.tradeType) === "long") {
                   mfe = highest.minus(entryPrice);
                   mae = entryPrice.minus(lowest);
                 } else {

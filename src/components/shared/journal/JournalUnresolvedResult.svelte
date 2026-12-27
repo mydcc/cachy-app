@@ -16,20 +16,21 @@
 -->
 
 <!--
-  BUG-1047 — a synced position closed and the exchange named no result. The
-  trader books it here; until then the daily limit holds new orders on the day
-  the entry was marked.
+  BUG-1047 — a synced position closed and the exchange named no result, or its
+  direction could not be read (BUG-1048). The trader books it here; until then
+  the daily limit holds new orders on the day the entry was marked.
 -->
 
 <script lang="ts">
   import { untrack } from "svelte";
   import { Decimal } from "decimal.js";
+  import { directionOfSide } from "../../../lib/tradeDirection";
   import { _, locale } from "../../../locales/i18n";
   import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
   import { intlTagFor } from "../../../lib/i18n/intlTag";
   import { unresolvedMarkTime } from "../../../lib/journalEntry";
   import type { JournalEntry } from "../../../stores/types";
-  import { bookedInGrid } from "../../../services/syncOpenPositions";
+  import { bookedInGrid, heldElsewhere } from "../../../services/syncOpenPositions";
   import { journalState } from "../../../stores/journal.svelte";
   import Button from "../Button.svelte";
 
@@ -50,6 +51,8 @@
   const latestClose = untrack(() => latestCloseOf(trade));
   const latestDay = latestClose.slice(0, 10);
   let inGrid = $derived(bookedInGrid(trade, journalState.allStoredEntries()));
+  // Without a direction the sync matches a grid's results by position id only (BUG-1048).
+  let directionKnown = $derived(directionOfSide(trade.tradeType) !== undefined);
   let amount = $state("");
   let closedOn = $state(latestDay);
 
@@ -95,6 +98,8 @@
       date: exitDate,
       exitDate,
       unresolvedSince: undefined,
+      // The hint asks for 0 where the grid booked it all; that is no second trade.
+      ...(inGrid === "maybe" && !directionKnown && result.isZero() ? heldElsewhere() : {}),
     });
   }
 </script>
@@ -111,10 +116,10 @@
   class="p-4 rounded-xl border border-[var(--warning-ink)] bg-[var(--bg-primary)] space-y-3 text-sm"
   data-testid="journal-unresolved"
 >
-  <p>{$_("journal.unresolved.explain")}</p>
+  <p>{$_(directionKnown ? "journal.unresolved.explain" : "journal.unresolved.explainDirection")}</p>
   {#if inGrid === "maybe"}
     <p class="font-semibold text-[var(--warning-ink)]" data-testid="journal-unresolved-grid-maybe">
-      {$_("journal.unresolved.maybeInGrid")}
+      {$_(directionKnown ? "journal.unresolved.maybeInGrid" : "journal.unresolved.maybeInGridDirection")}
     </p>
   {/if}
   <div class="flex flex-wrap items-end gap-3">

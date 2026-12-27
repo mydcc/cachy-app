@@ -20,6 +20,7 @@
   import { formatDecimalDynamic, formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
   import { intlTagFor } from "../../../lib/i18n/intlTag";
   import { Decimal } from "decimal.js";
+  import { directionOfSide } from "../../../lib/tradeDirection";
   import type { JournalEntry } from "../../../stores/types";
   import { coerceJournalStatus } from "../../../lib/journalStatus";
   import { withResultAsked } from "../../../lib/journalEntry";
@@ -148,6 +149,8 @@
         return $_("journal.drawer.repairDiagnostics.missingTimeframe");
       case "missing-exit-date":
         return $_("journal.drawer.repairDiagnostics.missingExitDate");
+      case "missing-direction-or-entry":
+        return $_("journal.drawer.repairDiagnostics.missingDirectionOrEntry");
       case "invalid-date-range":
         return $_("journal.drawer.repairDiagnostics.invalidDateRange");
       case "pending":
@@ -268,7 +271,7 @@
       : netPnlVal.plus(totalFeesVal).plus(fundingFeeVal)
   );
 
-  let isLong = $derived(trade?.tradeType === "long");
+  let direction = $derived(directionOfSide(trade?.tradeType));
 
   let rrVal = $derived(trade ? calculateTradeRMultiple(trade) : null);
 
@@ -337,10 +340,16 @@
           </h3>
           <span
             class="text-xs px-2 py-0.5 rounded font-bold uppercase"
-            class:bg-success-paired={isLong}
-            class:bg-danger-paired={!isLong}
+            class:bg-success-paired={direction === "long"}
+            class:bg-danger-paired={direction === "short"}
+            class:bg-warning-paired={direction === undefined}
+            data-testid="trade-detail-direction"
           >
-            {isLong ? $_("journal.labels.long") : $_("journal.labels.short")}
+            {direction === undefined
+              ? $_("journal.labels.directionUnknown")
+              : direction === "long"
+                ? $_("journal.labels.long")
+                : $_("journal.labels.short")}
           </span>
           {#if trade.isPaper}
             <span class="text-[10px] px-1.5 py-0.5 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
@@ -446,7 +455,7 @@
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs">
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.entry")}</span>
-            <span class="font-mono font-bold">{formatDecimalDynamic(trade.entryPrice, 4, intlTag)} {currency}</span>
+            <span class="font-mono font-bold" data-testid="trade-detail-entry">{trade.entryPrice?.gt(0) ? `${formatDecimalDynamic(trade.entryPrice, 4, intlTag)} ${currency}` : "—"}</span>
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.exit")}</span>

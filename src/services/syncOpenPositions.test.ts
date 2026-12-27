@@ -160,6 +160,8 @@ describe("gridBookedResult — an entry only goes for a result the venue confirm
     const unnamed = { ...closed, positionId: undefined };
     expect(gridBookedResult([result(-20)], unnamed, "a-1")).toBe(true);
     expect(gridBookedResult([result(-20, { tradeType: "short" })], unnamed, "a-1")).toBe(false);
+    // Without a side it could be the other one's (BUG-1048).
+    expect(gridBookedResult([result(-20)], { ...unnamed, side: undefined }, "a-1")).toBe(false);
   });
 });
 

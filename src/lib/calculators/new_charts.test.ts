@@ -25,6 +25,8 @@ import {
   getDirectionData,
   getCostData,
   getConfluenceData,
+  getMarketData,
+  getQualityData,
 } from "./charts";
 import type { JournalEntry } from "../../stores/types";
 
@@ -242,5 +244,43 @@ describe("getCostData — a synced trade (BUG-1014)", () => {
   it("draws what was paid for funding, also beside received funding", () => {
     const data = getCostData([synced({ fundingFee: new Decimal("0.02") }), synced({ fundingFee: new Decimal("-0.05") })]);
     expect(data.feeStructure.funding.toString()).toBe("0.02");
+  });
+});
+
+describe("long and short figures (BUG-1048)", () => {
+  const figures = (tradeType: string) => {
+    const trades = [createTrade({ tradeType, status: "Won", totalNetProfit: new Decimal(20) })];
+    const { longPnl, shortPnl, longCurve, shortCurve } = getDirectionData(trades);
+    return {
+      pnl: [longPnl, shortPnl].map(Number),
+      curve: [longCurve, shortCurve].map((c) => c.at(-1)?.y),
+      winRate: getMarketData(trades).longShortWinRate,
+      segments: getQualityData(trades).sixSegmentData.slice(0, 2),
+    };
+  };
+
+  it.each([
+    ["Long", { pnl: [20, 0], curve: [20, 0], winRate: [100, 0], segments: [1, 0] }],
+    ["short", { pnl: [0, 20], curve: [0, 20], winRate: [0, 100], segments: [0, 1] }],
+    // Spellings an older CSV import stored as they were.
+    ["buy", { pnl: [20, 0], curve: [20, 0], winRate: [100, 0], segments: [1, 0] }],
+    ["sell", { pnl: [0, 20], curve: [0, 20], winRate: [0, 100], segments: [0, 1] }],
+    ["unknown", { pnl: [0, 0], curve: [0, 0], winRate: [0, 0], segments: [0, 0] }],
+  ])("count a trade on its own side only: %s", (tradeType, expected) => {
+    expect(figures(tradeType)).toEqual(expected);
+  });
+
+  it.each([
+    ["long", [1, 0, 1, 0, 1, 0], [(1 / 3) * 100, 0]],
+    ["short", [0, 1, 0, 1, 0, 1], [0, (1 / 3) * 100]],
+    ["unknown", [0, 0, 0, 0, 0, 0], [0, 0]],
+  ])("sort wins, losses and break-evens by side: %s", (tradeType, segments, rates) => {
+    const { sixSegmentData, detailedStats } = getQualityData([
+      createTrade({ tradeType, status: "Won", totalNetProfit: new Decimal(20) }),
+      createTrade({ tradeType, status: "Lost", totalNetProfit: new Decimal(-20) }),
+      createTrade({ tradeType, status: "Won", totalNetProfit: new Decimal(0) }),
+    ]);
+    expect(sixSegmentData).toEqual(segments);
+    expect([detailedStats.winRateLong, detailedStats.winRateShort]).toEqual(rates);
   });
 });

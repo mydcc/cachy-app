@@ -18,6 +18,8 @@
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
+import { get } from "svelte/store";
+import { locale as svelteLocale } from "svelte-i18n";
 import { Decimal } from "decimal.js";
 
 const mockDeleteTrade = vi.fn();
@@ -36,6 +38,7 @@ vi.mock("../../services/app", () => ({
 import JournalContent from "./JournalContent.svelte";
 import WindowContainer from "./windows/WindowContainer.svelte";
 import { journalState } from "../../stores/journal.svelte";
+import { i18nReady, setLocale, updateEffectiveLocale } from "../../locales/i18n";
 import { marketState } from "../../stores/market.svelte";
 import { windowManager } from "../../lib/windows/WindowManager.svelte";
 import type { JournalEntry } from "../../stores/types";
@@ -249,6 +252,38 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
 
         expect(mockDeleteTrade).toHaveBeenCalledWith("e-wave1");
         confirmSpy.mockRestore();
+    });
+
+    it("names a closed status and an unknown direction in the trader's language (BUG-1048)", async () => {
+        await i18nReady;
+        try {
+            setLocale("de");
+            await updateEffectiveLocale(false);
+            await vi.waitFor(() => expect(get(svelteLocale)).toBe("de"), { timeout: 3_000 });
+            journalState.entries = [makeEntry({ tradeType: "unknown", entryPrice: undefined, status: "Closed" })];
+            render();
+            const row = host.querySelector("td.col-action")!.closest("tr")!;
+            expect(row.textContent).toContain("Geschlossen");
+            expect(row.textContent).not.toContain("Closed");
+            host.querySelector<HTMLButtonElement>('td.col-action button[aria-label="Löschen"], td.col-action button[title="Löschen"]')!.click();
+            flushSync();
+            expect(windowHost.querySelector("#confirm-delete-trade-btn")).not.toBeNull();
+            expect(windowHost.textContent).toContain("UNBEKANNT");
+
+            // The same trade in its symbol's group, beside the grid's result.
+            journalState.entries = [...journalState.entries, makeEntry({ id: "e-grid" })];
+            flushSync();
+            host.querySelector<HTMLInputElement>('.pivot-toggle input[type="checkbox"]')!.click();
+            flushSync();
+            host.querySelector('[data-testid="journal-select-group-BTCUSDT"]')!.closest("tr")!.querySelector("button")!.click();
+            flushSync();
+            const nested = [...host.querySelectorAll("tr.nested-trade-row")].find((tr) => tr.textContent?.includes("#e-wave1"))!;
+            expect(nested.textContent).toContain("Geschlossen");
+            expect(nested.textContent).not.toContain("Closed");
+        } finally {
+            setLocale("en");
+            await updateEffectiveLocale(false);
+        }
     });
 
     it("does not clutter Tab I with a manual Data Maintenance modal button", () => {
