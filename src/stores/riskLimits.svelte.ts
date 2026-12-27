@@ -31,6 +31,7 @@
  * limit of zero refuses everything.
  */
 
+import { activeAccount, activeAccountLabel } from "./settings/activeAccount";
 import { browser } from "$app/env";
 import { Decimal } from "decimal.js";
 import { utcDayStart } from "../utils/utcDay";
@@ -341,6 +342,15 @@ class RiskManager {
         if (!accountId || !Number.isFinite(now) || now <= 0) return;
         this._historySyncAt = { ...this._historySyncAt, [accountId]: Math.floor(now) };
         this.persist();
+    }
+
+    /** The account that would sign the next order: per account, the one measured. */
+    get executingAccountId(): string | undefined {
+        return activeAccount()?.id;
+    }
+
+    get executingAccountName(): string {
+        return activeAccountLabel();
     }
 
     get dailyLossScope(): DailyLossScope {

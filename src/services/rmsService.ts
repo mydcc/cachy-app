@@ -35,7 +35,6 @@ import { accountState } from "../stores/account.svelte";
 import { paperState } from "../stores/paperTrading.svelte";
 import { journalState } from "../stores/journal.svelte";
 import { riskState } from "../stores/riskLimits.svelte";
-import { activeAccount, activeAccountLabel } from "../stores/settings/activeAccount";
 import { settingsState } from "../stores/settings.svelte";
 import { logger } from "./logger";
 import { Decimal } from "decimal.js";
@@ -592,7 +591,7 @@ class RiskManagementService {
             if (cause === null) cause = kind;
         };
         // BUG-1050: per account, only the account that would sign the order.
-        const executing = activeAccount()?.id;
+        const executing = riskState.executingAccountId;
         const perAccount = riskState.dailyLossScope === "perAccount" && executing !== undefined;
         const names = new Map((settingsState.accounts ?? []).map((a) => [a.id, a.name]));
         const isRemoved = (id: string) => names.size > 0 && !names.has(id);
@@ -669,7 +668,7 @@ class RiskManagementService {
         const unsynced = [...toSync].find((id) => (riskState.historySyncAt(id) ?? 0) < dayStart);
         let account: string | undefined;
         if (unsynced !== undefined) {
-            account = names.get(unsynced) ?? activeAccountLabel();
+            account = names.get(unsynced) ?? riskState.executingAccountName;
             markIncomplete("stale-sync");
         }
 
