@@ -143,19 +143,35 @@ describe('fundingRateService', () => {
   });
 
   describe('fetchHistory', () => {
-    it('fetches history, computes 7D average using decimal.js, and caches the result', async () => {
-      const historyItems = [
-        { fundingRate: new Decimal('0.0001'), fundingTime: 1770710000000 },
-        { fundingRate: new Decimal('0.0003'), fundingTime: 1770720000000 },
-      ];
-      vi.mocked(apiService.fetchBitunixFundingRateHistory).mockResolvedValue(historyItems);
+    const NOW = Date.parse('2026-12-27T12:00:00.000Z');
+    const HOUR = 3_600_000;
+    /** `count` settlements, the newest `age` hours ago, oldest first; `rate` by index from the newest. */
+    const settled = (count: number, interval: number, rate: (i: number) => string = () => '0.0001', age = 1) =>
+      Array.from({ length: count }, (_, i) => ({
+        fundingRate: new Decimal(rate(i)),
+        fundingTime: NOW - (age + i * interval) * HOUR,
+      })).reverse();
+    const load = (symbol: string, items: ReturnType<typeof settled>) => {
+      vi.mocked(apiService.fetchBitunixFundingRateHistory).mockResolvedValue(items);
+      return fundingRateService.fetchHistory(symbol, true);
+    };
 
-      const res = await fundingRateService.fetchHistory('btcusdt');
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
-      expect(apiService.fetchBitunixFundingRateHistory).toHaveBeenCalledWith('BTCUSDT', 30);
+    it('fetches history, computes the average using decimal.js, and caches the result', async () => {
+      const historyItems = settled(2, 8, (i) => ['0.0003', '0.0001'][i]);
+      const res = await load('btcusdt', historyItems);
+
+      // The venue's maximum: more than 7 days even at hourly settlements.
+      expect(apiService.fetchBitunixFundingRateHistory).toHaveBeenCalledWith('BTCUSDT', 200);
       expect(res.items).toEqual(historyItems);
       // (0.0001 + 0.0003) / 2 = 0.0002
-      expect(res.avg7d.toString()).toBe('0.0002');
+      expect(res.avg7d?.toString()).toBe('0.0002');
       expect(res.minRate.toString()).toBe('0.0001');
       expect(res.maxRate.toString()).toBe('0.0003');
       expect(res.isLoading).toBe(false);
@@ -167,13 +183,38 @@ describe('fundingRateService', () => {
       expect(cached).toEqual(res);
     });
 
+    // BUG-1042: a fixed count was 10 days at 8 hours, and only 5 at 4.
+    it.each([[8, 21], [4, 42], [2, 84], [1, 168]])('averages the last 7 days of a contract settling every %i h', async (interval, inWeek) => {
+      const res = await load(`WEEK${interval}`, settled(200, interval, (i) => (i < inWeek ? '0.0002' : '0.9'), 0.5));
+      expect(res.items).toHaveLength(inWeek);
+      expect(res.avg7d?.toString()).toBe('0.0002');
+      expect(res.coveredDays).toBe(7);
+    });
+
+    it.each([
+      ['three days old', settled(9, 8, undefined, 8), 3],
+      ['ten hours old', settled(2, 8, undefined, 2), 0.4],
+      ['just settled for the first time', settled(1, 8, undefined, 0), 0.1],
+      ['settling so often that 200 values are fewer days', settled(200, 0.5, undefined, 0.5), 4.1],
+      ['with a row of no readable time', [{ fundingRate: new Decimal('9'), fundingTime: 0 }, ...settled(9, 8, undefined, 8)], 3],
+    ])('names the days covered by a contract %s', async (name, items, days) => {
+      const res = await load(name, items);
+      expect(res.avg7d?.toString()).toBe('0.0001');
+      expect(res.coveredDays).toBe(days);
+    });
+
+    it.each([['no settlement at all', []], ['none in the last 7 days', settled(20, 8, undefined, 24 * 7)]])('gives no average for %s', async (name, items) => {
+      const res = await load(name, items);
+      expect(res).toMatchObject({ items: [], avg7d: null, coveredDays: 0 });
+    });
+
     it('handles errors gracefully without throwing', async () => {
       vi.mocked(apiService.fetchBitunixFundingRateHistory).mockRejectedValue(new Error('Fetch failed'));
 
       const res = await fundingRateService.fetchHistory('ETHUSDT');
       expect(res.error).toBe('Fetch failed');
       expect(res.isLoading).toBe(false);
-      expect(res.avg7d.toString()).toBe('0');
+      expect(res.avg7d).toBe(null);
     });
   });
 });

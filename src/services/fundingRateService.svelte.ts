@@ -28,16 +28,28 @@ import { Decimal } from "decimal.js";
 // req/sec limit.
 const POLL_INTERVAL_MS = 60_000;
 const HISTORY_CACHE_TTL_MS = 5 * 60_000; // 5 minutes cache for 7d history
+const DAY_MS = 24 * 3_600_000;
+const HISTORY_DAYS = 7;
+/** The venue's maximum: 8 days of hourly settlements, more at wider intervals. */
+const HISTORY_LIMIT = 200;
 
 export interface FundingRateHistoryData {
+  /** The settlements of the last 7 days, oldest first. */
   items: FundingRateHistoryItem[];
-  avg7d: Decimal;
+  /** Their average; `null` without any. */
+  avg7d: Decimal | null;
+  /** The days `items` reach back: 7, or fewer where the venue has no more. */
+  coveredDays: number;
   minRate: Decimal;
   maxRate: Decimal;
   fetchedAt: number;
   isLoading: boolean;
   error: string | null;
 }
+
+/** Down to a tenth of a day, so that it never claims more than there is. */
+const daysBack = (items: readonly FundingRateHistoryItem[], now: number): number =>
+  items.length === 0 ? 0 : Math.max(1, Math.floor((10 * (now - items[0].fundingTime)) / DAY_MS)) / 10;
 
 class FundingRateService {
   private intervalId: ReturnType<typeof setInterval> | null = null;
@@ -104,7 +116,8 @@ class FundingRateService {
     if (!symbol) {
       return {
         items: [],
-        avg7d: new Decimal(0),
+        avg7d: null,
+        coveredDays: 0,
         minRate: new Decimal(0),
         maxRate: new Decimal(0),
         fetchedAt: 0,
@@ -127,7 +140,8 @@ class FundingRateService {
     // Set loading state in reactive object
     this.historyState[normSymbol] = {
       items: existing?.items ?? [],
-      avg7d: existing?.avg7d ?? new Decimal(0),
+      avg7d: existing?.avg7d ?? null,
+      coveredDays: existing?.coveredDays ?? 0,
       minRate: existing?.minRate ?? new Decimal(0),
       maxRate: existing?.maxRate ?? new Decimal(0),
       fetchedAt: existing?.fetchedAt ?? 0,
@@ -137,9 +151,13 @@ class FundingRateService {
 
     const fetchPromise = (async () => {
       try {
-        // Fetch up to 30 items (7 days @ 8h = 21 items)
-        const items = await apiService.fetchBitunixFundingRateHistory(normSymbol, 30);
-        
+        // By time, not by count: contracts settle every 1 to 8 hours (BUG-1042).
+        const history = await apiService.fetchBitunixFundingRateHistory(normSymbol, HISTORY_LIMIT);
+        const fetchedAt = Date.now();
+        const since = fetchedAt - HISTORY_DAYS * DAY_MS;
+        const items = history.filter((item) => item.fundingTime > since);
+        const coveredDays = history.some((item) => item.fundingTime > 0 && item.fundingTime <= since) ? HISTORY_DAYS : daysBack(items, fetchedAt);
+
         let sum = new Decimal(0);
         let min = items.length > 0 ? items[0].fundingRate : new Decimal(0);
         let max = items.length > 0 ? items[0].fundingRate : new Decimal(0);
@@ -150,14 +168,15 @@ class FundingRateService {
           if (item.fundingRate.gt(max)) max = item.fundingRate;
         }
 
-        const avg7d = items.length > 0 ? sum.dividedBy(items.length) : new Decimal(0);
+        const avg7d = items.length > 0 ? sum.dividedBy(items.length) : null;
 
         const data: FundingRateHistoryData = {
           items,
           avg7d,
+          coveredDays: items.length > 0 ? coveredDays : 0,
           minRate: min,
           maxRate: max,
-          fetchedAt: Date.now(),
+          fetchedAt,
           isLoading: false,
           error: null,
         };
@@ -168,7 +187,8 @@ class FundingRateService {
         logger.warn("market", `[FundingRate] History fetch failed for ${normSymbol}`, err);
         const data: FundingRateHistoryData = {
           items: existing?.items ?? [],
-          avg7d: existing?.avg7d ?? new Decimal(0),
+          avg7d: existing?.avg7d ?? null,
+          coveredDays: existing?.coveredDays ?? 0,
           minRate: existing?.minRate ?? new Decimal(0),
           maxRate: existing?.maxRate ?? new Decimal(0),
           fetchedAt: existing?.fetchedAt ?? 0,

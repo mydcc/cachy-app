@@ -45,7 +45,7 @@ export interface FundingRateEntry {
 }
 
 export interface FundingRateHistoryItem {
-  fundingRate: Decimal; // normalized fraction, e.g. 0.0001 = 0.01%
+  fundingRate: Decimal; // normalized fraction, e.g. 0.0001 = 0.01% (see fetchBitunixFundingRateHistory)
   fundingTime: number; // epoch ms
   markPrice?: Decimal | null;
 }

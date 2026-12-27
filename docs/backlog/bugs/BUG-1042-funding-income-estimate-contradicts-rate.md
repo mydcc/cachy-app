@@ -2,7 +2,8 @@
 id: BUG-1042
 title: "The 24h funding income estimate contradicts the funding rate"
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -59,12 +60,12 @@ states the same wrong funding.
 
 ## Acceptance criteria
 
-- [ ] A test with rate 0.007684 on 43.8 USDT yields 0.00336559 per settlement and fails without the fix
-- [ ] A short with a positive rate shows a positive income, a long a cost; a negative rate the other way round
-- [ ] Popover, 24h estimate and grid backtest agree on Bitunix
-- [ ] The average covers 7 days for 4 h and 8 h contracts, or says that it covers less
-- [ ] No place in the vendor mirror calls the history rate a fraction any more
-- [ ] New texts exist in German and English
+- [x] A test with rate 0.007684 on 43.8 USDT yields 0.00336559 per settlement and fails without the fix
+- [x] A short with a positive rate shows a positive income, a long a cost; a negative rate the other way round
+- [x] Popover, 24h estimate and grid backtest agree on Bitunix
+- [x] The average covers 7 days for 4 h and 8 h contracts, or says that it covers less
+- [x] No place in the vendor mirror calls the history rate a fraction any more
+- [x] New texts exist in German and English
 
 ## Out of scope
 

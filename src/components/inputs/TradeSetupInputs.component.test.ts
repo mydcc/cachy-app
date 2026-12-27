@@ -93,14 +93,13 @@ vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
 vi.mock("../../lib/actions/portal", () => ({ portal: () => ({ destroy() {} }) }));
-vi.mock("../../utils/utils", () => ({
+vi.mock("../../utils/utils", async (importOriginal) => ({
     debounce: (fn: (...args: unknown[]) => void) => {
         const wrapped = (...args: unknown[]) => fn(...args);
         wrapped.cancel = () => {};
         return wrapped;
     },
-    formatDynamicDecimal: (value: unknown) =>
-        value == null ? "-" : String(value instanceof Object ? value.toString() : value),
+    formatDynamicDecimal: (await importOriginal<typeof import("../../utils/utils")>()).formatDynamicDecimal,
 }));
 
 vi.mock("../../lib/windows/WindowManager.svelte", () => ({
@@ -110,15 +109,10 @@ vi.mock("../../lib/windows/implementations/SymbolPickerWindow.svelte", () => ({
     SymbolPickerWindow: class {},
 }));
 
+// The real en.json, so a label assertion checks the copy that actually ships.
 vi.mock("../../locales/i18n", async () => {
-    const { readable: r } = await import("svelte/store");
-    // Resolves through the real en.json, so a label assertion checks the
-    // copy that actually ships instead of the raw key.
-    return {
-        _: r((key: string) => getNestedTranslation(key)),
-        locale: r("en"),
-        setLocale: vi.fn(),
-    };
+    const { i18nModule } = await import("../../tests/helpers/i18nMessages");
+    return i18nModule();
 });
 
 import TradeSetupInputs from "./TradeSetupInputs.svelte";
@@ -283,6 +277,7 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
             BTCUSDT: {
                 items: [],
                 avg7d: new Decimal("0.0001"),
+                coveredDays: 7,
                 minRate: new Decimal("0.0001"),
                 maxRate: new Decimal("0.0001"),
                 fetchedAt: 0,
@@ -305,6 +300,8 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         };
     }
 
+    const estimateText = () => host.querySelector('[data-testid="funding-estimate-24h"]')?.textContent?.trim();
+
     beforeEach(() => {
         seedFundingEstimate();
     });
@@ -321,7 +318,7 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
 
         expect(host.textContent).toContain(getNestedTranslation(COST_LABEL));
         expect(host.textContent).not.toContain(getNestedTranslation(INCOME_LABEL));
-        expect(host.textContent).toContain("+15 USDT");
+        expect(estimateText()).toBe("15 USDT");
         const estimate = host.querySelector('[data-testid="funding-estimate-24h"]');
         expect(estimate?.classList.contains("text-[var(--danger-ink)]")).toBe(true);
         expect(estimate?.classList.contains("text-[var(--success-ink)]")).toBe(false);
@@ -333,18 +330,52 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
 
         expect(host.textContent).toContain(getNestedTranslation(INCOME_LABEL));
         expect(host.textContent).not.toContain(getNestedTranslation(COST_LABEL));
-        expect(host.textContent).toContain("-15 USDT");
-        expect(host.textContent).not.toContain("+15 USDT");
+        // A positive amount: the label already says that it is received (BUG-1042).
+        expect(estimateText()).toBe("15 USDT");
         const estimate = host.querySelector('[data-testid="funding-estimate-24h"]');
         expect(estimate?.classList.contains("text-[var(--success-ink)]")).toBe(true);
         expect(estimate?.classList.contains("text-[var(--danger-ink)]")).toBe(false);
+    });
+
+    it.each([["long", INCOME_LABEL], ["short", COST_LABEL]])("turns it round for a negative rate: %s", (tradeType, label) => {
+        tradeStateMock.tradeType = tradeType;
+        fundingRateService.historyState.BTCUSDT.avg7d = new Decimal("-0.0001");
+        render();
+
+        expect(host.textContent).toContain(getNestedTranslation(label));
+        expect(estimateText()).toBe("15 USDT");
+    });
+
+    it("says when the average covers less than 7 days", () => {
+        render();
+        expect(host.querySelector('[data-testid="funding-estimate-days"]')).toBeNull();
+        unmount(component as never);
+
+        fundingRateService.historyState.BTCUSDT.coveredDays = 2.5;
+        render();
+        expect(host.querySelector('[data-testid="funding-estimate-days"]')?.textContent).toContain("2.5");
+    });
+
+    it("does not round the estimate of a small position to 0", () => {
+        // 0.73 x 60 x 0.007684 % x 3, a real SOLUSDT short.
+        tradeStateMock.tradeType = "short";
+        resultsState.positionSize = "0.73";
+        fundingRateService.historyState.BTCUSDT.avg7d = new Decimal("0.00007684");
+        render({ entryPrice: "60" });
+        expect(estimateText()).toBe("0.0101 USDT");
+    });
+
+    it("hides the estimate without an average", () => {
+        fundingRateService.historyState.BTCUSDT.avg7d = null;
+        render();
+        expect(estimateText()).toBeUndefined();
     });
 
     it("normalizes mixed-case short directions", () => {
         tradeStateMock.tradeType = "ShOrT";
         render();
 
-        expect(host.textContent).toContain("-15 USDT");
+        expect(host.textContent).toContain(getNestedTranslation(INCOME_LABEL));
     });
 
     it("hides the estimate for an unknown direction", () => {

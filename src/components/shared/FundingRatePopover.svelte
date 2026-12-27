@@ -55,6 +55,8 @@
     normSymbol ? fundingRateService.historyState[normSymbol] : undefined,
   );
 
+  let averageDays = $derived(historyData?.coveredDays || 7);
+
   function openPopover() {
     visible = true;
     if (normSymbol) {
@@ -240,7 +242,7 @@
           </div>
 
           <div class="flex flex-col text-right">
-            <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRate7dAvg")}</span>
+            <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRateAvg", { values: { days: averageDays } })}</span>
             <span
               class="font-medium text-xs"
               class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
@@ -273,7 +275,7 @@
               <path
                 d={sparkline.pathD}
                 fill="none"
-                stroke={historyData?.avg7d.gte(0) ? "var(--success-ink)" : "var(--danger-ink)"}
+                stroke={historyData?.avg7d?.gte(0) ? "var(--success-ink)" : "var(--danger-ink)"}
                 stroke-width="1.5"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -291,7 +293,7 @@
               {/if}
             </svg>
             <div class="flex justify-between text-[9px] text-[var(--text-secondary)] px-1 mt-0.5">
-              <span>{$_("marketOverview.fundingRateSparklineStart")}</span>
+              <span>{$_("marketOverview.fundingRateSparklineStart", { values: { days: averageDays } })}</span>
               <span>{$_("marketOverview.fundingRateSparklineEnd")}</span>
             </div>
           </div>

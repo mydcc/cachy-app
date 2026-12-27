@@ -220,7 +220,7 @@ or where two files in this set contradict each other.
 
 | Topic | State |
 |---|---|
-| `fundingRate` unit on the history endpoint | The batch endpoint's value is **a percentage** and is divided by 100 at ingestion — settled by `fetchBitunixFundingRates` in [`marketData.ts`](../../src/services/api/marketData.ts). The **history** endpoint is read by `fetchBitunixFundingRateHistory`, which treats it as an already-a-fraction and deliberately does not divide. The two endpoints use different units. A 100× error in a funding rate is invisible in a single reading |
+| `fundingRate` unit on the history endpoint | **Resolved 2026-12-26 (BUG-1042).** The value is a percentage, like the batch endpoint's, and [`marketData.ts`](../../src/services/api/marketData.ts) divides both by 100 at ingestion. The mirror and the code had read it undivided, so figures built on it were 100 times too large. Evidence in `04_market.md` |
 | `queryCanceled` on `Get History Orders` | Audited and **correct** in the mirror. `true` returns cancelled orders only over the last 3 days; `false` excludes them over 90 days. The two branches are internally consistent |
 | `available` formula on `Get Single Account` | The vendor states `available + crossUnrealizedPNL = actual maximum open amount`, omitting `isolationUnrealizedPNL` from the same response. The mirror transcribes it faithfully. The vendor's own example sets `isolationUnrealizedPNL` to `0`, so the example cannot confirm or refute it. **Unverified either way** |
 | The plan-order family | Undocumented by the vendor — no `plan` section, 404 on the history page. See `INTEGRATION_STATUS.md` for what that means for Cachy |

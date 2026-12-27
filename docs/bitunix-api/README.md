@@ -110,12 +110,10 @@ rather than settled by inference:
   `tpsl`; this mirror previously recorded `wallet`/`tp_sl` (silent repairs
   matching the code). Corrected with notes in `08_websocket.md`; details in
   `12_doc_defects.md`.
-- The `fundingRate` unit on the history endpoint as the *vendor* means it:
-  Cachy reads it as an already-a-fraction and does not divide
-  (`fetchBitunixFundingRateHistory`), while the batch endpoint is divided by
-  100 (`fetchBitunixFundingRates`). The vendor states no scale, so a live check
-  is still the only proof of its true unit (`04_market.md`,
-  `QUICK_REFERENCE.md`).
+- ~~**The `fundingRate` unit on the history endpoint**~~ — resolved live
+  2026-12-26 (BUG-1042): a percentage, like the batch endpoint, and divided by
+  100 at ingestion. This mirror previously said that the value is not divided.
+  Evidence in `04_market.md`.
 
 ## Quick overview of the API structure
 
@@ -198,8 +196,8 @@ sign   = SHA256(digest + secretKey)
 that Bitunix actually returns it already as a **percentage** (e.g. `"-0.005776"`
 corresponded to `-0.0057 %` at Bitunix, not `-0.5776 %`). Cachy normalises this
 on ingestion in `apiService.fetchBitunixFundingRates()` — see the comment
-there. The history endpoint is read differently: `fetchBitunixFundingRateHistory`
-treats its value as already a fraction and deliberately does not divide.
+there. The history endpoint uses the same scale and is normalised the same way in
+`fetchBitunixFundingRateHistory`.
 In addition, the batch endpoint also contains coin-/USDC-margined
 variants (`BTCUSD`, `BTCUSDC`, …) that Cachy does not need; only `...USDT`
 pairs are processed.

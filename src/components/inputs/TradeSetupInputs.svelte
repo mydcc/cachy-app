@@ -131,12 +131,16 @@
     }
   });
 
+  let fundingHistory = $derived(
+    symbol ? fundingRateService.historyState[normalizeSymbol(symbol, "bitunix")] : undefined,
+  );
+
   // Calculate 24h holding cost based on 7D average funding rate and position size
   let estimatedHoldingCost24h = $derived.by(() => {
     if (!symbol) return null;
     const norm = normalizeSymbol(symbol, "bitunix");
-    const history = fundingRateService.historyState[norm];
-    if (!history || !history.avg7d || history.avg7d.isZero()) return null;
+    const avgRate = fundingHistory?.avg7d;
+    if (!avgRate || avgRate.isZero()) return null;
 
     try {
       // Get position size (either from resultsState or locked position)
@@ -162,7 +166,7 @@
       // null for an unknown direction instead of silently treating it as long.
       return signedFundingCashFlow24h(
         notional,
-        history.avg7d,
+        avgRate,
         fundingInterval,
         tradeState.tradeType,
       );
@@ -177,6 +181,12 @@
   let isHoldingCost24h = $derived(
     estimatedHoldingCost24h !== null && estimatedHoldingCost24h.gte(0),
   );
+  let fundingDays = $derived(fundingHistory?.coveredDays ?? 0);
+  // The label names the direction, the amount carries no sign (BUG-1042).
+  let holdingAmount24h = $derived.by(() => {
+    const amount = estimatedHoldingCost24h?.abs();
+    return amount ? formatDynamicDecimal(amount, amount.gte(1) ? 2 : 4) : "";
+  });
 
   // On symbol change, fetch funding history on demand if not cached
   $effect(() => {
@@ -496,6 +506,25 @@
   }
 </script>
 
+{#snippet fundingEstimate()}
+  <span class="flex items-center gap-1">
+    <Tooltip text={$_("dashboard.tradeSetupInputs.holdingCost24hTooltip", { values: { days: fundingDays } })}>
+      <span class="text-[var(--text-secondary)]">{isHoldingCost24h ? $_("dashboard.tradeSetupInputs.holdingCost24hCost") : $_("dashboard.tradeSetupInputs.holdingCost24hIncome")}:</span>
+    </Tooltip>
+    <span
+      data-testid="funding-estimate-24h"
+      class="font-medium"
+      class:text-[var(--danger-ink)]={isHoldingCost24h}
+      class:text-[var(--success-ink)]={!isHoldingCost24h}
+    >
+      {holdingAmount24h} USDT
+    </span>
+    {#if fundingDays < 7}
+      <span data-testid="funding-estimate-days">{$_("dashboard.tradeSetupInputs.holdingCost24hShortHistory", { values: { days: fundingDays } })}</span>
+    {/if}
+  </span>
+{/snippet}
+
 <svelte:window onclick={handleClickOutside} />
 
 <div>
@@ -690,38 +719,14 @@
         >
       {/if}
       {#if estimatedHoldingCost24h !== null}
-        <span class="flex items-center gap-1">
-          <Tooltip text={$_("dashboard.tradeSetupInputs.holdingCost24hTooltip")}>
-            <span class="text-[var(--text-secondary)]">{isHoldingCost24h ? $_("dashboard.tradeSetupInputs.holdingCost24hCost") : $_("dashboard.tradeSetupInputs.holdingCost24hIncome")}:</span>
-          </Tooltip>
-          <span
-            data-testid="funding-estimate-24h"
-            class="font-medium"
-            class:text-[var(--danger-ink)]={isHoldingCost24h}
-            class:text-[var(--success-ink)]={!isHoldingCost24h}
-          >
-            {isHoldingCost24h ? `+${formatDynamicDecimal(estimatedHoldingCost24h, 2)}` : formatDynamicDecimal(estimatedHoldingCost24h, 2)} USDT
-          </span>
-        </span>
+        {@render fundingEstimate()}
       {/if}
     </div>
   {:else if estimatedHoldingCost24h !== null}
     <div
       class="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2 mb-4 text-[10px] text-[var(--text-secondary)]"
     >
-      <span class="flex items-center gap-1">
-        <Tooltip text={$_("dashboard.tradeSetupInputs.holdingCost24hTooltip")}>
-          <span class="text-[var(--text-secondary)]">{isHoldingCost24h ? $_("dashboard.tradeSetupInputs.holdingCost24hCost") : $_("dashboard.tradeSetupInputs.holdingCost24hIncome")}:</span>
-        </Tooltip>
-        <span
-          data-testid="funding-estimate-24h"
-          class="font-medium"
-          class:text-[var(--danger-ink)]={isHoldingCost24h}
-          class:text-[var(--success-ink)]={!isHoldingCost24h}
-        >
-          {isHoldingCost24h ? `+${formatDynamicDecimal(estimatedHoldingCost24h, 2)}` : formatDynamicDecimal(estimatedHoldingCost24h, 2)} USDT
-        </span>
-      </span>
+      {@render fundingEstimate()}
     </div>
   {/if}
 
