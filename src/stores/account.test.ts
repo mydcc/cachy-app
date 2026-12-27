@@ -165,7 +165,7 @@ describe('AccountManager', () => {
         expect(accountState.positions).toHaveLength(0);
 
         // BUT it should trigger the sync callback
-        expect(syncCallback.mock.calls).toEqual([["account"]]);
+        expect(syncCallback.mock.calls).toEqual([["all"]]);
 
         expect(consoleSpy).toHaveBeenCalledWith(
             expect.stringContaining('Ignored position update'),
@@ -208,7 +208,7 @@ describe('AccountManager', () => {
         // The position is usable immediately (qty/side/leverage/margin are
         // all live), but its REST-only fields are placeholders — the
         // callback signals "go fetch the real values".
-        expect(syncCallback.mock.calls).toEqual([["account"]]);
+        expect(syncCallback.mock.calls).toEqual([["all"]]);
     });
 
     // Regression: `new Decimal("MARKET")` throws (decimal.js does not return
@@ -457,9 +457,45 @@ describe('AccountManager', () => {
 
         it('takes the read as it is where every push came before it', () => {
             push('1', 'NEW');
-            push('2', 'FILLED');
             accountState.hydrateOpenOrders([row('2')], 'live', accountState.beginOrdersRead());
             expect(ids()).toEqual(['2']);
+        });
+
+        // BUG-1036: a read starts right after each cancel, and the venue's list can lag behind its push.
+        it('leaves out an order that ended up to ten seconds before, then takes the venue\'s list', () => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            try {
+                push('1', 'NEW');
+                push('1', 'CANCELED');
+                push('2', 'FILLED'); // never listed here
+                const hydrate = () => accountState.hydrateOpenOrders([row('1'), row('2'), row('3')], 'live', accountState.beginOrdersRead());
+                hydrate();
+                expect(ids()).toEqual(['3']);
+                vi.advanceTimersByTime(10_000);
+                hydrate();
+                expect(ids()).toEqual(['3']);
+                vi.advanceTimersByTime(1);
+                hydrate();
+                expect(ids()).toEqual(['1', '2', '3']);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('leaves an ended order out though an older push of it came after its end', () => {
+            push('1', 'NEW');
+            const read = accountState.beginOrdersRead();
+            push('1', 'FILLED');
+            push('1', 'PART_FILLED', { dealAmount: '1' });
+            accountState.hydrateOpenOrders([], 'live', read);
+            expect(ids()).toEqual([]);
+        });
+
+        it('knows no ended orders after a reset', () => {
+            push('1', 'CANCELED');
+            accountState.reset();
+            accountState.hydrateOpenOrders([row('1')], 'live');
+            expect(ids()).toEqual(['1']);
         });
 
         it('takes from a push during the read only what it says', () => {

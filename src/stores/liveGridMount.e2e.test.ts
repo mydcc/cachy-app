@@ -876,6 +876,21 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
         30_000,
     );
 
+    // BUG-1036: the panel reads the open orders again on this, whatever tab is open.
+    it("asks for a sync once the last cancel of a stop is answered", async () => {
+        await startLiveGrid();
+        const resting = () => venue.orders.filter((o) => o.done !== true).length;
+        expect(resting()).toBeGreaterThan(1);
+        const restingAtSync: number[] = [];
+        accountState.registerSyncCallback(() => restingAtSync.push(resting()));
+        try {
+            expect(await gridRuntime.stopGrid("grid-live")).toEqual({ ok: true });
+            await vi.waitFor(() => expect(restingAtSync.at(-1)).toBe(0), { timeout: 5_000 });
+        } finally {
+            accountState.registerSyncCallback(null);
+        }
+    });
+
     it(
         "audits a grid's openings and its cancels under the grid's id, and the trader's cancel as manual (BUG-0882)",
         async () => {

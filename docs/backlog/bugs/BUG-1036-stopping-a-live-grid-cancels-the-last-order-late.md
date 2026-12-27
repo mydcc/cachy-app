@@ -2,7 +2,7 @@
 id: BUG-1036
 title: "Cachy's open orders are stale or empty until the Orders tab is opened"
 type: bug
-status: specced
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -50,16 +50,17 @@ an hour late. Which order it named was not captured, so this is unverified.
 
 ## Fix
 
-Refresh the open orders on mount, when the keys are ready, on sync, when the page
-becomes visible again, with the regular position check, and after a grid stop,
-whatever sidebar tab is open. The grid's stop itself has to request that read once
-its cancels are answered. A REST answer that is older than a
-WebSocket cancel must not bring the order back; positions have such a check,
-orders do not. The check compares the orders known when the read started with
-those known when it ends, and reads again if they differ; the time stamp of a
-push does not say when the event happened.
-
-Comes after BUG-1035: more order reads alone would make more grid lines vanish.
+- The panel reads the open orders when it loads or the keys change, with every sync,
+  with the five-second position check, when the page comes back to the front and when
+  the panel is shown again, whatever tab is open.
+- A grid's stop needs no request of its own: `tradeService` asks for a sync after every
+  order it sends, each cancel included. Only the panel skipped the orders then.
+- One read at a time, with a pause of 250 ms after it, so that a burst of cancels leaves
+  the venue's request limit to the grid. A read asked for meanwhile runs after the pause.
+- An answer that comes late does not undo a push (BUG-1035). An order a push ended stays
+  out for ten more seconds, because the venue's list can lag behind its own push.
+- A check in the background that fails keeps the list. So does an answer without a list.
+- On Bitunix every page of the list is read, not only the first 100 orders.
 
 ## Money consequence
 
@@ -68,12 +69,15 @@ distrust a display that could also be right.
 
 ## Acceptance criteria
 
-- [ ] A test that stops a grid without the Orders tab open fails without the fix
-- [ ] Count and chart lines drop as soon as the venue confirms the cancels
-- [ ] A late REST answer does not restore a cancelled or filled order
-- [ ] After a reload on any tab, count and chart lines match the venue
-- [ ] The same after the page was hidden and becomes visible again
+- [x] A test that stops a grid without the Orders tab open fails without the fix
+- [x] Count and chart lines drop as soon as the venue confirms the cancels
+- [x] A late REST answer does not restore a cancelled or filled order
+- [x] After a reload on any tab, count and chart lines match the venue
+- [x] The same after the page was hidden and becomes visible again
 
 ## Out of scope
 
-Venue latency that Cachy cannot influence.
+- Venue latency that Cachy cannot influence.
+- With the side panel switched off, only pushes update the chart's order lines after the
+  first read.
+- The late browser notification of a cancelled order.

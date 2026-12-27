@@ -509,22 +509,19 @@ describe("BUG-1035 — the read of the Orders tab", () => {
         const reads = () => readsOf("/api/orders");
         appFetchMock.mockImplementation((async () => ({ ok: true, json: async () => ({ orders: [] }) })) as never);
         await mountSidebar();
+        await settle(400);
         const before = reads();
-
-        accountState.requestSync();
-        await settle();
-        expect(reads()).toBe(before);
 
         // After a login only the orders: a venue that keeps closing the stream
         // must not set off the account and position reads each time.
         const others = readsOf("/api/account") + readsOf("/api/positions");
         accountState.requestSync("orders");
-        await settle();
+        await settle(400);
         expect(reads()).toBe(before + 1);
         expect(readsOf("/api/account") + readsOf("/api/positions")).toBe(others);
 
         accountState.requestSync("all");
-        await settle();
+        await settle(400);
         expect(reads()).toBe(before + 2);
         expect(readsOf("/api/account") + readsOf("/api/positions")).toBeGreaterThan(others);
     });

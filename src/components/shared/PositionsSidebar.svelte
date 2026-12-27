@@ -16,12 +16,12 @@
 -->
 
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { Decimal } from "decimal.js";
   import { settingsState } from "../../stores/settings.svelte";
   import { activeAccountLabel } from "../../stores/settings/activeAccount";
   import { keysForActiveAccount } from "../../stores/settings/accounts";
-  import { accountEpoch } from "../../services/accountEpoch.svelte";
+  import { accountEpoch, type AccountSession } from "../../services/accountEpoch.svelte";
   import { accountReadOrder, pendingOrdersReadOrder, positionsReadOrder } from "../../services/accountReadOrder";
   import {
     accountFetchKey,
@@ -56,6 +56,7 @@
     buildPendingOrdersQueryParams,
     buildPositionsQueryParams,
   } from "../../utils/exchange/venueQueries";
+  import { readAllPendingOrders } from "../../services/alertEngine/liveGridVenueReads";
   import type { OMSPosition } from "../../services/omsTypes";
   import { calculateLiveUnrealizedPnl } from "../../services/mappers";
   import { resolvePricedMark, totalPricedUnrealizedPnl } from "../../services/priceResolution";
@@ -105,8 +106,8 @@
     isolationUnrealizedPNL: number | string;
   }
 
-  // Pending orders live in accountState (hydrated from REST on mount/tab
-  // switch below, kept current afterwards by the WS order channel via
+  // Pending orders live in accountState (read over REST below like the
+  // positions, and updated by the WS order channel via
   // accountState.updateOrderFromWs) — mapped back to the NormalizedOrder
   // shape OpenOrdersList already renders, so a new order/fill/cancel shows
   // up immediately instead of only after the next manual tab switch.
@@ -421,7 +422,7 @@
   // position opened outside Cachy must appear even when no push arrives.
   const POSITIONS_POLL_MS = 5_000;
   // A hung read must not stop reconciliation for the rest of the session.
-  const POSITIONS_READ_TIMEOUT_MS = 8_000;
+  const READ_TIMEOUT_MS = 8_000;
   let positionsReadStartedAt = 0;
   // The read asked for while one was in flight; run once that one ends. A
   // foreground request (account switch, positionId lookup) must not be lost.
@@ -455,7 +456,7 @@
     // REST-incomplete WS position push — several arriving in a burst (e.g.
     // multiple positions opening near-simultaneously) must not fan out into
     // that many concurrent REST calls.
-    if (positionsReadStartedAt && Date.now() - positionsReadStartedAt < POSITIONS_READ_TIMEOUT_MS) { // audit: safe — epoch-ms age
+    if (positionsReadStartedAt && Date.now() - positionsReadStartedAt < READ_TIMEOUT_MS) { // audit: safe — epoch-ms age
       if (!quiet) {
         positionsReadQueued = { quiet: false };
         loadingPositions = true;
@@ -538,7 +539,16 @@
     }
   }
 
-  async function fetchPendingOrders() {
+  // BUG-1036: every sent order asks for a read, so stopping a grid asks once
+  // per cancel. One read at a time, with a pause after it, leaves the venue's
+  // request limit to the grid. A read asked for meanwhile runs after the pause.
+  const ORDERS_READ_PAUSE_MS = 250;
+  let ordersRead: { startedAt: number; session: AccountSession } | null = null;
+  let ordersReadQueued: { quiet: boolean } | null = null;
+  let ordersReadPause: ReturnType<typeof setTimeout> | undefined;
+
+  /** `quiet` as in `fetchPositions`. */
+  async function fetchPendingOrders({ quiet = false } = {}) {
     // BUG-0587: taken before the first await, like fetchPositions above. This
     // read hydrates the same store and used to take no ticket at all, so a
     // response landing after an account switch was written into the new
@@ -557,10 +567,25 @@
     const keys = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, provider);
     if (!keys?.key || !keys?.secret) return;
 
-    loadingOrders = true;
-    errorOrders = "";
-    const read = accountState.beginOrdersRead();
-    try {
+    // Another account's read answers nothing here, so it is not waited for.
+    if (
+      ordersRead &&
+      accountEpoch.isCurrent(ordersRead.session) &&
+      Date.now() - ordersRead.startedAt < READ_TIMEOUT_MS // audit: safe — epoch-ms age
+    ) {
+      ordersReadQueued = { quiet: quiet && (ordersReadQueued?.quiet ?? true) };
+      if (!quiet) loadingOrders = true;
+      return;
+    }
+
+    const own = { startedAt: Date.now(), session: accountEpoch.current() }; // audit: safe — epoch-ms timestamp
+    ordersRead = own;
+    if (!quiet) {
+      loadingOrders = true;
+      errorOrders = "";
+    }
+    let refusal = "";
+    const readPage = async (skip: number): Promise<NormalizedOrder[]> => {
       // FEAT-0405 A5 — /api/orders is signed in the browser now, so the secret
       // never reaches this side. `action` is required: it is the `?action=` the
       // route resolves the signature *shape* from, and without it this read
@@ -570,37 +595,55 @@
         keys: { apiKey: keys.key, apiSecret: keys.secret, passphrase: keys.passphrase },
         venue: provider,
         action: "pending",
-        payload: { exchange: provider, type: "pending" },
+        payload: { exchange: provider, type: "pending", ...(skip > 0 ? { skip } : {}) },
         // Built through the same function the route rebuilds them from; a
         // second serialiser here is the drift this avoids.
-        queryParams: buildPendingOrdersQueryParams(provider),
+        queryParams: buildPendingOrdersQueryParams(provider, { skip }),
         headers: { "X-Provider": provider },
         fetchFn: appFetch,
       });
       const data = await response.json();
-      if (data.error) {
-        if (!pendingOrdersReadOrder.mayApply(ticket)) return;
-        errorOrders = translateError(data);
-      } else {
-        // Claimed immediately before the write, not before the parse: a read
-        // that produced nothing to apply leaves the slot to whoever did.
-        if (!pendingOrdersReadOrder.mayApply(ticket)) return;
-        // Same reasoning as fetchPositions: hydrate through accountState so
-        // this list is live afterwards (WS order-channel pushes update it),
-        // instead of a snapshot that never changes until the tab is
-        // revisited.
-        accountState.hydrateOpenOrders(data.orders || [], "live", read);
-      }
+      if (data.error) refusal = translateError(data);
+      // An answer without a list is not an empty list.
+      if (data.error || !Array.isArray(data.orders)) throw new Error("open-orders-unread");
+      return data.orders;
+    };
+    const read = accountState.beginOrdersRead();
+    try {
+      // Only Bitunix takes `skip`; any other venue would answer the first page again.
+      const orders = provider === "bitunix" ? await readAllPendingOrders(readPage) : await readPage(0);
+      // Claimed immediately before the write, not before the parse: a read
+      // that produced nothing to apply leaves the slot to whoever did.
+      if (!pendingOrdersReadOrder.mayApply(ticket)) return;
+      errorOrders = "";
+      // Same reasoning as fetchPositions: hydrate through accountState so
+      // WS order-channel pushes go on updating this list.
+      accountState.hydrateOpenOrders(orders, "live", read);
     } catch {
-      // A stale failure must not clear a fresher snapshot's state either.
-      if (pendingOrdersReadOrder.mayApply(ticket)) {
-        errorOrders = $_("apiErrors.failedToLoadOrders");
+      // A stale failure must not clear a fresher snapshot's state either. The
+      // text replaces the list and its cancel buttons, as in fetchPositions.
+      if (pendingOrdersReadOrder.mayApply(ticket) && (!quiet || accountState.openOrders.length === 0)) {
+        errorOrders = refusal || $_("apiErrors.failedToLoadOrders");
       }
     } finally {
       accountState.endOrdersRead(read);
-      loadingOrders = false;
+      if (ordersRead === own) {
+        loadingOrders = ordersReadQueued?.quiet === false;
+        ordersReadPause = setTimeout(() => {
+          if (ordersRead !== own) return;
+          ordersRead = null;
+          const queued = ordersReadQueued;
+          ordersReadQueued = null;
+          if (queued) void fetchPendingOrders(queued);
+        }, ORDERS_READ_PAUSE_MS);
+      }
     }
   }
+
+  onDestroy(() => {
+    clearTimeout(ordersReadPause);
+    ordersRead = null;
+  });
 
   async function fetchHistoryOrders(options?: {
     startTime?: number;
@@ -931,7 +974,8 @@
     if (paperAccountFeed() || (keys?.key && keys?.secret)) {
       fetchAccount("mount");
       fetchPositions();
-      fetchPendingOrders();
+      // The key effect below reads the venue's orders.
+      if (paperAccountFeed()) fetchPendingOrders();
     }
   });
 
@@ -974,7 +1018,7 @@
         fetchAccount("sync");
         fetchPositions();
       }
-      if (scope !== "account" || activeTab === "orders") fetchPendingOrders();
+      fetchPendingOrders({ quiet: true });
     });
     return () => accountState.registerSyncCallback(null);
   });
@@ -1031,7 +1075,8 @@
       untrack(() => {
         fetchAccount("keys");
         fetchPositions();
-        if (activeTab === "orders") fetchPendingOrders();
+        // One read for both instances: the list is in the shared store.
+        if (fetchEnabled) fetchPendingOrders();
         if (activeTab === "history") fetchHistoryOrders();
       });
     }
@@ -1057,17 +1102,19 @@
       untrack(() => {
         fetchAccount("sync");
         fetchPositions();
+        fetchPendingOrders();
       });
     }
   });
 
-  // BUG-0954: only the visible instance polls (BUG-0423), and only while the
-  // tab is in front; returning to it reads at once.
+  // BUG-0954, BUG-1036: only the visible instance polls (BUG-0423), and only
+  // while the page is in front; returning to it reads at once.
   $effect(() => {
     if (!fetchEnabled) return;
     const reconcile = () => {
       if (document.visibilityState === "hidden" || paperAccountFeed()) return;
       fetchPositions({ quiet: true });
+      fetchPendingOrders({ quiet: true });
     };
     const timer = setInterval(reconcile, POSITIONS_POLL_MS);
     document.addEventListener("visibilitychange", reconcile);
