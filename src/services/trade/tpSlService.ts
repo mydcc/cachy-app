@@ -27,6 +27,7 @@ import { logger } from "../logger";
 import { omsService } from "../omsService";
 import {
     normalizeTpSlRows,
+    isRateLimitAnswer,
     TpSlPartialReadError,
     type VenueOrderId,
 } from "../tpslNormalize";
@@ -257,7 +258,20 @@ function isSymbolNotFound(message: string): boolean {
     return /Bitunix API error code: 2(?![\d.])/.test(message);
 }
 
+/** All reads of the pending list share this spacing: at most 9 requests in any second (BUG-1060). */
+export const PENDING_READ_SPACING_MS = 112;
+
 export function createTpSlService(ports: TpSlPorts): TpSlService {
+    let nextPendingSlot = 0;
+    /** Waits for this request's turn, so no list is read in one burst. */
+    async function pendingSlot(): Promise<void> {
+        const now = Date.now();
+        // A clock set back must not park the reads.
+        const at = nextPendingSlot - now > 60_000 ? now : Math.max(now, nextPendingSlot);
+        nextPendingSlot = at + PENDING_READ_SPACING_MS;
+        if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+    }
+
     async function fetchTpSlOrders(view: "pending" | "history" = "pending"): Promise<TpSlOrder[]> {
         const provider = ports.activeVenue();
         const hasKeys = ports.hasActiveKeys();
@@ -293,14 +307,16 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             const results: TpSlOrder[] = [];
             const failedSymbols: string[] = [];
             let unnamedFailure: Error | null = null;
+            let rateLimited = false;
             // BUG-0941: a swallowed failure read as "no plans" downstream.
             const recordFailure = (sym: string | undefined, cause: string) => {
+                if (isRateLimitAnswer(cause)) rateLimited = true;
                 if (sym) failedSymbols.push(sym);
                 else unnamedFailure = new Error(cause);
             };
 
-            // The history takes several reads; none may come from another account.
-            const assertSameSession = view === "history" ? ports.pinSession() : undefined;
+            // Several reads, spread out over time: none may come from another account.
+            const assertSameSession = ports.pinSession();
 
             // Rate limit handling: Batch requests (max 5 concurrent)
             const BATCH_SIZE = 5;
@@ -334,7 +350,9 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                             const history = view === "history" ? await readTpSlHistory(sym, read) : undefined;
                             const data: Record<string, unknown> = history
                                 ? { error: history.error, rows: history.rows }
-                                : await read(params);
+                                : ports.isPaperMode()
+                                  ? await read(params)
+                                  : await pendingSlot().then(() => read(params));
 
                             if (data.error) {
                                 if (!isSymbolNotFound(String(data.error))) {
@@ -372,7 +390,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 );
             }
 
-            assertSameSession?.();
+            assertSameSession();
 
             // Deduplicate
             const uniqueOrders = new Map<string, TpSlOrder>();
@@ -392,7 +410,7 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
             );
             if (unnamedFailure) throw unnamedFailure;
             if (failedSymbols.length > 0) {
-                throw new TpSlPartialReadError(final, failedSymbols);
+                throw new TpSlPartialReadError(final, failedSymbols, rateLimited);
             }
             return final;
         }

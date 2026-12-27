@@ -385,10 +385,17 @@ export function getRestingStopPrice(
  * the caller keeps it, and names the rest, so their absence is never taken for
  * "no plans".
  */
+/** HTTP 429 or Bitunix 10006, as the TP/SL route spells them. */
+export function isRateLimitAnswer(message: string): boolean {
+    return /\b429\b|code: 10006(?![\d.])/.test(message);
+}
+
 export class TpSlPartialReadError extends Error {
     constructor(
         readonly orders: TpSlOrder[],
         readonly failedSymbols: string[],
+        /** The venue refused one of the reads for asking too often. */
+        readonly rateLimited = false,
     ) {
         super("apiErrors.failedToLoadOrders");
         this.name = "TpSlPartialReadError";

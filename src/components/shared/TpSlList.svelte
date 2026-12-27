@@ -39,11 +39,44 @@
   let { isActive = false }: Props = $props();
 
   let view: "pending" | "history" = $state("pending");
-  let orders: TpSlOrder[] = $state([]);
-  let loading = $state(false);
-  let error = $state("");
+  // The history is this component's own; the pending list is the store's,
+  // shown as it is, so that a push or a read appears at once (BUG-1060).
+  let historyOrders: TpSlOrder[] = $state([]);
+  let historyLoading = $state(false);
+  let historyError = $state("");
+  let historyIncomplete = $state(false);
+
+  let orders = $derived<readonly TpSlOrder[]>(view === "pending" ? tpSlState.orders : historyOrders);
+  let loading = $derived(
+    view === "pending"
+      ? tpSlState.loading && tpSlState.dataAt === null && tpSlState.orders.length === 0
+      : historyLoading,
+  );
+  // With nothing to show, the cause; with older rows, the notice above them.
+  let error = $derived(
+    view === "pending"
+      ? tpSlState.error && tpSlState.orders.length === 0
+        ? describeFetchError(tpSlState.error)
+        : ""
+      : historyError,
+  );
   /** BUG-0941 — rows are listed, but some are from an earlier read. */
-  let incomplete = $state(false);
+  let incomplete = $derived(view === "pending" ? tpSlState.hasStaleSymbols : historyIncomplete);
+  /** Once a read could not refresh the pending list: how old its data is, and why. */
+  let notUpdated = $derived.by(() => {
+    if (view !== "pending" || (!tpSlState.error && !tpSlState.hasStaleSymbols)) return "";
+    const parts: string[] = [];
+    if (tpSlState.dataAt != null) {
+      parts.push($_("dashboard.tpslManager.notUpdated", { values: { time: formatTime(tpSlState.dataAt) } }));
+    }
+    // With nothing listed the cause already stands in the list's place.
+    if (tpSlState.error && tpSlState.orders.length > 0) parts.push(describeFetchError(tpSlState.error));
+    return parts.join(" ");
+  });
+
+  function formatTime(ts: number): string {
+    return new Date(ts).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
 
   /** The venue gives one status per row, so an ended row is one card (BUG-1017). */
   let historyRows = $derived.by(() => {
@@ -86,12 +119,9 @@
   let latestRead = 0;
 
   function showPending() {
-    if (view === "pending") return;
-    // Nothing of a history still being read may stay: it has no cancel.
-    loading = false;
-    error = "";
-    incomplete = tpSlState.hasStaleSymbols;
-    orders = [...tpSlState.orders];
+    // Nothing of a history still being read may arrive later.
+    latestRead++;
+    historyLoading = false;
     view = "pending";
   }
 
@@ -111,32 +141,41 @@
       // only open the tab leave it off, which is what keeps FEAT-0057's shared
       // cache free.
       await tpSlState.ensureFresh(Date.now(), force);
-      if (request !== latestRead) return;
-      orders = [...tpSlState.orders];
-      error = tpSlState.error ? describeFetchError(tpSlState.error) : "";
-      incomplete = tpSlState.hasStaleSymbols;
       return;
     }
 
-    loading = true;
-    error = "";
-    incomplete = false;
+    historyLoading = true;
+    historyError = "";
+    historyIncomplete = false;
+    historyOrders = [];
     try {
       const read = await activeExchange().trading.fetchTpSlOrders(view);
-      if (request === latestRead) orders = read;
+      if (request === latestRead) historyOrders = read;
     } catch (e) {
       if (request !== latestRead) return;
       if (e instanceof TpSlPartialReadError) {
-        orders = e.orders;
-        incomplete = true;
+        historyOrders = e.orders;
+        historyIncomplete = true;
         return;
       }
       console.error("TP/SL Global Error:", e);
-      error = describeFetchError(e instanceof Error ? e.message : String(e));
+      historyError = describeFetchError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (request === latestRead) loading = false;
+      if (request === latestRead) historyLoading = false;
     }
   }
+
+  // BUG-1060 — while the pending list is on screen it follows the venue, also
+  // when the socket says nothing. The store decides whether a tick reads.
+  const POLL_TICK_MS = 250;
+  $effect(() => {
+    if (!isActive || view !== "pending") return;
+    const tick = () => {
+      if (document.visibilityState !== "hidden") void tpSlState.poll();
+    };
+    const timer = setInterval(tick, POLL_TICK_MS);
+    return () => clearInterval(timer);
+  });
 
   async function handleCancel(order: TpSlOrder) {
     // FEAT-0378: cancelling a plan is an order-alteration on live credentials,
@@ -232,6 +271,11 @@
 
   <!-- List -->
   <div class="flex-1 overflow-y-auto p-2 scrollbar-thin max-h-[500px]">
+    {#if notUpdated}
+      <div class="text-xs text-[var(--danger-ink)] p-2 text-center" role="status">
+        {notUpdated}
+      </div>
+    {/if}
     {#if incomplete}
       <div class="text-xs text-[var(--danger-ink)] p-2 text-center" role="status">
         {$_("dashboard.tpslManager.incomplete")}

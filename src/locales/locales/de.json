@@ -340,7 +340,8 @@
         "filledUnnamed": "Ausgeführt (welches Level, meldet die Börse nicht)",
         "canceled": "Abgebrochen",
         "systemCanceled": "Von der Börse abgebrochen"
-      }
+      },
+      "notUpdated": "Nicht aktualisiert. Stand {time}."
     },
     "viewMode": "Ansichtsmodus",
     "detailed": "Detailliert",
