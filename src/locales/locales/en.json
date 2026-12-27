@@ -5216,6 +5216,7 @@
     "missing": "Order refused: {field} is missing from the order, so it could not be verified. The order was not sent.",
     "sizeMismatch": "Order refused: the size does not match a fresh calculation (expected {expected}, got {actual}, tolerance {tolerance}). The order was not sent.",
     "stale": "Order refused: the account state ({field}) is {age}s old, older than the {max}s limit. Refresh it and try again.",
+    "clockChanged": "Order refused: the device clock was set back after the account state ({field}) was read, so its age is unknown. The order was not sent. Try again.",
     "killSwitch": "Order refused: the kill switch is engaged. No orders that open or increase a position are sent while it is on — closing positions, cancelling orders and adjusting stops still work.",
     "riskLimit": "Order refused: {field} exceeds the configured limit (limit {limit}, this order {actual}). The order was not sent.",
     "unconfirmed": "Order refused: {action} is set to ask for confirmation first, and none was given. The order was not sent.",

@@ -70,7 +70,7 @@
   import { logger } from "../../services/logger";
   import { extractEntryErrorDetail, formatVenueActionError } from "../../utils/errorUtils";
   import ActiveAccountChip from "../shared/ActiveAccountChip.svelte";
-  import { translateRefusal, MAX_ACCOUNT_STATE_AGE_MS } from "../../services/orderGate";
+  import { translateRefusal, isAccountStateCurrent } from "../../services/orderGate";
   import { marketState, META_FETCH_RETRY_MS } from "../../stores/market.svelte";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { isSameSymbol } from "../../lib/symbolInputs";
@@ -522,8 +522,7 @@
   }
 
   function isAccountStateStale(): boolean {
-    const at = tradeState.remoteAccountStateAt;
-    return at === undefined || Date.now() - at > MAX_ACCOUNT_STATE_AGE_MS;
+    return !isAccountStateCurrent(tradeState.remoteAccountStateAt);
   }
 
   async function submit() {

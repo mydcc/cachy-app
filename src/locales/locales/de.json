@@ -5144,6 +5144,7 @@
     "missing": "Order abgelehnt: {field} fehlt in der Order und konnte deshalb nicht geprüft werden. Die Order wurde nicht gesendet.",
     "sizeMismatch": "Order abgelehnt: Die Größe stimmt nicht mit einer frischen Berechnung überein (erwartet {expected}, erhalten {actual}, Toleranz {tolerance}). Die Order wurde nicht gesendet.",
     "stale": "Order abgelehnt: Der Kontostand ({field}) ist {age}s alt und damit älter als das Limit von {max}s. Bitte aktualisieren und erneut versuchen.",
+    "clockChanged": "Order abgelehnt: Die Geräteuhr wurde zurückgestellt, nachdem der Kontostand ({field}) gelesen wurde; sein Alter ist unbekannt. Die Order wurde nicht gesendet. Versuche es erneut.",
     "killSwitch": "Order abgelehnt: Der Kill Switch ist aktiv. Solange er an ist, werden keine Orders gesendet, die eine Position eröffnen oder vergrößern — Positionen schließen, Orders stornieren und Stops anpassen funktioniert weiterhin.",
     "riskLimit": "Order abgelehnt: {field} überschreitet das konfigurierte Limit (Limit {limit}, diese Order {actual}). Die Order wurde nicht gesendet.",
     "unconfirmed": "Order abgelehnt: Für {action} ist eine Bestätigung eingestellt, die nicht erfolgt ist. Die Order wurde nicht gesendet.",

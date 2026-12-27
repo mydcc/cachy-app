@@ -170,11 +170,12 @@ vi.mock("../../stores/market.svelte", () => ({
     META_FETCH_RETRY_MS: 30_000,
 }));
 
+const fetchLeverageMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock("../../services/exchange", () => ({
     activeExchange: () => ({
         account: {
             fetchTradingPairInfo: vi.fn().mockResolvedValue(undefined),
-            fetchLeverageMarginMode: vi.fn().mockResolvedValue(undefined),
+            fetchLeverageMarginMode: fetchLeverageMock,
         },
     }),
 }));
@@ -423,6 +424,22 @@ describe("BUG-0560 — live entry waits for a private-account verdict", () => {
         button.click();
         await settle();
         expect(placeEntryGroupMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["ahead of the clock (BUG-1056)", 1_000, 1],
+        ["just taken", 0, 0],
+    ])("reads the account again for a read stamped %s", async (_name, offset, reads) => {
+        fetchLeverageMock.mockClear();
+        showMock.mockResolvedValue(true);
+        mockTradeData.remoteAccountStateAt = Date.now() + offset;
+        component = mount(PlaceOrderPanel, { target: host }) as never;
+        await settle();
+
+        submitButton().click();
+        await settle(12);
+
+        expect(fetchLeverageMock).toHaveBeenCalledTimes(reads);
     });
 
     it("holds the store's clock, and lets it go on unmount", async () => {

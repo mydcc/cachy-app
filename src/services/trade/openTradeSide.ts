@@ -21,7 +21,7 @@
  * one-way account takes the order without it, so it stays as it was there.
  */
 
-import { MAX_ACCOUNT_STATE_AGE_MS, OrderRefusedError } from "../orderGate";
+import { isAccountStateCurrent, OrderRefusedError } from "../orderGate";
 import { readPositionMode, type BitunixPositionMode } from "./closeOrderFields";
 import { TRADE_ERRORS } from "./tradeErrors";
 
@@ -39,10 +39,7 @@ export interface PositionModeReading {
  * be. The stamp alone proves nothing: it is also set by an answer without a mode.
  */
 function currentMode({ mode, at }: PositionModeReading): BitunixPositionMode | undefined {
-    if (at === undefined) return undefined;
-    const age = Date.now() - at;
-    // A stamp ahead of the clock (the clock was set back) has no known age.
-    if (age < 0 || age > MAX_ACCOUNT_STATE_AGE_MS) return undefined;
+    if (!isAccountStateCurrent(at)) return undefined;
     return readPositionMode(mode);
 }
 
