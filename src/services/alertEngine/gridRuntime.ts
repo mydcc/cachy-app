@@ -2293,8 +2293,6 @@ export class GridRuntime {
             status: "paused",
             liquidationRiskAcceptedHash: state.liquidationRiskAcceptedHash,
             liquidationRisksAccepted: state.liquidationRisksAccepted,
-            placementRefused: state.placementRefused,
-            openingsWait: state.openingsWait,
           });
         }
         env.syncSubscriptions?.();

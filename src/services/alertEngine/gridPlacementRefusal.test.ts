@@ -80,6 +80,24 @@ describe("placementRefusalOf", () => {
     expect(placementRefusalOf(new BitunixApiError(-1, "apiErrors.generic"))).toEqual({ reason: "order-unconfirmed" });
   });
 
+  it.each([
+    "Invalid API key Zx9Qw8Er7Ty6Ui5Op4As3Df2Gh1Jk0Lz was rejected",
+    "Invalid api key 89b8d0f6-1234-4abc-9def-0123456789ab for account",
+  ])("does not quote a venue text that may name a key: %s", (text) => {
+    expect(placementRefusalOf(new BitunixApiError(1, "apiErrors.generic", text))).toEqual({
+      reason: "order-unconfirmed",
+    });
+  });
+
+  it("answers for an error it cannot read, as the pass goes on after it", () => {
+    const e = Object.defineProperty(new Error("x"), "refusal", {
+      get: () => {
+        throw new Error("unreadable");
+      },
+    });
+    expect(placementRefusalOf(e)).toEqual({ reason: "order-unconfirmed" });
+  });
+
   it("never keeps a secret an error carries", () => {
     const secret = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
     expect(JSON.stringify(placementRefusalOf(new Error(`apiKey=${secret} was rejected`)))).not.toContain(secret);

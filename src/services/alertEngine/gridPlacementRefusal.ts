@@ -45,6 +45,8 @@ export const ORDER_UNCONFIRMED = "order-unconfirmed";
 
 const TRANSLATION_KEY = /^[a-z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)+$/;
 const REASON_CODE = /^[a-z][a-zA-Z0-9]*(?:[-_:,][a-zA-Z0-9]+)+$/;
+/** Long enough to be a key, a signature or an id. A stored text must not hold one. */
+const KEY_LIKE = /[\w-]{24,}/;
 
 function textValues(raw: unknown): Record<string, string> | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
@@ -57,7 +59,16 @@ function property(e: unknown, name: string): unknown {
   return typeof e === "object" && e !== null ? (e as Record<string, unknown>)[name] : undefined;
 }
 
+/** Never throws: it runs where a pass catches one order's failure and goes on. */
 export function placementRefusalOf(e: unknown): GridPlacementRefusal {
+  try {
+    return readRefusal(e);
+  } catch {
+    return { reason: ORDER_UNCONFIRMED };
+  }
+}
+
+function readRefusal(e: unknown): GridPlacementRefusal {
   const gate = property(e, "refusal");
   const messageKey = property(gate, "messageKey");
   if (typeof messageKey === "string" && messageKey.length > 0) {
@@ -78,6 +89,7 @@ export function placementRefusalOf(e: unknown): GridPlacementRefusal {
   // What the venue wrote is quoted, also where it looks like one of our codes.
   const fromVenue = property(e, "rawMessage") !== undefined;
   if (!fromVenue && REASON_CODE.test(text)) return { reason: text };
+  if (KEY_LIKE.test(text)) return { reason: ORDER_UNCONFIRMED };
   return { reason: ORDER_UNCONFIRMED, detail: sanitizeErrorText(text) };
 }
 

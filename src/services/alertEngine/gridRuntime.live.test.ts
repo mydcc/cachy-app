@@ -562,17 +562,18 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       expect(changed).not.toHaveBeenCalled();
     });
 
-    it("returns the refusal of a resume and leaves none on the paused grid", async () => {
+    it("keeps the refusal of a resume on the paused grid, not the one before it", async () => {
       configureWith(accepts);
       saveGrid(liveGrid());
       await gridRuntime.startGrid("grid-1");
       await gridRuntime.pauseGrid("grid-1");
+      patchGridState("grid-1", { placementRefused: { reason: "venue-stop-missing" }, openingsWait: "price" });
       configureWith(refuses);
 
       expect(await gridRuntime.resumeGrid("grid-1")).toMatchObject({ ok: false, refusal: KILL_SWITCH });
 
-      expect(readGridState("grid-1")?.status).toBe("paused");
-      expect(readGridState("grid-1")?.placementRefused).toBeUndefined();
+      expect(readGridState("grid-1")).toMatchObject({ status: "paused", placementRefused: KILL_SWITCH });
+      expect(readGridState("grid-1")?.openingsWait).toBeUndefined();
     });
 
     it("says that the levels wait for the price, or for any price at all", async () => {
