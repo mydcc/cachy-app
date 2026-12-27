@@ -2,7 +2,7 @@
 id: BUG-1045
 title: "A synced position has no stop loss and a meaningless R/R"
 type: bug
-status: specced
+status: ready
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -28,6 +28,11 @@ on a trade it books as lost. The CSV states R/R 0.00.
 (`docs/bitunix-api/06_tp_sl.md`), linked to the position by `positionId`, leaves
 the synced position without a stop.
 
+**Demonstrated** (2026-12-27, live Bitunix account, 1.6.0-beta.748): after a sync
+into an empty journal, no closed position had a stop, nor had an open one whose
+stop rested on the exchange. Direction, prices and net result matched the exchange
+wherever they were compared.
+
 **Derived:** 2.33R comes from the ATR fallback in `calculateTradeRMultiple`
 (`src/lib/calculators/stats.ts`). It divides the price move by 1.5 ATR when no
 stop is known, and it is the only branch left when stop, risk and R/R are 0. The
@@ -40,16 +45,29 @@ drawer shows it like a real R.
 `triggerPrice`. The venue's TP/SL rows have none of these; they carry `slPrice`
 and `positionId`.
 
+A second cause hides behind it. The sync reads three order lists.
+The one for trigger orders (`plan`,
+`/api/v1/futures/plan/get_history_plan_orders`) is not in the vendor's
+documentation and answered "Not Found" (**demonstrated**, 2026-12-27). A list that fails before its first page
+sets `completeFrom` to infinity (`src/services/syncOrderHistory.ts`), and
+`syncService.ts` then drops every stop of every list. So matching the rows
+correctly would still leave all stops empty.
+
 One more defect in the same place, **derived**: a take-profit counts as a stop,
 and the latest order of the same *symbol* up to 60 days before the opening is
 taken. An older trade's price can become this trade's stop.
 
 ## Fix
 
-Needed first: the real fields of an ended TP/SL row, recorded once in
-[BUG-1017](BUG-1017-tpsl-history-tab-empty.md). Only that record
-blocks this item, not the fix of BUG-1017.
+The real fields of an ended TP/SL row are recorded in
+[BUG-1017](BUG-1017-tpsl-history-tab-empty.md).
 
+- An incomplete list only affects the stops that list could have carried. The
+  TP/SL list decides about stops matched by `positionId`; a failed `plan` list does
+  not empty them.
+- Check whether the `plan` list exists at the vendor at all. If not, stop asking
+  for it instead of reporting an incomplete sync every time.
+- An open position takes its stop from the resting TP/SL.
 - Match TP/SL rows by `positionId` and read `slPrice`. Drop the match by symbol
   and time; a take-profit is never a stop.
 - R uses the stop that was in force at the opening. The documented row has a
@@ -73,6 +91,8 @@ trustworthy as the real one.
 ## Acceptance criteria
 
 - [ ] A synced position with a TP/SL plan carries its own stop; the test fails without the fix
+- [ ] A failed `plan` list does not remove the stops the TP/SL list carries
+- [ ] An open position with a resting stop is imported with that stop
 - [ ] A take-profit, or a stop of another position, is never used as the stop
 - [ ] After a stop was moved, R uses the first stop or is shown as unknown
 - [ ] Without a stop, no R value is shown as real, the CSV leaves it blank, and averages leave it out

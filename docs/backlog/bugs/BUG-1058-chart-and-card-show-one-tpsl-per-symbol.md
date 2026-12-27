@@ -1,0 +1,68 @@
+---
+id: BUG-1058
+title: "Chart and position card show only one take-profit and one stop per symbol"
+type: bug
+status: ready
+priority: P1
+milestone: none
+editions: [community, pro, private]
+area: chart
+data_class: none
+adr: none
+depends_on: []
+---
+
+# BUG-1058 — Chart and position card show only one take-profit and one stop per symbol
+
+## Symptom
+
+A position can have several take-profits and stops: one plan for the whole
+position and any number of partial ones. The chart draws one take-profit line and
+one stop line; the position card names one of each. When a second plan is added,
+the line jumps to it and the first one disappears.
+
+With two stops the chart can show the one further away and hide the one that
+fires first.
+
+## Evidence
+
+**Demonstrated** (2026-12-27, live Bitunix account, 1.6.0-beta.748):
+
+- A position take-profit was drawn. After a partial take-profit was added on
+  Bitunix, only the partial one was drawn, also after a reload. The store held
+  both.
+- A partial stop was drawn. After a position stop further away was added, only
+  that one was drawn, although the partial stop would fire first.
+- The position card named the same single pair.
+
+## Cause
+
+`plansFor` in `src/stores/tpsl.svelte.ts` keeps the first plan of each kind, in
+the order the venue lists them. The chart (`CandleChartView.svelte`, price line
+effect) and the card read it, and `priceLineManager` takes at most one
+take-profit and one stop.
+
+## Fix
+
+- The chart draws every resting take-profit and stop of the symbol. Each line can
+  be dragged by itself, and the drag addresses the plan it belongs to.
+- The card names the level that fires first and says how many more there are.
+- On a hedge account each level belongs to its position (`positionId`).
+
+## Money consequence
+
+The trader relies on a stop that is not the one that fires first, or believes a
+take-profit is gone and places another one.
+
+## Acceptance criteria
+
+- [ ] Two take-profits and two stops on one position are drawn as four lines; a test fails without the fix
+- [ ] Dragging one line changes only the plan it belongs to
+- [ ] A removed plan loses its line, the others stay
+- [ ] The card names the closest stop and take-profit and shows that more exist
+- [ ] Levels of the other hedge side are not shown as this position's
+
+## Out of scope
+
+The amount in the label ([BUG-1059](BUG-1059-chart-tpsl-amount-uses-the-whole-position.md));
+telling a position plan from a partial one ([BUG-1040](BUG-1040-tpsl-set-on-bitunix-cannot-be-moved-in-cachy.md)).

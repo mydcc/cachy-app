@@ -2,7 +2,7 @@
 id: BUG-1017
 title: "TP/SL history tab stays empty after TP/SL orders were placed, changed and removed"
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -20,7 +20,18 @@ The TP/SL tab shows nothing under History although TP and SL orders existed, wer
 
 ## Evidence
 
-**Demonstrated** (2026-12-25, trader observation); the pending list was correctly empty. Cause unknown: the venue may list only some end states, the request may lack a parameter, or the reader may drop rows. The journal-independent path is `routes/api/tpsl` `action: history` (`tpsl/get_history_orders`).
+**Demonstrated** (2026-12-25, trader observation); the pending list was correctly empty.
+
+**Demonstrated** (2026-12-27, live Bitunix account, 1.6.0-beta.748): the exchange
+answered with rows, the tab said that there are none. The answer is
+`{ total, orderList }`. Each row has `id`, `positionId`, `symbol`, `base`, `quote`,
+`tpPrice`, `tpStopType`, `tpOrderType`, `tpOrderPrice`, `tpQty`, the same five
+fields for `sl`, `status`, `ctime` and `triggerTime`.
+
+- `status` was `FILLED`, `SYSTEM_CANCELED` or `CANCELED`.
+- `triggerTime` is null unless the level fired.
+- A level that is not set has a null price. Its order type is null too, its order
+  price null or `"0"`.
 
 Seen again 2026-12-25: the History sub-tab stayed empty after LINKUSDT was
 closed by its stop (trader report). To check together with this item: the last
@@ -28,23 +39,28 @@ screenshot showed that stop at 7.87 while the chart low was about 7.905, so
 confirm the trigger price and fill in the exchange history (the stop may have
 been moved after the screenshot).
 
+## Cause
+
+`fetchTpSlOrders` in `src/services/trade/tpSlService.ts` reads `data.rows`. The
+history carries its rows in `orderList`, as `docs/bitunix-api/06_tp_sl.md` says, so
+the list is always empty. An answer without a known list looks like "no orders".
+
 ## Money consequence
 
 The trader cannot check afterwards whether a stop was triggered and at what price.
 
 ## Fix
 
-Needed first: one `get_history_orders` answer after an ended TP/SL. Only field
-names, which of them are empty or 0, and spellings are recorded here; no ids,
-client ids, signatures, prices, quantities or times. [BUG-1045](BUG-1045-synced-position-loses-stop-loss-and-shows-wrong-rr.md)
-reads the same rows and needs this before it is released.
-
-Inspect the venue response first. Then fix the request or parsing, or label the tab with what the venue actually lists.
+Read `orderList` for the history. An answer that carries no list is an error, not
+an empty history. Show the status, so a level that fired can be told from a
+cancelled one.
 
 ## Acceptance criteria
 
-- [ ] The venue response for an account with ended TP/SL orders is recorded as field names only
-- [ ] The tab shows those orders, or states why it cannot
+- [x] The venue response for an account with ended TP/SL orders is recorded as field names only
+- [ ] The tab shows those orders; a test with the recorded shape fails without the fix
+- [ ] A level that fired is distinguishable from a cancelled one
+- [ ] An answer without a list is shown as an error
 
 ## Out of scope
 
