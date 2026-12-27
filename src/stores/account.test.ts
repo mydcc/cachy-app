@@ -456,6 +456,24 @@ describe('AccountManager', () => {
             expect(order.marginMode).toBe('ISOLATION');
             expect(order.filled.toString()).toBe('1');
         });
+
+        it('keeps the client id of a pushed order (BUG-1035)', () => {
+            const push = { orderId: '1', symbol: 'ETHUSDT', side: 'BUY', type: 'LIMIT', price: '3000', qty: '2' };
+            accountState.updateOrderFromWs({ ...push, orderStatus: 'NEW', clientId: 'grid:g1:s2:open' });
+            expect(accountState.openOrders[0].clientId).toBe('grid:g1:s2:open');
+
+            // A push without one says nothing about it.
+            accountState.updateOrderFromWs({ ...push, orderStatus: 'PART_FILLED', clientId: '' });
+            expect(accountState.openOrders[0].clientId).toBe('grid:g1:s2:open');
+        });
+
+        it('takes over a client id that a later push names first (BUG-1035)', () => {
+            const push = { orderId: '1', symbol: 'ETHUSDT', side: 'BUY', type: 'LIMIT', price: '3000', qty: '2', orderStatus: 'NEW' };
+            accountState.updateOrderFromWs(push);
+            expect(accountState.openOrders[0].clientId).toBeUndefined();
+            accountState.updateOrderFromWs({ ...push, clientId: 'grid:g1:s2:open' });
+            expect(accountState.openOrders[0].clientId).toBe('grid:g1:s2:open');
+        });
     });
 
     describe('hydrateBalance', () => {

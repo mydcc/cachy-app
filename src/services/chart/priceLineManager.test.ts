@@ -32,20 +32,22 @@ import {
  * scale so tests can pick coordinates without a real chart.
  */
 function makeFakeSeries() {
-    const lines = new Map<PriceLineHandle, { price: number; title: string; lineWidth?: number }>();
+    const lines = new Map<PriceLineHandle, { price: number; title: string; lineWidth?: number; lineStyle?: number }>();
 
     const series: PriceLineHostSeries = {
         createPriceLine(options) {
-            const state: { price: number; title: string; lineWidth?: number } = {
+            const state: { price: number; title: string; lineWidth?: number; lineStyle?: number } = {
                 price: options.price,
                 title: options.title,
                 lineWidth: options.lineWidth,
+                lineStyle: options.lineStyle,
             };
             const handle: PriceLineHandle = {
                 applyOptions(next) {
                     if (next.price !== undefined) state.price = next.price;
                     if (next.title !== undefined) state.title = next.title;
                     if (next.lineWidth !== undefined) state.lineWidth = next.lineWidth;
+                    if (next.lineStyle !== undefined) state.lineStyle = next.lineStyle;
                 },
                 options: () => ({ ...state }),
             };
@@ -84,6 +86,7 @@ function baseInput(overrides: Partial<Parameters<PriceLineManager["update"]>[0]>
             stopLoss: "SL",
             buyLimit: "Buy Limit",
             sellLimit: "Sell Limit",
+            grid: "Grid",
         },
         colors: {
             entry: "#787b86",
@@ -556,6 +559,45 @@ describe("PriceLineManager — pending (unfilled) orders", () => {
 
         manager.update(baseInput({ pendingOrders: [] }));
         expect(lines.size).toBe(5);
+    });
+
+    it("marks a live grid's order, not a manual one at the same price, and lets neither be dragged (BUG-1035)", () => {
+        const { series, lines } = makeFakeSeries();
+        const onDragStart = vi.fn();
+        const onDrop = vi.fn();
+        const manager = new PriceLineManager(series, { onDragStart, onDrop });
+        const container = document.createElement("div");
+        vi.spyOn(container, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+        manager.attach(container);
+        const show = (grid: boolean) =>
+            manager.update(
+                baseInput({
+                    position: null,
+                    takeProfit: null,
+                    stopLoss: null,
+                    pendingOrders: [
+                        { orderId: "g-1", price: new Decimal(95), side: "sell", grid },
+                        { orderId: "m-1", price: new Decimal(95), side: "sell" },
+                    ],
+                }),
+            );
+        const drawn = () => [...lines.values()].map((line) => [line.title, line.lineStyle]);
+
+        show(true);
+        expect(drawn()).toEqual([["Grid Sell Limit: 95", 1], ["Sell Limit: 95", 2]]);
+
+        container.dispatchEvent(mouseEvent("mousedown", 95));
+        container.dispatchEvent(mouseEvent("mousemove", 98));
+        window.dispatchEvent(mouseEvent("mouseup", 98));
+        expect(onDragStart).not.toHaveBeenCalled();
+        expect(onDrop).not.toHaveBeenCalled();
+        expect([...lines.values()].map((line) => line.price)).toEqual([95, 95]);
+
+        // The client id can arrive with a later push.
+        show(false);
+        expect(drawn()[0]).toEqual(["Sell Limit: 95", 2]);
+        show(true);
+        expect(drawn()[0]).toEqual(["Grid Sell Limit: 95", 1]);
     });
 
     it("renders every grid level, distinguishes filled levels, keeps them read-only, and removes them on stop", () => {

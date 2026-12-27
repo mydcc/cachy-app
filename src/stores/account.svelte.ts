@@ -109,6 +109,7 @@ export interface RawWsPosition {
 
 export interface RawWsOrder {
   orderId?: string | number;
+  clientId?: string;
   symbol?: string;
   orderStatus?: string;
   side?: string;
@@ -488,7 +489,8 @@ class AccountManager {
       if (existing) {
         const newOrder: OpenOrder = {
           orderId: String(data.orderId),
-          clientId: existing.clientId,
+          // Empty where the venue names none.
+          clientId: data.clientId || existing.clientId,
           symbol: data.symbol ?? "",
           side: (data.side ? data.side.toLowerCase() : existing.side) as "buy" | "sell",
           type: (data.type ? data.type.toLowerCase() : existing.type) as "limit" | "market",
@@ -513,6 +515,7 @@ class AccountManager {
       } else {
         const newOrder: OpenOrder = {
           orderId: String(data.orderId),
+          clientId: data.clientId || undefined,
           symbol: data.symbol ?? "",
           side: (data.side ? data.side.toLowerCase() : "buy") as "buy" | "sell",
           type: (data.type ? data.type.toLowerCase() : "limit") as "limit" | "market",

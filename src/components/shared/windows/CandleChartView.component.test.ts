@@ -1856,6 +1856,67 @@ describe("FEAT-0820 — grid ladder overlay wiring", () => {
     });
 });
 
+/*
+ * BUG-1035 — in live mode the grid overlay is empty, yet the chart left a
+ * grid's orders to it as soon as their client id was known. The Orders tab
+ * brought it with its REST read, and the lines vanished.
+ */
+describe("BUG-1035 — a live grid's resting orders stay on the chart", () => {
+    const push = (orderId: string, clientId: string, orderStatus = "NEW") =>
+        accountState.updateOrderFromWs({
+            orderId, clientId, orderStatus, symbol: "BTCUSDT", side: "SELL", type: "LIMIT", price: "42000", qty: "1",
+        });
+    const rest = (orderId: string, clientId: string) => ({
+        orderId, clientId, symbol: "BTCUSDT", side: "sell", type: "limit",
+        price: "42000", amount: "1", filled: "0", status: "NEW", time: Date.now(),
+    });
+    const titles = () => [...chart.priceLines.values()].filter((line) => line.price === 42000).map((line) => line.title);
+
+    async function mountChart() {
+        seedHistory();
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+    }
+
+    // An earlier test may have left the paper book, which takes no pushes.
+    beforeEach(() => accountState.reset());
+
+    it("from the push through the REST read of the Orders tab until they are cancelled", async () => {
+        await mountChart();
+        expect(titles()).toEqual([]);
+
+        push("1", "grid:g1:s2:open");
+        push("2", "manual");
+        await settle();
+        const drawn = titles();
+        expect(drawn).toHaveLength(2);
+        expect(drawn.filter((title) => title.includes("Grid"))).toHaveLength(1);
+
+        accountState.hydrateOpenOrders([rest("1", "grid:g1:s2:open"), rest("2", "manual")] as never, "live");
+        await settle();
+        expect(titles()).toEqual(drawn);
+
+        push("1", "grid:g1:s2:open", "CANCELED");
+        await settle();
+        expect(titles()).toEqual(drawn.filter((title) => !title.includes("Grid")));
+    });
+
+    it("leaves a simulated grid's orders to its overlay", async () => {
+        paperFeedMock.current = {
+            positions: () => [],
+            pendingOrders: () => [rest("1", "grid:g1:s2:open"), rest("2", "manual")],
+            gridChartOverlay: () => ({ levels: [], gridOrderIds: new Set<string>() }),
+        };
+        accountState.hydrateOpenOrders([rest("1", "grid:g1:s2:open"), rest("2", "manual")] as never, "paper");
+        await mountChart();
+        expect(titles()).toHaveLength(1);
+        expect(titles()[0]).not.toContain("Grid");
+    });
+});
+
 describe("BUG-0565 — chart hydrates from the paper feed in paper mode", () => {
     it("takes positions and orders from the feed and never reaches the network", async () => {
         paperFeedMock.current = {

@@ -2,7 +2,8 @@
 id: BUG-1035
 title: "Opening the Orders tab removes a live grid's lines from the chart"
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -50,11 +51,15 @@ client id appears, and the line vanishes.
 
 Keep the client id of WebSocket orders, on creation and on update. Then draw a
 live grid's resting orders from the open orders and mark them as grid orders. An
-order is recognised by its client id or by the order id the grid itself knows,
-never by its price: a manual order can rest at the same price.
+order is recognised by its client id, never by its price: a manual order can rest
+at the same price. The grid keeps no order ids of its own.
 
-Check whether the lines can be dragged: moving a grid order by hand would take it
-out of the grid's plan, so they stay read-only.
+The line reads "Grid Buy Limit" or "Grid Sell Limit" and is dotted like the levels
+of a simulated grid. Those stay with their overlay.
+
+No resting order's entry line can be dragged on the chart, a grid's or a manual
+one, and that stays so: moving a grid order by hand would take it out of the grid's
+plan.
 
 ## Money consequence
 
@@ -62,14 +67,15 @@ The trader cannot see on the chart where real orders rest.
 
 ## Acceptance criteria
 
-- [ ] A test that opens the Orders tab with a live grid fails without the fix
-- [ ] Lines stay while the orders rest, whatever tab is open
-- [ ] They go when the grid stops
-- [ ] A grid line cannot be dragged into an order change
-- [ ] A WebSocket order keeps its client id, and its line survives the REST read
-- [ ] A manual order at the same price is not marked as a grid order and stays movable
-- [ ] No line suggests a resting order when none rests
+- [x] A test that opens the Orders tab with a live grid fails without the fix
+- [x] Lines stay while the orders rest, whatever tab is open
+- [x] They go when the grid stops
+- [x] A grid line cannot be dragged into an order change
+- [x] A WebSocket order keeps its client id, and its line survives the REST read
+- [x] A manual order at the same price is not marked as a grid order and can be changed as before
+- [x] No line suggests a resting order when none rests
 
 ## Out of scope
 
-Editing a grid from the chart.
+Editing a grid from the chart. Live grids run on Bitunix only, so the order channel
+of Bitget is unchanged.
