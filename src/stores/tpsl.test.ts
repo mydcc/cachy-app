@@ -1064,9 +1064,7 @@ describe("tpSlState — a push updates the fields it carries (BUG-0698)", () => 
         expect(leg?.price).toBe("49990");
     });
 
-    it("treats a zero quantity as a value, not as absent", async () => {
-        // The channel documents that `"0"` is sent as `"0"`, and
-        // `normalizeTpSlRow` derives `partial` from the field's presence.
+    it("stores a zero quantity as sent, and reads it as naming none (BUG-1040)", async () => {
         tpSlState.updateFromWs({
             orderId: "77",
             symbol: "BTCUSDT",
@@ -1077,10 +1075,10 @@ describe("tpSlState — a push updates the fields it carries (BUG-0698)", () => 
 
         const leg = tpSlState.plansFor("BTCUSDT").profit;
         expect(leg?.qty).toBe("0");
-        expect(leg?.scopeGuess).toBe("partial");
+        expect(leg?.scopeGuess).toBe("position");
     });
 
-    it("recomputes scopeGuess when the frame names a quantity", async () => {
+    it("keeps a position plan one when the frame names a quantity (BUG-1040)", async () => {
         fetchTpSl.mockResolvedValue(
             normalizeTpSlRows([
                 { orderId: "88", symbol: "BTCUSDT", status: "NEW", tpPrice: "50000" },
@@ -1097,7 +1095,32 @@ describe("tpSlState — a push updates the fields it carries (BUG-0698)", () => 
             tpQty: "0.25",
         });
 
-        expect(tpSlState.plansFor("BTCUSDT").profit?.scopeGuess).toBe("partial");
+        expect(tpSlState.plansFor("BTCUSDT").profit).toMatchObject({ qty: "0.25", scopeGuess: "position" });
+    });
+
+    it("counts a level a push adds to a position plan as part of it (BUG-1040)", async () => {
+        fetchTpSl.mockResolvedValue(
+            normalizeTpSlRows([
+                { orderId: "88", symbol: "BTCUSDT", status: "NEW", tpPrice: "50000", tpQty: "1", slQty: "1" },
+            ]),
+        );
+        await tpSlState.ensureFresh();
+
+        tpSlState.updateFromWs({ orderId: "88", symbol: "BTCUSDT", status: "NEW", slPrice: "40000", slQty: "1" });
+
+        expect(tpSlState.ordersFor("BTCUSDT").map((o) => o.scopeGuess)).toEqual(["position", "position"]);
+    });
+
+    it("judges a pushed row by both of its levels (BUG-1040)", () => {
+        const push = (fields: Record<string, string>) => {
+            tpSlState.updateFromWs({ orderId: "90", symbol: "BTCUSDT", status: "NEW", ...fields });
+            return tpSlState.ordersFor("BTCUSDT").map((o) => o.scopeGuess);
+        };
+
+        expect(push({ tpPrice: "50000", tpQty: "1" })).toEqual(["partial"]);
+        // The other level at the same quantity: only the position size can tell now.
+        expect(push({ slPrice: "40000", slQty: "1" })).toEqual(["unclear", "unclear"]);
+        expect(push({ slQty: "0.4" })).toEqual(["partial", "partial"]);
     });
 
     it("updates only the leg the frame names", async () => {

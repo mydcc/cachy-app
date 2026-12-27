@@ -215,18 +215,17 @@ describe("the position-wide versus partial guess", () => {
         expect(tp.scopeGuess).toBe("partial");
     });
 
-    it("judges each leg separately", () => {
-        // A row can carry a sized take-profit beside an unsized stop; one
-        // verdict for the row would be wrong for one of them.
-        const [tp, sl] = normalizeTpSlRow({
-            id: "9",
-            symbol: "BTCUSDT",
-            tpPrice: "70000",
-            tpQty: "0.5",
-            slPrice: "55000",
-        });
-        expect(tp.scopeGuess).toBe("partial");
-        expect(sl.scopeGuess).toBe("position");
+    it("judges the row, not each leg (BUG-1040)", () => {
+        const scopes = (row: Record<string, unknown>) =>
+            normalizeTpSlRow({ id: "9", symbol: "BTCUSDT", ...row }).map((leg) => leg.scopeGuess);
+
+        // As Bitunix lists a position plan with a take-profit only.
+        expect(scopes({ tpPrice: "70000", tpQty: "0.5", slPrice: null, slQty: "0.5" })).toEqual(["position"]);
+        expect(scopes({ tpPrice: "70000", tpQty: "0.5", slPrice: "55000", slQty: "0.5" })).toEqual([
+            "unclear",
+            "unclear",
+        ]);
+        expect(scopes({ tpPrice: "70000", tpQty: "0.5", slPrice: "55000" })).toEqual(["partial", "partial"]);
     });
 });
 

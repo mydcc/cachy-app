@@ -12,9 +12,9 @@
  *
  * A modify used to be built from what the caller knew: one leg's new price.
  * That is not enough to build a documented request. `tpsl/modify_order` wants
- * at least one of `tpQty`/`slQty`, and a position-wide plan, which names no
- * quantity, has its own endpoint addressed by `positionId`
- * (`docs/bitunix-api/06_tp_sl.md`). Both facts live on the row.
+ * at least one of `tpQty`/`slQty`, and a position-wide plan has its own
+ * endpoint addressed by `positionId` (`docs/bitunix-api/06_tp_sl.md`). Both
+ * facts live on the row.
  *
  * Pure: it reads rows and answers, or throws a refusal. Nothing is guessed. A
  * row that is gone, lost the edited leg, or cannot be addressed unambiguously
@@ -23,6 +23,7 @@
 
 import { Decimal } from "decimal.js";
 import { readLegFields } from "../tpslNormalize";
+import { dependsOnPositionSize, tpSlRowScope, type TpSlRowScope } from "../tpSlRowScope";
 import type { TranslationKey } from "../../locales/schema";
 
 export type TpSlStopType = "LAST_PRICE" | "MARK_PRICE";
@@ -49,6 +50,10 @@ export const TPSL_MODIFY_REFUSALS = {
     PLAN_GONE: "tradeErrors.tpSlPlanGone",
     /** A position-wide plan that names no position, or several that could be meant. */
     PLAN_AMBIGUOUS: "tradeErrors.tpSlPlanAmbiguous",
+    /** A plan that may cover the whole position or a part of it (BUG-1040). */
+    SCOPE_UNCLEAR: "tradeErrors.tpSlScopeUnclear",
+    /** The position's plan is not the one the form was filled from (BUG-1040). */
+    PLAN_CHANGED: "tradeErrors.tpSlPlanChanged",
     /** A quantity was typed for a plan that always covers the whole position. */
     QTY_ON_POSITION_PLAN: "tradeErrors.tpSlQtyOnPositionPlan",
     /** A leg would travel without the quantity the venue needs to read it. */
@@ -147,23 +152,61 @@ const rowId = (row: Record<string, unknown>): string => text(row.id) || text(row
 /** The position a row names, or "" when it names none. */
 export const rowPositionId = (row: Record<string, unknown>): string => text(row.positionId);
 
-/** No leg names a quantity: the only sign the venue gives of a whole-position plan. */
-export const isPositionWide = (row: Record<string, unknown>): boolean => {
-    const legs = [readLeg(row, "tp"), readLeg(row, "sl")]
-        .filter((read) => read !== undefined)
-        .map((read) => read.leg);
-    return legs.length > 0 && legs.every((leg) => leg.qty === undefined);
-};
+/** Whether the row holds a level at all. One without says nothing about its kind. */
+export const hasLevel = (row: Record<string, unknown>): boolean =>
+    (["tp", "sl"] as const).some(
+        (leg) => readLeg(row, leg) !== undefined || garbled(readLegFields(row, leg).price),
+    );
+
+/** What the row covers (BUG-1040). Without a size, some rows stay `unclear`. */
+export const rowScope = (row: Record<string, unknown>, positionSize?: Decimal): TpSlRowScope =>
+    tpSlRowScope(readLegFields(row, "tp"), readLegFields(row, "sl"), positionSize);
+
+/** Whether only the position's size can tell what this row covers. */
+export const needsSize = (row: Record<string, unknown>): boolean =>
+    dependsOnPositionSize(readLegFields(row, "tp"), readLegFields(row, "sl"));
+
+const isRecord = (row: unknown): row is Record<string, unknown> =>
+    row !== null && typeof row === "object";
+
+/** The position named by the row `orderId` stands for, or "" when there is none. */
+export function positionIdOfOrder(rows: readonly unknown[], orderId: string): string {
+    const row = rows.filter(isRecord).find((candidate) => rowId(candidate) === orderId);
+    return row ? rowPositionId(row) : "";
+}
+
+/** Whether a row of this position can only be read together with its size. */
+export const needsPositionSize = (rows: readonly unknown[], positionId: string): boolean =>
+    rows.filter(isRecord).some((row) => rowPositionId(row) === positionId && needsSize(row));
+
+/** One resting level of a position, enough to find it again after a write. */
+export interface RestingLevel {
+    id: string;
+    leg: "takeProfit" | "stopLoss";
+    price: Decimal;
+}
+
+/** Every level that rests on one position, whatever it covers. */
+export const restingLevels = (rows: readonly unknown[], positionId: string): RestingLevel[] =>
+    rows
+        .filter(isRecord)
+        .filter((row) => rowPositionId(row) === positionId)
+        .flatMap((row) =>
+            (["takeProfit", "stopLoss"] as const).flatMap((leg) => {
+                const read = readLeg(row, leg === "takeProfit" ? "tp" : "sl");
+                return read ? [{ id: rowId(row), leg, price: read.leg.price }] : [];
+            }),
+        );
 
 /** Finds the row `orderId` names among freshly read pending rows, or refuses. */
 export function resolveRestingTpSlPlan(
     rows: readonly unknown[],
     orderId: string,
     edited: "takeProfit" | "stopLoss",
+    /** The position's size, where a row cannot be read without it. */
+    positionSize?: Decimal,
 ): RestingTpSlPlan {
-    const records = rows.filter(
-        (row): row is Record<string, unknown> => row !== null && typeof row === "object",
-    );
+    const records = rows.filter(isRecord);
     const row = records.find((candidate) => rowId(candidate) === orderId);
     if (!row) throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.PLAN_GONE);
 
@@ -183,17 +226,22 @@ export function resolveRestingTpSlPlan(
     if (legs[edited] === undefined) {
         throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.PLAN_GONE);
     }
-    if (!isPositionWide(row)) return { scope: "partial", ...legs };
+    const scope = rowScope(row, positionSize);
+    if (scope === "unclear") throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.SCOPE_UNCLEAR);
+    if (scope === "partial") return { scope: "partial", ...legs };
 
     /*
-     * No quantity means position-wide. The venue sends no field saying so, so
-     * the reading is checked against the one rule it does document: a position
-     * carries at most one such plan. Two of them, and the position-addressed
+     * The venue sends no field that says "position-wide", so the reading is
+     * checked against the one rule it does document: a position carries at
+     * most one such plan. Two that could be it, and the position-addressed
      * request below could move the wrong one.
      */
-    const positionId = text(row.positionId);
+    const positionId = rowPositionId(row);
     const twins = records.filter(
-        (candidate) => text(candidate.positionId) === positionId && isPositionWide(candidate),
+        (candidate) =>
+            rowPositionId(candidate) === positionId &&
+            hasLevel(candidate) &&
+            rowScope(candidate, positionSize) !== "partial",
     );
     if (positionId === "" || twins.length !== 1) {
         throw new TpSlModifyRefusedError(TPSL_MODIFY_REFUSALS.PLAN_AMBIGUOUS);

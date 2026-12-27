@@ -12,6 +12,7 @@
  * Type-only module: Decimal and OrderOrigin are imported as types, so no
  * runtime edge exists toward orderGate or decimal.js consumers.
  */
+import type { TpSlRowScope } from "../tpSlRowScope";
 import type { Decimal } from "decimal.js";
 import type { OrderOrigin, BotAttribution } from "../orderGate";
 
@@ -60,11 +61,12 @@ export interface TpSlOrder {
      */
     positionId?: string;
     /**
-     * Whether this plan looks position-wide or partial, **inferred** from
-     * whether its leg named a quantity. The response carries no field saying
-     * which it is; see BUG-0292. Safe to show, not safe to place an order on.
+     * Whether this plan looks position-wide or partial, **inferred** from the
+     * venue row it came from (`tpSlRowScope`): no field says which it is.
+     * `unclear` when only the position size could tell. Safe to show, not
+     * safe to place an order on (BUG-0292, BUG-1040).
      */
-    scopeGuess?: "position" | "partial";
+    scopeGuess?: TpSlRowScope;
     [key: string]: unknown; // Safer than any
 }
 

@@ -57,7 +57,13 @@ import {
 import { createVenueReconciler } from "./liveGridReconcile";
 import type { LiveTabLock } from "./liveGridTabLock";
 import type { LivePositionStop } from "./liveGridOps";
-import { readPositionStopPlan } from "../trade/positionStopPlan";
+import {
+  openPositionSize,
+  pendingTpSlRows,
+  readPositionStopPlan,
+  type PositionStopPlan,
+} from "../trade/positionStopPlan";
+import { needsPositionSize } from "../trade/tpSlRestingPlan";
 import type { HeldPositionStop } from "../trade/tpSlService";
 import type { ClientCycleStore } from "./liveGridClientIds";
 import { gridClientIdOf, type FillMarksStore } from "./liveGridVenue";
@@ -179,6 +185,19 @@ export interface LiveGridWiring {
   reconcile: (urgent?: boolean) => Promise<boolean>;
   /** Detaches the order listener and the admission, and lets go of the tab. */
   teardown: () => void;
+}
+
+/** The stops that rest on one position, with its size where a row needs it (BUG-1040). */
+export async function readVenueStops(
+  deps: Pick<LiveGridWiringDeps, "readPositionTpSl" | "readPositions">,
+  symbol: string,
+  positionId: string,
+): Promise<PositionStopPlan> {
+  const rows = pendingTpSlRows(await deps.readPositionTpSl(symbol, positionId));
+  const size = needsPositionSize(rows, positionId)
+    ? openPositionSize(await deps.readPositions(), positionId)
+    : undefined;
+  return readPositionStopPlan(rows, positionId, size);
 }
 
 export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
@@ -599,8 +618,7 @@ export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {
       writeFunding: (gridId, funding) => void patchGridState(gridId, { funding }),
       readClosedFunding: async (positionId, expected) =>
         closedPositionFundingOf(await deps.readPositionHistory(positionId), positionId, expected),
-      readPositionStops: async (symbol, positionId) =>
-        readPositionStopPlan(await deps.readPositionTpSl(symbol, positionId), positionId),
+      readPositionStops: (symbol, positionId) => readVenueStops(deps, symbol, positionId),
     },
   );
   // BUG-0887: what a grid still owes the journal, and the way to book it once

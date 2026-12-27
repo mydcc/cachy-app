@@ -49,6 +49,7 @@
 
 import type { Decimal } from "decimal.js";
 import type { TpSlOrder } from "./tradeService";
+import { tpSlRowScope } from "./tpSlRowScope";
 
 /**
  * Inverse of the leg-id scheme described above (BUG-0384): recovers the venue
@@ -287,6 +288,12 @@ export function normalizeTpSlRow(raw: unknown): TpSlOrder[] {
     const createTime = typeof row.createTime === "number" ? row.createTime : undefined;
 
     const plans: TpSlOrder[] = [];
+    /*
+     * Whether this is the position-wide plan or a partial one, read from the
+     * whole row (BUG-1040). It stays a guess, since the venue names no kind:
+     * `savePositionTpSl` reads the row again before it writes.
+     */
+    const scopeGuess = tpSlRowScope(readLegFields(row, "tp"), readLegFields(row, "sl"));
 
     const build = (
         prefix: "tp" | "sl",
@@ -315,18 +322,7 @@ export function normalizeTpSlRow(raw: unknown): TpSlOrder[] {
             // The row this leg came from, so a cancel can still address the
             // plan the venue knows about rather than the leg id invented here.
             sourceOrderId: baseId,
-            /*
-             * Whether this is the position-wide plan or a partial one.
-             *
-             * Inferred from the presence of a quantity: a position-wide plan
-             * tracks the position's size and names none, a partial plan names
-             * the size it covers. This is **inference, not documentation** —
-             * the response carries no field saying which kind a row is — so it
-             * is recorded as a named guess rather than folded silently into
-             * some other flag. A consumer that would place an order on the
-             * strength of it should confirm it first; see BUG-0292.
-             */
-            scopeGuess: leg.qty === undefined ? "position" : "partial",
+            scopeGuess,
         } as TpSlOrder);
     };
 
