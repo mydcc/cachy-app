@@ -37,7 +37,9 @@
   import { externalLinkService } from "../../services/externalLinkService";
   import { icons } from "../../lib/constants";
   import DOMPurify from "dompurify";
-  import { _ } from "../../locales/i18n";
+  import { _, locale } from "../../locales/i18n";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { formatDynamicDecimal } from "../../utils/utils";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { getCoinglassUrl, getCoinankUrl } from "../../utils/heatmapUtils";
@@ -767,7 +769,7 @@
             {symbol}
             currentFundingRate={fundingRate}
             {countdownText}
-            fundingInterval={wsData?.fundingInterval ?? 8}
+            fundingInterval={wsData?.fundingInterval}
           >
             {#snippet children()}
               <div
@@ -783,7 +785,7 @@
                     class:text-[var(--success-ink)]={fundingRate.gt(0)}
                     class:text-[var(--danger-ink)]={fundingRate.lt(0)}
                   >
-                    {formatValue(fundingRate.times(100), 4)}%
+                    {formatDecimalDynamic(fundingRate.times(100), 4, intlTagFor($locale))}%
                   </span>
                 </div>
                 <div class="flex flex-col text-right">

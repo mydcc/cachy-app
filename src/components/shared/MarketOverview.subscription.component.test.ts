@@ -53,18 +53,33 @@ vi.mock("../../locales/i18n", () => ({
       return () => {};
     },
   },
+  locale: {
+    subscribe: (fn: (locale: string) => void) => {
+      fn("de");
+      return () => {};
+    },
+  },
 }));
 
+import { Decimal } from "decimal.js";
+import { fundingRateService } from "../../services/fundingRateService.svelte";
+import { marketState } from "../../stores/market.svelte";
 import { settingsState } from "../../stores/settings.svelte";
 
 describe("MarketOverview subscription lifecycle", () => {
+  let mounted: ReturnType<typeof mount> | undefined;
+
   beforeEach(() => {
     vi.clearAllMocks();
     settingsState.showMarketActivity = false;
   });
 
   afterEach(() => {
+    if (mounted) unmount(mounted);
+    mounted = undefined;
     document.body.innerHTML = "";
+    marketState.data = {};
+    vi.restoreAllMocks();
   });
 
   it("registers price and ticker exactly once on mount, and unregisters on unmount", () => {
@@ -84,5 +99,29 @@ describe("MarketOverview subscription lifecycle", () => {
     expect(marketWatcher.unregister).toHaveBeenCalledTimes(2);
     expect(marketWatcher.unregister).toHaveBeenCalledWith("BTCUSDT", "price");
     expect(marketWatcher.unregister).toHaveBeenCalledWith("BTCUSDT", "ticker");
+  });
+
+  it("writes the funding rate like its popover does, in the app language (BUG-1042)", () => {
+    settingsState.showMarketActivity = true;
+    // Opening the popover asks the venue for the history; not here.
+    vi.spyOn(fundingRateService, "fetchHistory").mockResolvedValue({} as never);
+    // The prices fade in; unmounting before the end would leave a rejected animation behind.
+    vi.spyOn(HTMLElement.prototype, "animate").mockReturnValue({ cancel() {}, finished: Promise.resolve() } as unknown as Animation);
+    // Written directly: the store only takes buffered updates over in a browser.
+    Object.assign(marketState.getOrCreateSymbol("BTCUSDT"), {
+      lastPrice: new Decimal(60000),
+      fundingRate: new Decimal("0.00007684"),
+    });
+    mounted = mount(MarketOverview, { target: document.body, props: { customSymbol: "BTCUSDT" } });
+    flushSync();
+    const trigger = document.querySelector(".funding-popover-container")!;
+    expect(trigger.textContent).toContain("0,0077%");
+
+    trigger.dispatchEvent(new MouseEvent("mouseenter"));
+    flushSync();
+    const popover = trigger.querySelector('[role="tooltip"]')!.textContent!;
+    expect(popover).toContain("0,0077%");
+    // The market data names no interval yet.
+    expect(popover).toContain("marketOverview.fundingRateInterval: -");
   });
 });

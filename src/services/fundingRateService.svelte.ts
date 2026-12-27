@@ -19,6 +19,7 @@ import { apiService, type FundingRateEntry, type FundingRateHistoryItem } from "
 import { marketState } from "../stores/market.svelte";
 import { logger } from "./logger";
 import { Decimal } from "decimal.js";
+import { fundingWeek, type FundingWeek } from "../lib/fundingWeek";
 
 // Bitunix's funding_rate/batch endpoint returns the currently predicted rate
 // for the *next* settlement, not the last locked-in one - it can still move
@@ -28,10 +29,10 @@ import { Decimal } from "decimal.js";
 // req/sec limit.
 const POLL_INTERVAL_MS = 60_000;
 const HISTORY_CACHE_TTL_MS = 5 * 60_000; // 5 minutes cache for 7d history
+/** The venue's maximum: 8 days of hourly settlements, more at wider intervals. */
+const HISTORY_LIMIT = 200;
 
-export interface FundingRateHistoryData {
-  items: FundingRateHistoryItem[];
-  avg7d: Decimal;
+export interface FundingRateHistoryData extends FundingWeek<FundingRateHistoryItem> {
   minRate: Decimal;
   maxRate: Decimal;
   fetchedAt: number;
@@ -104,7 +105,9 @@ class FundingRateService {
     if (!symbol) {
       return {
         items: [],
-        avg7d: new Decimal(0),
+        avg7d: null,
+        perDay: null,
+        coveredDays: 0,
         minRate: new Decimal(0),
         maxRate: new Decimal(0),
         fetchedAt: 0,
@@ -127,7 +130,9 @@ class FundingRateService {
     // Set loading state in reactive object
     this.historyState[normSymbol] = {
       items: existing?.items ?? [],
-      avg7d: existing?.avg7d ?? new Decimal(0),
+      avg7d: existing?.avg7d ?? null,
+      perDay: existing?.perDay ?? null,
+      coveredDays: existing?.coveredDays ?? 0,
       minRate: existing?.minRate ?? new Decimal(0),
       maxRate: existing?.maxRate ?? new Decimal(0),
       fetchedAt: existing?.fetchedAt ?? 0,
@@ -137,27 +142,25 @@ class FundingRateService {
 
     const fetchPromise = (async () => {
       try {
-        // Fetch up to 30 items (7 days @ 8h = 21 items)
-        const items = await apiService.fetchBitunixFundingRateHistory(normSymbol, 30);
-        
-        let sum = new Decimal(0);
+        // By time, not by count: contracts settle every 1 to 8 hours (BUG-1042).
+        const history = await apiService.fetchBitunixFundingRateHistory(normSymbol, HISTORY_LIMIT);
+        const fetchedAt = Date.now();
+        const week = fundingWeek(history, fetchedAt);
+        const { items } = week;
+
         let min = items.length > 0 ? items[0].fundingRate : new Decimal(0);
         let max = items.length > 0 ? items[0].fundingRate : new Decimal(0);
 
         for (const item of items) {
-          sum = sum.plus(item.fundingRate);
           if (item.fundingRate.lt(min)) min = item.fundingRate;
           if (item.fundingRate.gt(max)) max = item.fundingRate;
         }
 
-        const avg7d = items.length > 0 ? sum.dividedBy(items.length) : new Decimal(0);
-
         const data: FundingRateHistoryData = {
-          items,
-          avg7d,
+          ...week,
           minRate: min,
           maxRate: max,
-          fetchedAt: Date.now(),
+          fetchedAt,
           isLoading: false,
           error: null,
         };
@@ -168,7 +171,9 @@ class FundingRateService {
         logger.warn("market", `[FundingRate] History fetch failed for ${normSymbol}`, err);
         const data: FundingRateHistoryData = {
           items: existing?.items ?? [],
-          avg7d: existing?.avg7d ?? new Decimal(0),
+          avg7d: existing?.avg7d ?? null,
+          perDay: existing?.perDay ?? null,
+          coveredDays: existing?.coveredDays ?? 0,
           minRate: existing?.minRate ?? new Decimal(0),
           maxRate: existing?.maxRate ?? new Decimal(0),
           fetchedAt: existing?.fetchedAt ?? 0,

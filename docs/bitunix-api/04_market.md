@@ -145,35 +145,26 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/market/get_fun
 | Parameter    | Type   | Description |
 |--------------|--------|-------------|
 | markPrice    | string | Mark price |
-| fundingRate  | string | Funding rate `[Cachy, not vendor: already a fraction, do NOT divide by 100 — unlike the batch endpoint]` |
+| fundingRate  | string | Funding rate `[Cachy, not vendor: a percentage, divided by 100 on ingestion like the batch endpoint]` |
 | fundingTime  | int64  | Funding timestamp |
 
 > **Note (Cachy annotation, no vendor backing):** the vendor's entire
-> description for `fundingRate` is **"Funding rate"** — here *and* on the batch
-> page, which says "Current funding rates". Bitunix draws no distinction
-> whatsoever between the two endpoints, and the two pages' example values even
-> differ (`-0.00001191` here vs `0.0005` on the batch page). The
-> "do NOT divide by 100" rule in the cell above is therefore **ours, not a
-> transcription**, and is marked so a future reader does not mistake it for
-> vendor text.
+> description for `fundingRate` is **"Funding rate"** here and **"Current funding
+> rate"** on the batch page, and no page states a scale. The example `-0.00001191` looks like a
+> fraction, but the live value is a **percentage**, as on the batch endpoint.
 >
-> ⚠️ **The two REST endpoints are treated differently in Cachy, and both
-> treatments have code evidence.**
+> Evidence (BUG-1042, 2026-12-26 and 2026-12-27):
 >
-> | | Batch | History (this row) |
-> |---|---|---|
-> | Unit as treated here | **percentage** — divided by 100 on ingestion | **already a fraction** — the "do NOT divide" rule above |
-> | Code evidence | Yes. `fetchBitunixFundingRates` applies `entry.fundingRate.dividedBy(100)` | Yes. `fetchBitunixFundingRateHistory` deliberately does not divide |
+> - The rate `0.007684`, read as percent on 0.73 SOL at a mark price of 60 USDT,
+>   gives 0.003365592 USDT, which matches the 0.00336559 USDT the venue credited (it
+>   states 8 decimals).
+> - History and batch values of BTCUSDT, SOLUSDT and CGPTUSDT are on one scale
+>   (CGPTUSDT: `0.005` on both).
 >
-> The batch side is settled by that line in
-> [src/services/api/marketData.ts](../../src/services/api/marketData.ts).
-> The history side is settled too: `fetchBitunixFundingRateHistory` reads the
-> value as an already-a-fraction (the example `-0.00001191`), with the reason
-> written next to the call. This file and `QUICK_REFERENCE.md` now agree on
-> both conventions. What the vendor pages do **not** state is the actual scale
-> of either field, so **check live wire data before changing either
-> convention** — a 100× error in a funding rate is not visible in a single
-> reading.
+> `fetchBitunixFundingRates` and `fetchBitunixFundingRateHistory` in
+> [src/services/api/marketData.ts](../../src/services/api/marketData.ts) both
+> divide by 100 at ingestion. **Check live wire data before changing this**: a
+> 100× error in a funding rate is not visible in a single reading.
 
 ### Response Example
 ```json

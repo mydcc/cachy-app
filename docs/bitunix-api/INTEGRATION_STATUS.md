@@ -65,7 +65,7 @@ exchange.
 | `GET …/market/kline` | ✅ | [routes/api/klines](../../src/routes/api/klines/+server.ts) |
 | `GET …/market/funding_rate/batch` | ✅ | [routes/api/funding-rate](../../src/routes/api/funding-rate/+server.ts); percent→fraction normalisation in `apiService.fetchBitunixFundingRates` |
 | `GET …/market/funding_rate` (single) | ❌ | Covered by the batch endpoint — deliberately not needed |
-| `GET …/market/get_funding_rate_history` | ✅ | [routes/api/funding-rate](../../src/routes/api/funding-rate/+server.ts); `marketData.fetchBitunixFundingRateHistory`, adapter `bitunixAdapter.fetchFundingRateHistory` |
+| `GET …/market/get_funding_rate_history` | ✅ | [routes/api/funding-rate](../../src/routes/api/funding-rate/+server.ts); percent→fraction normalisation in `marketData.fetchBitunixFundingRateHistory`, adapter `bitunixAdapter.fetchFundingRateHistory` |
 | `GET …/market/depth` (REST) | ❌ | WS `depth_book5` is used instead |
 | `GET …/market/trading_pairs` | ✅ | `fetchTradingPairInfo` is live-read by `tradeService.placeOrder` and the order panel (`basePrecision`, `minTradeVolume`, …); adapter declares `tradingPairInfo: true` |
 

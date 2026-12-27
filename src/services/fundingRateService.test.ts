@@ -143,19 +143,36 @@ describe('fundingRateService', () => {
   });
 
   describe('fetchHistory', () => {
-    it('fetches history, computes 7D average using decimal.js, and caches the result', async () => {
-      const historyItems = [
-        { fundingRate: new Decimal('0.0001'), fundingTime: 1770710000000 },
-        { fundingRate: new Decimal('0.0003'), fundingTime: 1770720000000 },
-      ];
-      vi.mocked(apiService.fetchBitunixFundingRateHistory).mockResolvedValue(historyItems);
+    const NOW = Date.parse('2026-12-27T12:00:00.000Z');
+    const HOUR = 3_600_000;
+    /** `count` settlements, the newest `age` hours ago, oldest first; `rate` by index from the newest. */
+    const settled = (count: number, interval: number, rate: (i: number) => string = () => '0.0001', age = 1) =>
+      Array.from({ length: count }, (_, i) => ({
+        fundingRate: new Decimal(rate(i)),
+        fundingTime: NOW - (age + i * interval) * HOUR,
+      })).reverse();
+    const load = (symbol: string, items: ReturnType<typeof settled>) => {
+      vi.mocked(apiService.fetchBitunixFundingRateHistory).mockResolvedValue(items);
+      return fundingRateService.fetchHistory(symbol, true);
+    };
 
-      const res = await fundingRateService.fetchHistory('btcusdt');
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
-      expect(apiService.fetchBitunixFundingRateHistory).toHaveBeenCalledWith('BTCUSDT', 30);
-      expect(res.items).toEqual(historyItems);
+    it('fetches history, computes the average using decimal.js, and caches the result', async () => {
+      const historyItems = settled(3, 8, (i) => ['0.0003', '0.0001', '0.9'][i]);
+      const res = await load('btcusdt', historyItems);
+
+      // The venue's maximum: more than 7 days even at hourly settlements.
+      expect(apiService.fetchBitunixFundingRateHistory).toHaveBeenCalledWith('BTCUSDT', 200);
+      // The oldest only marks where the time of the others starts.
+      expect(res.items).toEqual(historyItems.slice(1));
       // (0.0001 + 0.0003) / 2 = 0.0002
-      expect(res.avg7d.toString()).toBe('0.0002');
+      expect(res.avg7d?.toString()).toBe('0.0002');
       expect(res.minRate.toString()).toBe('0.0001');
       expect(res.maxRate.toString()).toBe('0.0003');
       expect(res.isLoading).toBe(false);
@@ -167,13 +184,29 @@ describe('fundingRateService', () => {
       expect(cached).toEqual(res);
     });
 
+    it('keeps the last 7 days of the settlements (BUG-1042)', async () => {
+      const res = await load('SOLUSDT', settled(40, 8, (i) => (i < 21 ? '0.0002' : '0.9')));
+      expect(res.items).toHaveLength(21);
+      expect(res.maxRate.toString()).toBe('0.0002');
+      expect(res.avg7d?.toString()).toBe('0.0002');
+      expect(res.perDay?.toString()).toBe('0.0006');
+      expect(res.coveredDays).toBe(7);
+    });
+
+    it('keeps them when a later read fails', async () => {
+      const good = await load('ADAUSDT', settled(9, 8));
+      vi.mocked(apiService.fetchBitunixFundingRateHistory).mockRejectedValue(new Error('Fetch failed'));
+      const res = await fundingRateService.fetchHistory('ADAUSDT', true);
+      expect(res).toEqual({ ...good, error: 'Fetch failed' });
+    });
+
     it('handles errors gracefully without throwing', async () => {
       vi.mocked(apiService.fetchBitunixFundingRateHistory).mockRejectedValue(new Error('Fetch failed'));
 
       const res = await fundingRateService.fetchHistory('ETHUSDT');
       expect(res.error).toBe('Fetch failed');
       expect(res.isLoading).toBe(false);
-      expect(res.avg7d.toString()).toBe('0');
+      expect(res).toMatchObject({ avg7d: null, perDay: null, coveredDays: 0 });
     });
   });
 });

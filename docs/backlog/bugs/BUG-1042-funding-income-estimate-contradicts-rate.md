@@ -2,7 +2,8 @@
 id: BUG-1042
 title: "The 24h funding income estimate contradicts the funding rate"
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -27,7 +28,7 @@ settlements on 43.9 USDT are about +0.01 USDT.
 **Demonstrated** (public endpoint, 2026-12-26): `get_funding_rate_history`
 returned 0.002808 to 0.01 for SOLUSDT, the same scale as the single-rate endpoint
 (0.006961). The rate 0.007684 read as percent gives 0.73 x 60 x 0.007684 % =
-0.00336559 USDT, exactly the funding the venue credited.
+0.003365592 USDT, which matches the 0.00336559 USDT the venue credited.
 
 ## Cause
 
@@ -45,6 +46,17 @@ but the label already says "Income".
 - The "7 day" average uses 30 values: 10 days at 8 hours, only 5 at 4 hours. Load
   enough values, average those of the last 7 days by their settlement times, and
   say so if fewer exist.
+- The estimate takes the funding per day from those settlements and the time they
+  cover, not from an interval. That one was taken as 8 hours while unknown, half the
+  funding of the many 4 h contracts, and it is wrong for a week in which it changed.
+- A pause of more than 9 hours ends the average, and the days named are those after
+  it. A narrower gap counts as time without funding.
+- The first settlement of a new contract or after a pause only marks where the time
+  starts, as the time before it is not known; its rate is not averaged. The days
+  covered are rounded down, and below a tenth of a day there is no average.
+- An interval that is not known is shown as "-", not as 8h. The estimate, the rate
+  and its popover write numbers the way the app language does, and the popover's
+  trigger tells assistive technology what it says.
 - A test in `apiService_fundingRate.test.ts` pins the wrong scale and has to
   change.
 - Correct every place in `docs/bitunix-api/` that calls the history rate a
@@ -59,13 +71,14 @@ states the same wrong funding.
 
 ## Acceptance criteria
 
-- [ ] A test with rate 0.007684 on 43.8 USDT yields 0.00336559 per settlement and fails without the fix
-- [ ] A short with a positive rate shows a positive income, a long a cost; a negative rate the other way round
-- [ ] Popover, 24h estimate and grid backtest agree on Bitunix
-- [ ] The average covers 7 days for 4 h and 8 h contracts, or says that it covers less
-- [ ] No place in the vendor mirror calls the history rate a fraction any more
-- [ ] New texts exist in German and English
+- [x] A test with rate 0.007684 on 43.8 USDT yields 0.00336559 per settlement and fails without the fix
+- [x] A short with a positive rate shows a positive income, a long a cost; a negative rate the other way round
+- [x] Popover, 24h estimate and grid backtest agree on Bitunix
+- [x] The average covers 7 days for 4 h and 8 h contracts, or says that it covers less
+- [x] No place in the vendor mirror calls the history rate a fraction any more
+- [x] New texts exist in German and English
 
 ## Out of scope
 
-Funding in the journal (FEAT-0904); Bitget, which delivers no funding history here.
+Funding in the journal (FEAT-0904). Bitget: the estimate and the popover read the
+Bitunix history there too, and the grid backtest gets none.

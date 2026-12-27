@@ -93,14 +93,13 @@ vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
 vi.mock("../../lib/actions/portal", () => ({ portal: () => ({ destroy() {} }) }));
-vi.mock("../../utils/utils", () => ({
+vi.mock("../../utils/utils", async (importOriginal) => ({
     debounce: (fn: (...args: unknown[]) => void) => {
         const wrapped = (...args: unknown[]) => fn(...args);
         wrapped.cancel = () => {};
         return wrapped;
     },
-    formatDynamicDecimal: (value: unknown) =>
-        value == null ? "-" : String(value instanceof Object ? value.toString() : value),
+    formatDynamicDecimal: (await importOriginal<typeof import("../../utils/utils")>()).formatDynamicDecimal,
 }));
 
 vi.mock("../../lib/windows/WindowManager.svelte", () => ({
@@ -110,15 +109,11 @@ vi.mock("../../lib/windows/implementations/SymbolPickerWindow.svelte", () => ({
     SymbolPickerWindow: class {},
 }));
 
+// The real en.json, so a label assertion checks the copy that actually ships.
 vi.mock("../../locales/i18n", async () => {
-    const { readable: r } = await import("svelte/store");
-    // Resolves through the real en.json, so a label assertion checks the
-    // copy that actually ships instead of the raw key.
-    return {
-        _: r((key: string) => getNestedTranslation(key)),
-        locale: r("en"),
-        setLocale: vi.fn(),
-    };
+    const { i18nModule } = await import("../../tests/helpers/i18nMessages");
+    const { writable } = await import("svelte/store");
+    return { ...i18nModule(), locale: writable("en") };
 });
 
 import TradeSetupInputs from "./TradeSetupInputs.svelte";
@@ -126,6 +121,7 @@ import { fundingRateService } from "../../services/fundingRateService.svelte";
 import { marketState } from "../../stores/market.svelte";
 import { resultsState } from "../../stores/results.svelte";
 import { trackCustomEvent } from "../../services/trackingService";
+import { locale } from "../../locales/i18n";
 
 const track = vi.mocked(trackCustomEvent);
 
@@ -274,8 +270,7 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
     const COST_LABEL = "dashboard.tradeSetupInputs.holdingCost24hCost";
     const INCOME_LABEL = "dashboard.tradeSetupInputs.holdingCost24hIncome";
 
-    // entry 50000 x position size 1 = 50000 notional, x 0.0001 average rate
-    // x 3 settlements per 8h interval = 15 USDT.
+    // entry 50000 x position size 1 = 50000 notional, x 0.0003 a day = 15 USDT.
     function seedFundingEstimate() {
         tradeStateMock.tradeType = "long";
         resultsState.positionSize = "1";
@@ -283,6 +278,8 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
             BTCUSDT: {
                 items: [],
                 avg7d: new Decimal("0.0001"),
+                perDay: new Decimal("0.0003"),
+                coveredDays: 7,
                 minRate: new Decimal("0.0001"),
                 maxRate: new Decimal("0.0001"),
                 fetchedAt: 0,
@@ -305,6 +302,8 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         };
     }
 
+    const estimateText = () => host.querySelector('[data-testid="funding-estimate-24h"]')?.textContent?.trim();
+
     beforeEach(() => {
         seedFundingEstimate();
     });
@@ -321,7 +320,7 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
 
         expect(host.textContent).toContain(getNestedTranslation(COST_LABEL));
         expect(host.textContent).not.toContain(getNestedTranslation(INCOME_LABEL));
-        expect(host.textContent).toContain("+15 USDT");
+        expect(estimateText()).toBe("15 USDT");
         const estimate = host.querySelector('[data-testid="funding-estimate-24h"]');
         expect(estimate?.classList.contains("text-[var(--danger-ink)]")).toBe(true);
         expect(estimate?.classList.contains("text-[var(--success-ink)]")).toBe(false);
@@ -333,18 +332,91 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
 
         expect(host.textContent).toContain(getNestedTranslation(INCOME_LABEL));
         expect(host.textContent).not.toContain(getNestedTranslation(COST_LABEL));
-        expect(host.textContent).toContain("-15 USDT");
-        expect(host.textContent).not.toContain("+15 USDT");
+        // A positive amount: the label already says that it is received (BUG-1042).
+        expect(estimateText()).toBe("15 USDT");
         const estimate = host.querySelector('[data-testid="funding-estimate-24h"]');
         expect(estimate?.classList.contains("text-[var(--success-ink)]")).toBe(true);
         expect(estimate?.classList.contains("text-[var(--danger-ink)]")).toBe(false);
+    });
+
+    it.each([["long", INCOME_LABEL, "success"], ["short", COST_LABEL, "danger"]])("turns it round for a negative rate: %s", (tradeType, label, ink) => {
+        tradeStateMock.tradeType = tradeType;
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("-0.0003");
+        render();
+
+        expect(host.textContent).toContain(getNestedTranslation(label));
+        expect(estimateText()).toBe("15 USDT");
+        const classes = [...host.querySelector('[data-testid="funding-estimate-24h"]')!.classList];
+        expect(classes.filter((name) => name.endsWith("-ink)]"))).toEqual([`text-[var(--${ink}-ink)]`]);
+    });
+
+    it("says when the average covers less than 7 days", () => {
+        settingsMock.showTooltips = true;
+        const texts = () => {
+            render();
+            const hint = host.querySelector('[data-testid="funding-estimate-days"]')?.textContent;
+            host.querySelector('[data-testid="funding-estimate-24h"]')!.parentElement!.firstElementChild!
+                .dispatchEvent(new MouseEvent("mouseenter"));
+            flushSync();
+            const all = document.body.textContent;
+            unmount(component as never);
+            component = null;
+            return { hint, all };
+        };
+        expect(texts().hint).toBeUndefined();
+
+        fundingRateService.historyState.BTCUSDT.coveredDays = 6.9;
+        const { hint, all } = texts();
+        expect(hint).toBe("(from only 6.9 days of rates)");
+        expect(all).toContain("average rate of the last 6.9 days");
+        settingsMock.showTooltips = false;
+    });
+
+    it("shows two decimals from 1 USDT on", () => {
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("0.000302468");
+        render();
+        expect(estimateText()).toBe("15.12 USDT");
+        unmount(component as never);
+
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("0.000024688");
+        render();
+        expect(estimateText()).toBe("1.23 USDT");
+    });
+
+    it.each([["0.0000002", "0,01 USDT"], ["0.0000000002", "<0,0001 USDT"]])("writes the amount the German way: %s a day", (perDay, text) => {
+        (locale as unknown as { set: (value: string) => void }).set("de");
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal(perDay);
+        render();
+        expect(estimateText()).toBe(text);
+        (locale as unknown as { set: (value: string) => void }).set("en");
+    });
+
+    it("does not round the estimate of a small position to 0", () => {
+        // 0.73 x 60 x 0.007684 % x 3, a real SOLUSDT short.
+        tradeStateMock.tradeType = "short";
+        resultsState.positionSize = "0.73";
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("0.00023052");
+        render({ entryPrice: "60" });
+        expect(estimateText()).toBe("0.0101 USDT");
+        unmount(component as never);
+
+        // Still not nothing.
+        fundingRateService.historyState.BTCUSDT.perDay = new Decimal("0.000001");
+        render({ entryPrice: "60" });
+        expect(estimateText()).toBe("<0.0001 USDT");
+    });
+
+    it("hides the estimate without an average", () => {
+        fundingRateService.historyState.BTCUSDT.perDay = null;
+        render();
+        expect(estimateText()).toBeUndefined();
     });
 
     it("normalizes mixed-case short directions", () => {
         tradeStateMock.tradeType = "ShOrT";
         render();
 
-        expect(host.textContent).toContain("-15 USDT");
+        expect(host.textContent).toContain(getNestedTranslation(INCOME_LABEL));
     });
 
     it("hides the estimate for an unknown direction", () => {
@@ -356,11 +428,10 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         expect(host.textContent).not.toContain(getNestedTranslation(INCOME_LABEL));
     });
 
-    it("hides the estimate when the funding interval is unusable", () => {
-        seedFundingInterval(0);
+    // It was taken as 8 hours while unknown: half the funding of a 4 h contract.
+    it.each([4, 0])("takes the settlements from the history, not from the interval of the market data: %i", (interval) => {
+        seedFundingInterval(interval);
         render();
-
-        expect(host.textContent).not.toContain(getNestedTranslation(COST_LABEL));
-        expect(host.textContent).not.toContain(getNestedTranslation(INCOME_LABEL));
+        expect(estimateText()).toBe("15 USDT");
     });
 });

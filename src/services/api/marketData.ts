@@ -842,12 +842,12 @@ export async function fetchTicker24h(
 }
 
   // Source of truth for funding rate: Bitunix's REST funding_rate/batch
-  // endpoint. Its docs describe `fundingRate` as a fraction (example
-  // "0.0005"), but live wire data confirms it is actually already a
+  // endpoint. The example in its docs ("0.0005") looks like a fraction,
+  // but live wire data confirms it is actually already a
   // PERCENTAGE, same as the WS `price` channel's `fr` field (see
   // bitunixWs.ts) - raw "-0.005776" for BTCUSDT matched Bitunix's own UI
-  // reading of -0.0057% almost exactly, not -0.5776% (what the documented
-  // fraction convention would imply). Normalized to a fraction here, once,
+  // reading of -0.0057% almost exactly, not -0.5776% (what reading
+  // a fraction would imply). Normalized to a fraction here, once,
   // at ingestion, so the store/display (`.times(100)`) stay unchanged.
   //
   // Also filters to USDT-margined pairs only ("...USDT"): the batch
@@ -949,11 +949,9 @@ export async function fetchBitunixFundingRateHistory(
           }
 
           const items: FundingRateHistoryItem[] = validatedRes.data.map((entry) => {
-            // Unlike funding_rate/batch (percent, needs /100 — see
-            // fetchBitunixFundingRates), get_funding_rate_history already
-            // returns the rate as a fraction, e.g. "-0.00001191" (see
-            // docs/bitunix-api/04_market.md response example).
-            const fundingRate = entry.fundingRate;
+            // A percentage like funding_rate/batch, whatever the docs' example
+            // suggests: read so, it gives the funding the venue booked (BUG-1042).
+            const fundingRate = entry.fundingRate.dividedBy(100);
             const fundingTime =
               typeof entry.fundingTime === "string"
                 ? parseInt(entry.fundingTime, 10)

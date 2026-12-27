@@ -23,8 +23,9 @@
     offset,
     arrow,
   } from "@floating-ui/dom";
-  import { _ } from "../../locales/i18n";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { _, locale } from "../../locales/i18n";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
+  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { fundingRateService } from "../../services/fundingRateService.svelte";
   import type { FundingRateHistoryItem } from "../../services/exchange";
   import { Decimal } from "decimal.js";
@@ -41,9 +42,12 @@
     symbol,
     currentFundingRate = null,
     countdownText = "",
-    fundingInterval = 8,
+    fundingInterval = null,
     children,
   }: Props = $props();
+
+  const popoverId = $props.id();
+  const intlTag = $derived(intlTagFor($locale));
 
   let visible = $state(false);
   let popoverEl: HTMLElement | undefined = $state();
@@ -54,6 +58,9 @@
   let historyData = $derived(
     normSymbol ? fundingRateService.historyState[normSymbol] : undefined,
   );
+
+  // 0 once loaded without enough settlements: there is no average to show.
+  let averageDays = $derived(historyData ? historyData.coveredDays : 7);
 
   function openPopover() {
     visible = true;
@@ -190,6 +197,8 @@
   class="funding-popover-container inline-flex items-center"
   role="button"
   tabindex="0"
+  aria-expanded={visible}
+  aria-describedby={visible ? popoverId : undefined}
   onmouseenter={openPopover}
   onmouseleave={closePopover}
   onfocusin={openPopover}
@@ -209,6 +218,7 @@
   {#if visible}
     <div
       bind:this={popoverEl}
+      id={popoverId}
       role="tooltip"
       class="funding-popover-content bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--text-primary)] shadow-xl rounded-lg p-3 text-xs"
     >
@@ -226,7 +236,7 @@
           {$_("marketOverview.fundingRateError")}
         </div>
       {:else}
-        <!-- Current Rate & 7D Avg -->
+        <!-- Current rate and average of up to 7 days -->
         <div class="grid grid-cols-2 gap-2 mb-2">
           <div class="flex flex-col">
             <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRate")}</span>
@@ -235,20 +245,22 @@
               class:text-[var(--success-ink)]={currentFundingRate && currentFundingRate.gt(0)}
               class:text-[var(--danger-ink)]={currentFundingRate && currentFundingRate.lt(0)}
             >
-              {currentFundingRate ? `${formatDynamicDecimal(currentFundingRate.times(100), 4)}%` : "-"}
+              {currentFundingRate ? `${formatDecimalDynamic(currentFundingRate.times(100), 4, intlTag)}%` : "-"}
             </span>
           </div>
 
-          <div class="flex flex-col text-right">
-            <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRate7dAvg")}</span>
-            <span
-              class="font-medium text-xs"
-              class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
-              class:text-[var(--danger-ink)]={historyData?.avg7d && historyData.avg7d.lt(0)}
-            >
-              {historyData?.avg7d ? `${formatDynamicDecimal(historyData.avg7d.times(100), 4)}%` : "-"}
-            </span>
-          </div>
+          {#if averageDays > 0}
+            <div class="flex flex-col text-right">
+              <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRateAvg", { values: { days: averageDays } })}</span>
+              <span
+                class="font-medium text-xs"
+                class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
+                class:text-[var(--danger-ink)]={historyData?.avg7d && historyData.avg7d.lt(0)}
+              >
+                {historyData?.avg7d ? `${formatDecimalDynamic(historyData.avg7d.times(100), 4, intlTag)}%` : "-"}
+              </span>
+            </div>
+          {/if}
         </div>
 
         <!-- Sparkline Chart -->
@@ -273,7 +285,7 @@
               <path
                 d={sparkline.pathD}
                 fill="none"
-                stroke={historyData?.avg7d.gte(0) ? "var(--success-ink)" : "var(--danger-ink)"}
+                stroke={historyData?.avg7d?.gte(0) ? "var(--success-ink)" : "var(--danger-ink)"}
                 stroke-width="1.5"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -291,7 +303,7 @@
               {/if}
             </svg>
             <div class="flex justify-between text-[9px] text-[var(--text-secondary)] px-1 mt-0.5">
-              <span>{$_("marketOverview.fundingRateSparklineStart")}</span>
+              <span>{$_("marketOverview.fundingRateSparklineStart", { values: { days: averageDays } })}</span>
               <span>{$_("marketOverview.fundingRateSparklineEnd")}</span>
             </div>
           </div>
@@ -305,7 +317,7 @@
           </div>
           <div class="text-right">
             <span class="text-[var(--text-secondary)]">{$_("marketOverview.fundingRateInterval")}: </span>
-            <span>{fundingInterval ?? 8}h</span>
+            <span>{fundingInterval ? `${fundingInterval}h` : "-"}</span>
           </div>
         </div>
 
