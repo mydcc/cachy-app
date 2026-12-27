@@ -1040,6 +1040,7 @@ export class BitunixWebSocketService {
       const hadSession = this.isAuthenticated;
       this.isAuthenticated = false;
       this.privateSubscribed = false;
+      this.loginApiKey = "";
       // BUG-0565 / IDEA-0563: single funnel for private teardown (close,
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
       // see the onclose hook above for why this is also needed there.
@@ -1071,6 +1072,7 @@ export class BitunixWebSocketService {
     }
   }
 
+  /** The key the open private socket last sent a login with. */
   private loginApiKey = "";
 
   private login(apiKey: string, apiSecret: string) {
@@ -1207,8 +1209,9 @@ export class BitunixWebSocketService {
             this.scheduleReconnect("private");
           } else {
             logger.error("network", `[BitunixWS] Private login failed: ${validatedMessage.msg || validatedMessage.code || loginResult}`);
+            const rejectedKey = this.loginApiKey;
             this.cleanup("private");
-            announcePrivateLoginRejected(this.loginApiKey);
+            announcePrivateLoginRejected(rejectedKey);
           }
           return;
         }

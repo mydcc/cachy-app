@@ -16,8 +16,8 @@
  */
 
 /**
- * The codes with which a venue refuses the API key itself (BUG-1020): unknown
- * key, wrong secret or passphrase, missing permission, IP not on its whitelist.
+ * The codes with which a venue refuses the API key itself (BUG-1020): missing or
+ * unknown key, wrong secret or passphrase, missing permission, IP not allowed.
  * From docs/bitunix-api/09_error_codes.md and docs/bitget-api/08_error_codes.md.
  *
  * Bitunix answers an unknown key with 10003 "Token invalid" (observed
@@ -26,7 +26,10 @@
  */
 const API_KEY_REFUSALS: Readonly<Record<string, ReadonlySet<string>>> = {
     bitunix: new Set(["403", "10003", "10004", "10007"]),
-    bitget: new Set(["40006", "40009", "40012", "40014", "40018", "40036", "40037", "40038"]),
+    bitget: new Set([
+        "22010", "40001", "40006", "40009", "40011", "40012", "40014",
+        "40018", "40025", "40036", "40037", "40038", "40040", "40041",
+    ]),
 };
 
 /** The venue's own code in an error envelope of our API, or `undefined`. */

@@ -37,8 +37,8 @@ balance and positions on screen without a word.
 
 **Derived** from the code:
 
-- `PositionsSidebar.svelte` `fetchAccount` runs on `mount`, `keys`, `sync` and
-  on becoming visible. An error line (`AccountSummary`) can only appear if one
+- `PositionsSidebar.svelte` `fetchAccount` runs on `mount`, `keys` and `sync`.
+  An error line (`AccountSummary`) can only appear if one
   of these reads fails.
 - `bitunixWs.ts`: an explicit private login rejection only calls
   `logger.error` and `cleanup("private")`. Nothing reaches the UI.
@@ -60,18 +60,22 @@ relies on stops and closes Cachy can no longer send.
 - `liveBalanceSync` keeps why the account no longer backs the figures. `rejected`: the
   venue answered with a code that concerns the key (unknown, wrong secret or passphrase,
   missing permission, IP not allowed), or it rejected the private login. `unconfirmed`:
-  no read succeeded for more than ten seconds. Rate limits, clock errors and outages
-  never blame the key.
-- The panel shows a notice with the account's name above the balance and marks balance,
-  margin, positions, orders and stops as not current. The last known figures stay.
+  a read failed and none succeeded within ten seconds, or none yet with this key. Rate
+  limits and outages do not blame the key.
+- An answer to an old key is dropped, and a refusal does not overrule a newer read.
+- The panel shows a notice with the account's name above the balance and marks every
+  figure of the account card, and the lists of positions, orders and stops, as not
+  current. The last known figures stay. The panel's own error line is hidden meanwhile.
 - With a rejected key the order gate refuses a manual live order that adds risk and names
   the key as the reason, at once rather than after ten seconds. Closing, reducing and
   cancelling are not checked for it.
 - After a rejected login the account is read at once. If the venue accepts the key there,
-  the notice goes.
+  the notice goes. If it answers with a code that does not concern the key, the account
+  counts as unconfirmed: a login can also fail for another reason, such as the clock.
 - The first successful read removes notice and block and has positions and orders read
   again. A new key is not called rejected, but counts as unconfirmed until that read.
-- The account card in the settings shows the same verdict.
+- The account card in the settings shows a rejection and its end as well. It does not
+  follow `unconfirmed`.
 
 ## Acceptance criteria
 
@@ -86,7 +90,11 @@ relies on stops and closes Cachy can no longer send.
 ## Out of scope
 
 - Automatic key rotation; Bitget's private stream (BUG-1019).
-- Orders of bots and live grids are not held back (ADR-0037 rule 5). They go out and the
-  venue rejects them.
+- Orders of bots and live grids are not held back, the same exemption the balance check
+  has (ADR-0037 rule 5). They go out and the venue rejects them.
+- A refusal seen only by the side panel's own read reaches notice and gate with the next
+  poll, at most about five seconds later. Until then the venue rejects the order.
+- Changing an order whose old price is unknown counts as adding risk, as before, and is
+  refused while the key is rejected. It can still be cancelled.
 - After a rejected login the private stream stays down until the next reconnect or key
   change, as before. The regular reads go on.

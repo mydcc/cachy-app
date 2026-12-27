@@ -19,7 +19,10 @@ import { describe, expect, it } from "vitest";
 import { refusesApiKey, venueCodeOf } from "./apiKeyRefusal";
 
 describe("refusesApiKey (BUG-1020)", () => {
-    it.each(["40006", "40009", "40012", "40014", "40018", "40036", "40037", "40038"])("Bitget %s concerns the key", (code) => {
+    it.each([
+        "22010", "40001", "40006", "40009", "40011", "40012", "40014",
+        "40018", "40025", "40036", "40037", "40038", "40040", "40041",
+    ])("Bitget %s concerns the key", (code) => {
         expect(refusesApiKey("bitget", code)).toBe(true);
     });
 

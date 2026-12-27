@@ -1585,8 +1585,9 @@
       crossFrozen={activeAsset?.crossFrozen}
       expMoney={activeAsset?.expMoney}
       totalPositionSize={totalPositionSize}
-      error={errorAccount}
+      error={accountNotice ? "" : errorAccount}
       notice={accountNotice}
+      noticeUrgent={liveBalanceSync.problem === "rejected"}
     />
 
     <!-- Tabs -->

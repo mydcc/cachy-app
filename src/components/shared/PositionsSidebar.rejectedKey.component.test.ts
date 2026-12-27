@@ -65,7 +65,7 @@ vi.mock("../../stores/tpsl.svelte", () => ({
     tpSlState: { isStale: () => false, ensureFresh: vi.fn(), invalidate: vi.fn() },
 }));
 
-const { venueCapabilities } = await import("../../tests/helpers/venueCapabilities.svelte");
+const { venueCapabilities, resetVenueCapabilities } = await import("../../tests/helpers/venueCapabilities.svelte");
 vi.mock("../../services/exchange", () => ({
     activeExchange: () => ({ capabilities: venueCapabilities, supports: {} }),
 }));
@@ -105,7 +105,7 @@ Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: tr
 let host: HTMLElement;
 let panel: unknown;
 let stopSync: () => void;
-let venue: "accepts" | "rejects" | "offline";
+let venue: "accepts" | "rejects" | "rejects-account" | "offline";
 
 const position = {
     positionId: "id-BTCUSDT",
@@ -121,7 +121,7 @@ const position = {
 
 function answer(url: string) {
     if (venue === "offline") throw new Error("offline");
-    if (venue === "rejects") {
+    if (venue === "rejects" || (venue === "rejects-account" && url === "/api/account")) {
         return {
             success: false,
             error: {
@@ -139,16 +139,16 @@ function answer(url: string) {
 }
 
 /** Signing answers off the microtask queue, so conditions are waited for. */
-async function until(condition: () => boolean, budgetMs = 4_000) {
-    const deadline = Date.now() + budgetMs;
+async function until(condition: () => boolean, budgetMs = 9_000) {
+    const deadline = performance.now() + budgetMs;
     while (!condition()) {
-        if (Date.now() > deadline) throw new Error("until: condition never held");
+        if (performance.now() > deadline) throw new Error("until: condition never held");
         await new Promise((resolve) => setTimeout(resolve, 5));
         flushSync();
     }
 }
 
-const notice = () => host.querySelector('[role="alert"]')?.textContent?.trim() ?? "";
+const notice = () => host.querySelector('[data-testid="account-notice"]')?.textContent?.trim() ?? "";
 const figuresMarked = () => host.querySelectorAll('[data-track-id="account-outdated-badge"]').length;
 const listMarked = () => host.querySelector('[data-testid="account-lists-outdated"]') !== null;
 const poll = () => vi.advanceTimersByTime(BALANCE_POLL_MS);
@@ -169,16 +169,18 @@ beforeEach(async () => {
     panel = mount(PositionsSidebar, { target: host });
     flushSync();
     await until(() => liveBalanceSync.status === "live" && accountState.positions.length === 1);
-});
+}, 10_000);
 
 afterEach(() => {
     unmount(panel as never);
     stopSync();
     host.remove();
+    resetVenueCapabilities();
+    vi.restoreAllMocks();
     vi.useRealTimers();
 });
 
-describe("BUG-1020 — a rejected key after a successful load", () => {
+describe("BUG-1020 — a rejected key after a successful load", { timeout: 20_000 }, () => {
     it("names the account, marks the figures and keeps them, and clears when the key works again", async () => {
         expect(notice()).toBe("");
         expect(figuresMarked()).toBe(0);
@@ -189,8 +191,9 @@ describe("BUG-1020 — a rejected key after a successful load", () => {
         await until(() => notice() !== "");
         expect(notice()).toContain("Main account");
         expect(notice()).toContain("rejects the API key");
+        expect(host.querySelector('[role="alert"]')).not.toBeNull();
         expect(host.textContent).not.toContain(KEY);
-        expect(figuresMarked()).toBe(2);
+        expect(figuresMarked()).toBe(4);
         expect(listMarked()).toBe(true);
         expect(host.textContent).toContain("149.47");
         expect(accountState.positions).toHaveLength(1);
@@ -202,35 +205,49 @@ describe("BUG-1020 — a rejected key after a successful load", () => {
         expect(listMarked()).toBe(false);
     });
 
-    it("marks the orders too, and not the history", async () => {
+    it("shows the panel's own error line only without a notice", async () => {
+        venue = "rejects-account";
+        accountState.requestSync("all");
+        await until(() => host.textContent!.includes("Token invalid"));
+        expect(notice()).toBe("");
+        poll();
+        await until(() => notice() !== "");
+        expect(host.textContent).not.toContain("Token invalid");
+
+        venue = "accepts";
+        poll();
+        await until(() => notice() === "");
+        await until(() => !host.textContent!.includes("Token invalid"));
+    });
+
+    it("marks orders and stops too, but neither history nor bots", async () => {
+        venueCapabilities.tpSlStandalone = true;
         venue = "rejects";
         poll();
         await until(listMarked);
         host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
         flushSync();
         expect(listMarked()).toBe(true);
-        host.querySelector<HTMLElement>('[data-testid="tab-history"]')!.click();
+        host.querySelector<HTMLElement>('[data-testid="tab-tpsl"]')!.click();
         flushSync();
-        expect(listMarked()).toBe(false);
+        expect(listMarked()).toBe(true);
+        // Closed trades and rules on this device do not depend on the read.
+        for (const tab of ["history", "bots"]) {
+            host.querySelector<HTMLElement>(`[data-testid="tab-${tab}"]`)!.click();
+            flushSync();
+            expect(listMarked()).toBe(false);
+        }
     });
 
     it("does not blame the key while the venue cannot be reached", async () => {
-        const now = vi.spyOn(Date, "now");
-        const start = Date.now();
+        const later = Date.now() + 11_000;
         venue = "offline";
-        now.mockImplementation(() => start + 11_000 + performance.now() % 1_000);
-        try {
-            poll();
-            // `until` reads the mocked clock, so the wait is counted in turns.
-            for (let i = 0; i < 400 && notice() === ""; i += 1) {
-                await new Promise((resolve) => setTimeout(resolve, 5));
-                flushSync();
-            }
-        } finally {
-            now.mockRestore();
-        }
+        vi.spyOn(Date, "now").mockReturnValue(later);
+        poll();
+        await until(() => notice() !== "");
+        expect(host.querySelector('[role="alert"]')).toBeNull();
         expect(notice()).toContain("Main account");
         expect(notice()).not.toContain("API key");
-        expect(figuresMarked()).toBe(2);
+        expect(figuresMarked()).toBe(4);
     });
 });

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { bitunixWs, onPrivateLoginRejected } from "./bitunixWs";
 import { logger } from "./logger";
 
@@ -167,6 +167,7 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
   it("tells its listeners which key the venue rejected, and only then (BUG-1020)", () => {
     const rejected = vi.fn();
     const stop = onPrivateLoginRejected(rejected);
+    onTestFinished(stop);
     const socket = () => ({ send: vi.fn(), close: vi.fn(), onclose: null, readyState: 1 }) as unknown as WebSocket;
     const reply = (data: Record<string, unknown>) => {
       internals.isDestroyed = false;
@@ -182,6 +183,7 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
     // Live reply to an unknown key, observed 2026-12-27.
     reply({ nonce: "abc123", result: false, msg: "invalid params，Authorize: Token invalid" });
     expect(rejected.mock.calls).toEqual([["the-key"]]);
+    expect((bitunixWs as unknown as { loginApiKey: string }).loginApiKey).toBe("");
 
     stop();
     reply({ nonce: "abc123", result: false });

@@ -44,9 +44,11 @@
 
   interface Props {
     account: AccountData;
+    /** BUG-1020: the account no longer backs these figures. */
+    outdated?: boolean;
   }
 
-  let { account }: Props = $props();
+  let { account, outdated = false }: Props = $props();
 
   // The disclosure must tell the same truth as the balance row above it: a
   // pending read is a dash, not a zero — and no green health bar for it.
@@ -89,6 +91,11 @@
 <div
   class="bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded-lg p-3 text-xs text-[var(--text-primary)] w-[260px] pointer-events-auto z-50"
 >
+  {#if outdated}
+    <p class="mb-2 text-[var(--warning-ink)]" data-testid="account-details-outdated">
+      {$_("dashboard.account.listsOutdated")}
+    </p>
+  {/if}
   <!-- Header: Equity -->
   <div class="flex flex-col mb-2 border-b border-[var(--border-color)] pb-2">
     <div class="flex justify-between items-center mb-1">
