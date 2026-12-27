@@ -89,6 +89,29 @@ function announcePrivateStreamGap(phase: PrivateStreamGapPhase): void {
   }
 }
 
+const privateLoginRejectedListeners = new Set<(apiKey: string) => void>();
+
+/**
+ * BUG-1020 — told when the venue rejects the private login, with the key that
+ * login used. The returned function removes the listener.
+ */
+export function onPrivateLoginRejected(fn: (apiKey: string) => void): () => void {
+  privateLoginRejectedListeners.add(fn);
+  return () => {
+    privateLoginRejectedListeners.delete(fn);
+  };
+}
+
+function announcePrivateLoginRejected(apiKey: string): void {
+  for (const listener of privateLoginRejectedListeners) {
+    try {
+      listener(apiKey);
+    } catch (e) {
+      logger.error("network", "[BitunixWS] A private login listener failed", e);
+    }
+  }
+}
+
 export class BitunixWebSocketService {
   // Trade Listeners
 
@@ -1048,6 +1071,8 @@ export class BitunixWebSocketService {
     }
   }
 
+  private loginApiKey = "";
+
   private login(apiKey: string, apiSecret: string) {
     try {
       
@@ -1084,6 +1109,7 @@ export class BitunixWebSocketService {
         op: "login",
         args: [{ apiKey, timestamp, nonce, sign }],
       };
+      this.loginApiKey = apiKey;
       this.wsPrivate.send(JSON.stringify(payload));
     } catch (e) {
       // Swarm #6: a failed login send must leave a trace — login() is the
@@ -1182,6 +1208,7 @@ export class BitunixWebSocketService {
           } else {
             logger.error("network", `[BitunixWS] Private login failed: ${validatedMessage.msg || validatedMessage.code || loginResult}`);
             this.cleanup("private");
+            announcePrivateLoginRejected(this.loginApiKey);
           }
           return;
         }

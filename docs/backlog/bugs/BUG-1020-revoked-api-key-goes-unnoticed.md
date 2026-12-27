@@ -2,13 +2,13 @@
 id: BUG-1020
 title: "A revoked API key leaves stale account data on screen with no notice"
 type: bug
-status: specced
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
 area: exchange
 data_class: none
-adr: none
+adr: ADR-0037
 depends_on: []
 ---
 
@@ -27,7 +27,15 @@ figures without knowing it.
 trader reports that Cachy does notice the revoked key but then stops without
 telling the user; where it noticed is not recorded.
 
-**Derived** from the code, not yet reproduced:
+**Demonstrated** (2026-12-27, an invented key against the live venues). Bitunix
+answers a private read with `10003 Token invalid`, and the private login with
+`result: false`, `Token invalid`. Bitget answers `40037 Apikey does not exist`.
+That a revoked key gets the same answer as an unknown one is inferred.
+
+**Demonstrated** (test). After a successful load, a rejected balance read leaves
+balance and positions on screen without a word.
+
+**Derived** from the code:
 
 - `PositionsSidebar.svelte` `fetchAccount` runs on `mount`, `keys`, `sync` and
   on becoming visible. An error line (`AccountSummary`) can only appear if one
@@ -38,8 +46,9 @@ telling the user; where it noticed is not recorded.
 
 ## Cause
 
-Not settled. Candidates: no read happens after the revocation, or a failed
-read or login is only logged.
+`liveBalanceSync` reads the account every five seconds and saw the rejection. It
+only set its own status to `stale`, which the panel does not show. A rejected
+private login was only logged.
 
 ## Money consequence
 
@@ -48,22 +57,36 @@ relies on stops and closes Cachy can no longer send.
 
 ## Fix
 
-Find which path saw the rejection. A rejected key (REST or private socket)
-must mark the account as rejected, show it where the balances are, and mark
-the figures as stale. In that state orders that increase risk are refused
-(ADR-0037 rule 2). Closing and cancelling may still be tried; the venue answers.
-The notice names the account, never the key itself.
+- `liveBalanceSync` keeps why the account no longer backs the figures. `rejected`: the
+  venue answered with a code that concerns the key (unknown, wrong secret or passphrase,
+  missing permission, IP not allowed), or it rejected the private login. `unconfirmed`:
+  no read succeeded for more than ten seconds. Rate limits, clock errors and outages
+  never blame the key.
+- The panel shows a notice with the account's name above the balance and marks balance,
+  margin, positions, orders and stops as not current. The last known figures stay.
+- With a rejected key the order gate refuses a manual live order that adds risk and names
+  the key as the reason, at once rather than after ten seconds. Closing, reducing and
+  cancelling are not checked for it.
+- After a rejected login the account is read at once. If the venue accepts the key there,
+  the notice goes.
+- The first successful read removes notice and block and has positions and orders read
+  again. A new key is not called rejected, but counts as unconfirmed until that read.
+- The account card in the settings shows the same verdict.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces a rejected key after a successful load and fails without the fix
-- [ ] The panel names the rejected key and marks balances and positions as stale
-- [ ] A rejected private login raises the same notice
-- [ ] With a rejected key, an order that increases risk is refused with that reason
-- [ ] Closes and cancels are not blocked by Cachy
-- [ ] A new, accepted key removes the notice and the block after a successful read
-- [ ] New texts exist in German and English
+- [x] A test reproduces a rejected key after a successful load and fails without the fix
+- [x] The panel names the rejected key and marks balances and positions as stale
+- [x] A rejected private login raises the same notice
+- [x] With a rejected key, an order that increases risk is refused with that reason
+- [x] Closes and cancels are not blocked by Cachy
+- [x] A new, accepted key removes the notice and the block after a successful read
+- [x] New texts exist in German and English
 
 ## Out of scope
 
-Automatic key rotation; Bitget's private stream (BUG-1019).
+- Automatic key rotation; Bitget's private stream (BUG-1019).
+- Orders of bots and live grids are not held back (ADR-0037 rule 5). They go out and the
+  venue rejects them.
+- After a rejected login the private stream stays down until the next reconnect or key
+  change, as before. The regular reads go on.

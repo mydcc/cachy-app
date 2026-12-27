@@ -1111,6 +1111,10 @@
     },
     "account": {
       "balance": "Verfügbar",
+      "outdated": "Veraltet",
+      "keyRejected": "Die Börse lehnt den API-Schlüssel von „{account}“ ab. Kontostand, Positionen und Orders sind nicht aktuell. Manuelle Orders, die das Risiko erhöhen, sind gesperrt; Schließen und Stornieren lässt sich weiter versuchen. Schlüssel in den Einstellungen prüfen.",
+      "unconfirmed": "„{account}“ lässt sich gerade nicht abfragen. Kontostand, Positionen und Orders sind möglicherweise veraltet.",
+      "listsOutdated": "Letzter bekannter Stand, nicht aktuell.",
       "confirmCancelOrder": "Diesen Auftrag stornieren?",
       "margin": "Margin",
       "pnl": "Gesamt PnL",
@@ -5100,6 +5104,7 @@
     "minTradeVolume": "Order abgelehnt: Die Positionsgröße {actual} liegt unter dem Mindesthandelsvolumen von {limit}. Die Order wurde nicht gesendet.",
     "maxOrderVolume": "Order abgelehnt: Die Positionsgröße {actual} überschreitet das maximale Ordervolumen von {limit}. Die Order wurde nicht gesendet.",
     "insufficientMargin": "Order abgelehnt: Die Order benötigt {actual} Margin, verfügbar sind nur {limit}. Die Order wurde nicht gesendet.",
+    "apiKeyRejected": "Order abgelehnt: Die Börse lehnt den API-Schlüssel dieses Kontos ab. Schlüssel in den Einstellungen prüfen. Die Order wurde nicht gesendet.",
     "liveBalanceUnconfirmed": "Order abgelehnt: Der Live-Kontostand ist noch nicht bestätigt. Kurz warten und erneut versuchen. Die Order wurde nicht gesendet.",
     "accountSizeAboveBalance": "Order abgelehnt: Das Feld Kontoguthaben ({actual}) liegt über dem bestätigten Guthaben ({limit}). Die Order wurde nicht gesendet.",
     "availableMarginUnmeasured": "Order abgelehnt: Die Kontobilanz wurde noch nicht geladen, daher kann {field} nicht geprüft werden. Warte auf den Bilanz-Sync und versuche es erneut. Die Order wurde nicht gesendet.",

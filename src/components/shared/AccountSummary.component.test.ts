@@ -128,6 +128,29 @@ describe("FEAT-0346 — AccountSummary reports the account honestly", () => {
     });
 });
 
+describe("BUG-1020 — figures the account no longer backs are marked", () => {
+    const badges = () => host.querySelectorAll('[data-track-id="account-outdated-badge"]').length;
+
+    it("shows the notice and marks balance and margin", () => {
+        render({ available: 1000, margin: 250, notice: "The key was rejected" });
+
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain("The key was rejected");
+        expect(badges()).toBe(2);
+        expect(host.textContent).toContain("1000.00 USDT");
+    });
+
+    it("marks no figure that was never read", () => {
+        render({ notice: "The key was rejected" });
+        expect(badges()).toBe(0);
+    });
+
+    it("shows neither without a problem", () => {
+        render({ available: 1000, margin: 250 });
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        expect(badges()).toBe(0);
+    });
+});
+
 describe("BUG-0512 — the total wears the badge when any leg is not fresh", () => {
     it("badges a total built from stale-priced legs", () => {
         render({ pnl: 12.5, pnlStale: true });

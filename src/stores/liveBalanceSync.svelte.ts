@@ -23,21 +23,31 @@
  * that one snapshot, and tells the order gate what a live open may size
  * against. No component lifecycle is involved, so a hidden panel cannot leave
  * the number stale.
+ *
+ * Being the one regular account read, it is also what notices that the venue
+ * rejects the key or no longer answers (`problem`, BUG-1020).
  */
 
 import { untrack } from "svelte";
 import { Decimal } from "decimal.js";
 import { settingsState } from "./settings.svelte";
-import { keysForActiveAccount } from "./settings/accounts";
-import { hasCompleteCredentials } from "./accountVerification.svelte";
+import { keysForActiveAccount, type ExchangeProvider } from "./settings/accounts";
+import {
+    accountVerification,
+    credentialFingerprint,
+    hasCompleteCredentials,
+    subjectFor,
+    type VerificationSubject,
+} from "./accountVerification.svelte";
 import { accountState } from "./account.svelte";
 import { tradeState } from "./trade.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { accountEpoch } from "../services/accountEpoch.svelte";
 import { accountReadOrder } from "../services/accountReadOrder";
-import { registerBalanceBasis } from "../services/orderGate";
+import { registerApiKeyRejected, registerBalanceBasis } from "../services/orderGate";
 import { appFetch } from "../lib/appAuth";
 import { exchangeSignedFetch } from "../utils/exchange/browserSigning";
+import { refusesApiKey, venueCodeOf } from "../utils/exchange/apiKeyRefusal";
 import { buildAccountQueryParams } from "../utils/exchange/venueQueries";
 import { unwrapApiEnvelope } from "../utils/utils";
 import { logger } from "../services/logger";
@@ -177,9 +187,21 @@ function notifyBalanceReconcile(venue: string, outcome: BalanceReconcileOutcome,
     }
 }
 
+/**
+ * BUG-1020 — why the figures on screen are not backed by the account.
+ * `rejected`: the venue refuses the key. `unconfirmed`: no read succeeded for
+ * longer than `BALANCE_MAX_AGE_MS`, or the key was replaced after a problem and
+ * the new one has not been read with yet.
+ */
+export type AccountProblem = "rejected" | "unconfirmed";
+
+/** Subscribes to rejected private logins; the listener gets the key used. */
+export type LoginRejectedFeed = (listener: (apiKey: string) => void) => () => void;
+
 class LiveBalanceSync {
     /** `off` means paper mode or no usable credentials. */
     status = $state<"off" | "loading" | "live" | "stale">("off");
+    problem = $state<AccountProblem | null>(null);
     /** The number the trader typed, while it overrides the account. */
     manual = $state<string | null>(null);
     /** Why the last read failed, as the venue or the transport worded it. */
@@ -197,6 +219,8 @@ class LiveBalanceSync {
     private written: string | null = null;
     private readSeq = 0;
     private appliedSeq = 0;
+    /** The last read sent before the key was rejected; none up to it can clear that. */
+    private rejectedSeq = 0;
     private inFlightSince = 0;
     private wasPaper = false;
     private identity: string | null = null;
@@ -213,7 +237,7 @@ class LiveBalanceSync {
 
     /** The basis a live order may use right now, or null. */
     confirmedBasis(): Decimal | null {
-        if (this.status === "off" || this.epoch !== accountEpoch.seq) return null;
+        if (this.status === "off" || this.problem === "rejected" || this.epoch !== accountEpoch.seq) return null;
         if (Date.now() - this.readAt > BALANCE_MAX_AGE_MS) return null; // audit: safe — epoch-ms age
         return this.basis;
     }
@@ -239,6 +263,7 @@ class LiveBalanceSync {
         const creds = this.credentials();
         if (!creds) return false;
         const { provider, keys } = creds;
+        const fingerprint = credentialFingerprint(keys);
         const session = accountEpoch.current();
         const seq = ++this.readSeq;
         const ticket = accountReadOrder.begin();
@@ -255,14 +280,17 @@ class LiveBalanceSync {
                 headers: { "X-Provider": provider },
                 fetchFn: appFetch,
             });
-            const { data, message } = unwrapApiEnvelope<AccountSnapshot>(await response.json());
+            const json = await response.json();
+            const { data, message } = unwrapApiEnvelope<AccountSnapshot>(json);
             const basis = data ? sizingBasis(data, provider) : null;
             // A response from another session, or older than one already
             // applied, describes nothing that is on screen now.
             if (!accountEpoch.isCurrent(session) || seq < this.appliedSeq) return null;
             if (!data || !basis) {
                 this.lastError = message ? new Error(message) : null;
-                this.markStale();
+                const venueCode = venueCodeOf(json);
+                if (refusesApiKey(provider, venueCode)) this.reject(provider, fingerprint, seq, venueCode);
+                else this.readFailed();
                 return false;
             }
             // A newer read already landed; it is the better answer.
@@ -289,6 +317,7 @@ class LiveBalanceSync {
             this.readAt = Date.now(); // audit: safe — epoch-ms timestamp
             this.lastError = null;
             this.status = "live";
+            if (this.problem !== null && seq > this.rejectedSeq) this.recovered(provider, fingerprint);
             // Push and REST were never compared when a push overtook the
             // read: the previous confirmation stands and ages, none is added.
             if (applied) this.confirmedStamp = { at: issuedAt, epoch: session.seq };
@@ -301,7 +330,7 @@ class LiveBalanceSync {
             logger.debug("api", "liveBalanceSync: account read failed", error instanceof Error ? error : undefined);
             if (accountEpoch.isCurrent(session)) {
                 this.lastError = error;
-                this.markStale();
+                this.readFailed();
                 return false;
             }
             return null;
@@ -322,9 +351,58 @@ class LiveBalanceSync {
         if (this.status === "live") this.status = "stale";
     }
 
+    private readFailed(): void {
+        this.markStale();
+        if (this.problem === null && Date.now() - this.readAt > BALANCE_MAX_AGE_MS) this.problem = "unconfirmed"; // audit: safe — epoch-ms age
+    }
+
+    /** The venue refuses the key. `seq` is the last read that cannot disprove it. */
+    private reject(provider: ExchangeProvider, fingerprint: string, seq: number, errorCode?: string): void {
+        this.markStale();
+        this.rejectedSeq = seq;
+        if (this.problem === "rejected") return;
+        this.problem = "rejected";
+        this.recordVerdict(provider, fingerprint, (subject, read) =>
+            accountVerification.recordFailure(subject, "rejected", { fingerprint, seq: read, errorCode }),
+        );
+    }
+
+    /** The account answers again: positions and orders may have moved meanwhile. */
+    private recovered(provider: ExchangeProvider, fingerprint: string): void {
+        this.problem = null;
+        this.recordVerdict(provider, fingerprint, (subject, read) =>
+            accountVerification.recordSuccess(subject, { fingerprint, seq: read }),
+        );
+        accountState.requestSync("all");
+    }
+
+    /** Only on a change, so the settings card does not flicker with every poll. */
+    private recordVerdict(
+        provider: ExchangeProvider,
+        fingerprint: string,
+        record: (subject: VerificationSubject, seq: number) => void,
+    ): void {
+        const subject = subjectFor(provider);
+        if (!subject) return;
+        const { seq, release } = accountVerification.readIssued(subject, fingerprint);
+        record(subject, seq);
+        release();
+    }
+
+    /** The private stream's login was rejected. A read asks the venue again at once. */
+    private loginRejected(apiKey: string): void {
+        const creds = this.credentials();
+        if (!creds || creds.provider !== "bitunix" || creds.keys.key !== apiKey) return;
+        this.reject(creds.provider, credentialFingerprint(creds.keys), this.readSeq);
+        void this.refresh();
+    }
+
     private tick(): void {
         if (Date.now() - this.readAt > BALANCE_MAX_AGE_MS) this.markStale(); // audit: safe — epoch-ms age
-        if (this.inFlightSince && Date.now() - this.inFlightSince < IN_FLIGHT_TIMEOUT_MS) return; // audit: safe — epoch-ms age
+        if (this.inFlightSince) {
+            if (Date.now() - this.inFlightSince < IN_FLIGHT_TIMEOUT_MS) return; // audit: safe — epoch-ms age
+            this.readFailed();
+        }
         void this.refresh();
     }
 
@@ -352,6 +430,8 @@ class LiveBalanceSync {
         if (this.confirmedStamp && this.confirmedStamp.epoch === accountEpoch.seq) this.confirmedStamp = null;
         this.inFlightSince = 0;
         this.status = hasCredentials ? "loading" : "off";
+        // The figures of this account stay on screen, and so does the doubt.
+        this.problem = this.problem !== null && hasCredentials && !switched ? "unconfirmed" : null;
         if (!switched && !gained && !(lost && carried)) return;
 
         const stored = storedManual();
@@ -365,8 +445,10 @@ class LiveBalanceSync {
         }
     }
 
-    start(): () => void {
+    start(onLoginRejected?: LoginRejectedFeed): () => void {
         registerBalanceBasis(() => this.confirmedBasis());
+        registerApiKeyRejected(() => this.problem === "rejected");
+        const stopLoginFeed = onLoginRejected?.((apiKey) => this.loginRejected(apiKey));
         presetBudget.adopt = (value) => this.adopt(value);
 
         const stop = $effect.root(() => {
@@ -422,7 +504,9 @@ class LiveBalanceSync {
 
         return () => {
             stop();
+            stopLoginFeed?.();
             registerBalanceBasis(null);
+            registerApiKeyRejected(null);
             presetBudget.adopt = null;
         };
     }

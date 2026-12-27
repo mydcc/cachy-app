@@ -678,6 +678,13 @@ export function registerBalanceBasis(fn: (() => Decimal | null) | null): void {
     balanceBasis = fn;
 }
 
+/** BUG-1020 — whether the venue rejects the active API key. Registered by `liveBalanceSync`. */
+let apiKeyRejected: (() => boolean) | null = null;
+
+export function registerApiKeyRejected(fn: (() => boolean) | null): void {
+    apiKeyRejected = fn;
+}
+
 /**
  * BUG-1005 — the actual Bitunix position mode for the position a close names,
  * resolved from the position's and the account's state by the same rule the
@@ -1507,6 +1514,7 @@ class OrderGate {
         }
         if (intent.kind !== "open" && intent.kind !== "add" && intent.kind !== "grid") return null;
         return (
+            this.checkApiKey(intent, checked) ??
             this.checkAccountState(intent, checked) ??
             this.checkBalanceBasis(intent, checked) ??
             this.checkMargin(intent, checked)
@@ -1572,6 +1580,9 @@ class OrderGate {
         if (required !== null && required.lte(0)) {
             return null;
         }
+
+        const keyRefusal = this.checkApiKey(intent, checked);
+        if (keyRefusal) return keyRefusal;
 
         // BUG-0947 parity: manual live exposure-increasing modifies require a
         // confirmed, fresh, account-epoch-matched balance basis when registered,
@@ -1971,6 +1982,20 @@ class OrderGate {
         }
 
         return null;
+    }
+
+    /**
+     * BUG-1020 — a rejected key is the reason a live order that adds risk is
+     * refused, not the old account data that follows from it. Reached and
+     * exempt like `checkBalanceBasis`: a bot's order goes out and the venue
+     * answers it.
+     */
+    private checkApiKey(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        if (intent.kind === "grid" || intent.origin === "bot" || intent.displayed.paperMode === true) return null;
+        if (apiKeyRejected === null) return null;
+        checked.push("apiKey");
+        if (!apiKeyRejected()) return null;
+        return { field: "account", reason: "stale", messageKey: "orderGate.apiKeyRejected", values: {} };
     }
 
     /**

@@ -1,0 +1,236 @@
+// @vitest-environment happy-dom
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * BUG-1020 — a key the venue stops accepting is named where the balance is,
+ * and the figures it leaves behind are marked. Runs the real balance poll
+ * against the real panel; only the venue's answers are made up.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { mount, unmount, flushSync } from "svelte";
+import { accountState } from "../../stores/account.svelte";
+import { accountVerification } from "../../stores/accountVerification.svelte";
+import { BALANCE_POLL_MS, liveBalanceSync } from "../../stores/liveBalanceSync.svelte";
+import { resetAccountFetchSingleflightForTest } from "../../services/accountFetchSingleflight";
+import en from "../../locales/locales/en.json";
+
+vi.mock("../../services/logger", () => ({
+    logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+const KEY = "test-key-0123456789";
+vi.mock("../../stores/settings.svelte", () => ({
+    settingsState: {
+        apiProvider: "bitunix",
+        activeAccountId: "acc-1",
+        accounts: [
+            {
+                id: "acc-1",
+                name: "Main account",
+                exchange: "bitunix",
+                keys: { key: "test-key-0123456789", secret: "test-secret-0123456789" },
+            },
+        ],
+        hideUnfilledOrders: false,
+        showStalePriceBadge: true,
+        positionViewMode: "detailed",
+    },
+}));
+vi.mock("../../stores/paperTrading.svelte", () => ({
+    paperState: { enabled: false, fills: [], positions: [] },
+}));
+vi.mock("../../services/paperAccountFeed", () => ({ paperAccountFeed: () => null }));
+vi.mock("../../stores/market.svelte", () => ({ marketState: { data: {} } }));
+vi.mock("../../stores/trade.svelte", () => ({ tradeState: { accountSize: "", update: vi.fn() } }));
+vi.mock("../../services/marketWatcher", () => ({
+    marketWatcher: { register: vi.fn(), unregister: vi.fn() },
+}));
+vi.mock("../../stores/tpsl.svelte", () => ({
+    tpSlState: { isStale: () => false, ensureFresh: vi.fn(), invalidate: vi.fn() },
+}));
+
+const { venueCapabilities } = await import("../../tests/helpers/venueCapabilities.svelte");
+vi.mock("../../services/exchange", () => ({
+    activeExchange: () => ({ capabilities: venueCapabilities, supports: {} }),
+}));
+
+vi.mock("../../lib/appAuth", () => ({ appFetch: vi.fn() }));
+import { appFetch } from "../../lib/appAuth";
+const appFetchMock = vi.mocked(appFetch);
+
+async function stubComponent() {
+    return { default: (await import("../../tests/helpers/EmptyStub.svelte")).default };
+}
+vi.mock("./ActiveAccountChip.svelte", stubComponent);
+vi.mock("./PositionsList.svelte", async () => ({
+    default: (await import("../../tests/helpers/PositionsListTrigger.svelte")).default,
+}));
+vi.mock("./OrderHistoryList.svelte", stubComponent);
+vi.mock("./TpSlList.svelte", stubComponent);
+
+vi.mock("../../locales/i18n", async () => {
+    const { readable } = await import("svelte/store");
+    const lookup = (key: string) =>
+        key.split(".").reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], en) as string;
+    const translate = (key: string, options?: { values?: Record<string, string> }) =>
+        Object.entries(options?.values ?? {}).reduce(
+            (text, [name, value]) => text.split(`{${name}}`).join(value),
+            lookup(key) ?? key,
+        );
+    return { _: readable(translate), locale: readable("en"), setLocale: vi.fn() };
+});
+
+import PositionsSidebar from "./PositionsSidebar.svelte";
+import { webcrypto } from "node:crypto";
+
+// happy-dom ships no `crypto.subtle`, which signing needs.
+Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+
+let host: HTMLElement;
+let panel: unknown;
+let stopSync: () => void;
+let venue: "accepts" | "rejects" | "offline";
+
+const position = {
+    positionId: "id-BTCUSDT",
+    symbol: "BTCUSDT",
+    side: "LONG",
+    size: "2",
+    entryPrice: "100",
+    unrealizedPnL: "10",
+    margin: "20",
+    leverage: "10",
+    marginMode: "ISOLATION",
+};
+
+function answer(url: string) {
+    if (venue === "offline") throw new Error("offline");
+    if (venue === "rejects") {
+        return {
+            success: false,
+            error: {
+                code: "UPSTREAM_REJECTED",
+                message: "Token invalid",
+                details: { venueCode: "10003", venueMessage: "Token invalid" },
+            },
+        };
+    }
+    if (url === "/api/positions") return { success: true, data: { positions: [position] } };
+    if (url === "/api/account") {
+        return { success: true, data: { positionMode: "ONE_WAY", available: "149.47", margin: "20", frozen: "0" } };
+    }
+    return { orders: [] };
+}
+
+/** Signing answers off the microtask queue, so conditions are waited for. */
+async function until(condition: () => boolean, budgetMs = 4_000) {
+    const deadline = Date.now() + budgetMs;
+    while (!condition()) {
+        if (Date.now() > deadline) throw new Error("until: condition never held");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        flushSync();
+    }
+}
+
+const notice = () => host.querySelector('[role="alert"]')?.textContent?.trim() ?? "";
+const figuresMarked = () => host.querySelectorAll('[data-track-id="account-outdated-badge"]').length;
+const listMarked = () => host.querySelector('[data-testid="account-lists-outdated"]') !== null;
+const poll = () => vi.advanceTimersByTime(BALANCE_POLL_MS);
+
+beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    venue = "accepts";
+    appFetchMock.mockImplementation((async (url: string) => {
+        const body = answer(String(url));
+        return { ok: true, json: async () => body };
+    }) as never);
+    accountState.reset();
+    accountVerification.resetForTest();
+    resetAccountFetchSingleflightForTest();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    stopSync = liveBalanceSync.start();
+    panel = mount(PositionsSidebar, { target: host });
+    flushSync();
+    await until(() => liveBalanceSync.status === "live" && accountState.positions.length === 1);
+});
+
+afterEach(() => {
+    unmount(panel as never);
+    stopSync();
+    host.remove();
+    vi.useRealTimers();
+});
+
+describe("BUG-1020 — a rejected key after a successful load", () => {
+    it("names the account, marks the figures and keeps them, and clears when the key works again", async () => {
+        expect(notice()).toBe("");
+        expect(figuresMarked()).toBe(0);
+        expect(listMarked()).toBe(false);
+
+        venue = "rejects";
+        poll();
+        await until(() => notice() !== "");
+        expect(notice()).toContain("Main account");
+        expect(notice()).toContain("rejects the API key");
+        expect(host.textContent).not.toContain(KEY);
+        expect(figuresMarked()).toBe(2);
+        expect(listMarked()).toBe(true);
+        expect(host.textContent).toContain("149.47");
+        expect(accountState.positions).toHaveLength(1);
+
+        venue = "accepts";
+        poll();
+        await until(() => notice() === "");
+        expect(figuresMarked()).toBe(0);
+        expect(listMarked()).toBe(false);
+    });
+
+    it("marks the orders too, and not the history", async () => {
+        venue = "rejects";
+        poll();
+        await until(listMarked);
+        host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
+        flushSync();
+        expect(listMarked()).toBe(true);
+        host.querySelector<HTMLElement>('[data-testid="tab-history"]')!.click();
+        flushSync();
+        expect(listMarked()).toBe(false);
+    });
+
+    it("does not blame the key while the venue cannot be reached", async () => {
+        const now = vi.spyOn(Date, "now");
+        const start = Date.now();
+        venue = "offline";
+        now.mockImplementation(() => start + 11_000 + performance.now() % 1_000);
+        try {
+            poll();
+            // `until` reads the mocked clock, so the wait is counted in turns.
+            for (let i = 0; i < 400 && notice() === ""; i += 1) {
+                await new Promise((resolve) => setTimeout(resolve, 5));
+                flushSync();
+            }
+        } finally {
+            now.mockRestore();
+        }
+        expect(notice()).toContain("Main account");
+        expect(notice()).not.toContain("API key");
+        expect(figuresMarked()).toBe(2);
+    });
+});

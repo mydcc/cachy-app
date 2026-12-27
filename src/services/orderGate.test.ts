@@ -33,6 +33,7 @@ import {
     assertGatePass,
     accountFingerprint,
     registerKillSwitch,
+    registerApiKeyRejected,
     registerBalanceBasis,
     registerActualPositionMode,
     registerRiskLimitCheck,
@@ -1907,6 +1908,36 @@ describe("balance basis (BUG-0947)", () => {
     });
 });
 
+describe("rejected API key (BUG-1020)", () => {
+    beforeEach(() => registerApiKeyRejected(() => true));
+    afterEach(() => registerApiKeyRejected(null));
+
+    it("is the reason a live open is refused, ahead of an old account state", () => {
+        const intent = openIntent();
+        intent.displayed.accountStateAt = 0;
+        const verdict = orderGate.verify(intent);
+        expect(verdict.refusal?.messageKey).toBe("orderGate.apiKeyRejected");
+        expect(verdict.checked).toContain("apiKey");
+    });
+
+    it("leaves a paper open alone", () => {
+        const intent = openIntent();
+        intent.displayed.paperMode = true;
+        expect(orderGate.verify(intent).checked).not.toContain("apiKey");
+    });
+
+    it("lets a live close through", () => {
+        const verdict = orderGate.verify(reduceIntent());
+        expect(verdict.approved).toBe(true);
+        expect(verdict.checked).not.toContain("apiKey");
+    });
+
+    it("lets a live open pass once the key is accepted", () => {
+        registerApiKeyRejected(() => false);
+        expect(orderGate.verify(openIntent()).approved).toBe(true);
+    });
+});
+
 describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () => {
     afterEach(() => registerBalanceBasis(null));
 
@@ -2056,6 +2087,22 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             messageKey: "orderGate.insufficientMargin",
             values: { limit: "6000", actual: "6500" },
         });
+    });
+
+    it("names a rejected API key when a modify enlarges the order, not when it shrinks it (BUG-1020)", () => {
+        registerApiKeyRejected(() => true);
+        try {
+            expect(orderGate.verify(enlargingModify()).refusal?.messageKey).toBe("orderGate.apiKeyRejected");
+            const smaller = enlargingModify({
+                previousQuantity: new Decimal("1"),
+                previousPrice: new Decimal("50000"),
+                modifyQuantity: new Decimal("0.5"),
+            });
+            smaller.payload.qty = "0.5";
+            expect(orderGate.verify(smaller).approved).toBe(true);
+        } finally {
+            registerApiKeyRejected(null);
+        }
     });
 
     it("enforces balanceBasis on manual live exposure-increasing modifies while exempting reduces, paper, and bot", () => {
