@@ -135,6 +135,23 @@ describe("BUG-0501 — no metadata, no orderable size", () => {
         expect(showError()).toHaveBeenCalledTimes(1);
     });
 
+    it("names the minimum and the risk that reaches it (BUG-1021)", () => {
+        // 0.2 BTC at 1 % risk; 1 BTC needs five times that.
+        seedMeta("BTCUSDT", { minTradeVolume: new Decimal("1") });
+        app.calculateAndDisplay();
+
+        const message = String(showError().mock.calls[0]?.[0]);
+        expect(message).toContain("minimum of 1");
+        expect(message).toContain("at least 5 %");
+        expect(resultsState.refused).toBe(true);
+
+        seedTrade({ riskPercentage: "5" });
+        app.calculateAndDisplay();
+
+        expect(resultsState.positionSize).toBe("1");
+        expect(resultsState.refused).toBe(false);
+    });
+
     it("refuses a size above the instrument maximum", () => {
         seedMeta("BTCUSDT", { maxMarketOrderVolume: new Decimal("0.01") });
         app.calculateAndDisplay();

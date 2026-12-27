@@ -2,7 +2,8 @@
 id: BUG-1021
 title: "Order panel hints do not say what is wrong, why, or what to do"
 type: bug
-status: specced
+status: done
+assignee: opencode
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -51,12 +52,22 @@ calculation as if they were this one, and make the blocked button look blocked.
 
 ## Acceptance criteria
 
-- [ ] A test with a size below the minimum fails without the fix
-- [ ] The hint names the cause, the minimum and what to change
-- [ ] A live price tick alone does not make the hint flicker
-- [ ] Only one hint appears for one cause
-- [ ] The button is visibly blocked while submit would be refused
-- [ ] Stale hints (`staleCalculation`, `staleStopCleared`) name a next step
+- [x] A test with a size below the minimum fails without the fix
+- [x] The hint names the cause, the minimum and what to change
+- [x] A live price tick alone does not make the hint flicker
+- [x] Only one hint appears for one cause
+- [x] The button is visibly blocked while submit would be refused
+- [x] Stale hints (`staleCalculation`, `staleStopCleared`) name a next step
+
+## Done
+
+On branch `fix/bug-1021-panel-hint`. A refused calculation (size below or above
+the venue's bounds, leverage above the maximum, an invalid input) marks the
+result as refused. The panel then shows neither the earlier figures nor a second
+note, and the button is disabled; the error line is the one hint. Below the
+minimum it names the risk per trade (or risk amount) that reaches it. While the
+figures are stale the button looks and reads as blocked, and a press still says
+why.
 
 ## Out of scope
 

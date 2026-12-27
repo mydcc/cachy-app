@@ -82,6 +82,12 @@
      * than decorative. The caller owns the visible/announced reason.
      */
     ariaDisabled?: boolean;
+    /**
+     * BUG-1021 — looks and reads as unavailable, but the press still arrives:
+     * for an action whose handler answers it with the reason it will not run.
+     * Never for anything the handler does not refuse itself.
+     */
+    refusesWithReason?: boolean;
     type?: "button" | "submit" | "reset";
     /** Optional analytics action; the click still fires `onClick` without it. */
     track?: TrackClickParams;
@@ -105,6 +111,7 @@
     extraClasses = "",
     disabled = false,
     ariaDisabled = false,
+    refusesWithReason = false,
     type = "button",
     track,
   }: Props = $props();
@@ -125,7 +132,7 @@
   {id}
   data-testid={testid}
   {disabled}
-  aria-disabled={ariaDisabled ? "true" : undefined}
+  aria-disabled={ariaDisabled || refusesWithReason ? "true" : undefined}
   {type}
   onclick={handleClick}
   oncontextmenu={oncontextmenu}

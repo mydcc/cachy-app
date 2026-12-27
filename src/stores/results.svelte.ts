@@ -92,6 +92,12 @@ class ResultsManager {
   atrFormulaText = $state("");
   isAtrSlInvalid = $state(false);
   isMarginExceeded = $state(false);
+  /**
+   * BUG-1021 — the last calculation was refused and the reason is on screen.
+   * What `currentTradeData` still holds belongs to an earlier one. Not part of
+   * `ResultsState`: only the calculator sets and clears it.
+   */
+  refused = $state(false);
 
   reset() {
     Object.assign(this, { ...INITIAL_RESULTS_STATE, calculatedTpDetails: [] });
