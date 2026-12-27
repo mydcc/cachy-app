@@ -91,6 +91,14 @@ describe("parseTimestamp", () => {
     expect(parseTimestamp(iso)).toBe(ts);
   });
 
+  it("reads nanoseconds without leaving them to the engine (BUG-1035)", () => {
+    // Only three fractional digits are specified for Date.parse.
+    const parse = vi.spyOn(Date, "parse");
+    expect(parseTimestamp("2023-11-14T22:13:20.123456789Z")).toBe(1700000000123);
+    expect(parse).toHaveBeenCalledWith("2023-11-14T22:13:20.123Z");
+    parse.mockRestore();
+  });
+
   it("should return 0 for invalid string", () => {
     expect(parseTimestamp("invalid")).toBe(0);
   });

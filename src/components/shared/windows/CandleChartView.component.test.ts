@@ -1917,8 +1917,11 @@ describe("BUG-1035 — a live grid's resting orders stay on the chart", () => {
             await new Promise<void>((resolve) => (answer = resolve));
             return { json: async () => ({ orders: [rest("1", "grid:g1:s2:open"), rest("2", "manual")] }) };
         }) as never);
+        const begin = vi.spyOn(accountState, "beginOrdersRead");
         await mountChart();
         await settleUntil(() => answer !== undefined);
+        const read = begin.mock.results[0].value as { pushes: unknown[] };
+        begin.mockRestore();
 
         push("1", "grid:g1:s2:open");
         push("1", "grid:g1:s2:open", "FILLED");
@@ -1927,6 +1930,10 @@ describe("BUG-1035 — a live grid's resting orders stay on the chart", () => {
         await settle();
         expect(accountState.openOrders.map((order) => order.orderId)).toEqual(["2"]);
         expect(titles()).toHaveLength(1);
+
+        // The read is over and collects nothing more.
+        push("3", "manual");
+        expect(read.pushes).toHaveLength(2);
     });
 
     it("leaves a simulated grid's orders to its overlay", async () => {

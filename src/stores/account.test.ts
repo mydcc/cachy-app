@@ -485,10 +485,12 @@ describe('AccountManager', () => {
             push('2', 'CANCELED', older);
             push('3', 'PART_FILLED', { dealAmount: '2', mtime: '2023-11-14T22:13:22.123456789Z' });
             push('4', 'PART_FILLED', { dealAmount: '2' });
+            // The same millisecond, but less filled than the read says.
+            push('5', 'PART_FILLED', { dealAmount: '1', mtime: '2023-11-14T22:13:21.000100000Z' });
             const newer = { filled: '1.5', mtime: 1700000001000 };
-            accountState.hydrateOpenOrders(['1', '2', '3', '4'].map((id) => row(id, newer)), 'live', read);
+            accountState.hydrateOpenOrders(['1', '2', '3', '4', '5'].map((id) => row(id, newer)), 'live', read);
             expect(accountState.openOrders.map((o) => [o.orderId, o.filled.toString()])).toEqual([
-                ['1', '1.5'], ['3', '2'], ['4', '2'],
+                ['1', '1.5'], ['3', '2'], ['4', '2'], ['5', '1.5'],
             ]);
         });
 
@@ -498,6 +500,20 @@ describe('AccountManager', () => {
             accountState.updateOrderFromWs({ orderId: '1', orderStatus: 'PART_FILLED', dealAmount: '1' });
             accountState.hydrateOpenOrders([], 'live', read);
             expect(accountState.openOrders[0]).toMatchObject({ symbol: 'BTCUSDT', side: 'sell', status: 'PART_FILLED' });
+        });
+
+        it('takes a push where the read names no modification time', () => {
+            const read = accountState.beginOrdersRead();
+            push('1', 'PART_FILLED', { dealAmount: '1', mtime: '2023-11-14T22:13:20.123456789Z' });
+            accountState.hydrateOpenOrders([row('1')], 'live', read);
+            expect(accountState.openOrders[0].filled.toString()).toBe('1');
+        });
+
+        it('collects nothing for a read of the session before a reset', () => {
+            const read = accountState.beginOrdersRead();
+            accountState.reset();
+            push('1', 'NEW');
+            expect(read.pushes).toEqual([]);
         });
 
         it('collects nothing for a read that is over', () => {
@@ -535,7 +551,7 @@ describe('AccountManager', () => {
             accountState.updateOrderFromWs({
                 orderId: '1', symbol: 'ETHUSDT', side: 'BUY', type: 'LIMIT',
                 price: '3000', qty: '2', dealAmount: '0', orderStatus: 'NEW',
-                leverage: '15', positionType: 'ISOLATION',
+                leverage: '15', positionType: 'ISOLATION', positionMode: 'HEDGE',
             });
 
             // A later push (e.g. a PART_FILLED update) that doesn't repeat
@@ -551,6 +567,16 @@ describe('AccountManager', () => {
             // Nor the symbol: the chart and the margin mode check go by it.
             expect(order.symbol).toBe('ETHUSDT');
             expect(order.price.toString()).toBe('3000');
+
+            // Empty says as little as absent. Only a TP/SL can be taken off again.
+            accountState.updateOrderFromWs({
+                orderId: '1', orderStatus: 'NEW', leverage: '', positionType: '', positionMode: '', tpPrice: '3100',
+            });
+            expect(accountState.openOrders[0]).toMatchObject({
+                leverage: '15', marginMode: 'ISOLATION', positionMode: 'HEDGE', tpPrice: '3100',
+            });
+            accountState.updateOrderFromWs({ orderId: '1', orderStatus: 'NEW', tpPrice: '' });
+            expect(accountState.openOrders[0].tpPrice).toBe('');
         });
 
         it('keeps the client id of a pushed order (BUG-1035)', () => {

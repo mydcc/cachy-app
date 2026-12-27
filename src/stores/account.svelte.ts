@@ -198,7 +198,10 @@ export interface OpenOrdersRead {
 const ENDED_ORDER = ["FILLED", "CANCELED", "PART_FILLED_CANCELED", "EXPIRED", "REJECTED"];
 const orderEnded = (data: RawWsOrder) => ENDED_ORDER.includes(data.orderStatus || "");
 
-/** `existing` with what the push says; an empty field says nothing. */
+/**
+ * `existing` with what the push says. An empty field says nothing, except for
+ * TP/SL: there it can mean that none is set, and a line must not claim one.
+ */
 function updatedOrder(existing: OpenOrder, data: RawWsOrder): OpenOrder {
   return {
     orderId: String(data.orderId),
@@ -214,9 +217,9 @@ function updatedOrder(existing: OpenOrder, data: RawWsOrder): OpenOrder {
     timestamp: parseTimestamp(data.ctime) || existing.timestamp,
     reduceOnly: existing.reduceOnly,
     mtime: parseTimestamp(data.mtime) || existing.mtime,
-    leverage: data.leverage !== undefined ? String(data.leverage) : existing.leverage,
-    marginMode: data.positionType ?? existing.marginMode,
-    positionMode: data.positionMode ?? existing.positionMode,
+    leverage: data.leverage ? String(data.leverage) : existing.leverage,
+    marginMode: data.positionType || existing.marginMode,
+    positionMode: data.positionMode || existing.positionMode,
     tpPrice: data.tpPrice ?? existing.tpPrice,
     tpStopType: data.tpStopType ?? existing.tpStopType,
     tpOrderType: data.tpOrderType ?? existing.tpOrderType,
@@ -386,6 +389,7 @@ class AccountManager {
     this.#snapshotAt = undefined;
     this.positionsLiveRevision = 0;
     this.openOrdersLiveRevision = 0;
+    this.#orderReads.clear();
     this.positionModeVerifying = false;
     this.marginModeVerifying = false;
     this.notifyListeners();
@@ -750,8 +754,10 @@ class AccountManager {
       if (orderEnded(push)) {
         orders.delete(orderId);
       } else if (row) {
-        // A delayed push can be older than the answer.
-        const delayed = (row.mtime ?? 0) > (parseTimestamp(push.mtime) || Infinity);
+        // A delayed push can be older than the answer. What is filled never shrinks.
+        const delayed =
+          (row.mtime ?? 0) > (parseTimestamp(push.mtime) || Infinity) ||
+          safeDecimal(push.dealAmount || undefined, row.filled).lt(row.filled);
         if (!delayed) orders.set(orderId, updatedOrder(row, push));
       } else {
         const known = this.openOrders.find((o) => o.orderId === orderId);

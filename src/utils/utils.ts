@@ -369,8 +369,9 @@ export function parseTimestamp(
       return parseTimestamp(parsed); // Recurse to handle seconds logic
     }
 
-    // Try Date.parse for ISO strings etc.
-    const dateTs = Date.parse(trimmed);
+    // Try Date.parse for ISO strings etc. It is only specified for three
+    // fractional digits; the venue's WebSocket sends nine.
+    const dateTs = Date.parse(trimmed.replace(/(:\d{2}\.\d{3})\d+/, "$1"));
     if (!isNaN(dateTs)) {
       return dateTs;
     }

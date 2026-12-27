@@ -487,6 +487,23 @@ describe("BUG-1035 — the read of the Orders tab", () => {
         expect(accountState.openOrders).toEqual([]);
     });
 
+    it.each(["answers", "fails"])("is over once the venue %s", async (outcome) => {
+        const begin = vi.spyOn(accountState, "beginOrdersRead");
+        appFetchMock.mockImplementation((async (url: string) => {
+            if (outcome === "fails" && String(url).includes("/api/orders")) throw new Error("offline");
+            return { ok: true, json: async () => ({ orders: [] }) };
+        }) as never);
+        await mountSidebar();
+        host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
+        await settle();
+        const reads = begin.mock.results.map((result) => result.value as { pushes: unknown[] });
+        begin.mockRestore();
+        expect(reads.length).toBeGreaterThan(0);
+
+        accountState.updateOrderFromWs({ orderId: "1", orderStatus: "NEW", symbol: "BTCUSDT" });
+        expect(reads.flatMap((read) => read.pushes)).toEqual([]);
+    });
+
     it("runs on any tab when messages may have been missed", async () => {
         const readsOf = (path: string) => appFetchMock.mock.calls.filter(([url]) => String(url).includes(path)).length;
         const reads = () => readsOf("/api/orders");

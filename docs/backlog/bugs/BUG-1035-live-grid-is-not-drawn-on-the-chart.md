@@ -61,10 +61,19 @@ No resting order's entry line can be dragged on the chart, a grid's or a manual
 one, and that stays so: moving a grid order by hand would take it out of the grid's
 plan.
 
-A line must not outlive its order either. So the open orders are read again whenever
-the private stream comes back and after an account switch, whatever tab is open; a
-read does not undo a push that came while it ran; and `EXPIRED` and `REJECTED` end
-an order like `CANCELED` does.
+A line must not outlive its order either:
+
+- The open orders are read again whenever the private stream comes back and after an
+  account switch, whatever tab is open. After a login only they are read, not the
+  account and the positions.
+- A read applies the pushes that came while it ran to its own answer. A push that is
+  older by its modification time, or names less filled, is left out; the end of an
+  order always counts.
+- An empty symbol, price or quantity in a push leaves the known value alone.
+- `EXPIRED` and `REJECTED` end an order like `CANCELED` does.
+
+A late push for an order the read no longer lists keeps that order until the next
+read ([BUG-1036](BUG-1036-stopping-a-live-grid-cancels-the-last-order-late.md)).
 
 ## Money consequence
 
