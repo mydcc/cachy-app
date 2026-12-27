@@ -205,7 +205,8 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         ["unknown", true, "0", { status: "Closed", counted: 1, fees: "0" }],
         ["unknown", true, "-5", { status: "Lost", counted: 2, fees: "1" }],
         ["unknown", false, "0", { status: "Won", counted: 2, fees: "1" }],
-        ["short", true, "0", { status: "Won", counted: 2, fees: "1" }],
+        ["short", true, "0", { status: "Closed", counted: 1, fees: "0" }],
+        ["short", false, "0", { status: "Won", counted: 2, fees: "1" }],
     ])("counts a trade once: direction %s, beside a grid %s, entered %s (BUG-1048)", (tradeType, besideGrid, amount, expected) => {
         const entry = marked({ tradeId: "POS-1", tradeType, totalFees: new Decimal(1), entryFee: new Decimal(1), resultIsNet: true });
         const close = gridClose(entry);

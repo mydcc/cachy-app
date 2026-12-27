@@ -167,7 +167,8 @@ export const heldElsewhere = () => ({
 /** A second entry of a position whose result another entry holds: kept, but it counts nothing. */
 export const closedElsewhere = (entry: JournalEntry): JournalEntry => ({ ...entry, ...heldElsewhere() });
 
-const isGridRow = (row: JournalEntry): boolean => row.origin === "bot" && row.isPaper !== true;
+/** A row a live grid wrote. */
+export const isGridRow = (row: JournalEntry): boolean => row.origin === "bot" && row.isPaper !== true;
 
 /**
  * A live grid's row that carries a result. Its closes name an exit origin; a
@@ -180,6 +181,9 @@ export const isGridResult = (row: JournalEntry): boolean =>
   (row.exitOrigin !== undefined || !new Decimal(row.totalNetProfit ?? 0).isZero());
 
 const GRID_TIME_SLACK_MS = 5_000;
+
+/** A grid keeps its symbol as the trader wrote it. */
+const sameSymbol = (a: string, b: string): boolean => a.trim().toUpperCase() === b.trim().toUpperCase();
 
 /** Whether a grid row opened or closed within this time; rows that never learned a position id are told apart by it. */
 const tradedWithin = (row: JournalEntry, from: number, to: number): boolean =>
@@ -201,7 +205,7 @@ export function gridRowsOf(stored: readonly JournalEntry[], closed: ClosedPositi
   return stored.filter((row) => {
     if (!isGridRow(row)) return false;
     if (row.venuePositionId && closed.positionId) return row.venuePositionId === String(closed.positionId);
-    if (row.symbol !== closed.symbol || row.accountId !== accountId) return false;
+    if (!sameSymbol(row.symbol, closed.symbol) || row.accountId !== accountId) return false;
     if (closed.side === undefined || row.tradeType !== closed.side) return false;
     return from > 0 && to > 0 && tradedWithin(row, from, to + GRID_TIME_SLACK_MS);
   });
@@ -245,7 +249,7 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
     if (!own) {
       // A position with another id is another one, unless this entry never learned its own.
       if (row.venuePositionId && !id.startsWith("OPEN-")) continue;
-      if (row.symbol !== entry.symbol) continue;
+      if (!sameSymbol(row.symbol, entry.symbol)) continue;
       // Entries from before accounts were recorded count as the synced account's.
       if (entry.accountId !== undefined && row.accountId !== entry.accountId) continue;
       if (!tradedWithin(row, Date.parse(entry.entryDate ?? entry.date), markedAt ?? Infinity)) continue;

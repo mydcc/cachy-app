@@ -110,6 +110,7 @@ describe("bookedInGrid — a result the grid books itself (BUG-1047)", () => {
     ["an open row of the symbol in its lifetime, without an id", "yes", [{}]],
     ["a result of the symbol in its lifetime, without an id", "maybe", [close]],
     ["the same from an export without the exit origin", "maybe", [{ ...close, exitOrigin: undefined }]],
+    ["a result of the symbol written differently", "maybe", [{ ...close, symbol: "btcusdt" }]],
     ["a trade from before", "no", [{ ...close, entryDate: "2026-12-26T09:00:00.000Z", exitDate: "2026-12-26T09:30:00.000Z" }]],
     ["a trade from after the mark", "no", [{ entryDate: "2026-12-26T11:30:00.000Z" }]],
     ["another symbol", "no", [{ symbol: "ETHUSDT" }]],

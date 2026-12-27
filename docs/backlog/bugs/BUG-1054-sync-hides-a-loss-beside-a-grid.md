@@ -1,0 +1,83 @@
+---
+id: BUG-1054
+title: "The sync leaves out a closed position beside a grid without comparing the result"
+type: bug
+status: done
+assignee: claude
+priority: P0
+milestone: none
+editions: [community, pro, private]
+area: journal
+data_class: A
+adr: none
+depends_on: []
+---
+
+# BUG-1054 — The sync leaves out a closed position beside a grid without comparing the result
+
+## Symptom
+
+A closed Bitunix position can be missing from the journal while a live grid has rows
+on the same symbol. The sync reports nothing, and the day counts as complete.
+
+## Evidence
+
+**Demonstrated in tests** (`syncService` with a mocked venue and journal), not yet
+seen live. In both cases the venue names a loss of 20 and the journal does not get it:
+
+1. **Another trade's row.** A grid row on the same side, dated within the position's
+   lifetime, has booked 5 of its own.
+2. **A row without a result.** A grid row names the position's id but is still open,
+   or holds only a part of the result.
+
+## Cause
+
+A grid journals its own position fill by fill, so the sync leaves that position out.
+In `src/services/syncService.ts` it did so without looking at the amounts:
+
+- `createLiveGridJournalIndex(...).matches` compares symbol, side and time only.
+- `allStoredTradeIds()` contains the position ids that grid rows name, whatever those
+  rows hold.
+
+[BUG-1047](BUG-1047-synced-open-position-never-closes-in-the-journal.md) compares the amounts
+(`gridBookedResult`), but only where an entry of the position already waits.
+
+## Money consequence
+
+The daily-loss limit does not see the loss and reports the day as measured, so trading
+goes on past the trader's own limit.
+
+## Fix
+
+A closed position beside grid rows is left out only if those rows hold the result the
+venue names, up to the fee and the funding. Otherwise it is kept as an entry without a
+result: it counts nothing, its day is not measured, and the trader decides. Booking it
+in full instead could count the grid's part twice.
+
+- An entry that already waits beside such rows holds the day its position closed, not the
+  day of the sync.
+- The entry goes again as soon as a sync finds the whole result in the grid's rows.
+- If the open rows of a grid that ended are deleted, the next sync books the result.
+- An amount the trader entered stands, also 0. Beside a grid's results a 0 says that
+  the grid booked it all, so the entry then counts as no trade, whatever its direction.
+- The hint in the trade details no longer advises to delete the entry: the next sync
+  would add it again.
+- A record without a position id beside grid rows that hold only a part was booked in
+  full. It is kept without a result as well.
+
+An entry from an earlier day holds only that day, not today.
+
+## Acceptance criteria
+
+- [x] A loss beside another trade's grid row is not hidden, and fails without the fix
+- [x] A loss whose grid row is still open or holds only a part is not hidden, and fails without the fix
+- [x] The day is not measured until it is settled, and nothing counts twice
+- [x] What a grid booked in full is still not imported a second time
+- [x] A second sync neither doubles the entry nor books it
+- [x] Texts exist in German and English
+
+## Out of scope
+
+Why a grid's row can stay open or miss a part. Two trades within five seconds of each
+other on one side can be taken for one: the later one is then kept without a result
+instead of being booked.

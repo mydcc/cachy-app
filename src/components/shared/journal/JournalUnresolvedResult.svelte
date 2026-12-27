@@ -99,7 +99,7 @@
       exitDate,
       unresolvedSince: undefined,
       // The hint asks for 0 where the grid booked it all; that is no second trade.
-      ...(inGrid === "maybe" && !directionKnown && result.isZero() ? heldElsewhere() : {}),
+      ...(inGrid === "maybe" && result.isZero() ? heldElsewhere() : {}),
     });
   }
 </script>
