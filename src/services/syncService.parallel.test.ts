@@ -1609,6 +1609,23 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
         expect(only()).toMatchObject({ symbol: "ETHUSDT" });
     });
 
+    it.each([
+        ["nothing about the grid's own position", "SHORT", false],
+        ["that it left out one that may not be the grid's", "?", true],
+    ])("says %s", async (_case, side, reported) => {
+        gridStoreMock.grids = [{ id: "g-1", symbol: "BTCUSDT", side: "short", consequence_level: "send" }];
+        gridStoreMock.states = { "g-1": { status: "active", liveAccountId: "acct-active" } };
+        try {
+            await sync({ pending: [pending({ side, avgOpenPrice: "n/a", funding: "n/a" })] });
+        } finally {
+            gridStoreMock.grids = [];
+            gridStoreMock.states = {};
+        }
+        expect(journal()).toHaveLength(0);
+        const said = uiMocks.showError.mock.calls.some(([key]) => String(key).includes("apiErrors.syncIncomplete"));
+        expect(said).toBe(reported);
+    });
+
     it.each(["long", "short"])("leaves out a closed position without a side whose result a %s grid booked", async (tradeType) => {
         journalEntriesMock.current = [gridRow({ tradeType })];
         await sync({ history: [closed({ side: "?" })] });

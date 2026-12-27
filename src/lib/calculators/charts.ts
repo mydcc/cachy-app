@@ -20,7 +20,7 @@ import { CONSTANTS } from "../constants";
 import type { JournalEntry } from "../../stores/types";
 import { isUnsafeObjectKey } from "../../utils/utils";
 import { getTradePnL, sortByDateAsc, toEpochMs } from "./core";
-import { normalizeTradeDirection } from "../tradeDirection";
+import { directionOfSide } from "../tradeDirection";
 import {
   calculateJournalStats,
   calculatePerformanceStats,
@@ -126,7 +126,7 @@ export function getQualityData(journal: JournalEntry[], context?: JournalContext
     else if (t.status === "Lost") lost++;
 
     const pnl = getTradePnL(t);
-    const direction = normalizeTradeDirection(t.tradeType);
+    const direction = directionOfSide(t.tradeType);
     const isLong = direction === CONSTANTS.TRADE_TYPE_LONG;
     const isShort = direction === CONSTANTS.TRADE_TYPE_SHORT;
 
@@ -243,7 +243,7 @@ export function getDirectionData(journal: JournalEntry[], context?: JournalConte
   let shortPnl = new Decimal(0);
   closedTrades.forEach((t) => {
     const pnl = getTradePnL(t);
-    const direction = normalizeTradeDirection(t.tradeType);
+    const direction = directionOfSide(t.tradeType);
     if (direction === CONSTANTS.TRADE_TYPE_LONG) longPnl = longPnl.plus(pnl);
     else if (direction === CONSTANTS.TRADE_TYPE_SHORT) shortPnl = shortPnl.plus(pnl);
   });
@@ -272,7 +272,7 @@ export function getDirectionData(journal: JournalEntry[], context?: JournalConte
 
   sortedByDate.forEach((t) => {
     const pnl = getTradePnL(t);
-    const direction = normalizeTradeDirection(t.tradeType);
+    const direction = directionOfSide(t.tradeType);
     if (direction === CONSTANTS.TRADE_TYPE_LONG) {
       cumLong = cumLong.plus(pnl);
     } else if (direction === CONSTANTS.TRADE_TYPE_SHORT) {
@@ -490,7 +490,7 @@ export function getMarketData(journal: JournalEntry[], context?: JournalContext)
   tradesToIterate.forEach((t) => {
     if (!context && t.status === "Open") return;
 
-    const direction = normalizeTradeDirection(t.tradeType);
+    const direction = directionOfSide(t.tradeType);
     if (direction === CONSTANTS.TRADE_TYPE_LONG) {
       longTotal++;
       if (t.status === "Won") longWin++;

@@ -482,11 +482,15 @@ export const syncService = {
         stillOpenIds.add(uniqueId);
         if (gridPositionIds.has(uniqueId)) continue;
         const side = directionOf(p);
+        const held = heldByLiveGrid(p.symbol, side);
+        // The grid's own position needs no figures here. Without a side it may
+        // be another one, so leaving it out is reported.
+        if (held && side !== undefined) continue;
         if ([p.funding, p.avgOpenPrice, p.entryPrice].some(isUnreadable) || side === undefined) {
           console.warn(`[Sync] Side, entry price or funding of the open ${p.symbol} position could not be read`);
           isPartialSync = true;
         }
-        if (heldByLiveGrid(p.symbol, side)) continue;
+        if (held) continue;
 
         const existingEntry = entryOf(synced, p);
         if (existingEntry) {

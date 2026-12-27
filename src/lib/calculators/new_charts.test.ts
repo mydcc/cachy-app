@@ -262,6 +262,9 @@ describe("long and short figures (BUG-1048)", () => {
   it.each([
     ["Long", { pnl: [20, 0], curve: [20, 0], winRate: [100, 0], segments: [1, 0] }],
     ["short", { pnl: [0, 20], curve: [0, 20], winRate: [0, 100], segments: [0, 1] }],
+    // Spellings an older CSV import stored as they were.
+    ["buy", { pnl: [20, 0], curve: [20, 0], winRate: [100, 0], segments: [1, 0] }],
+    ["sell", { pnl: [0, 20], curve: [0, 20], winRate: [0, 100], segments: [0, 1] }],
     ["unknown", { pnl: [0, 0], curve: [0, 0], winRate: [0, 0], segments: [0, 0] }],
   ])("count a trade on its own side only: %s", (tradeType, expected) => {
     expect(figures(tradeType)).toEqual(expected);
