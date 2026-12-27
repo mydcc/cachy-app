@@ -2474,9 +2474,10 @@ class OrderGate {
             // refuses a pass whose paperMode disagrees.
             if (displayed.paperMode === true) return null;
             if (!isAccountStateCurrent(displayed.accountStateAt)) {
+                // No stamp, or one ahead of the clock: there is no age to name.
                 const age =
                     displayed.accountStateAt === undefined
-                        ? Number.POSITIVE_INFINITY
+                        ? Number.NaN
                         : Date.now() - displayed.accountStateAt;
                 return {
                     field: "accountState",
@@ -2484,7 +2485,7 @@ class OrderGate {
                     messageKey: age < 0 ? "orderGate.clockChanged" : "orderGate.stale",
                     values: {
                         field: "accountState",
-                        age: Number.isFinite(age) ? String(Math.round(age / 1000)) : "∞",
+                        age: age >= 0 ? String(Math.round(age / 1000)) : "∞",
                         max: String(Math.round(MAX_ACCOUNT_STATE_AGE_MS / 1000)),
                     },
                 };

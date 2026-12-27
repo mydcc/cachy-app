@@ -835,8 +835,16 @@ describe("orderGate — account state freshness", () => {
         const refusal = orderGate.verify(intent).refusal;
         expect(refusal?.field).toBe("accountState");
         expect(refusal?.messageKey).toBe("orderGate.clockChanged");
-        expect(translateRefusal(refusal!, (key) => key)).not.toContain("-");
+        expect(refusal?.values?.age).toBe("∞");
         vi.useRealTimers();
+    });
+
+    it("names no age for a read that was never stamped (BUG-1056)", () => {
+        const intent = openIntent();
+        intent.displayed.accountStateAt = undefined;
+        const refusal = orderGate.verify(intent).refusal;
+        expect(refusal?.messageKey).toBe("orderGate.stale");
+        expect(refusal?.values?.age).toBe("∞");
     });
 
     it.each([0, MAX_ACCOUNT_STATE_AGE_MS])("accepts a read %i ms old (BUG-1056)", (age) => {
