@@ -112,9 +112,8 @@ export const POST: RequestHandler = async ({ request, getClientAddress }) => {
 /**
  * The cursor for the next page, or `null` when this was the last one.
  *
- * The oldest creation time on the page. The venue reads `endTime` as an
- * inclusive bound, so the next page starts with the orders of this last moment
- * again: a page can split them. The client drops the repeated ones and steps
+ * The oldest creation time on the page. A page can split the orders of this last
+ * moment, so the client asks for them again, drops the repeated ones and steps
  * over the moment once it has them all (`syncOrderHistory.ts`).
  *
  * `null` on an empty page, which is the venue saying there is nothing older, and
@@ -183,11 +182,16 @@ async function fetchBitunixPage(
   // Robustly find the list in the response
   const resultData = data.data;
   if (Array.isArray(resultData)) return resultData as BitunixOrder[];
-  if (!resultData) return [];
-  for (const key of LIST_KEYS) {
-    if (Array.isArray(resultData[key])) return resultData[key] as BitunixOrder[];
+  if (resultData === null) return [];
+  if (typeof resultData === "object") {
+    for (const key of LIST_KEYS) {
+      if (Array.isArray(resultData[key])) return resultData[key] as BitunixOrder[];
+    }
+    const total = resultData.total ?? undefined;
+    const noList = LIST_KEYS.every((key) => (resultData[key] ?? null) === null);
+    const named = LIST_KEYS.some((key) => key in resultData);
+    if (noList && (total === undefined ? named : Number(total) === 0)) return [];
   }
-  // Orders under a name not known here are missing orders, not an empty list.
-  if (LIST_KEYS.some((key) => key in resultData) || Number(resultData.total) === 0) return [];
+  // Orders in a form not known here are missing orders, not an empty list.
   throw new Error(`Bitunix API answer without an order list [${path}]`);
 }

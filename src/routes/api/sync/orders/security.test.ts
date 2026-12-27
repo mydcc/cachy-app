@@ -110,6 +110,10 @@ describe('POST /api/sync/orders', () => {
   it.each([
     ['a venue error', '{"code":10007,"msg":"Signature Error"}'],
     ['an answer without a known list', '{"code":0,"data":{"entries":[{"id":"1"}]}}'],
+    ['an answer without data', '{"code":0}'],
+    ['data that is no object', '{"code":0,"data":5}'],
+    ['a list that is no list', '{"code":0,"data":{"orderList":{"items":[{"id":"1"}]}}}'],
+    ['a missing list beside a count', '{"code":0,"data":{"orderList":null,"total":5}}'],
   ])('reports %s as a failure', async (_case, upstream) => {
     expect((await answer({ source: 'plan', limit: 10 }, upstream)).ok).toBe(false);
   });

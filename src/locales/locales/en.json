@@ -3875,7 +3875,7 @@
     "missingCredentials": "API keys missing or incomplete",
     "invalidAmount": "Invalid order amount",
     "syncIncomplete": "Sync incomplete: some data from the exchange is missing or could not be read.",
-    "syncOrdersIncomplete": "Order history incomplete: {lists}. Trades imported now may lack their stop loss, and a later sync does not add it.",
+    "syncOrdersIncomplete": "Order history incomplete: {lists}. Closed trades imported now may lack their stop loss, and a later sync does not add it.",
     "syncOrderLists": {
       "trade": "orders",
       "tpsl": "TP/SL orders",

@@ -281,7 +281,7 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
         it("is read to its end, each on its own, and nothing is reported", async () => {
             const { stop: price, bodies } = await syncWith();
             expect(price).toBe("49000");
-            expect(bodies.filter(({ source }) => source === "trade").map(({ endTime }) => endTime)).toEqual([undefined, stop.createTime, stop.createTime - 1]);
+            expect(bodies.filter(({ source }) => source === "trade").map(({ endTime }) => endTime)).toEqual([undefined, stop.createTime + 1, stop.createTime, stop.createTime - 1]);
             expect(bodies.filter(({ source }) => source !== "trade").map(({ endTime }) => endTime)).toEqual([undefined, undefined]);
             expect(uiMocks.showError).not.toHaveBeenCalled();
         });

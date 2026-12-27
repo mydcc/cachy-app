@@ -16,6 +16,7 @@
  */
 
 import { SYNC_ORDER_SOURCES, type SyncOrderSource } from "../utils/exchange/venueQueries";
+import { parseTimestamp } from "../utils/utils";
 
 /** The venue's maximum. */
 export const ORDERS_PAGE_SIZE = 100;
@@ -42,6 +43,9 @@ const keyOf = (order: object): string => {
 async function readList<T extends object>(source: SyncOrderSource, readPage: ReadPage<T>) {
   const orders = new Map<string, T>();
   let endTime: number | undefined;
+  /** Oldest time read so far, and the size of the page before. */
+  let reached: number | undefined;
+  let size = 0;
   let reason: unknown = "page limit reached";
 
   for (let page = 0; page < ORDERS_MAX_PAGES; page++) {
@@ -56,7 +60,18 @@ async function readList<T extends object>(source: SyncOrderSource, readPage: Rea
       reason = "answer without a list";
       break;
     }
-    if (answer.data.length === 0) return { orders: [...orders.values()], completeFrom: 0 };
+    if (answer.data.length === 0) {
+      // Nothing older. Not proven if known orders are gone, or the last moment filled its page.
+      const ended = reached === undefined || (endTime! <= reached && size < ORDERS_PAGE_SIZE);
+      if (ended) return { orders: [...orders.values()], completeFrom: 0 };
+      reason = "ended without proof";
+      break;
+    }
+    // Pages overlap, so one of unknown orders alone means some between are missing.
+    if (reached !== undefined && !answer.data.some((order) => orders.has(keyOf(order)))) {
+      reason = "gap between two pages";
+      break;
+    }
     for (const order of answer.data) orders.set(keyOf(order), order);
 
     const oldest = answer.nextEndTime;
@@ -64,18 +79,18 @@ async function readList<T extends object>(source: SyncOrderSource, readPage: Rea
       reason = "no older page to ask for";
       break;
     }
-    // The end time is inclusive: orders of the page's last moment can continue
-    // on the next one. A page of that moment alone has them all, unless it is full.
-    if (oldest !== endTime) endTime = oldest;
-    else if (answer.data.length < ORDERS_PAGE_SIZE) endTime = oldest - 1;
-    else {
-      reason = "one moment fills a whole page";
-      break;
-    }
+    // A page can split the orders of its last moment, and whether the venue's end
+    // time is inclusive is not documented. One more covers that moment either way;
+    // once nothing older comes, step below it.
+    endTime = endTime !== undefined && oldest === reached ? endTime - 1 : oldest + 1;
+    reached = oldest;
+    size = answer.data.length;
   }
 
   console.warn(`Order sync incomplete (${source}):`, reason);
-  return { orders: [...orders.values()], completeFrom: endTime === undefined ? Infinity : endTime + 1 };
+  // In milliseconds, also where the venue names seconds.
+  const completeFrom = reached === undefined ? Infinity : parseTimestamp(reached + 1);
+  return { orders: [...orders.values()], completeFrom };
 }
 
 /**
