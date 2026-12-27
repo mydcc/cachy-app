@@ -8,7 +8,7 @@
  * (at your option) any later version.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Decimal } from "decimal.js";
 
 vi.mock("$app/env", () => ({
@@ -113,7 +113,12 @@ import { journalStorageService } from "../services/journalStorageService";
 describe("BUG-0956 / FEAT-0959 — all >1000 trades remain visible to RMS, sync IDs, and CSV export", () => {
   const KEY = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
 
+  // The trades of "today" reach back 17 minutes: at noon none falls on the day before.
+  const NOON = Date.parse("2026-01-20T12:00:00.000Z");
+  afterEach(() => void vi.useRealTimers());
+
   beforeEach(async () => {
+    vi.useFakeTimers({ now: NOON, toFake: ["Date"] });
     journalState.destroy();
     localStorageMock.clear();
     await journalStorageService.close();
