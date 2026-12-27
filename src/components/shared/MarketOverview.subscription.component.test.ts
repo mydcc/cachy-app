@@ -74,6 +74,8 @@ describe("MarketOverview subscription lifecycle", () => {
 
   afterEach(() => {
     document.body.innerHTML = "";
+    marketState.data = {};
+    vi.restoreAllMocks();
   });
 
   it("registers price and ticker exactly once on mount, and unregisters on unmount", () => {
@@ -98,7 +100,9 @@ describe("MarketOverview subscription lifecycle", () => {
   it("writes the funding rate like its popover does, in the app language (BUG-1042)", () => {
     settingsState.showMarketActivity = true;
     // Opening the popover asks the venue for the history; not here.
-    const fetchHistory = vi.spyOn(fundingRateService, "fetchHistory").mockResolvedValue({} as never);
+    vi.spyOn(fundingRateService, "fetchHistory").mockResolvedValue({} as never);
+    // The prices fade in; unmounting before the end would leave a rejected animation behind.
+    vi.spyOn(HTMLElement.prototype, "animate").mockReturnValue({ cancel() {}, finished: Promise.resolve() } as unknown as Animation);
     // Written directly: the store only takes buffered updates over in a browser.
     Object.assign(marketState.getOrCreateSymbol("BTCUSDT"), {
       lastPrice: new Decimal(60000),
@@ -116,7 +120,5 @@ describe("MarketOverview subscription lifecycle", () => {
     // The market data names no interval yet.
     expect(popover).toContain("marketOverview.fundingRateInterval: -");
     unmount(component);
-    marketState.data = {};
-    fetchHistory.mockRestore();
   });
 });

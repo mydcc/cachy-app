@@ -51,6 +51,9 @@ but the label already says "Income".
   funding of the many 4 h contracts, and it is wrong for a week in which it changed.
 - A pause of more than 9 hours ends the average, and the days named are those after
   it. A narrower gap counts as time without funding.
+- The first settlement of a new contract or after a pause only marks where the time
+  starts, as the time before it is not known; its rate is not averaged. The days
+  covered are rounded down, and below a tenth of a day there is no average.
 - An interval that is not known is shown as "-", not as 8h. The estimate, the rate
   and its popover write numbers the way the app language does, and the popover's
   trigger tells assistive technology what it says.
