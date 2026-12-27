@@ -57,6 +57,12 @@ affected.
   and a real loss would vanish. Kept as unresolved, it counts nothing twice.
 - An entry marked before the position closed takes the venue's close time, so the
   day of the loss is held.
+- A 0 entered beside a grid's results, for a position without a direction, says
+  that the grid booked it all. It counts as no trade of its own.
+- A result entered before the venue named the position's id is not imported again
+  once it does. Symbol, opening time and side tell. Without an opening time, or
+  where two positions opened in the same moment and a side is unknown, it is
+  imported: a result booked twice is seen, a missing loss is not.
 
 ## Acceptance criteria
 
@@ -66,6 +72,7 @@ affected.
 - [x] An unknown side is not stored as long; the entry is visible as unresolved, its loss is not lost, and it is left out of the long/short statistics
 - [x] A missing entry price is not stored as 0
 - [x] An open position beside a live grid is not imported when its side is unknown; a closed one is not booked, but kept as unresolved unless a grid's row names its position id
+- [x] A result entered by hand before the position id was known is booked once, if the venue names the opening time
 
 ## Out of scope
 

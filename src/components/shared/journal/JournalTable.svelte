@@ -795,7 +795,7 @@
                                                 class:border={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
                                                 class:border-[var(--border-color)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
                                             >
-                                                {entryItem.status === 'Won' ? $_("journal.filterWon") : entryItem.status === 'Lost' ? $_("journal.filterLost") : entryItem.status === 'Open' ? $_("journal.filterOpen") : entryItem.status}
+                                                {entryItem.status === 'Won' ? $_("journal.filterWon") : entryItem.status === 'Lost' ? $_("journal.filterLost") : entryItem.status === 'Open' ? $_("journal.filterOpen") : entryItem.status === 'Closed' ? $_("journal.filterClosed") : entryItem.status}
                                             </span>
                                         {/if}
                                     {/if}
@@ -1062,7 +1062,7 @@
                                                     class:border={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
                                                     class:border-[var(--border-color)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
                                                 >
-                                                    {subTrade.status === 'Won' ? $_("journal.filterWon") : subTrade.status === 'Lost' ? $_("journal.filterLost") : subTrade.status === 'Open' ? $_("journal.filterOpen") : subTrade.status}
+                                                    {subTrade.status === 'Won' ? $_("journal.filterWon") : subTrade.status === 'Lost' ? $_("journal.filterLost") : subTrade.status === 'Open' ? $_("journal.filterOpen") : subTrade.status === 'Closed' ? $_("journal.filterClosed") : subTrade.status}
                                                 </span>
                                             {/if}
                                         </td>

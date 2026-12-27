@@ -57,6 +57,7 @@ import {
   gridBookedResult,
   gridRowsOf,
   openFallbackId,
+  settledWithoutId,
   openPositionNote,
   priceOf,
   readClosedPositions,
@@ -577,6 +578,7 @@ export const syncService = {
       );
       // Waiting entries whose position the venue lists as closed, without a result or a close time.
       const closedUnnamed = new Map<JournalEntry, RawSyncPosition>();
+      const listed = [...historyPositions, ...pendingPositions];
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const side = directionOf(p);
         // An entry only goes for a result the grid has booked and the venue confirms.
@@ -605,15 +607,15 @@ export const syncService = {
         }
         const uniqueId = String(p.positionId || `HIST-${p.symbol}-${p.ctime}`);
         if (existingHistoryIds.has(uniqueId)) return false;
-        // Written before the venue named the id, an entry goes by symbol and opening time.
-        const knowsOpening = !p.positionId || parseTimestamp(p.ctime) > 0;
-        if (knowsOpening && existingHistoryIds.has(openFallbackId(p))) return false;
+        // The entry of a position without an id goes by the id it was written with.
+        if (!p.positionId && existingHistoryIds.has(openFallbackId(p))) return false;
         // Listed as open, not known to be closed, without a close day, a side or a
         // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);
         const settles = result !== null && side !== undefined && namesCloseTime(p);
         if (open !== undefined && !settles) closedUnnamed.set(open, p);
         if (open !== undefined && (!unresolved.includes(open) || !settles)) return false;
+        if (open === undefined && settledWithoutId(synced, p, listed)) return false;
         const lifetime = {
           symbol: p.symbol,
           openedAt: parseTimestamp(p.ctime),

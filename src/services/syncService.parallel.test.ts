@@ -1702,8 +1702,58 @@ describe("BUG-1048 — side and entry price as the venue names them", () => {
         expect(rmsService.assessDailyLoss().loss.toString()).toBe("-20");
     });
 
+    describe("beside an entry settled without the position's id, opened in the same moment", () => {
+        const settled = (over: Record<string, unknown> = {}): Entry => ({
+            ...settledAt({ id: "other" }, "-5"), symbol: "BTCUSDT", tradeType: "short", isManual: false, accountId: "acct-active",
+            tradeId: `OPEN-BTCUSDT-${opened}`, entryDate: new Date(opened).toISOString(), ...over,
+        });
+        const booked = () => journal().find((e) => e.tradeId === "POS-1");
+        const twin = closed({ positionId: "POS-2", side: "LONG", realizedPNL: "-5" });
+
+        it.each([
+            ["a paper trade", settled({ isPaper: true }), {}],
+            ["an open paper trade", settled({ isPaper: true, status: "Open", exitDate: undefined }), {}],
+            ["another account's", settled({ accountId: "acct-other" }), {}],
+            ["one that still waits", settled({ status: "Open", exitDate: undefined }), { ctime: opened / 1000 }],
+            ["the other side", settled({ tradeType: "long" }), {}],
+            ["the other side, opening time in seconds", settled({ tradeType: "long", tradeId: `OPEN-BTCUSDT-${opened / 1000}` }), {}],
+        ])("books the loss: %s", async (_case, entry, over) => {
+            journalEntriesMock.current = [entry];
+            await sync({ history: [closed(over)] });
+            expect(booked()).toMatchObject({ status: "Lost" });
+            expect(String(booked()!.totalNetProfit)).toBe("-20");
+        });
+
+        it.each([
+            ["closed as well", { history: [twin] }],
+            ["still open", { pending: [pending({ positionId: "POS-2", side: "LONG" })] }],
+        ])("books the loss where the entry names no side and could be either of two: %s", async (_case, venue) => {
+            journalEntriesMock.current = [settled({ tradeType: "unknown" })];
+            await sync({ ...venue, history: [closed(), ...(venue.history ?? [])] });
+            expect(booked()).toMatchObject({ status: "Lost" });
+        });
+
+        it("books the loss for an entry that waits under the position's own id", async () => {
+            await sync({ pending: [pending()] });
+            journalEntriesMock.current = [...journal(), settled({ tradeType: "unknown" })];
+            await sync({ history: [closed()] });
+            expect(booked()).toMatchObject({ status: "Lost", unresolvedSince: undefined });
+        });
+
+        it.each([
+            ["the same side", settled(), {}],
+            ["no side, and only one position", settled({ tradeType: "unknown" }), {}],
+            ["the same side beside its opposite", settled(), { twin: true }],
+            ["the venue's time in seconds", settled(), { ctime: opened / 1000 }],
+        ])("does not book it again: %s", async (_case, entry, { twin: both, ...over }: { twin?: boolean; ctime?: number }) => {
+            journalEntriesMock.current = [entry];
+            await sync({ history: [closed(over), ...(both ? [twin] : [])] });
+            expect(booked()).toBeUndefined();
+        });
+    });
+
     it("does not take a position without an opening time for one already settled", async () => {
-        const other = settledAt({ id: "other", ...gridRow({ origin: undefined, botId: undefined, isManual: false }), tradeId: "OPEN-BTCUSDT-undefined" } as Entry, "-5");
+        const other = settledAt({ id: "other", ...gridRow({ origin: undefined, botId: undefined, isManual: false, tradeType: "short" }), tradeId: "OPEN-BTCUSDT-undefined" } as Entry, "-5");
         journalEntriesMock.current = [other];
         await sync({ history: [closed({ ctime: undefined })] });
         expect(journal().map((e) => e.tradeId).sort()).toEqual(["OPEN-BTCUSDT-undefined", "POS-1"]);

@@ -120,6 +120,37 @@ export function entryOf(entries: readonly JournalEntry[], position: VenuePositio
 }
 
 /**
+ * Whether an entry settled before the venue named this position's id is this
+ * position's, known by symbol, opening time and side (BUG-1048). `synced` are
+ * the account's own entries. Where a side is not known, two positions of
+ * `listed` opened in the same moment cannot be told apart: a result booked
+ * twice is seen, a missing loss is not.
+ */
+export function settledWithoutId(
+  synced: readonly JournalEntry[],
+  closed: VenuePosition,
+  listed: readonly VenuePosition[],
+): boolean {
+  const openedAt = parseTimestamp(closed.ctime);
+  if (!closed.positionId || openedAt <= 0) return false;
+  const side = directionOfSide(closed.side);
+  const prefix = `OPEN-${closed.symbol}-`;
+  return synced.some((entry) => {
+    const id = String(entry.tradeId);
+    if (awaitsResult(entry) || !id.startsWith(prefix)) return false;
+    if (parseTimestamp(id.slice(prefix.length)) !== openedAt) return false;
+    const own = directionOfSide(entry.tradeType);
+    if (side !== undefined && own !== undefined) return side === own;
+    return !listed.some(
+      (p) =>
+        p.symbol === closed.symbol &&
+        parseTimestamp(p.ctime) === openedAt &&
+        String(p.positionId) !== String(closed.positionId),
+    );
+  });
+}
+
+/**
  * Whether the trader entered a result since `before` was read. Setting only
  * the status leaves the last figure from while the position was open.
  */

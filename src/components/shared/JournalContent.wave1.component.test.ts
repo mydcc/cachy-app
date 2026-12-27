@@ -254,14 +254,17 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
         confirmSpy.mockRestore();
     });
 
-    it("names an unknown direction in the trader's language when deleting a trade (BUG-1048)", async () => {
+    it("names a closed status and an unknown direction in the trader's language (BUG-1048)", async () => {
         await i18nReady;
         try {
             setLocale("de");
             await updateEffectiveLocale(false);
             await vi.waitFor(() => expect(get(svelteLocale)).toBe("de"), { timeout: 3_000 });
-            journalState.entries = [makeEntry({ tradeType: "unknown", entryPrice: undefined })];
+            journalState.entries = [makeEntry({ tradeType: "unknown", entryPrice: undefined, status: "Closed" })];
             render();
+            const row = host.querySelector("td.col-action")!.closest("tr")!;
+            expect(row.textContent).toContain("Geschlossen");
+            expect(row.textContent).not.toContain("Closed");
             host.querySelector<HTMLButtonElement>('td.col-action button[aria-label="Löschen"], td.col-action button[title="Löschen"]')!.click();
             flushSync();
             expect(windowHost.querySelector("#confirm-delete-trade-btn")).not.toBeNull();

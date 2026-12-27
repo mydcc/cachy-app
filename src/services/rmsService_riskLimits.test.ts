@@ -1080,6 +1080,23 @@ describe("BUG-0523 — synced scratch and refusal causes", () => {
             expect(orderGate.verify(openIntent()).refusal).toBeNull();
         });
 
+        // BUG-1048 — settled with 0 beside a grid's results; other positions can still have closed today.
+        it.each([
+            ["closed today", new Date().toISOString(), { complete: false, cause: "stale-sync" }],
+            ["closed yesterday", new Date(Date.now() - 24 * 3600 * 1000).toISOString(), { complete: true, cause: null }],
+            ["without a closing time", undefined, { complete: true, cause: null }],
+        ])("asks for a sync today over a synced entry another row counts for: %s", (_case, exitDate, day) => {
+            journal.entries = [
+                unresolved(new Date().toISOString(), {
+                    status: "Closed", totalNetProfit: new Decimal(0), resultInCloseRow: true, unresolvedSince: undefined, exitDate,
+                }),
+            ];
+            riskState.recordHistorySync(Date.now() - 24 * 3600 * 1000);
+            expect(rmsService.assessDailyLoss()).toMatchObject(day);
+            riskState.recordHistorySync(Date.now());
+            expect(rmsService.assessDailyLoss()).toMatchObject({ complete: true, cause: null });
+        });
+
         it("does not hold up a later day, and never counts the stale figure", () => {
             riskState.setLimit("maxDailyLossUsdt", "10000");
             journal.entries = [
