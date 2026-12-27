@@ -1250,6 +1250,16 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
             expect(uiMocks.showError).not.toHaveBeenCalledWith(nameless);
         });
 
+        it.each([{ entryPrice: "n/a" }, { closePrice: "n/a" }, { fee: "NaN" }, { openFee: "n/a" }])("says that a field is unreadable also when it writes nothing: %j", async (over) => {
+            await sync({ pending: [pending(long)] });
+            await sync({ history: [closed({ ...long, realizedPNL: "" })] });
+            const before = only();
+            uiMocks.showError.mockClear();
+            await sync({ history: [closed({ ...long, realizedPNL: "", ...over })] });
+            expect(only()).toBe(before);
+            expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
+        });
+
         it("is named also when the trader deletes the waiting entry during the sync", async () => {
             await sync({ pending: [pending()] });
             const { id } = only();

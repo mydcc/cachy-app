@@ -658,9 +658,20 @@ export const syncService = {
         filteredHistory.push(closed);
         settle(closed);
       }
+      const reportUnreadable = (p: RawSyncPosition): void => {
+        const { openFee, entryFee, closeFee, exitFee } = p as unknown as Record<string, unknown>;
+        const figures = [p.fee, p.funding, p.entryPrice, p.closePrice, openFee ?? entryFee, closeFee ?? exitFee];
+        if (!figures.some(isUnreadable)) return;
+        console.warn(`[Sync] A price or cost of ${p.symbol} could not be read; its entry stands without it`);
+        isPartialSync = true;
+      };
       // What the venue does name of the others, its costs and exit price, is kept once.
       for (const [open, closed] of closedUnnamed) {
-        if (holdsFiguresOf(open, closed) || !unresolved.includes(open)) continue;
+        if (!unresolved.includes(open)) continue;
+        if (holdsFiguresOf(open, closed)) {
+          reportUnreadable(closed);
+          continue;
+        }
         filteredHistory.push(closed);
         settle(closed);
       }
@@ -698,10 +709,7 @@ export const syncService = {
           const rawPos = p as unknown as Record<string, unknown>;
           const rawEntryFee = rawPos.openFee ?? rawPos.entryFee;
           const rawExitFee = rawPos.closeFee ?? rawPos.exitFee;
-          if ([p.fee, p.funding, p.entryPrice, p.closePrice, rawEntryFee, rawExitFee].some(isUnreadable)) {
-            console.warn(`[Sync] A price or cost of ${p.symbol} could not be read; the result stands without it`);
-            isPartialSync = true;
-          }
+          reportUnreadable(p);
           // What the record does not name is not zero: the entry that waited may
           // know it. One from an older version holds its costs differently (BUG-1014).
           const waited = settles.get(p);
