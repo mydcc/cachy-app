@@ -22,7 +22,7 @@ import { parseTimestamp } from "../utils/utils";
 export const ORDERS_PAGE_SIZE = 100;
 /**
  * A walk bound per list, not a target: a corrupt cursor could otherwise keep
- * the loop asking for pages forever. 50 pages is five thousand orders.
+ * the loop asking for pages forever. 50 pages is just under five thousand orders.
  */
 export const ORDERS_MAX_PAGES = 50;
 
@@ -95,8 +95,8 @@ async function readList<T extends object>(source: SyncOrderSource, readPage: Rea
 
 /**
  * The account's order history from the venue's three lists (BUG-1049). Each is
- * walked by its own times: a shared cursor follows the densest list and skips
- * orders of the others. A list that cannot be read to its end is named.
+ * walked by its own times, as one cursor for all would follow the densest list
+ * and skip orders of the others. A list that cannot be read to its end is named.
  */
 export async function readOrderHistory<T extends object>(
   readPage: ReadPage<T>,
