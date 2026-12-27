@@ -55,7 +55,8 @@ as visible as the action.
 - When orders were tried and refused, the copy stays, because an order may have
   reached the exchange (BUG-0887). This now also holds when the start breaks off
   with an error after orders went out.
-- A start that breaks off before its first order leaves no active run behind.
+- A start that breaks off before its first order leaves no active or waiting run
+  behind. A stored grid gets its former state back.
 - A copy never replaces a stored grid with the same id.
 
 **Left open:** the mode shown and checked can be an old reading. That was so

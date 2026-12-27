@@ -702,6 +702,35 @@ describe("FEAT-0879 — a live grid in the grid runtime (ADR-0031)", () => {
       expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1"]);
     });
 
+    it.each<[string, Partial<GridRuntimeEnvironment>]>([
+      ["its account is bound", { bindOpenings: () => { throw new Error("binding failed"); } }],
+      ["its candles are subscribed", { syncSubscriptions: () => { throw new Error("no socket"); } }],
+    ])("leaves no waiting copy behind when arming breaks off while %s", async (_name, env) => {
+      const place = configureLive({}, env);
+
+      const { result } = await runLive({ start_trigger: closeAbove("46000") });
+
+      expect(result).toEqual({ ok: false, reason: "start-failed" });
+      expect(place).not.toHaveBeenCalled();
+      expect(readGridState("grid-live")).toBeUndefined();
+      expect(readGrids().map((grid) => grid.id)).toEqual(["grid-1"]);
+    });
+
+    it("gives a stored grid its former state back when arming breaks off", async () => {
+      configureLive({}, {
+        bindOpenings: () => {
+          throw new Error("binding failed");
+        },
+      });
+      saveGrid(liveGrid({ start_trigger: closeAbove("46000") }));
+      patchGridState("grid-1", { status: "closed", liveAccountId: "acc-1", stopReason: "manual" });
+      const before = readGridState("grid-1");
+
+      expect(await gridRuntime.startGrid("grid-1")).toEqual({ ok: false, reason: "start-failed" });
+
+      expect(readGridState("grid-1")).toEqual(before);
+    });
+
     it("keeps the copy, bound to its account, when the start breaks off after orders went out", async () => {
       const place = configureLive({}, {
         syncBook: () => {

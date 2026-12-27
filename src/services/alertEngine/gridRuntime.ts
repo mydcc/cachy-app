@@ -1775,7 +1775,7 @@ export class GridRuntime {
     const accountErr = this.checkGridAccount(grid, env);
     if (accountErr) return accountErr;
 
-    // Set once the grid is persisted as active; a failure past this point must undo it.
+    // Set once the grid is persisted as active or waiting; a failure past this point must undo it.
     let rollback: (() => void) | null = null;
     // BUG-0887: the account orders may have gone to when something throws from there on.
     let placingOn: string | undefined;
@@ -1902,6 +1902,18 @@ export class GridRuntime {
       const venueConflict = this.liveSlotConflict(canonical, env, true);
       if (venueConflict !== null) return venueConflict;
 
+      const startEpoch = this.bookEpoch;
+      const restorePrevState = (): void => {
+        // BUG-0862: a book reset since closed this run and a delete removed it;
+        // a failed start undoes neither.
+        if (this.bookEpoch !== startEpoch || getGrid(canonical.id) === undefined) return;
+        if (prevState) {
+          writeGridState(canonical.id, prevState);
+        } else {
+          clearGridState(canonical.id);
+        }
+      };
+
       // ADR-0027 point 11: a grid with a trigger is armed, not started. It
       // holds nothing while it waits; only the liquidation gate is asked now
       // (FEAT-0874), so a risk is accepted or refused before the trigger fires.
@@ -1942,6 +1954,8 @@ export class GridRuntime {
           trendUnread: undefined,
           openSlots: [],
         });
+        // BUG-1033: an arming reported as failed must not wait and start later.
+        rollback = restorePrevState;
         if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
         env.syncSubscriptions?.();
         return { ok: true };
@@ -2002,7 +2016,6 @@ export class GridRuntime {
       const startedAfterFillId =
         allFills.length > 0 ? allFills[allFills.length - 1].fillId : undefined;
 
-      const startEpoch = this.bookEpoch;
       if (unsaved !== undefined) saveGrid(canonical);
       const startedState = patchGridState(canonical.id, {
         status: "active",
@@ -2033,16 +2046,6 @@ export class GridRuntime {
       // BUG-0887: from here on a refusal may leave a fill behind, also from an
       // order the venue never answered.
       let ordersSentOn: string | undefined;
-      const restorePrevState = (): void => {
-        // BUG-0862: a book reset since closed this run and a delete removed it;
-        // a failed start undoes neither.
-        if (this.bookEpoch !== startEpoch || getGrid(canonical.id) === undefined) return;
-        if (prevState) {
-          writeGridState(canonical.id, prevState);
-        } else {
-          clearGridState(canonical.id);
-        }
-      };
       rollback = restorePrevState;
       if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
       placingOn = liveAccountId;
