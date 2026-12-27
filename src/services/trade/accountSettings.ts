@@ -75,7 +75,7 @@ const READ_BACK_DELAYS_MS = [700, 2000];
  */
 const RECONCILE_READ_TIMEOUT_MS = 5_000;
 
-function reconcileReadSignal(): AbortSignal | undefined {
+export function reconcileReadSignal(): AbortSignal | undefined {
     return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
         ? AbortSignal.timeout(RECONCILE_READ_TIMEOUT_MS)
         : undefined;
@@ -147,7 +147,7 @@ export interface AccountSettingsPorts {
 /** The account-settings surface `tradeService` re-exposes. */
 export interface AccountSettingsService {
     fetchLeverageMarginMode(symbol: string): Promise<void>;
-    fetchPositionMode(): Promise<void>;
+    fetchPositionMode(signal?: AbortSignal): Promise<void>;
     changeLeverage(symbol: string, leverage: Decimal): Promise<void>;
     changeMarginMode(symbol: string, marginMode: "ISOLATION" | "CROSS"): Promise<void>;
     changePositionMode(positionMode: "ONE_WAY" | "HEDGE"): Promise<void>;
@@ -615,7 +615,7 @@ export function createAccountSettingsService(
         fetchLeverageMarginMode: async (symbol: string) => {
             await fetchLeverageMarginMode(symbol);
         },
-        fetchPositionMode: () => fetchPositionMode(),
+        fetchPositionMode,
         changeLeverage,
         changeMarginMode,
         changePositionMode,

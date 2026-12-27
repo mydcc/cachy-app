@@ -123,6 +123,8 @@ beforeEach(() => {
     // The flipped state: the bot's pre-check saw paper on, the transport
     // reads it off.
     paperState.setEnabled(false);
+    // A live open needs a known position mode (BUG-1041).
+    accountState.setPositionMode("ONE_WAY");
 });
 
 afterEach(() => {

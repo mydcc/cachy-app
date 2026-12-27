@@ -2,7 +2,8 @@
 id: BUG-1041
 title: "A manual Bitunix order is refused on a hedge-mode account (10002)"
 type: bug
-status: specced
+status: done
+assignee: claude
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -55,16 +56,27 @@ vendor's table contradicts itself: "required", but "only in hedge mode").
 Fails closed: no order is placed. The trader cannot open a position from Cachy
 in hedge mode and has to use the venue, without Cachy's size and risk checks.
 
+## Built
+
+- `resolveOpenTradeSide` (`services/trade/openTradeSide.ts`) decides in the open
+  lane, so market and limit entries share it. An `OPEN` the caller already set
+  is sent as before.
+- The second read has a 5 s deadline. A switch of account, venue or paper mode
+  during that read is refused.
+- Add-to-position is unchanged: it always names `tradeSide: "OPEN"`. That a
+  one-way account ignores the field is the finding of BUG-1001 (orders with
+  `tradeSide: "CLOSE"` filled as plain buys), not a new live check of an add.
+
 ## Acceptance criteria
 
-- [ ] A test for a hedge-mode Bitunix open without `tradeSide` fails without the fix
-- [ ] One-way payloads stay unchanged
-- [ ] An unknown or outdated position mode is read again; if that fails, the order is refused with the reason
-- [ ] It works on an account without open positions
-- [ ] Paper and Bitget payloads stay unchanged
-- [ ] Limit entry and add-to-position are covered in both modes
+- [x] A test for a hedge-mode Bitunix open without `tradeSide` fails without the fix
+- [x] One-way payloads stay unchanged
+- [x] An unknown or outdated position mode is read again; if that fails, the order is refused with the reason
+- [x] It works on an account without open positions
+- [x] Paper and Bitget payloads stay unchanged
+- [x] Limit entry and add-to-position are covered in both modes
 - [ ] Verified live: a manual market entry with stop on a hedge account and on a one-way account
-- [ ] New texts exist in German and English
+- [x] New texts exist in German and English
 
 ## Out of scope
 

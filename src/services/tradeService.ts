@@ -130,7 +130,7 @@ import {
     type PlacePositionTpSlParams,
     type PlaceTpSlParams,
 } from "./trade/tpSlService";
-import { createAccountSettingsService } from "./trade/accountSettings";
+import { createAccountSettingsService, reconcileReadSignal } from "./trade/accountSettings";
 import { createPositionLifecycleService } from "./trade/positionLifecycle";
 import { createFlashCloseService } from "./trade/flashClose";
 import { createModifyOrderService } from "./trade/modifyOrder";
@@ -374,6 +374,14 @@ class TradeService {
         activeVenue: () => settingsState.apiProvider || "bitunix",
         lookupSymbolMeta: (symbol) => this.lookupSymbolMeta(symbol),
         usdtBalance: () => this.usdtBalance(),
+        isPaperMode: () => this.paperMode,
+        pinSession: () => this.pinSession(),
+        accountPositionMode: () => ({
+            mode: accountState.positionMode,
+            at: accountState.positionModeAt,
+        }),
+        // With a deadline: a confirmed order must not go out long after the click.
+        refreshAccountPositionMode: () => this.fetchPositionMode(reconcileReadSignal()),
     });
 
     /**
@@ -817,8 +825,8 @@ class TradeService {
     /** Read-only: the account-wide position mode (FEAT-0068), straight from the
      * exchange. What populates the mode chip is on
      * ./trade/accountSettings.fetchPositionMode. */
-    public async fetchPositionMode(): Promise<void> {
-        return this.accountSettings.fetchPositionMode();
+    public async fetchPositionMode(signal?: AbortSignal): Promise<void> {
+        return this.accountSettings.fetchPositionMode(signal);
     }
 
     /** Leverage for one symbol, on the exchange (FEAT-0068).

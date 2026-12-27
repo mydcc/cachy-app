@@ -169,6 +169,8 @@ export function createAddToPositionService(ports: AddToPositionPorts) {
             reduceOnly: false,
             clientId,
             effect: orderType === "MARKET" ? undefined : ports.effectFor(params.effect),
+            // In both position modes: a hedge account requires it, a one-way
+            // account ignores `tradeSide` (BUG-1001, BUG-1041).
             tradeSide: "OPEN",
             positionId: position.positionId,
             // BUG-0597: direction implies the position side on opens.

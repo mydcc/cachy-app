@@ -25,7 +25,7 @@
  * both decisions. Injecting the ports is what makes those observable.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { Decimal } from "decimal.js";
 import {
     createPlaceOrderService,
@@ -70,6 +70,12 @@ function ports(overrides: Partial<PlaceOrderPorts> = {}): PlaceOrderPorts {
         activeVenue: () => "bitunix",
         lookupSymbolMeta: () => undefined,
         usdtBalance: () => undefined,
+        isPaperMode: () => false,
+        pinSession: () => () => undefined,
+        accountPositionMode: () => ({ mode: "ONE_WAY", at: Date.now() }),
+        refreshAccountPositionMode: async () => {
+            throw new Error("unexpected refreshAccountPositionMode");
+        },
         ...overrides,
     };
 }
@@ -250,5 +256,163 @@ describe("newClientOrderId", () => {
         expect(a).toMatch(/^cachy-/);
         expect(b).toMatch(/^cachy-/);
         expect(a).not.toBe(b);
+    });
+});
+
+describe("BUG-1041 — a Bitunix open names its side only on a hedge account", () => {
+    const NOW = 1_800_000_000_000;
+    const LIMIT_MS = 60_000;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    type Reading = { mode: string | undefined; at: number | undefined };
+
+    /** An account whose venue read answers `after`; without it the read fails. */
+    function lane(before: Reading, after?: Reading, overrides: Partial<PlaceOrderPorts> = {}) {
+        let reading = before;
+        const refresh = vi.fn(async () => {
+            if (after) reading = after;
+        });
+        const sent: Array<Record<string, unknown>> = [];
+        const svc = createPlaceOrderService(
+            ports({
+                gatedRequest: (async (intent: { payload: Record<string, unknown> }) => {
+                    sent.push(intent.payload);
+                    return { code: "0" };
+                }) as PlaceOrderPorts["gatedRequest"],
+                accountPositionMode: () => reading,
+                refreshAccountPositionMode: refresh,
+                ...overrides,
+            }),
+        );
+        return { svc, sent, refresh };
+    }
+
+    const MODE_REFUSED = {
+        name: "OrderRefusedError",
+        refusal: {
+            field: "positionMode",
+            reason: "missing",
+            messageKey: "tradeErrors.positionModeUnknownOpen",
+        },
+    };
+
+    it.each(["MARKET", "LIMIT"] as const)("sends OPEN with a %s entry in hedge mode", async (orderType) => {
+        const { svc, sent, refresh } = lane({ mode: "HEDGE", at: NOW });
+
+        await svc.placeOrder(params({ orderType, price: new Decimal(50000) }));
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0].tradeSide).toBe("OPEN");
+        expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it.each(["MARKET", "LIMIT"] as const)("leaves a %s entry in one-way mode as it was", async (orderType) => {
+        const { svc, sent, refresh } = lane({ mode: "ONE_WAY", at: NOW });
+
+        await svc.placeOrder(params({ orderType, price: new Decimal(50000), clientId: "c-1" }));
+
+        expect(JSON.parse(JSON.stringify(sent))).toEqual([
+            {
+                type: "place-order",
+                symbol: "BTCUSDT",
+                side: "BUY",
+                orderType,
+                qty: "0.1234",
+                price: "50000",
+                reduceOnly: false,
+                clientId: "c-1",
+            },
+        ]);
+        expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["never read", { mode: undefined, at: undefined }],
+        ["read without an answer", { mode: undefined, at: NOW }],
+        ["not a mode", { mode: "PORTFOLIO", at: NOW }],
+        ["never stamped", { mode: "ONE_WAY", at: undefined }],
+        ["older than the limit", { mode: "ONE_WAY", at: NOW - LIMIT_MS - 1 }],
+    ])("reads a mode again that was %s, and goes by the answer", async (_name, before) => {
+        const { svc, sent, refresh } = lane(before, { mode: "HEDGE", at: NOW });
+
+        await svc.placeOrder(params());
+
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(sent[0].tradeSide).toBe("OPEN");
+    });
+
+    it("still uses a mode that is exactly as old as the limit", async () => {
+        const { svc, sent, refresh } = lane({ mode: "hedge", at: NOW - LIMIT_MS });
+
+        await svc.placeOrder(params());
+
+        expect(refresh).not.toHaveBeenCalled();
+        expect(sent[0].tradeSide).toBe("OPEN");
+    });
+
+    it.each([
+        ["the read fails", { mode: "HEDGE", at: NOW - LIMIT_MS - 1 }, undefined],
+        ["the answer names no mode", { mode: undefined, at: undefined }, { mode: undefined, at: NOW }],
+    ])("sends nothing when %s", async (_name, before, after) => {
+        const { svc, sent, refresh } = lane(before, after);
+
+        await expect(svc.placeOrder(params())).rejects.toMatchObject(MODE_REFUSED);
+
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(sent).toEqual([]);
+    });
+
+    it("sends nothing when the read throws", async () => {
+        const { svc, sent } = lane({ mode: undefined, at: undefined }, undefined, {
+            refreshAccountPositionMode: async () => {
+                throw new Error("offline");
+            },
+        });
+
+        await expect(svc.placeOrder(params())).rejects.toMatchObject(MODE_REFUSED);
+
+        expect(sent).toEqual([]);
+    });
+
+    it("sends nothing when the account changed during the read", async () => {
+        let session = "a";
+        const { svc, sent } = lane({ mode: undefined, at: undefined }, undefined, {
+            pinSession: () => {
+                const pinned = session;
+                return () => {
+                    if (session !== pinned) throw new Error("session changed");
+                };
+            },
+            accountPositionMode: () =>
+                session === "a" ? { mode: undefined, at: undefined } : { mode: "HEDGE", at: NOW },
+            refreshAccountPositionMode: async () => {
+                session = "b";
+            },
+        });
+
+        await expect(svc.placeOrder(params())).rejects.toThrow("session changed");
+
+        expect(sent).toEqual([]);
+    });
+
+    it.each([
+        ["paper", { isPaperMode: () => true }],
+        ["Bitget", { activeVenue: () => "bitget" as const, bitgetUtaOpenFields: () => ({}) }],
+    ])("neither asks for the mode nor names a side on %s", async (_name, overrides) => {
+        const { svc, sent, refresh } = lane({ mode: undefined, at: undefined }, undefined, overrides);
+
+        await svc.placeOrder(params());
+
+        expect(refresh).not.toHaveBeenCalled();
+        expect(sent).toHaveLength(1);
+        expect(sent[0].tradeSide).toBeUndefined();
     });
 });
