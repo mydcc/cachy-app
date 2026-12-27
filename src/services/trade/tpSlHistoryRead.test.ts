@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { HISTORY_MAX_PAGES, readTpSlHistory, type HistoryPageReader } from "./tpSlHistoryRead";
+import { readTpSlHistory, type HistoryPageReader } from "./tpSlHistoryRead";
 
 const rows = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: String(from + i) }));
 const answering = (...answers: Record<string, unknown>[]) =>
@@ -61,10 +61,26 @@ describe("readTpSlHistory (BUG-1017)", () => {
         expect(result.rows).toHaveLength(count);
     });
 
+    it("skips the rows it has, not whole pages", async () => {
+        const read = answering({ total: 3, orderList: rows(2) }, { total: 3, orderList: rows(1, 2) });
+        expect((await readTpSlHistory("BTCUSDT", read)).complete).toBe(true);
+        expect(read.mock.calls[1][0].skip).toBe("2");
+    });
+
+    it.each(["", "abc", 2.5, -1, null])("does not trust a total of %j", async (total) => {
+        const result = await readTpSlHistory("BTCUSDT", answering({ total, orderList: [] }));
+        expect(result.complete).toBe(false);
+    });
+
+    it("takes an error beside a list for a failed read", async () => {
+        const result = await readTpSlHistory("BTCUSDT", answering({ error: "x", total: 0, orderList: [] }));
+        expect(result).toMatchObject({ complete: false, error: "x" });
+    });
+
     it("stops after the page limit and says so", async () => {
         const read = vi.fn<HistoryPageReader>(async () => ({ total: 100000, orderList: rows(100) }));
         const result = await readTpSlHistory("BTCUSDT", read);
         expect(result.complete).toBe(false);
-        expect(read).toHaveBeenCalledTimes(HISTORY_MAX_PAGES);
+        expect(read).toHaveBeenCalledTimes(5);
     });
 });

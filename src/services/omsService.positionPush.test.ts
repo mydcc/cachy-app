@@ -221,3 +221,27 @@ describe("BUG-1037 — a close", () => {
         expect(outcomes.at(-1)).toMatchObject({ changed: false, needsRead: true });
     });
 });
+
+describe("BUG-1017 — the symbols that held a position", () => {
+    const closed = { amount: new Decimal(0) };
+
+    it("keeps a closed symbol, once, until the reset", () => {
+        read();
+        read(closed);
+        expect(omsService.getPositions()).toHaveLength(0);
+        expect(omsService.getSessionPositionSymbols()).toEqual(["SOLUSDT"]);
+
+        omsService.reset();
+        expect(omsService.getSessionPositionSymbols()).toEqual([]);
+    });
+
+    it("records a symbol a push opens", () => {
+        push();
+        expect(omsService.getSessionPositionSymbols()).toEqual(["SOLUSDT"]);
+    });
+
+    it("records a symbol first heard of by its close", () => {
+        push({ event: "CLOSE", qty: "0" });
+        expect(omsService.getSessionPositionSymbols()).toEqual(["SOLUSDT"]);
+    });
+});

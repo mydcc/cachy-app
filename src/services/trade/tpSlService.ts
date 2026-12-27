@@ -299,6 +299,9 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                 else unnamedFailure = new Error(cause);
             };
 
+            // The history takes several reads; none may come from another account.
+            const assertSameSession = view === "history" ? ports.pinSession() : undefined;
+
             // Rate limit handling: Batch requests (max 5 concurrent)
             const BATCH_SIZE = 5;
             for (let i = 0; i < fetchList.length; i += BATCH_SIZE) {
@@ -368,6 +371,8 @@ export function createTpSlService(ports: TpSlPorts): TpSlService {
                     }),
                 );
             }
+
+            assertSameSession?.();
 
             // Deduplicate
             const uniqueOrders = new Map<string, TpSlOrder>();

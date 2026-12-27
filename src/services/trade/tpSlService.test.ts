@@ -1431,3 +1431,45 @@ describe("fetchTpSlOrders — the ended plans (BUG-1017)", () => {
         expect(error.orders).toHaveLength(1);
     });
 });
+
+describe("fetchTpSlOrders — the edges of the history (BUG-1017)", () => {
+    type Query = { action: string; params: Record<string, string> };
+    const notFound = "Bitunix API error code: 2 - symbol not found";
+
+    function answering(answer: (query: Query) => unknown, over: Partial<TpSlPorts> = {}) {
+        const made = makePorts(over);
+        made.signedRequest.mockImplementation((async (_e: string, payload: Query) => answer(payload)) as never);
+        return createTpSlService(made.ports);
+    }
+
+    beforeEach(() => vi.mocked(omsService.getSessionPositionSymbols).mockReturnValue([]));
+
+    it("takes a symbol the venue does not know for one without plans", async () => {
+        const svc = answering(() => ({ error: notFound }));
+
+        await expect(svc.fetchTpSlOrders("history")).resolves.toEqual([]);
+    });
+
+    it("never takes an incomplete read without a symbol for a complete one", async () => {
+        const svc = answering(() => ({ total: 3, orderList: [] }), { activeSymbol: () => undefined });
+
+        await expect(svc.fetchTpSlOrders("history")).rejects.toBeInstanceOf(TpSlPartialReadError);
+    });
+
+    it("throws the rows away when the account changed while they were read", async () => {
+        let switched = false;
+        const svc = answering(
+            () => {
+                switched = true;
+                return { total: 0, orderList: [] };
+            },
+            {
+                pinSession: () => () => {
+                    if (switched) throw new Error("session changed");
+                },
+            },
+        );
+
+        await expect(svc.fetchTpSlOrders("history")).rejects.toThrow("session changed");
+    });
+});

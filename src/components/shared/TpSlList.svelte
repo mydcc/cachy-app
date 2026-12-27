@@ -82,8 +82,22 @@
       : $_("apiErrors.failedToLoadOrders");
   }
 
+  // Only the read asked for last may write; the trader has moved on from the others.
+  let latestRead = 0;
+
+  function showPending() {
+    if (view === "pending") return;
+    // Nothing of a history still being read may stay: it has no cancel.
+    loading = false;
+    error = "";
+    incomplete = tpSlState.hasStaleSymbols;
+    orders = [...tpSlState.orders];
+    view = "pending";
+  }
+
   async function fetchOrders(force = false) {
     if (!isActive) return;
+    const request = ++latestRead;
 
     // The pending view shares its cache with the position cards (FEAT-0057),
     // so opening this tab after looking at the positions list is free. The
@@ -96,10 +110,8 @@
       // the pre-cancel cache as if the cancel had not happened. Callers that
       // only open the tab leave it off, which is what keeps FEAT-0057's shared
       // cache free.
-      // Nothing of a history still being read may stay: it has no cancel.
-      loading = false;
-      orders = [...tpSlState.orders];
       await tpSlState.ensureFresh(Date.now(), force);
+      if (request !== latestRead) return;
       orders = [...tpSlState.orders];
       error = tpSlState.error ? describeFetchError(tpSlState.error) : "";
       incomplete = tpSlState.hasStaleSymbols;
@@ -109,13 +121,11 @@
     loading = true;
     error = "";
     incomplete = false;
-    // Reading the history takes a while; its rows must not land in the other tab.
-    const asked = view;
     try {
-      const read = await activeExchange().trading.fetchTpSlOrders(asked);
-      if (view === asked) orders = read;
+      const read = await activeExchange().trading.fetchTpSlOrders(view);
+      if (request === latestRead) orders = read;
     } catch (e) {
-      if (view !== asked) return;
+      if (request !== latestRead) return;
       if (e instanceof TpSlPartialReadError) {
         orders = e.orders;
         incomplete = true;
@@ -124,7 +134,7 @@
       console.error("TP/SL Global Error:", e);
       error = describeFetchError(e instanceof Error ? e.message : String(e));
     } finally {
-      loading = false;
+      if (request === latestRead) loading = false;
     }
   }
 
@@ -206,7 +216,7 @@
       class="flex-1 py-1.5 font-bold transition-colors"
       class:text-[var(--accent-ink)]={view === "pending"}
       class:bg-[var(--bg-secondary)]={view === "pending"}
-      onclick={() => (view = "pending")}
+      onclick={showPending}
     >
       {$_("dashboard.tpslManager.pending")}
     </button>

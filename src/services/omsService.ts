@@ -294,6 +294,8 @@ class OrderManagementSystem {
         const symbol = push.symbol || (byId?.symbol ?? "");
 
         if (push.closed || push.amount?.isZero()) {
+            // A position first heard of by its close still has a history.
+            if (symbol) this.sessionPositionSymbols.add(symbol);
             const gone = byId ?? (push.positionId === undefined ? onSide : undefined);
             if (gone !== undefined) this.removePosition(gone.symbol, gone.side);
             // It may have been the one held without an id: no close is sized off that unread.

@@ -62,6 +62,9 @@ neither if the trader has moved on.
 
 The trader cannot check afterwards whether a stop was triggered and at what price.
 
+The read stops after 5 pages (500 rows per symbol) and then shows the
+incomplete notice.
+
 ## Acceptance criteria
 
 - [x] The venue response for an account with ended TP/SL orders is recorded as field names only
