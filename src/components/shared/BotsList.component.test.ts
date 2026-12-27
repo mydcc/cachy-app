@@ -122,6 +122,7 @@ vi.mock("../../locales/i18n", async () => {
 });
 
 import BotsList from "./BotsList.svelte";
+import { accountState } from "../../stores/account.svelte";
 import { alertState } from "../../stores/alerts.svelte";
 import { botsState } from "../../stores/botsState.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
@@ -1513,6 +1514,20 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
                 settingsState.activeAccountId = before.id;
             };
         }
+
+        it("BUG-1033 — warns of a one-way account in the resume question", () => {
+            accountState.setPositionMode("ONE_WAY");
+            const restore = askToResume();
+            try {
+                const question = row()!.querySelector('[data-testid="live-grid-confirm"]')!;
+                expect(question.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+                    en.botsList.grid.refusal.liveHedgeModeRequired,
+                );
+            } finally {
+                restore();
+                accountState.reset();
+            }
+        });
 
         it("withdraws the resume question once the grid is edited", () => {
             const restore = askToResume();

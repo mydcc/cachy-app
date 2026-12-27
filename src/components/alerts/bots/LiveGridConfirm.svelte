@@ -34,7 +34,9 @@
         type LiveGridLimitKey,
         type LiveGridLimits,
     } from "../../../services/alertEngine/liveGridReadiness";
+    import { positionModeOf } from "../../../services/alertEngine/liveGrid";
     import { logger } from "../../../services/logger";
+    import { accountState } from "../../../stores/account.svelte";
     import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import Button from "../../shared/Button.svelte";
     import RowConfirm from "../../shared/RowConfirm.svelte";
@@ -97,6 +99,9 @@
     const instanceId = $props.id();
     let busy = $state(false);
     let refusal = $state<TranslationKey | null>(null);
+    /* Counts the refusals: each is a new alert, also when it repeats the text before it. */
+    let refusals = $state(0);
+    let refusedInMode = $state<ReturnType<typeof positionModeOf>>(null);
     let offer = $state<GridRiskOffer | null>(untrack(() => initialOffer ?? null));
 
     let venueStop = $derived.by(() => {
@@ -109,6 +114,31 @@
         const prices = [stops.long, stops.short].filter((p): p is Decimal => p !== null);
         return prices.length === 0 ? "—" : prices.map((p) => p.toString()).join(" / ");
     });
+
+    /* BUG-1033 — the mode the start will check, named before the button is pressed. */
+    let positionMode = $derived(positionModeOf(accountState.positionMode));
+    let positionModeText = $derived<TranslationKey>(
+        positionMode === null
+            ? "botsList.grid.runLive.positionModeUnknown"
+            : positionMode === "HEDGE"
+              ? "botsList.grid.runLive.positionModeHedge"
+              : "botsList.grid.runLive.positionModeOneWay",
+    );
+    const HEDGE_REQUIRED = "botsList.grid.refusal.liveHedgeModeRequired" satisfies TranslationKey;
+    /* A refusal over the mode is settled once another mode is known. */
+    let openRefusal = $derived(
+        refusal === HEDGE_REQUIRED && positionMode !== null && positionMode !== refusedInMode
+            ? null
+            : refusal,
+    );
+    /* A one-way account is refused for certain: say so without a press. */
+    let notice = $derived(openRefusal ?? (positionMode === "ONE_WAY" ? HEDGE_REQUIRED : null));
+
+    function refuse(key: TranslationKey): void {
+        refusal = key;
+        refusedInMode = positionMode;
+        refusals += 1;
+    }
 
     function limitText(key: LiveGridLimitKey): string {
         const value = limits[key];
@@ -131,11 +161,11 @@
                 return;
             }
             // A live grid's failure is never about the paper book (BUG-0910).
-            refusal = gridRefusalKey(result.reason, true);
+            refuse(gridRefusalKey(result.reason, true));
             offer = gridRiskOffer(result.reason, mode === "resume" ? "resume" : "start", "armed");
         } catch (e) {
             logger.error("alerts", "[Automation] Running a grid live failed", e);
-            refusal = "settings.automation.grid.startFailed";
+            refuse("settings.automation.grid.startFailed");
         } finally {
             busy = false;
         }
@@ -155,6 +185,8 @@
         <dd data-testid="live-fact-budget">{grid.sizing.amount} USDT</dd>
         <dt>{$_("botsList.grid.runLive.leverage")}</dt>
         <dd data-testid="live-fact-leverage">{grid.leverage ? `${grid.leverage}x` : "—"}</dd>
+        <dt>{$_("botsList.grid.runLive.positionMode")}</dt>
+        <dd data-testid="live-fact-positionMode">{$_(positionModeText)}</dd>
         <dt>{$_("botsList.grid.runLive.venueStop")}</dt>
         <dd data-testid="live-fact-venueStop">{venueStop}</dd>
     </dl>
@@ -166,9 +198,11 @@
         {/each}
     </dl>
     <p class="text-xs text-[var(--warning-ink)]">{$_("botsList.grid.runLive.warning")}</p>
-    {#if refusal}
-        <p class="text-xs text-[var(--danger-ink)]" role="alert">{$_(refusal)}</p>
-    {/if}
+    {#key refusals}
+        {#if notice}
+            <p class="refusal text-sm font-semibold" role="alert">{$_(notice)}</p>
+        {/if}
+    {/key}
     {#if offer}
         <ul class="list-disc pl-4 text-xs text-[var(--warning-ink)]" data-testid="live-grid-risks">
             {#each offer.keys as key (key)}
@@ -213,6 +247,13 @@
     dd {
         margin: 0;
         font-variant-numeric: tabular-nums;
+    }
+
+    .refusal {
+        padding: var(--space-2);
+        border: 1px solid var(--danger-ink);
+        border-radius: var(--radius-sm);
+        color: var(--danger-ink);
     }
 
     .actions {

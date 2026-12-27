@@ -40,6 +40,7 @@ import {
   createLiveGridHold,
   LIVE_GRID_RUNNING,
   LIVE_GRID_VENUE,
+  positionModeOf,
   venueSettingsRefusal,
   type LiveVenueSettings,
 } from "./liveGrid";
@@ -178,13 +179,6 @@ export interface LiveGridWiring {
   reconcile: (urgent?: boolean) => Promise<boolean>;
   /** Detaches the order listener and the admission, and lets go of the tab. */
   teardown: () => void;
-}
-
-function positionModeOf(raw: string | undefined): LiveVenueSettings["positionMode"] | null {
-  const text = (raw ?? "").toUpperCase().replace("-", "_");
-  if (text === "HEDGE") return "HEDGE";
-  if (text === "ONE_WAY" || text === "ONEWAY") return "ONE_WAY";
-  return null;
 }
 
 export function createLiveGridWiring(deps: LiveGridWiringDeps): LiveGridWiring {

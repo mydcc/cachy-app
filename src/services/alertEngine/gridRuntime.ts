@@ -122,6 +122,7 @@ import {
   type GridStoreSnapshot,
   type GridRuntimeRecord,
   type GridStopReason,
+  saveGrid,
 } from "./gridStore";
 
 export interface GridSymbolSteps {
@@ -381,6 +382,12 @@ export interface GridStartOptions {
    * grid no longer matches: an edit while queued must be confirmed again.
    */
   expectedGridRevision?: string;
+  /**
+   * BUG-1033 — a "Run live" copy that is not stored yet. The start stores it
+   * together with its run, once every check has passed, so a refused copy is
+   * never listed. Its id is the one the start is asked for.
+   */
+  unsavedGrid?: GridDocument;
 }
 
 /** The canonical form a confirmation names; any edit makes a new revision. */
@@ -987,10 +994,14 @@ export class GridRuntime {
    * same free budget and together exceed it. Always taken before the grid's
    * own lock, never inside one, so the two cannot wait on each other.
    */
-  private withLiveLock<T>(gridId: string, task: () => Promise<T>): Promise<T> {
+  private withLiveLock<T>(
+    gridId: string,
+    task: () => Promise<T>,
+    unsaved?: GridDocument,
+  ): Promise<T> {
     let live: boolean;
     try {
-      const grid = getGrid(gridId);
+      const grid = unsaved ?? getGrid(gridId);
       live = grid !== undefined && isLiveGrid(grid);
     } catch {
       // Unreadable: the task itself reports it; serialising costs nothing.
@@ -1717,7 +1728,11 @@ export class GridRuntime {
    * `waiting` and starts on the first close its trigger reads true (FEAT-0851).
    */
   public async startGrid(gridId: string, options: GridStartOptions = {}): Promise<GridActionResult> {
-    return this.withLiveLock(gridId, () => this.startGridInternal(gridId, undefined, options));
+    return this.withLiveLock(
+      gridId,
+      () => this.startGridInternal(gridId, undefined, options),
+      options.unsavedGrid,
+    );
   }
 
   /** FEAT-0851 — return a waiting grid to `armed`. It holds nothing, so nothing is undone. */
@@ -1748,15 +1763,22 @@ export class GridRuntime {
     options: GridStartOptions = {},
   ): Promise<GridActionResult> {
     const env = this.requireEnv();
-    const grid = getGrid(gridId);
+    const unsaved = options.unsavedGrid;
+    // Storing the copy must never replace a grid that is already there.
+    if (unsaved !== undefined && (unsaved.id !== gridId || getGrid(gridId) !== undefined)) {
+      return { ok: false, reason: "grid-changed" };
+    }
+    const grid = unsaved ?? getGrid(gridId);
     if (!grid) return { ok: false, reason: "grid-not-found" };
     if (env.bookUnreadable()) return { ok: false, reason: "book-unreadable" };
 
     const accountErr = this.checkGridAccount(grid, env);
     if (accountErr) return accountErr;
 
-    // Set once the grid is persisted as active; a failure past this point must undo it.
+    // Set once the grid is persisted as active or waiting; a failure past this point must undo it.
     let rollback: (() => void) | null = null;
+    // BUG-0887: the account orders may have gone to when something throws from there on.
+    let placingOn: string | undefined;
     try {
       const canonical = ruleSchema.validateGrid(grid);
       // BUG-0976: the trader confirmed this exact document; anything else
@@ -1849,7 +1871,7 @@ export class GridRuntime {
           : undefined;
       // The await yields: a delete or an edit may have landed meanwhile.
       // Start only the document that is still stored and matches what was validated.
-      const current = getGrid(canonical.id);
+      const current = unsaved ?? getGrid(canonical.id);
       if (!current) return { ok: false, reason: "grid-not-found" };
       // Compare the whole canonical document, not the strategy hash: the hash does not
       // cover every field (level_count, for one), so it would miss a real edit.
@@ -1880,6 +1902,18 @@ export class GridRuntime {
       const venueConflict = this.liveSlotConflict(canonical, env, true);
       if (venueConflict !== null) return venueConflict;
 
+      const startEpoch = this.bookEpoch;
+      const restorePrevState = (): void => {
+        // BUG-0862: a book reset since closed this run and a delete removed it;
+        // a failed start undoes neither.
+        if (this.bookEpoch !== startEpoch || getGrid(canonical.id) === undefined) return;
+        if (prevState) {
+          writeGridState(canonical.id, prevState);
+        } else {
+          clearGridState(canonical.id);
+        }
+      };
+
       // ADR-0027 point 11: a grid with a trigger is armed, not started. It
       // holds nothing while it waits; only the liquidation gate is asked now
       // (FEAT-0874), so a risk is accepted or refused before the trigger fires.
@@ -1897,6 +1931,7 @@ export class GridRuntime {
         if (armingGate.risks.length > 0 && !confirmed) {
           return { ok: false, reason: liquidationUnconfirmedReason(armingGate.risks) };
         }
+        if (unsaved !== undefined) saveGrid(canonical);
         patchGridState(canonical.id, {
           status: "waiting",
           liveAccountId,
@@ -1919,6 +1954,8 @@ export class GridRuntime {
           trendUnread: undefined,
           openSlots: [],
         });
+        // BUG-1033: an arming reported as failed must not wait and start later.
+        rollback = restorePrevState;
         if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
         env.syncSubscriptions?.();
         return { ok: true };
@@ -1979,7 +2016,7 @@ export class GridRuntime {
       const startedAfterFillId =
         allFills.length > 0 ? allFills[allFills.length - 1].fillId : undefined;
 
-      const startEpoch = this.bookEpoch;
+      if (unsaved !== undefined) saveGrid(canonical);
       const startedState = patchGridState(canonical.id, {
         status: "active",
         liveAccountId,
@@ -2006,21 +2043,12 @@ export class GridRuntime {
         armedAt: undefined,
         startRefusedReason: undefined,
       });
-      if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
       // BUG-0887: from here on a refusal may leave a fill behind, also from an
       // order the venue never answered.
       let ordersSentOn: string | undefined;
-      const restorePrevState = (): void => {
-        // BUG-0862: a book reset since closed this run and a delete removed it;
-        // a failed start undoes neither.
-        if (this.bookEpoch !== startEpoch || getGrid(canonical.id) === undefined) return;
-        if (prevState) {
-          writeGridState(canonical.id, prevState);
-        } else {
-          clearGridState(canonical.id);
-        }
-      };
       rollback = restorePrevState;
+      if (liveAccountId !== undefined) env.bindOpenings?.(canonical.id, prevState?.liveAccountId, liveAccountId);
+      placingOn = liveAccountId;
 
       // ADR-0027 point 13: only the start may open through the price, and only
       // when the document says so. Every later pass holds those levels back.
@@ -2068,11 +2096,12 @@ export class GridRuntime {
         }
         rollback();
       }
+      const sent = placingOn !== undefined ? { ordersSentOn: placingOn } : {};
       if (isRuleRefusedError(e)) {
-        return { ok: false, reason: e.translationKey };
+        return { ok: false, reason: e.translationKey, ...sent };
       }
       logger.error("alerts", `[GridRuntime] Failed to start grid ${gridId}`, e);
-      return { ok: false, reason: "start-failed" };
+      return { ok: false, reason: "start-failed", ...sent };
     }
   }
 

@@ -426,7 +426,7 @@ describe("FEAT-0879 — Run live from the grid list", () => {
     expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
   });
 
-  it("writes and starts the live copy only after the confirmation", async () => {
+  it("hands the live copy to the start only after the confirmation, and stores none itself", async () => {
     const start = vi.spyOn(gridRuntime, "startGrid").mockResolvedValue({ ok: true });
     listPaperGrid({ paper: false, liveGrids: true });
 
@@ -440,12 +440,15 @@ describe("FEAT-0879 — Run live from the grid list", () => {
     host.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
     await vi.waitFor(() => expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull());
 
-    const written = readGrids();
-    expect(written.map((g) => g.consequence_level)).toEqual(["simulate", "send"]);
-    expect(start).toHaveBeenCalledWith(written[1].id, {
+    const [id, options] = start.mock.calls[0];
+    expect(options?.unsavedGrid).toMatchObject({ id, consequence_level: "send" });
+    expect(options).toEqual({
       expectedAccountId: activeAccount()!.id,
-      expectedGridRevision: JSON.stringify(written[1]),
+      expectedGridRevision: JSON.stringify(options?.unsavedGrid),
+      unsavedGrid: options?.unsavedGrid,
     });
+    // BUG-1033: the runtime stores it once its checks passed; here it is mocked.
+    expect(readGrids().map((g) => g.id)).toEqual(["grid-a"]);
   });
 
   it("asks no second time while a live copy is still starting", async () => {
@@ -463,6 +466,8 @@ describe("FEAT-0879 — Run live from the grid list", () => {
     rowButton("control-grid-row-grid-b", label()).click();
     flushSync();
 
+    // BUG-1033: the copy is not listed while its start is undecided.
+    expect(host.querySelectorAll('[data-testid^="control-grid-row-"]')).toHaveLength(2);
     // The running question stays with its own grid.
     const questionRow = host.querySelector('[data-testid="live-grid-confirm"]')?.closest("tr");
     expect(questionRow?.previousElementSibling?.getAttribute("data-testid")).toBe(
@@ -471,6 +476,24 @@ describe("FEAT-0879 — Run live from the grid list", () => {
     expect(start).toHaveBeenCalledTimes(1);
     finish({ ok: true });
     await vi.waitFor(() => expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull());
+  });
+
+  it("withdraws the Run live question once another account trades", () => {
+    listPaperGrid({ paper: false, liveGrids: true });
+    rowButton("control-grid-row-grid-a", label()).click();
+    flushSync();
+    const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
+    try {
+      expect(host.querySelector('[data-testid="live-grid-confirm"]')).not.toBeNull();
+      settingsState.activeAccountId = settingsState.addAccount("bitunix").id;
+      flushSync();
+
+      expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull();
+    } finally {
+      settingsState.activeAccountId = before.id;
+      settingsState.accounts = before.accounts;
+      flushSync();
+    }
   });
 
   it("withdraws the Run live question once the paper grid is edited", () => {
