@@ -175,8 +175,8 @@
     }
   });
 
-  // BUG-0559: ONE predicate drives the Cost/Income label, the sign prefix
-  // and the semantic color. gte(0) for the label with gt(0)/lt(0) for the
+  // BUG-0559: ONE predicate drives the Cost/Income label and the
+  // semantic color. gte(0) for the label with gt(0)/lt(0) for the
   // colors used to leave an exact zero reading "Cost" without any color.
   let isHoldingCost24h = $derived(
     estimatedHoldingCost24h !== null && estimatedHoldingCost24h.gte(0),

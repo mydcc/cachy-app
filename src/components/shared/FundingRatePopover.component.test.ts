@@ -79,6 +79,6 @@ describe("FundingRatePopover (BUG-1042)", () => {
   it("shows no average without a settlement", () => {
     const text = open(history({ items: [], avg7d: null, coveredDays: 0 }));
     expect(text.match(/%/g)).toHaveLength(1);
-    expect(text).not.toContain("0D");
+    expect(text).not.toContain("Average");
   });
 });

@@ -47,7 +47,7 @@ export interface FundingRateHistoryData {
   error: string | null;
 }
 
-/** Down to a tenth of a day, so that it never claims more than there is. */
+/** Rounded down to a tenth of a day; 0.1 is the least shown for any settlement. */
 const daysBack = (items: readonly FundingRateHistoryItem[], now: number): number =>
   items.length === 0 ? 0 : Math.max(1, Math.floor((10 * (now - items[0].fundingTime)) / DAY_MS)) / 10;
 

@@ -55,7 +55,8 @@
     normSymbol ? fundingRateService.historyState[normSymbol] : undefined,
   );
 
-  let averageDays = $derived(historyData?.coveredDays || 7);
+  // 0 once loaded without a settlement in 7 days: there is no average to show.
+  let averageDays = $derived(historyData ? historyData.coveredDays : 7);
 
   function openPopover() {
     visible = true;
@@ -228,7 +229,7 @@
           {$_("marketOverview.fundingRateError")}
         </div>
       {:else}
-        <!-- Current Rate & 7D Avg -->
+        <!-- Current rate and average of up to 7 days -->
         <div class="grid grid-cols-2 gap-2 mb-2">
           <div class="flex flex-col">
             <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRate")}</span>
@@ -241,16 +242,18 @@
             </span>
           </div>
 
-          <div class="flex flex-col text-right">
-            <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRateAvg", { values: { days: averageDays } })}</span>
-            <span
-              class="font-medium text-xs"
-              class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
-              class:text-[var(--danger-ink)]={historyData?.avg7d && historyData.avg7d.lt(0)}
-            >
-              {historyData?.avg7d ? `${formatDynamicDecimal(historyData.avg7d.times(100), 4)}%` : "-"}
-            </span>
-          </div>
+          {#if averageDays > 0}
+            <div class="flex flex-col text-right">
+              <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRateAvg", { values: { days: averageDays } })}</span>
+              <span
+                class="font-medium text-xs"
+                class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
+                class:text-[var(--danger-ink)]={historyData?.avg7d && historyData.avg7d.lt(0)}
+              >
+                {historyData?.avg7d ? `${formatDynamicDecimal(historyData.avg7d.times(100), 4)}%` : "-"}
+              </span>
+            </div>
+          {/if}
         </div>
 
         <!-- Sparkline Chart -->
