@@ -3757,7 +3757,9 @@
         "barLiquidation": "Liq.",
         "barBuffer": "Buffer",
         "tileAtLeverage": "at {leverage}x"
-      }
+      },
+      "orderRefusedNoPricePrecision": "“{name}” fired, but placed nothing: the price precision of the symbol is unknown.",
+      "orderRefusedStopInsideTick": "“{name}” fired, but placed nothing: the stop is closer to the entry than one price step."
     },
     "densityTitle": "Density",
     "densityLabel": "Control density",
