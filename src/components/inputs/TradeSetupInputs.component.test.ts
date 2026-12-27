@@ -505,6 +505,17 @@ describe("BUG-1028 — a number without its leading zero", () => {
         expect(tradeStateMock.atrMultiplier).toBe("0.5");
     });
 
+    it("stores 0 for an unreadable ATR multiplier, never the empty value that means 1.2", () => {
+        renderBound("atrMultiplier", "2", manualAtr);
+
+        typeInto(multiplier(), "1.000,5");
+        leave(multiplier());
+
+        expect(multiplier().value).toBe("1.000,5");
+        expect(multiplier().dataset.unreadable).toBe("true");
+        expect(tradeStateMock.atrMultiplier).toBe("0");
+    });
+
     it("keeps an unreadable entry price on screen and sizes against nothing", () => {
         renderBound("entryPrice", "50000");
         const entry = input("entry-price-input");

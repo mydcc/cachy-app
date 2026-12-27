@@ -399,7 +399,7 @@
 
   /** An empty store must not wipe text the trader can still correct (BUG-1028). */
   function keepsUnreadable(local: string, stored: string): boolean {
-    return stored === "" && readNumberText(local) === null;
+    return (stored === "" || stored === "0") && readNumberText(local) === null;
   }
 
   function handleEntryPriceInput(e: Event) {
@@ -434,7 +434,10 @@
     const value = target.value;
     localAtrMultiplier = value;
 
-    const validated = parseInputVal(value);
+    const parsed = parseInputVal(value);
+    // Not null: the calculator reads an empty multiplier as its default, and
+    // would size from a figure that is not on screen (BUG-1028).
+    const validated = parsed === null && value !== "" ? "0" : parsed;
     if (validated !== undefined && atrMultiplier !== validated) {
       tradeState.update((s) => ({ ...s, atrMultiplier: validated }));
     }

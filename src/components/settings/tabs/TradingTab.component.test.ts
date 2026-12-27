@@ -173,3 +173,18 @@ describe("Trading tab technicals toggle (BUG-0854)", () => {
     }
   });
 });
+
+describe("Trading tab fee rates (BUG-1028)", () => {
+  it("saves no rate it cannot read", () => {
+    const field = host.querySelector<HTMLInputElement>("#fee-rate-maker")!;
+    const before = field.value;
+
+    field.value = "0.0..2";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    const rates = Object.values(settingsState.feeRates).map((rate) => rate.maker);
+    expect(rates).not.toContain("0.0..2");
+    expect(rates).toContain(before);
+  });
+});

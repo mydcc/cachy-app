@@ -139,5 +139,10 @@ describe("BUG-1028 — an unreadable share changes no other row", () => {
 
         expect(app.adjustTpPercentages).not.toHaveBeenCalled();
         expect(input.value).toBe("3..0");
+        // Stored as nothing: further down, "3..0" would be read as 30.
+        const write = tradeStateMock.update.mock.lastCall![0] as (s: object) => {
+            targets: Array<{ percent: unknown }>;
+        };
+        expect(write({ targets: tradeStateMock.targets }).targets[0].percent).toBeNull();
     });
 });
