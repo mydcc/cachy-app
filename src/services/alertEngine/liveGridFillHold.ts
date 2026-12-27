@@ -237,6 +237,11 @@ export function gridJournalHold(gridId: string): GridJournalHold | null {
   }
 }
 
+/** BUG-1055 — the grids whose fills are not all in the journal, or cannot be told to be. */
+export function gridsOwingFills(grids: readonly { id: string }[]): Set<string> {
+  return new Set(grids.map(({ id }) => id).filter((id) => gridJournalHold(id) !== null));
+}
+
 /** What of the stored fills keeps `gridId` from being read; "" for nothing to show. */
 export function unreadableGridFills(gridId: string): string {
   try {
