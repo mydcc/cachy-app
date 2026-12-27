@@ -24,6 +24,7 @@ import {
     closedElsewhere,
     closeOpenEntry,
     gridBookedResult,
+    holdsFiguresOf,
     markFor,
     readClosedPositions,
     venueResult,
@@ -193,6 +194,25 @@ describe("a closed position without a result (BUG-1014)", () => {
         expect(waiting).toMatchObject({ status: "Open", date: closed.entryDate, exitDate: undefined, efficiency: undefined });
         expect(waiting.totalRR.toString()).toBe("0");
         expect(waiting.totalFees?.toString()).toBe("0.04");
+    });
+
+    describe("is not written again once it holds what the venue names", () => {
+        const venue = { closePrice: "60.03", fee: "-0.04", funding: "0.003" };
+        const has = {
+            unresolvedSince: "2026-12-26T09:00:00.000Z",
+            exitPrice: new Decimal("60.03"), totalFees: new Decimal("0.04"), fundingFee: new Decimal("-0.003"),
+        } as JournalEntry;
+
+        it.each([
+            ["all of it", has, venue, true],
+            ["nothing named, nothing held", { unresolvedSince: has.unresolvedSince } as JournalEntry, { closePrice: "" }, true],
+            ["no exit price yet", { ...has, exitPrice: new Decimal(0) }, venue, false],
+            ["no fee yet", { ...has, totalFees: new Decimal(0) }, venue, false],
+            ["the funding of an older version", { ...has, fundingFee: new Decimal("0.003") }, venue, false],
+            ["no mark yet", { ...has, unresolvedSince: undefined }, venue, false],
+        ])("%s", (_case, entry, position, held) => {
+            expect(holdsFiguresOf(entry, position)).toBe(held);
+        });
     });
 
     it("keeps the opening of the entry that waited", () => {

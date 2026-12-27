@@ -237,6 +237,20 @@ export function withoutResult(entry: JournalEntry, closed: VenuePosition): Journ
   };
 }
 
+/** Whether an entry without a result already has the exit price and costs of this record, so it is not written again. */
+export function holdsFiguresOf(
+  entry: JournalEntry,
+  closed: { closePrice?: string | number; fee?: string | number; funding?: string | number },
+): boolean {
+  const same = (own: Decimal | undefined, venue: Decimal) => new Decimal(own ?? 0).eq(venue);
+  return (
+    entry.unresolvedSince !== undefined &&
+    same(entry.exitPrice, venueAmount(closed.closePrice) ?? new Decimal(0)) &&
+    same(entry.totalFees, (venueAmount(closed.fee) ?? new Decimal(0)).abs()) &&
+    same(entry.fundingFee, fundingCost(closed))
+  );
+}
+
 /** Whether the venue says when it closed. A guessed day could move a loss out of today's limit. */
 export const namesCloseTime = (closed: VenuePosition): boolean => parseTimestamp(closed.mtime) > 0;
 

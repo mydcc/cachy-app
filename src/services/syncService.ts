@@ -46,6 +46,7 @@ import {
   closedElsewhere,
   entryOf,
   fundingCost,
+  holdsFiguresOf,
   isUnreadable,
   venueAmount,
   venueResult,
@@ -659,8 +660,7 @@ export const syncService = {
       }
       // What the venue does name of the others, its costs and exit price, is kept once.
       for (const [open, closed] of closedUnnamed) {
-        const kept = open.unresolvedSince !== undefined && new Decimal(open.exitPrice ?? 0).gt(0);
-        if (kept || !unresolved.includes(open)) continue;
+        if (holdsFiguresOf(open, closed) || !unresolved.includes(open)) continue;
         filteredHistory.push(closed);
         settle(closed);
       }
@@ -701,8 +701,8 @@ export const syncService = {
             console.warn(`[Sync] Fee or funding of ${p.symbol} could not be read; the result stands without them`);
             isPartialSync = true;
           }
-          const entryPrice = new Decimal(p.entryPrice || 0);
-          const closePrice = new Decimal(p.closePrice || 0);
+          const entryPrice = venueAmount(p.entryPrice) ?? new Decimal(0);
+          const closePrice = venueAmount(p.closePrice) ?? new Decimal(0);
           const qty = new Decimal(p.maxQty || p.qty || p.amount || 0);
           const posTime = parseTimestamp(p.ctime);
           let closeTime = parseTimestamp(p.mtime || p.ctime);
@@ -785,8 +785,8 @@ export const syncService = {
           const rawPos = p as unknown as Record<string, unknown>;
           const rawEntryFee = rawPos.openFee ?? rawPos.entryFee;
           const rawExitFee = rawPos.closeFee ?? rawPos.exitFee;
-          let entryFee = rawEntryFee !== undefined ? new Decimal(rawEntryFee as string | number).abs() : undefined;
-          let exitFee = rawExitFee !== undefined ? new Decimal(rawExitFee as string | number).abs() : undefined;
+          let entryFee = venueAmount(rawEntryFee)?.abs();
+          let exitFee = venueAmount(rawExitFee)?.abs();
           if (!entryFee && !exitFee && fee.abs().gt(0)) {
             const entryNotional = entryPrice.times(qty);
             const exitNotional = closePrice.times(qty);

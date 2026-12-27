@@ -1229,8 +1229,11 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
             expect(only()).toMatchObject({ status: "Open", unresolvedSince: new Date(long.mtime).toISOString() });
             expect(uiMocks.showError).toHaveBeenLastCalledWith(nameless);
 
+            // Without an exit price either, the entry is still written only once.
+            const before = only();
             uiMocks.showError.mockClear();
             await sync({ history });
+            expect(only()).toBe(before);
             expect(uiMocks.showError).not.toHaveBeenCalledWith(nameless);
         });
 
@@ -1352,6 +1355,11 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
             expect(journalEntriesMock.current).toHaveLength(2);
             expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
         }
+    });
+
+    it.each([{ closePrice: "n/a" }, { entryPrice: "n/a" }, { openFee: "n/a", closeFee: "NaN" }])("books the venue's result beside another unreadable field: %j", async (over) => {
+        await sync({ history: [closed({ realizedPNL: "-20", ...over })] });
+        expect(amounts()).toMatchObject([{ status: "Lost", net: "-20", fees: "0.03683799" }]);
     });
 
     it("takes absent costs for none", async () => {
