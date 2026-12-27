@@ -421,6 +421,54 @@ describe('AccountManager', () => {
         });
     });
 
+    describe('hydrateOpenOrders — a push that overtook the read (BUG-1035)', () => {
+        const row = (orderId: string, extra = {}) => ({
+            id: orderId, orderId, symbol: 'BTCUSDT', type: 'LIMIT', side: 'SELL', price: '42000', amount: '2',
+            filled: '0', status: 'NEW', time: 1700000000000, fee: '0', realizedPNL: '0', reduceOnly: true, ...extra,
+        });
+        const push = (orderId: string, orderStatus: string, extra = {}) =>
+            accountState.updateOrderFromWs({
+                orderId, orderStatus, symbol: 'BTCUSDT', side: 'SELL', type: 'LIMIT', price: '42000', qty: '2', ...extra,
+            });
+        const ids = () => accountState.openOrders.map((o) => o.orderId);
+
+        it('does not bring back an order that ended meanwhile, and keeps one that came', () => {
+            accountState.hydrateOpenOrders([row('1'), row('2'), row('3')], 'live');
+            const since = accountState.openOrdersLiveRevision;
+            push('1', 'FILLED');
+            push('2', 'PART_FILLED', { dealAmount: '1' });
+            push('4', 'NEW');
+            accountState.hydrateOpenOrders([row('1'), row('2'), row('3', { price: '43000' })], 'live', since);
+
+            expect(ids()).toEqual(['2', '3', '4']);
+            expect(accountState.openOrders[0].filled.toString()).toBe('1');
+            expect(accountState.openOrders[1].price.toString()).toBe('43000');
+        });
+
+        it('fills in what the pushes do not say', () => {
+            const since = accountState.openOrdersLiveRevision;
+            push('1', 'NEW');
+            push('1', 'PART_FILLED');
+            accountState.hydrateOpenOrders([row('1', { clientId: 'grid:g1:s2:open' })], 'live', since);
+            expect(accountState.openOrders[0]).toMatchObject({
+                status: 'PART_FILLED', reduceOnly: true, clientId: 'grid:g1:s2:open',
+            });
+        });
+
+        it('takes the read as it is where every push came before it', () => {
+            push('1', 'NEW');
+            push('2', 'FILLED');
+            accountState.hydrateOpenOrders([row('2')], 'live', accountState.openOrdersLiveRevision);
+            expect(ids()).toEqual(['2']);
+        });
+
+        it.each(['EXPIRED', 'REJECTED'])('ends an order that is %s', (status) => {
+            push('1', 'NEW');
+            push('1', status);
+            expect(ids()).toEqual([]);
+        });
+    });
+
     describe('updateOrderFromWs — descriptive metadata (order tooltip)', () => {
         it('sets leverage/marginMode/TP-SL from a WS push (positionType, not marginMode)', () => {
             accountState.updateOrderFromWs({
@@ -463,6 +511,8 @@ describe('AccountManager', () => {
             expect(accountState.openOrders[0].clientId).toBe('grid:g1:s2:open');
 
             // A push without one says nothing about it.
+            accountState.updateOrderFromWs({ ...push, orderId: '2', orderStatus: 'NEW', clientId: '' });
+            expect(accountState.openOrders[1].clientId).toBeUndefined();
             accountState.updateOrderFromWs({ ...push, orderStatus: 'PART_FILLED', clientId: '' });
             expect(accountState.openOrders[0].clientId).toBe('grid:g1:s2:open');
         });

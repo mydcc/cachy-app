@@ -289,7 +289,13 @@ class AccountManager {
   positionsLiveRevision = 0;
   openOrdersLiveRevision = 0;
 
-  private syncCallback: (() => void) | null = null;
+  /**
+   * BUG-1035 — the revision of each order's last push. A read that started
+   * before it must not undo it. Dropped once no read that old can land.
+   */
+  #orderPushes = new Map<string, number>();
+
+  private syncCallback: ((orders: boolean) => void) | null = null;
   // Fired when a WS push closes an open order (FILLED/CANCELED/...) — lets
   // the UI eagerly refresh the (REST-only, non-live) order history instead
   // of only picking up the fill on the next manual tab switch.
@@ -319,18 +325,20 @@ class AccountManager {
     this.#snapshotAt = undefined;
     this.positionsLiveRevision = 0;
     this.openOrdersLiveRevision = 0;
+    this.#orderPushes.clear();
     this.positionModeVerifying = false;
     this.marginModeVerifying = false;
     this.notifyListeners();
   }
 
-  registerSyncCallback(fn: (() => void) | null) {
+  registerSyncCallback(fn: ((orders: boolean) => void) | null) {
     this.syncCallback = fn;
   }
 
-  requestSync() {
+  /** `orders`: the open orders too, whatever is on screen — pushes may have been missed. */
+  requestSync({ orders = false }: { orders?: boolean } = {}) {
     if (this.syncCallback) {
-      this.syncCallback();
+      this.syncCallback(orders);
     }
   }
 
@@ -389,7 +397,7 @@ class AccountManager {
         );
         // [FIX] Trigger sync callback if available to repair state
         if (this.syncCallback) {
-            this.syncCallback();
+            this.syncCallback(false);
         }
         return;
       }
@@ -456,7 +464,7 @@ class AccountManager {
         // existing "state we can't trust, get the truth from REST" signal
         // (see the missing-`side` case above) to trigger a backfill.
         if (this.syncCallback) {
-          this.syncCallback();
+          this.syncCallback(false);
         }
       }
     }
@@ -469,11 +477,12 @@ class AccountManager {
     this.#snapshotMode = "live";
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
     this.openOrdersLiveRevision += 1;
+    this.#orderPushes.set(String(data.orderId), this.openOrdersLiveRevision);
     const index = this.openOrders.findIndex(
       (o) => String(o.orderId) === String(data.orderId),
     );
 
-    const isClosed = ["FILLED", "CANCELED", "PART_FILLED_CANCELED"].includes(
+    const isClosed = ["FILLED", "CANCELED", "PART_FILLED_CANCELED", "EXPIRED", "REJECTED"].includes(
       data.orderStatus || "",
     );
 
@@ -685,12 +694,13 @@ class AccountManager {
     this.notifyListeners();
   }
 
-  hydrateOpenOrders(raw: NormalizedOrder[], mode: AccountSnapshotMode) {
+  /** `since`: `openOrdersLiveRevision` when the read started; a later push outranks it. */
+  hydrateOpenOrders(raw: NormalizedOrder[], mode: AccountSnapshotMode, since = this.openOrdersLiveRevision) {
     // BUG-0565: `mode` is required — see hydratePositions.
     this.#snapshotMode = mode;
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
     if (mode === "live") this.openOrdersLiveRevision += 1;
-    this.openOrders = raw.map((o) => ({
+    const read: OpenOrder[] = raw.map((o) => ({
       orderId: String(o.orderId ?? o.id ?? ""),
       clientId: o.clientId,
       symbol: o.symbol,
@@ -718,6 +728,19 @@ class AccountManager {
       slStopType: o.slStopType,
       slOrderType: o.slOrderType,
     }));
+    const pushed = (o: OpenOrder) => (this.#orderPushes.get(o.orderId) ?? 0) > since;
+    const newer = new Map(this.openOrders.filter(pushed).map((o) => [o.orderId, o]));
+    const merged = read.flatMap((o) => {
+      if (!pushed(o)) return [o];
+      const push = newer.get(o.orderId);
+      newer.delete(o.orderId);
+      // Ended meanwhile, or changed: a push leaves out what it does not know.
+      return push ? [{ ...o, ...Object.fromEntries(Object.entries(push).filter(([, v]) => v !== undefined)) }] : [];
+    });
+    this.openOrders = [...merged, ...newer.values()];
+    for (const [orderId, revision] of this.#orderPushes) {
+      if (revision <= since) this.#orderPushes.delete(orderId);
+    }
     this.notifyListeners();
   }
 

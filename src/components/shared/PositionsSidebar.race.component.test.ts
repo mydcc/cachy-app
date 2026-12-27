@@ -443,3 +443,64 @@ describe("BUG-0587 — a pending-orders read that lands after an account switch"
         expect(accountState.openOrders.map((o) => o.orderId)).toEqual([]);
     });
 });
+
+/*
+ * BUG-1035 — opening the Orders tab reads the orders again. The chart tells a
+ * live grid's orders by their client id, so that read must not lose it.
+ */
+describe("BUG-1035 — the read of the Orders tab", () => {
+    it("keeps the client id of a live grid's order", async () => {
+        const clientId = "grid:g1:s2:open";
+        let answer: unknown[] = [];
+        appFetchMock.mockImplementation((async (url: string) => ({
+            ok: true,
+            json: async () => (String(url).includes("/api/orders") ? { orders: answer } : { success: true, data: {} }),
+        })) as never);
+        await mountSidebar();
+
+        accountState.updateOrderFromWs({
+            orderId: "1", clientId, orderStatus: "NEW", symbol: "BTCUSDT", side: "SELL", type: "LIMIT", price: "42000", qty: "2",
+        });
+        // Partly filled by now, which only this read can say.
+        answer = [{
+            orderId: "1", clientId, symbol: "BTCUSDT", side: "sell", type: "limit",
+            price: "42000", amount: "2", filled: "1", status: "PART_FILLED", time: 1,
+        }];
+        host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
+        await settleUntil(() => accountState.openOrders[0]?.filled.toString() === "1");
+
+        expect(accountState.openOrders.map((order) => order.clientId)).toEqual([clientId]);
+    });
+
+    it("does not bring back an order that was filled during the read", async () => {
+        const order = {
+            orderId: "1", symbol: "BTCUSDT", side: "sell", type: "limit",
+            price: "42000", amount: "2", filled: "0", status: "NEW", time: 1,
+        };
+        routePendingOrders([order]);
+        await mountSidebar();
+        accountState.updateOrderFromWs({ orderId: "1", orderStatus: "NEW", symbol: "BTCUSDT", side: "SELL", price: "42000" });
+        host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
+        await settle();
+        accountState.updateOrderFromWs({ orderId: "1", orderStatus: "FILLED" });
+        for (const read of pendingOrders) read.resolve(orderBody(read.orders));
+        await settle();
+
+        expect(accountState.openOrders).toEqual([]);
+    });
+
+    it("runs on any tab when messages may have been missed", async () => {
+        const reads = () => appFetchMock.mock.calls.filter(([url]) => String(url).includes("/api/orders")).length;
+        appFetchMock.mockImplementation((async () => ({ ok: true, json: async () => ({ orders: [] }) })) as never);
+        await mountSidebar();
+        const before = reads();
+
+        accountState.requestSync();
+        await settle();
+        expect(reads()).toBe(before);
+
+        accountState.requestSync({ orders: true });
+        await settle();
+        expect(reads()).toBe(before + 1);
+    });
+});

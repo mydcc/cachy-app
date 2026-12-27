@@ -54,12 +54,17 @@ live grid's resting orders from the open orders and mark them as grid orders. An
 order is recognised by its client id, never by its price: a manual order can rest
 at the same price. The grid keeps no order ids of its own.
 
-The line reads "Grid Buy Limit" or "Grid Sell Limit" and is dotted like the levels
-of a simulated grid. Those stay with their overlay.
+The line reads "Grid Buy Limit" or "Grid Sell Limit" (the price is on the scale) and
+is dotted like the levels of a simulated grid. Those stay with their overlay.
 
 No resting order's entry line can be dragged on the chart, a grid's or a manual
 one, and that stays so: moving a grid order by hand would take it out of the grid's
 plan.
+
+A line must not outlive its order either. So the open orders are read again whenever
+the private stream comes back and after an account switch, whatever tab is open; a
+read does not undo a push that came while it ran; and `EXPIRED` and `REJECTED` end
+an order like `CANCELED` does.
 
 ## Money consequence
 
@@ -67,7 +72,7 @@ The trader cannot see on the chart where real orders rest.
 
 ## Acceptance criteria
 
-- [x] A test that opens the Orders tab with a live grid fails without the fix
+- [x] A test of the push and the Orders tab's read with a live grid fails without the fix
 - [x] Lines stay while the orders rest, whatever tab is open
 - [x] They go when the grid stops
 - [x] A grid line cannot be dragged into an order change

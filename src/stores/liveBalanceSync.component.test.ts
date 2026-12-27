@@ -157,6 +157,15 @@ describe("liveBalanceSync", () => {
         expect(tradeState.accountSize).toBe("7");
     });
 
+    it("has the open orders read again with the account (BUG-1035)", async () => {
+        const sync = vi.fn();
+        accountState.registerSyncCallback(sync);
+        saveKeys();
+        await settle();
+        accountState.registerSyncCallback(null);
+        expect(sync.mock.calls).toEqual([[true]]);
+    });
+
     it("follows a changed balance on the next poll", async () => {
         saveKeys();
         await settle();

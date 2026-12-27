@@ -1883,6 +1883,7 @@ describe("BUG-1035 — a live grid's resting orders stay on the chart", () => {
 
     // An earlier test may have left the paper book, which takes no pushes.
     beforeEach(() => accountState.reset());
+    afterEach(() => accountState.reset());
 
     it("from the push through the REST read of the Orders tab until they are cancelled", async () => {
         await mountChart();
@@ -1902,6 +1903,26 @@ describe("BUG-1035 — a live grid's resting orders stay on the chart", () => {
         push("1", "grid:g1:s2:open", "CANCELED");
         await settle();
         expect(titles()).toEqual(drawn.filter((title) => !title.includes("Grid")));
+    });
+
+    it("does not bring back an order that ended while the chart read the orders", async () => {
+        settingsState.accountFor("bitunix").keys = { key: "test-key-1234", secret: "test-secret-1234" };
+        let answer: (() => void) | undefined;
+        appFetchMock.mockImplementation((async (url: string) => {
+            if (!String(url).includes("/api/orders")) return { json: async () => ({ data: { positions: [] } }) };
+            await new Promise<void>((resolve) => (answer = resolve));
+            return { json: async () => ({ orders: [rest("1", "grid:g1:s2:open"), rest("2", "manual")] }) };
+        }) as never);
+        await mountChart();
+        await settleUntil(() => answer !== undefined);
+
+        push("1", "grid:g1:s2:open");
+        push("1", "grid:g1:s2:open", "FILLED");
+        answer!();
+        await settleUntil(() => accountState.openOrders.length > 0);
+        await settle();
+        expect(accountState.openOrders.map((order) => order.orderId)).toEqual(["2"]);
+        expect(titles()).toHaveLength(1);
     });
 
     it("leaves a simulated grid's orders to its overlay", async () => {

@@ -24,6 +24,7 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { bitunixWs, onPrivateStreamGap } from "./bitunixWs";
+import { accountState } from "../stores/account.svelte";
 
 vi.mock("./logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), log: vi.fn(), debug: vi.fn() },
@@ -103,6 +104,16 @@ describe("the private stream names its gaps", () => {
     internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
 
     expect(gap).toHaveBeenCalledWith("resume");
+  });
+
+  it("has the open orders read again after logging in (BUG-1035)", () => {
+    const sync = vi.fn();
+    accountState.registerSyncCallback(sync);
+
+    internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
+
+    expect(sync.mock.calls).toEqual([[true]]);
+    accountState.registerSyncCallback(null);
   });
 
   it("tells nobody once the listener unsubscribed, and survives a throwing one", () => {

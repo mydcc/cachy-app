@@ -544,6 +544,7 @@
     // response landing after an account switch was written into the new
     // session's open-orders list.
     const ticket = pendingOrdersReadOrder.begin();
+    const since = accountState.openOrdersLiveRevision;
 
     const paper = paperAccountFeed();
     if (paper) {
@@ -588,7 +589,7 @@
         // this list is live afterwards (WS order-channel pushes update it),
         // instead of a snapshot that never changes until the tab is
         // revisited.
-        accountState.hydrateOpenOrders(data.orders || [], "live");
+        accountState.hydrateOpenOrders(data.orders || [], "live", since);
       }
     } catch {
       // A stale failure must not clear a fresher snapshot's state either.
@@ -967,10 +968,10 @@
   $effect(() => {
     // BUG-0423: same single-owner reasoning as the order-close callback above.
     if (!fetchEnabled) return;
-    accountState.registerSyncCallback(() => {
+    accountState.registerSyncCallback((orders) => {
       fetchAccount("sync");
       fetchPositions();
-      if (activeTab === "orders") fetchPendingOrders();
+      if (orders || activeTab === "orders") fetchPendingOrders();
     });
     return () => accountState.registerSyncCallback(null);
   });

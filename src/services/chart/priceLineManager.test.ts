@@ -86,7 +86,8 @@ function baseInput(overrides: Partial<Parameters<PriceLineManager["update"]>[0]>
             stopLoss: "SL",
             buyLimit: "Buy Limit",
             sellLimit: "Sell Limit",
-            grid: "Grid",
+            gridBuyLimit: "Grid Buy Limit",
+            gridSellLimit: "Grid Sell Limit",
         },
         colors: {
             entry: "#787b86",
@@ -158,6 +159,8 @@ describe("PriceLineManager — rendering", () => {
                     stopLoss: "SL",
                     buyLimit: "Kauf",
                     sellLimit: "Verkauf",
+                    gridBuyLimit: "Grid-Kauf",
+                    gridSellLimit: "Grid-Verkauf",
                 },
             }),
         );
@@ -188,6 +191,8 @@ describe("PriceLineManager — rendering", () => {
                     stopLoss: "SL",
                     buyLimit: "Kauf",
                     sellLimit: "Verkauf",
+                    gridBuyLimit: "Grid-Kauf",
+                    gridSellLimit: "Grid-Verkauf",
                 },
             }),
         );
@@ -225,6 +230,8 @@ describe("PriceLineManager — rendering", () => {
                     stopLoss: "SL-Verlust",
                     buyLimit: "Kauf",
                     sellLimit: "Verkauf",
+                    gridBuyLimit: "Grid-Kauf",
+                    gridSellLimit: "Grid-Verkauf",
                 },
                 pendingOrders: [
                     { orderId: "o-buy", price: new Decimal(98), side: "buy" },
@@ -573,31 +580,39 @@ describe("PriceLineManager — pending (unfilled) orders", () => {
             manager.update(
                 baseInput({
                     position: null,
-                    takeProfit: null,
+                    takeProfit: { orderId: "tp-1", triggerPrice: new Decimal(200) },
                     stopLoss: null,
                     pendingOrders: [
                         { orderId: "g-1", price: new Decimal(95), side: "sell", grid },
                         { orderId: "m-1", price: new Decimal(95), side: "sell" },
+                        { orderId: "g-2", price: new Decimal(90), side: "buy", grid },
                     ],
                 }),
             );
-        const drawn = () => [...lines.values()].map((line) => [line.title, line.lineStyle]);
+        const resting = () => [...lines.values()].filter((line) => line.price < 200);
+        const drawn = () => resting().map((line) => [line.title, line.lineStyle]);
 
         show(true);
-        expect(drawn()).toEqual([["Grid Sell Limit: 95", 1], ["Sell Limit: 95", 2]]);
+        expect(drawn()).toEqual([["Grid Sell Limit", 1], ["Sell Limit: 95", 2], ["Grid Buy Limit", 1]]);
 
         container.dispatchEvent(mouseEvent("mousedown", 95));
         container.dispatchEvent(mouseEvent("mousemove", 98));
         window.dispatchEvent(mouseEvent("mouseup", 98));
         expect(onDragStart).not.toHaveBeenCalled();
         expect(onDrop).not.toHaveBeenCalled();
-        expect([...lines.values()].map((line) => line.price)).toEqual([95, 95]);
+        expect(resting().map((line) => line.price)).toEqual([95, 95, 90]);
+        // The same movement does drag a line that can be.
+        container.dispatchEvent(mouseEvent("mousedown", 200));
+        container.dispatchEvent(mouseEvent("mousemove", 203));
+        window.dispatchEvent(mouseEvent("mouseup", 203));
+        expect(onDrop).toHaveBeenCalledWith("takeProfit", "tp-1", new Decimal(203));
 
         // The client id can arrive with a later push.
         show(false);
         expect(drawn()[0]).toEqual(["Sell Limit: 95", 2]);
         show(true);
-        expect(drawn()[0]).toEqual(["Grid Sell Limit: 95", 1]);
+        expect(drawn()[0]).toEqual(["Grid Sell Limit", 1]);
+        manager.detach();
     });
 
     it("renders every grid level, distinguishes filled levels, keeps them read-only, and removes them on stop", () => {

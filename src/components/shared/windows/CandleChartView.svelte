@@ -470,6 +470,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         if (accountState.openOrders.length > 0) return;
         // BUG-0587: own lane, own ticket — see hydratePositionsIfEmpty above.
         const ticket = pendingOrdersReadOrder.begin();
+        const since = accountState.openOrdersLiveRevision;
         // BUG-0565: same paper-first rule as hydratePositionsIfEmpty above.
         const paper = paperAccountFeed();
         if (paper) {
@@ -497,7 +498,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             });
             const json = await response.json();
             if (json?.orders && pendingOrdersReadOrder.mayApply(ticket)) {
-                accountState.hydrateOpenOrders(json.orders as NormalizedOrder[], "live");
+                accountState.hydrateOpenOrders(json.orders as NormalizedOrder[], "live", since);
             }
         } catch (e) {
             console.error("[CandleChartView] FEAT-0247: open order hydration failed:", e);
@@ -1759,7 +1760,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             stopLoss: $_("chart.lines.stopLoss"),
             buyLimit: $_("chart.lines.buyLimit"),
             sellLimit: $_("chart.lines.sellLimit"),
-            grid: $_("chart.lines.gridLevel"),
+            gridBuyLimit: $_("chart.lines.gridBuyLimit"),
+            gridSellLimit: $_("chart.lines.gridSellLimit"),
         };
 
         // The price scale's own label already carries the price; the title names the line.

@@ -92,7 +92,10 @@ export interface PendingOrderLineInput {
      * position's TP/SL line.
      */
     kind?: "entry" | "takeProfit" | "stopLoss";
-    /** Belongs to a live grid; its entry line says so and is dotted like a grid level. */
+    /**
+     * The entry line of a live grid's order: named as the grid's and dotted
+     * like a grid level. No price in the title, as there can be up to 100.
+     */
     grid?: boolean;
 }
 
@@ -114,8 +117,9 @@ interface PriceLineLabels {
     /** Side word for a resting entry order, e.g. "Buy Limit" (en) / "Kauf" (de). */
     buyLimit: string;
     sellLimit: string;
-    /** Put before the side word for a live grid's order. */
-    grid: string;
+    /** The same for a live grid's order. */
+    gridBuyLimit: string;
+    gridSellLimit: string;
 }
 
 /** FEAT-0820 — one read-only horizontal grid ladder level on the chart. */
@@ -429,8 +433,10 @@ export class PriceLineManager {
                     ? `${labels.takeProfit}: ${order.price.toFixed()}`
                     : kind === "stopLoss"
                       ? `${labels.stopLoss}: ${order.price.toFixed()}`
-                      : `${order.grid ? `${labels.grid} ` : ""}${order.side === "buy" ? labels.buyLimit : labels.sellLimit}: ${order.price.toFixed()}`;
-            const lineStyle = order.grid && kind === "entry" ? LINE_STYLE_DOTTED : LINE_STYLE_DASHED;
+                      : order.grid
+                        ? order.side === "buy" ? labels.gridBuyLimit : labels.gridSellLimit
+                        : `${order.side === "buy" ? labels.buyLimit : labels.sellLimit}: ${order.price.toFixed()}`;
+            const lineStyle = order.grid ? LINE_STYLE_DOTTED : LINE_STYLE_DASHED;
             const color =
                 kind === "takeProfit" ? colors.takeProfit : kind === "stopLoss" ? colors.stopLoss : colors.pendingOrder;
             const priceNum = order.price.toNumber();
