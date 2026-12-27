@@ -93,7 +93,8 @@ export function copyEnteredValues(current: SymbolBoundInputs): EnteredValues {
  * spread or clone the old state, so a value equal to the old one was carried
  * over, not entered for the new symbol. Compared by value: a cloned target is
  * still the old target. When in doubt the value goes and has to be entered
- * again.
+ * again. A value that differs from every old one was written in the same step as
+ * the new symbol, and so belongs to it.
  */
 export function withoutCarriedOver<T extends Partial<SymbolBoundInputs>>(
   next: T,
@@ -115,7 +116,7 @@ export function withoutCarriedOver<T extends Partial<SymbolBoundInputs>>(
     delete kept.lockedPositionSize;
     delete kept.isPositionSizeLocked;
   }
-  // Both are established for the new symbol afterwards, never brought along.
+  // These are established for the new symbol afterwards, never brought along.
   delete kept.currentTradeData;
   delete kept.remoteLeverage;
   delete kept.remoteAccountStateAt;

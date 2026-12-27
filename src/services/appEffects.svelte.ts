@@ -42,7 +42,7 @@ export function setupRealtimeUpdatesEffect(app: any) {
   let lastAccountId = settingsState.activeAccountId || "";
   let currentWatchedSymbol: string | null = null;
   let livePriceSymbol: string | null = null;
-  let startSettled = false;
+  let isFirstSymbolRun = true;
   let symbolDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   const knownFundingRateSymbols = new Set<string>();
 
@@ -128,6 +128,8 @@ export function setupRealtimeUpdatesEffect(app: any) {
     // 2. Trade State Symbol -> Market Watcher Registration
     $effect(() => {
       const currentSymbol = tradeState.symbol;
+      const isStart = isFirstSymbolRun;
+      isFirstSymbolRun = false;
       untrack(() => {
         const newSymbol = currentSymbol
           ? normalizeSymbol(currentSymbol, settingsState.apiProvider || "bitunix")
@@ -149,9 +151,8 @@ export function setupRealtimeUpdatesEffect(app: any) {
           }
           // BUG-1016: a change of symbol empties entry and ATR. Most ways to
           // change it read both again; a chart title or a preset does not. The
-          // app itself reads both at start.
-          if (newSymbol && startSettled) refillMarketInputs();
-          startSettled = true;
+          // app itself reads both for the symbol it starts with.
+          if (newSymbol && !isStart) refillMarketInputs();
         }, 500);
       });
 

@@ -250,6 +250,21 @@ describe("BUG-1016 — a symbol change clears what belongs to the old symbol", (
     expect(tradeState.targets.map((t) => t.price)).toEqual([null]);
   });
 
+  it("keeps a price written in place together with the new symbol", () => {
+    tradeState.update((s) => {
+      s.targets[0].price = "70000";
+      return { ...s, symbol: "BTCUSDT" };
+    });
+
+    expect(tradeState.targets.map((t) => t.price)).toEqual(["70000", null]);
+  });
+
+  it.each(WRITERS)("%s keeps a whole state of the same symbol", (_name, write) => {
+    write({ ...tradeState.getSnapshot(), symbol: "SOL/USDT" });
+
+    expect(owned(tradeState.getSnapshot())).toEqual(FILLED);
+  });
+
   it("names the targets when only one of them had a price", () => {
     tradeState.targets[0].price = null;
     tradeState.symbol = "BTCUSDT";

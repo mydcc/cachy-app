@@ -196,6 +196,21 @@ describe("setupRealtimeUpdatesEffect - symbol debounce cleanup (BUG-0289)", () =
       stop();
     });
 
+    it("reads both for a change before the start has settled", async () => {
+      const app = fakeApp();
+      tradeState.symbol = "SOLUSDT";
+      const stop = setupRealtimeUpdatesEffect(app);
+      await tick();
+      vi.advanceTimersByTime(DEBOUNCE_MS - 200);
+
+      tradeState.symbol = "LINKUSDT";
+      await settleSymbol();
+
+      expect(app.handleFetchPrice).toHaveBeenCalledExactlyOnceWith(true);
+      expect(app.fetchAtr).toHaveBeenCalledExactlyOnceWith(true);
+      stop();
+    });
+
     it("reads both after a quick change there and back", async () => {
       const app = fakeApp();
       const stop = setupRealtimeUpdatesEffect(app);

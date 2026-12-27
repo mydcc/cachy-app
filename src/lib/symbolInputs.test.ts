@@ -28,6 +28,8 @@ describe("isSameSymbol", () => {
     ["SOL", "SOLUSDT"],
     ["SOL_USDT", "SOLUSDT"],
     ["sol usdt", "SOLUSDT"],
+    ["SOL / USDT", "SOLUSDT"],
+    ["SOL_USDT_UMCBL", "SOLUSDT"],
     ["SOL/USDT:USDT", "SOLUSDT"],
     ["SOLUSDT_UMCBL", "SOLUSDT"],
     ["1000PEPE/USDT", "1000PEPEUSDT"],

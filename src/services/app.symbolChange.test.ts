@@ -182,6 +182,30 @@ describe("BUG-1016 — values entered while an automatic read runs", () => {
     expect(tradeState.atrValue).toBe("0.7");
   });
 
+  it.each([null, ""])("leaves them empty when they were removed meanwhile (%j)", async (empty) => {
+    tradeState.entryPrice = "60";
+    tradeState.atrValue = "0.7";
+    const finish = start(true);
+    tradeState.entryPrice = empty;
+    tradeState.atrValue = empty;
+    await finish(KLINES);
+
+    expect(tradeState.entryPrice).toBe(empty);
+    expect(tradeState.atrValue).toBe(empty);
+  });
+
+  it("fills fields that were empty all along, however empty is written", async () => {
+    tradeState.entryPrice = null;
+    tradeState.atrValue = null;
+    const finish = start(true);
+    tradeState.entryPrice = "";
+    tradeState.atrValue = "";
+    await finish(KLINES);
+
+    expect(tradeState.entryPrice).toBe("63");
+    expect(tradeState.atrValue).toBeTruthy();
+  });
+
   it("refreshes values that were there before the read", async () => {
     tradeState.entryPrice = "60";
     tradeState.atrValue = "0.7";

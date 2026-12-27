@@ -1166,7 +1166,8 @@ class AiManager {
 
     // BUG-1016: levels suggested for one symbol are not applied to another.
     // The batch stays queued, so going back to its symbol still works.
-    if (pending.symbol && !isSameSymbol(pending.symbol, tradeState.symbol)) {
+    // A question without a symbol does not fit any symbol chosen later either.
+    if (pending.symbol !== undefined && !isSameSymbol(pending.symbol, tradeState.symbol)) {
       const t = get(_);
       this.messages = [
         ...this.messages,
@@ -1174,7 +1175,7 @@ class AiManager {
           id: generateId(),
           role: "system",
           content: `⛔ ${t("settings.ai.permissions.otherSymbolNotice", {
-            values: { symbol: pending.symbol },
+            values: { symbol: pending.symbol || "—" },
           })}`,
           timestamp: Date.now(),
         },

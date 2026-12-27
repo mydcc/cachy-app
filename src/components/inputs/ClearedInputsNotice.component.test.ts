@@ -129,6 +129,8 @@ describe("ClearedInputsNotice", () => {
         expect(text()).toBe("");
         // Not <body>: the keyboard would start over at the top of the page.
         expect(document.activeElement).toBe(region());
+        // happy-dom focuses any element; a browser needs the attribute.
+        expect(region().getAttribute("tabindex")).toBe("-1");
     });
 
     it("has the same texts in German", () => {

@@ -535,10 +535,11 @@ export const app = {
       }
 
       app.currentMarketPrice = decPrice;
-      // Nobody asked for an automatic read, so a price entered while it ran wins.
-      const enteredMeanwhile =
-        isAuto && Boolean(tradeState.entryPrice) && tradeState.entryPrice !== entryBefore;
-      if (!enteredMeanwhile) {
+      // Nobody asked for an automatic read, so a price entered or removed while
+      // it ran wins.
+      const editedMeanwhile =
+        isAuto && (tradeState.entryPrice || null) !== (entryBefore || null);
+      if (!editedMeanwhile) {
         tradeState.update((s) => ({ ...s, entryPrice: decPrice.toString() }));
       }
       if (!skipCalculate) app.calculateAndDisplay();
@@ -589,8 +590,8 @@ export const app = {
             ATR_FETCH_LIMIT,
           );
       if (!isWanted()) return;
-      // As with the price: an ATR entered while an automatic read ran wins.
-      if (isAuto && tradeState.atrValue && tradeState.atrValue !== atrBefore) {
+      // As with the price: an ATR edited while an automatic read ran wins.
+      if (isAuto && (tradeState.atrValue || null) !== (atrBefore || null)) {
         if (!skipCalculate) app.calculateAndDisplay();
         return;
       }

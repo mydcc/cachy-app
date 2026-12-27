@@ -227,6 +227,17 @@ describe("action prices against the context", () => {
       expect(aiState.pendingActions.size).toBe(0);
     });
 
+    it("applies nothing asked without a symbol to one chosen later", async () => {
+      tradeState.symbol = "";
+      const id = await suggest();
+      tradeState.symbol = "ETHUSDT";
+
+      aiState.confirmAction(id);
+
+      expect(tradeState.entryPrice).toBeFalsy();
+      expect(aiState.pendingActions.has(id)).toBe(true);
+    });
+
     it("applies it when the same symbol is spelled another way", async () => {
       const id = await suggest();
       tradeState.symbol = "btc/usdt";
