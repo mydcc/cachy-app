@@ -617,6 +617,32 @@ describe("FEAT-0879 — a live grid is listed under its own account (ADR-0028)",
     },
   );
 
+  it("BUG-1034: gives the live grid's answer, and none while held or a press is in flight", () => {
+    vi.spyOn(gridRuntime, "liveBook").mockImplementation(() => ({
+      executingAccount: `live:${activeAccount()!.id}`,
+      positions: [],
+      orders: [],
+    }));
+    vi.spyOn(gridRuntime, "pauseGrid").mockImplementation(() => new Promise(() => {}));
+    listLiveGrid({ paper: false });
+    const setLeverage = (leverage: string | undefined) => {
+      saveGrid(grid("grid-live", { consequence_level: "send", leverage }));
+      alertState.gridsVersion += 1;
+      flushSync();
+    };
+    const hint = () => host.querySelector('[data-testid="control-grid-placement-grid-live"]')?.textContent;
+
+    setLeverage("2");
+    expect(hint()).toContain(translation(en as Record<string, unknown>, "botsList.grid.noOrdersUnexplained"));
+    setLeverage(undefined);
+    expect(hint()).toBeUndefined();
+    setLeverage("2");
+
+    rowButton("control-grid-row-grid-live", translation(en as Record<string, unknown>, "botsList.pause")).click();
+    flushSync();
+    expect(hint()).toBeUndefined();
+  });
+
   it("is not listed under another account", () => {
     const other = settingsState.addAccount("bitunix");
     listLiveGrid({ paper: false, boundTo: other.id });
@@ -1012,6 +1038,39 @@ describe("BotsTab order intent", () => {
 
     expect(host.querySelector('[data-testid="control-grid-trend-blocked-grid-a"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="control-grid-trend-blocked-grid-b"]')).toBeNull();
+  });
+
+  it("BUG-1034: says why an active grid places no order", () => {
+    const text = (key: string) => translation(en as Record<string, unknown>, `botsList.grid.${key}`);
+    for (const id of ["grid-a", "grid-b", "grid-c"]) saveGrid({ ...grid(id), leverage: "2" });
+    writeGridState("grid-a", { status: "active", placementRefused: { reason: "venue-stop-missing" } });
+    writeGridState("grid-b", { status: "active", openingsWait: "price" });
+    writeGridState("grid-c", {
+      status: "closed",
+      stopReason: "start_refused",
+      startRefusedReason: "Order refused: killSwitch (killSwitch)",
+      placementRefused: { reason: "orderGate.killSwitch", field: "killSwitch", values: {} },
+    });
+    alertState.gridsVersion += 1;
+    render();
+    showBotView("grids");
+    const hint = (id: string) => host.querySelector(`[data-testid="control-grid-placement-${id}"]`)?.textContent;
+
+    expect(hint("grid-a")).toContain(text("refusal.venueStopMissing"));
+    expect(hint("grid-b")).toContain(text("waitsForPrice"));
+    expect(hint("grid-c")).toBeUndefined();
+    expect(host.querySelector('[data-testid="control-grid-start-refused-grid-c"]')?.textContent).toContain(
+      translation(en as Record<string, unknown>, "orderGate.killSwitch"),
+    );
+
+    riskState.engageKillSwitch();
+    try {
+      flushSync();
+      expect(hint("grid-b")).toContain(text("killSwitchOn"));
+      expect(hint("grid-b")).not.toContain(text("waitsForPrice"));
+    } finally {
+      riskState.releaseKillSwitch({ confirmed: true });
+    }
   });
 
   it("says why a triggered start was refused — FEAT-0851", () => {
@@ -2609,6 +2668,37 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     ).toBe("control-grid-row-grid-live");
     finish({ ok: true });
     await vi.waitFor(() => expect(dialog()).toBeNull());
+  });
+
+  it("BUG-1034: a starting Run live copy silences its own hint only, until it is done", async () => {
+    let finish: () => void = () => {};
+    vi.spyOn(gridRuntime, "startGrid").mockImplementation((_id, options) => {
+      const copy = options!.unsavedGrid!;
+      saveGrid(copy);
+      writeGridState(copy.id, { status: "active", openSlots: [], liveAccountId: activeAccount()!.id });
+      return new Promise((resolve) => (finish = () => resolve({ ok: true })));
+    });
+    listLiveGrid("armed", { leverage: "2" });
+    writeGridState("grid-live", { status: "active", openSlots: [], liveAccountId: activeAccount()!.id });
+    saveGrid(grid("grid-a", { leverage: "2" }));
+    alertState.gridsVersion += 1;
+    flushSync();
+    const hint = (id: string) => host.querySelector(`[data-testid="control-grid-placement-${id}"]`);
+
+    rowButton("control-grid-row-grid-a", t("botsList.grid.runLive.action")).click();
+    flushSync();
+    run().click();
+    flushSync();
+    const copyId = readGrids().find((entry) => !["grid-a", "grid-live"].includes(entry.id))!.id;
+    alertState.gridsVersion += 1;
+    flushSync();
+
+    expect(host.querySelector(`[data-testid="control-grid-row-${copyId}"]`)).not.toBeNull();
+    expect(hint(copyId)).toBeNull();
+    expect(hint("grid-live")).not.toBeNull();
+
+    finish();
+    await vi.waitFor(() => expect(hint(copyId)).not.toBeNull());
   });
 
   it("opens no second live question while a Run live copy is starting", async () => {

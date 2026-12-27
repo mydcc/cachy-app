@@ -110,6 +110,7 @@ import {
   type GridBook,
 } from "./gridState";
 import { slotKey } from "./botState";
+import { placementRefusalOf, ruleRefusalOf, type GridPlacementRefusal } from "./gridPlacementRefusal";
 import {
   clearGridState,
   getGrid,
@@ -294,8 +295,11 @@ export interface LiveGridPorts {
 
 export type GridActionResult =
   | { ok: true }
-  /** BUG-0887: `ordersSentOn` names the account a refused start had tried to place orders on. */
-  | { ok: false; reason: string; ordersSentOn?: string };
+  /**
+   * BUG-0887: `ordersSentOn` names the account a refused start had tried to place orders on.
+   * BUG-1034: `refusal` says why an order failed, for the trader; `reason` is then the raw text.
+   */
+  | { ok: false; reason: string; ordersSentOn?: string; refusal?: GridPlacementRefusal };
 
 /**
  * ADR-0028 — whether `grid` trades the book now executing. A grid of the other
@@ -1940,6 +1944,8 @@ export class GridRuntime {
           funding: undefined,
           stopReason: undefined,
           startRefusedReason: undefined,
+          placementRefused: undefined,
+          openingsWait: undefined,
           rangeAnchor: undefined,
           startPrice: undefined,
           trailShifts: undefined,
@@ -2042,6 +2048,8 @@ export class GridRuntime {
         liquidationRisksAccepted: gate.risks.length > 0 ? gate.risks : undefined,
         armedAt: undefined,
         startRefusedReason: undefined,
+        placementRefused: undefined,
+        openingsWait: undefined,
       });
       // BUG-0887: from here on a refusal may leave a fill behind, also from an
       // order the venue never answered.
@@ -2075,6 +2083,7 @@ export class GridRuntime {
             placement.aborted === true
               ? GRID_INTERRUPTED
               : (placement.firstError ?? "start-order-refused"),
+          ...(placement.refusal !== undefined ? { refusal: placement.refusal } : {}),
           ...(ordersSentOn !== undefined ? { ordersSentOn } : {}),
         };
       }
@@ -2098,7 +2107,7 @@ export class GridRuntime {
       }
       const sent = placingOn !== undefined ? { ordersSentOn: placingOn } : {};
       if (isRuleRefusedError(e)) {
-        return { ok: false, reason: e.translationKey, ...sent };
+        return { ok: false, ...ruleRefusalOf(e), ...sent };
       }
       logger.error("alerts", `[GridRuntime] Failed to start grid ${gridId}`, e);
       return { ok: false, reason: "start-failed", ...sent };
@@ -2177,7 +2186,7 @@ export class GridRuntime {
         canonical = ruleSchema.validateGrid(grid);
       } catch (e) {
         if (isRuleRefusedError(e)) {
-          return { ok: false, reason: e.translationKey };
+          return { ok: false, ...ruleRefusalOf(e) };
         }
         logger.error("alerts", `[GridRuntime] Failed to validate grid ${gridId} on resume`, e);
         return { ok: false, reason: "resume-validation-failed" };
@@ -2480,6 +2489,13 @@ export class GridRuntime {
       canonical = ruleSchema.validateGrid(grid);
     } catch (e) {
       logger.error("alerts", `[GridRuntime] Stored grid ${grid.id} failed validation`, e);
+      // A refused document says which rule; anything else only that the check failed.
+      const rule = isRuleRefusedError(e) ? ruleRefusalOf(e) : undefined;
+      this.notePlacement(
+        grid.id,
+        rule ? (rule.refusal ?? { reason: rule.reason }) : { reason: "reconcile-validation-failed" },
+        undefined,
+      );
       return { ok: false, reason: "reconcile-validation-failed" };
     }
     const accountErr = this.checkGridAccount(canonical, env);
@@ -2526,6 +2542,7 @@ export class GridRuntime {
       this.slotsInUse(canonical.id, runtime, env),
     );
     if (!slotsRes.ok) {
+      this.notePlacement(canonical.id, { reason: slotsRes.reason }, undefined);
       await this.retryBlockedWithdrawal(canonical, env);
       return slotsRes;
     }
@@ -2541,9 +2558,37 @@ export class GridRuntime {
     );
     if (placement.aborted === true) return { ok: false, reason: GRID_INTERRUPTED };
     if (placement.failed > 0) {
-      return { ok: false, reason: placement.firstError ?? "reconcile-order-refused" };
+      return {
+        ok: false,
+        reason: placement.firstError ?? "reconcile-order-refused",
+        ...(placement.refusal !== undefined ? { refusal: placement.refusal } : {}),
+      };
     }
     return { ok: true };
+  }
+
+  /**
+   * BUG-1034 — keep what the last pass could not place, for the trader to read.
+   * For display only: failing to store it must not end the pass or undo a start.
+   */
+  private notePlacement(
+    gridId: string,
+    refused: GridPlacementRefusal | undefined,
+    wait: GridRuntimeRecord["openingsWait"],
+  ): void {
+    try {
+      const state = readGridState(gridId);
+      if (state?.status !== "active" && state?.status !== "paused") return;
+      if (
+        state.openingsWait === wait &&
+        JSON.stringify(state.placementRefused) === JSON.stringify(refused)
+      ) {
+        return;
+      }
+      patchGridState(gridId, { placementRefused: refused, openingsWait: wait });
+    } catch (e) {
+      logger.warn("alerts", `[GridRuntime] The placement outcome of ${gridId} was not stored`, e);
+    }
   }
 
   /**
@@ -2577,7 +2622,13 @@ export class GridRuntime {
     strategyHash: string,
     env: GridRuntimeEnvironment,
     options: { openThroughPrice?: boolean; retired?: readonly GridSlot[] } = {},
-  ): Promise<{ placed: number; failed: number; firstError?: string; aborted?: boolean }> {
+  ): Promise<{
+    placed: number;
+    failed: number;
+    firstError?: string;
+    refusal?: GridPlacementRefusal;
+    aborted?: boolean;
+  }> {
     // Taken before any await, so a reset meanwhile still ends this pass.
     const placementGen = this.generation;
     const placementEpoch = this.bookEpoch;
@@ -2686,6 +2737,7 @@ export class GridRuntime {
 
     const range = this.resolveRange(grid, runtime?.rangeAnchor);
     if (!range.ok) {
+      this.notePlacement(grid.id, { reason: range.reason }, undefined);
       await this.retryBlockedWithdrawal(grid, env);
       return { placed: 0, failed: 1, firstError: range.reason };
     }
@@ -2728,6 +2780,7 @@ export class GridRuntime {
     let placed = 0;
     let failed = 0;
     let firstError: string | undefined;
+    let refusal: GridPlacementRefusal | undefined;
     // BUG-0875: read once per pass, from the price the paper book fills against.
     const referencePrice = env.referencePrice(grid.symbol);
     let heldBackLong: Decimal | null = null;
@@ -2781,6 +2834,7 @@ export class GridRuntime {
                 failed += 1;
                 if (firstError === undefined) {
                   firstError = e instanceof Error ? e.message : String(e);
+                  refusal = placementRefusalOf(e);
                 }
                 logger.warn(
                   "alerts",
@@ -2849,6 +2903,7 @@ export class GridRuntime {
           failed += 1;
           if (firstError === undefined) {
             firstError = e instanceof Error ? e.message : String(e);
+            refusal = placementRefusalOf(e);
           }
           logger.warn(
             "alerts",
@@ -2891,10 +2946,15 @@ export class GridRuntime {
     } else {
       this.heldBack.delete(grid.id);
     }
+    this.notePlacement(
+      grid.id,
+      refusal,
+      heldBackAny && canPlaceOpen ? (referencePrice === null ? "no-price" : "price") : undefined,
+    );
     // BUG-0912: after the closes, because a refused cancel holds placements.
     await this.retryBlockedWithdrawal(grid, env);
 
-    return { placed, failed, firstError };
+    return { placed, failed, firstError, refusal };
   }
 
   /**
@@ -3431,6 +3491,8 @@ export class GridRuntime {
       status: "closed",
       stopReason: "start_refused",
       startRefusedReason: result.reason,
+      placementRefused: result.refusal,
+      openingsWait: undefined,
       armedAt: undefined,
       rangeAnchor: undefined,
       openSlots: [],

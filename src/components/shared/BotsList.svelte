@@ -36,6 +36,7 @@
 -->
 
 <script lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
   import { _, locale } from "../../locales/i18n";
   import type { TranslationKey } from "../../locales/schema";
   import { intlTagFor } from "../../lib/i18n/intlTag";
@@ -71,7 +72,7 @@
     stopGridBot,
   } from "../../stores/alerts.svelte";
   import { readBotGuards, BOT_GUARD_REASON_KEYS } from "../../services/alertEngine/botGuardStore";
-  import { gridRefusalKey, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "./gridRefusalKey";
+  import { gridPlacementHints, gridRefusalKey, gridRefusalText, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "./gridRefusalKey";
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridFilledInWindow } from "../../lib/calculators/gridLadder";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
@@ -202,9 +203,12 @@
     hasStartTrigger: boolean;
     /** FEAT-0876 — a grid stored before every grid had to state its leverage. */
     leverageMissing: boolean;
+    /** FEAT-0851 — the sentence for a refused triggered start, while the grid is closed on it. */
     startRefusedReason: string | null;
     /** The trend filter holds back new entries; nothing else on the row says so. */
     trendHint: TranslationKey | null;
+    /** BUG-1034 — why the grid places no order. */
+    placementHints: string[];
     spacing: "arithmetic" | "geometric";
     levelCount: number;
     filledCount: number;
@@ -455,6 +459,7 @@
             )
           : Math.max(openSlotsCount, life.counterOrderCount),
       );
+      const trendHint = gridTrendHintKey(grid.trend_filter !== undefined, runtimeRecords[grid.id], life.status);
       gridRows.push({
         kind: "grid",
         id: grid.id,
@@ -473,9 +478,25 @@
         leverageMissing: grid.leverage === undefined,
         startRefusedReason:
           life.status === "closed" && runtimeRecords[grid.id]?.stopReason === "start_refused"
-            ? (runtimeRecords[grid.id]?.startRefusedReason ?? "")
+            ? gridRefusalText(
+                $_,
+                {
+                  reason: runtimeRecords[grid.id]?.startRefusedReason ?? "",
+                  refusal: runtimeRecords[grid.id]?.placementRefused,
+                },
+                live,
+              )
             : null,
-        trendHint: gridTrendHintKey(grid.trend_filter !== undefined, runtimeRecords[grid.id], life.status),
+        trendHint,
+        placementHints: gridPlacementHints($_, {
+          status: life.status,
+          live,
+          record: runtimeRecords[grid.id],
+          resting: restingOrderCount,
+          killSwitch: riskState.isKillSwitchEngaged,
+          held: trendHint !== null || grid.leverage === undefined,
+          pending: pendingGridIds.has(grid.id),
+        }),
         spacing: grid.spacing,
         levelCount: grid.level_count,
         filledCount,
@@ -726,7 +747,7 @@
   let stopConfirmGridId = $state<string | null>(null);
   let stopTrigger: HTMLButtonElement | null = null;
   let gridErrorById = $state<Record<string, string>>({});
-  let pendingGridIds = $state(new Set<string>());
+  const pendingGridIds = new SvelteSet<string>();
 
   /** FEAT-0874/0876 — the risks a refused start or resume named, which the trader may accept. */
   let gridRiskOfferById = $state<Record<string, GridRiskOffer<GridLifeStatus>>>({});
@@ -741,7 +762,7 @@
         ? await startGridBot(row.id, { confirmLiquidationRisk: true, acceptedRisks: offer.risks })
         : await startGridBot(row.id);
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        gridErrorById[row.id] = gridRefusalText($_, res, row.live);
         const next = gridRiskOffer(res.reason, "start", row.life.status);
         if (next !== null) gridRiskOfferById[row.id] = next;
       }
@@ -757,7 +778,7 @@
     try {
       const res = await disarmGridBot(row.id);
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        gridErrorById[row.id] = gridRefusalText($_, res, row.live);
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -779,7 +800,7 @@
           : await resumeGridBot(row.id);
       alertState.gridsVersion += 1;
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason, row.live));
+        gridErrorById[row.id] = gridRefusalText($_, res, row.live);
         const next = resuming ? gridRiskOffer(res.reason, "resume", row.life.status) : null;
         if (next !== null) gridRiskOfferById[row.id] = next;
       }
@@ -937,7 +958,7 @@
         }
       }
       if (!res.ok && (liveResume !== asked || changed)) {
-        gridErrorById[id] = $_(gridRefusalKey(res.reason, true));
+        gridErrorById[id] = gridRefusalText($_, res, true);
         const next = gridRiskOffer<GridLifeStatus>(res.reason, "resume", "paused");
         if (next !== null) gridRiskOfferById[id] = next;
       }
@@ -1011,7 +1032,7 @@
       const res = await stopGridBot(row.id);
       alertState.gridsVersion += 1;
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason, row.live));
+        gridErrorById[row.id] = gridRefusalText($_, res, row.live);
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -1451,6 +1472,14 @@
               </p>
             {/if}
 
+            {#if row.placementHints.length > 0}
+              <div class="flex flex-col gap-1" role="status" data-testid="grid-placement">
+                {#each row.placementHints as hint (hint)}
+                  <p class="text-xs text-[var(--warning-ink)]">{hint}</p>
+                {/each}
+              </div>
+            {/if}
+
             {#if row.leverageMissing}
               <p class="text-xs text-[var(--warning-ink)]" role="status" data-testid="grid-leverage-missing">
                 {$_("botsList.grid.leverageMissing")}
@@ -1488,7 +1517,7 @@
             {:else if row.startRefusedReason !== null}
               <p class="text-xs text-[var(--warning-ink)]" role="status" data-testid="grid-start-refused">
                 {$_("botsList.grid.startRefused", {
-                  values: { reason: $_(gridRefusalKey(row.startRefusedReason)) },
+                  values: { reason: row.startRefusedReason },
                 })}
               </p>
             {/if}

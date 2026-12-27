@@ -2920,7 +2920,7 @@ export function translateRefusalBareField(
  * position size" is what the trader needs to read.
  */
 export function translateRefusal(
-    refusal: OrderRefusal,
+    refusal: Pick<OrderRefusal, "messageKey" | "values">,
     t: (key: string, options?: { values?: Record<string, string> }) => string,
 ): string {
     const values = { ...refusal.values };

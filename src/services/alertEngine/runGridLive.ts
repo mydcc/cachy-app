@@ -22,6 +22,7 @@
  * passed (BUG-1033); this adds no check of its own.
  */
 
+import { ruleRefusalOf } from "./gridPlacementRefusal";
 import { isRuleRefusedError, ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
 import { logger } from "../logger";
@@ -70,7 +71,7 @@ export async function runGridLive(
     });
     copyRevision = gridConfirmationRevision(copy);
   } catch (e) {
-    if (isRuleRefusedError(e)) return { ok: false, reason: e.translationKey };
+    if (isRuleRefusedError(e)) return { ok: false, ...ruleRefusalOf(e) };
     logger.error("alerts", `[RunLive] Could not validate the copy of ${paperGridId}`, e);
     return { ok: false, reason: "start-failed" };
   }

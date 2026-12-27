@@ -2,7 +2,7 @@
 id: BUG-1034
 title: "A live grid places no orders and does not say why"
 type: bug
-status: specced
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -64,6 +64,25 @@ engaged. Neither the start dialog, the refusal nor the active grid said so.
 Name the kill switch and every other refusal, or the venue's own message, in the
 start dialog and at the grid; show on an active grid why it has no resting order.
 
+**Built:**
+
+- The start dialog warns while the kill switch is on. A start it refused says so,
+  and that refusal goes away once the switch is released.
+- A grid keeps why its last placement failed until a pass has nothing refused.
+  The list and the Bots tab show it, also after a triggered start was refused.
+- An order the order gate refused is explained with the limit and the actual
+  value. The exchange's own message is quoted, on one line and without secrets.
+- Runtime reasons that ended in "The grid action was refused", such as a missing
+  stop or a changed account, have sentences of their own.
+- An active grid without resting orders says whether its levels wait for the
+  price, whether there is no price, or that no reason is on record.
+- The hints are for display only. One that cannot be stored neither ends a pass
+  nor undoes a start.
+
+**Left open:** a live copy whose first order only Cachy refused stays as a closed
+grid bound to its account, although nothing reached the exchange. The start does
+not tell the two cases apart (BUG-0887).
+
 ## Money consequence
 
 The trader believes a grid is trading when it is not, and cannot tell whether
@@ -71,11 +90,12 @@ repeating the action is safe.
 
 ## Acceptance criteria
 
-- [ ] With the kill switch engaged, the start dialog and the grid say so; a test
+- [x] With the kill switch engaged, the start dialog and the grid say so; a test
       covers it
-- [ ] A refused placement names its reason at the grid
-- [ ] An active grid without resting orders says why
-- [ ] New texts exist in German and English
+- [x] A refused placement names its reason at the grid
+- [x] An active grid without resting orders says why
+- [x] New texts exist in German and English
+- [ ] Verified live: with the kill switch on, dialog and grid name it
 
 ## Out of scope
 

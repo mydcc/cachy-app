@@ -341,4 +341,28 @@ describe("GridEditorHost (FEAT-0850)", () => {
         expect(onsaved.mock.calls[0][1]).toBe(true);
         expect(start).toHaveBeenCalledTimes(2);
     });
+
+    it("BUG-1034: says a refused start with the gate's values", async () => {
+        localStorage.setItem(GRIDS_STORAGE_KEY, JSON.stringify([storedGrid()]));
+        const reason = "orderGate.riskLimit";
+        const start = vi.fn().mockResolvedValue({
+            ok: false,
+            reason,
+            refusal: { reason, field: "maxPositionSize", values: { field: "maxPositionSize", limit: "137", actual: "912" } },
+        });
+        component = mount(GridEditorHost, {
+            target: host,
+            props: { grid: storedGrid(), context: context({ start }), onsaved: vi.fn(), oncancel: vi.fn() },
+        });
+        flushSync();
+        const dialog = host.querySelector<HTMLDialogElement>('[data-testid="grid-start-confirm"]')!;
+        ensureDialogMethods(dialog);
+
+        button(host, "grid-editor-save-start").click();
+        flushSync();
+        host.querySelector<HTMLButtonElement>("#grid-edit-grid-1-start-confirm-execute")!.click();
+
+        await vi.waitFor(() => expect(host.textContent).toContain("137"));
+        expect(host.textContent).toContain("912");
+    });
 });

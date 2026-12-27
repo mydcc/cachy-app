@@ -18,6 +18,7 @@
 
 import { Decimal } from "decimal.js";
 import { flushSync, mount, unmount } from "svelte";
+import { get, type Writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import en from "../../../locales/locales/en.json";
@@ -28,7 +29,7 @@ vi.mock("../../../services/logger", () => ({
   logger: { debug: vi.fn(), error: vi.fn(), log: vi.fn(), warn: vi.fn() },
 }));
 vi.mock("../../../locales/i18n", async () => {
-  const { readable } = await import("svelte/store");
+  const { readable, writable } = await import("svelte/store");
   const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
     let value: unknown = en;
     for (const part of key.split(".")) value = (value as Record<string, unknown>)?.[part];
@@ -38,10 +39,11 @@ vi.mock("../../../locales/i18n", async () => {
       value,
     );
   };
-  return { _: readable(translate), locale: readable("en") };
+  return { _: writable(translate), locale: readable("en") };
 });
 
 import { accountState } from "../../../stores/account.svelte";
+import { riskState } from "../../../stores/riskLimits.svelte";
 import LiveGridConfirm from "./LiveGridConfirm.svelte";
 
 const grid = {
@@ -94,6 +96,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     if (component) unmount(component);
     component = null;
     accountState.reset();
+    riskState.releaseKillSwitch({ confirmed: true });
     host.remove();
   });
 
@@ -206,6 +209,108 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
 
     expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
     expect(host.querySelector('[role="alert"]')).not.toBe(notice);
+  });
+
+  const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((node) => node.textContent?.trim());
+  const refusesKilled = () =>
+    vi.fn(async () => ({
+      ok: false as const,
+      reason: "Order refused: killSwitch (killSwitch)",
+      refusal: { reason: "orderGate.killSwitch", field: "killSwitch", values: {} },
+    }));
+
+  it("BUG-1034: warns before the press while the kill switch is on, and only then", () => {
+    render();
+    expect(alerts()).toEqual([]);
+
+    riskState.engageKillSwitch();
+    flushSync();
+    expect(alerts()).toEqual([en.botsList.grid.runLive.killSwitchOn]);
+
+    riskState.releaseKillSwitch({ confirmed: true });
+    flushSync();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("BUG-1034: names the kill switch once after a refused start, until it is released", async () => {
+    riskState.engageKillSwitch();
+    render(refusesKilled());
+    click("live-grid-run");
+    await settled();
+    expect(alerts()).toEqual([en.orderGate.killSwitch]);
+
+    riskState.releaseKillSwitch({ confirmed: true });
+    flushSync();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("BUG-1034: still shows a kill-switch refusal that contradicts the switch it knows", async () => {
+    render(refusesKilled());
+    click("live-grid-run");
+    await settled();
+
+    expect(alerts()).toEqual([en.orderGate.killSwitch]);
+  });
+
+  it("BUG-1034: settles a kill-switch refusal once a switch engaged after it is released", async () => {
+    render(refusesKilled());
+    click("live-grid-run");
+    await settled();
+
+    riskState.engageKillSwitch();
+    flushSync();
+    riskState.releaseKillSwitch({ confirmed: true });
+    flushSync();
+
+    expect(alerts()).toEqual([]);
+  });
+
+  it("BUG-1034: arming warns about the orders the start condition would send", () => {
+    riskState.engageKillSwitch();
+    component = mount(LiveGridConfirm, {
+      target: host,
+      props: { mode: "arm", grid, accountName: "Main account", limits, onrun: vi.fn(), onclose: vi.fn() },
+    });
+    flushSync();
+
+    expect(alerts()).toEqual([en.botsList.grid.runLive.killSwitchOnArm]);
+  });
+
+  it("BUG-1034: says that a start which threw failed", async () => {
+    render(vi.fn(async () => Promise.reject(new Error("offline"))));
+    click("live-grid-run");
+    await settled();
+
+    expect(alerts()).toEqual([en.settings.automation.grid.startFailed]);
+  });
+
+  it("BUG-1034: says a refusal in the language chosen afterwards", async () => {
+    render(refusesKilled());
+    click("live-grid-run");
+    await settled();
+    const before = alerts();
+
+    const { _ } = await import("../../../locales/i18n");
+    const language = _ as unknown as Writable<(key: string) => string>;
+    const english = get(language);
+    language.set((key: string) => `switched ${key}`);
+    flushSync();
+
+    try {
+      expect(alerts()).not.toEqual(before);
+      expect(alerts()[0]).toMatch(/^switched /);
+    } finally {
+      language.set(english);
+    }
+  });
+
+  it("BUG-1034: shows the kill switch beside another refusal", async () => {
+    riskState.engageKillSwitch();
+    render(vi.fn(async () => ({ ok: false as const, reason: "book-unreadable" })));
+    click("live-grid-run");
+    await settled();
+
+    expect(alerts()).toEqual([en.botsList.grid.runLive.killSwitchOn, en.botsList.grid.refusal.liveBookUnreadable]);
   });
 
   it("starts nothing until confirmed, and nothing at all when cancelled", () => {

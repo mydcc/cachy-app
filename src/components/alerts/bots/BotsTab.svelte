@@ -120,7 +120,7 @@
     import Toggle from "../../shared/Toggle.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
-    import { gridRefusalKey, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
+    import { gridPlacementHints, gridRefusalKey, gridRefusalText, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import LiveGridConfirm from "./LiveGridConfirm.svelte";
     import RowConfirm from "../../shared/RowConfirm.svelte";
@@ -967,10 +967,12 @@
         range: GridRangeView;
         /** FEAT-0872 — steps the run has trailed, of the most it may; null without trailing. */
         trail: { shifts: number; max: number } | null;
-        /** FEAT-0851 — why a triggered start was refused, while the grid is closed on it. */
+        /** FEAT-0851 — the sentence for a refused triggered start, while the grid is closed on it. */
         startRefusedReason: string | null;
         /** The trend filter holds back new entries. */
         trendHint: TranslationKey | null;
+        /** BUG-1034 — why the grid places no order. */
+        placementHints: string[];
     }
 
     /** FEAT-0879 — a live grid bound to an account that no longer exists. */
@@ -991,7 +993,7 @@
                 settingsState.accounts.some((a) => a.id === id),
             );
             alertState.gridsVersion += 1;
-            if (!res.ok) gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+            if (!res.ok) gridActionError[gridId] = gridRefusalText($_, res);
         } finally {
             pendingGridIds.delete(gridId);
         }
@@ -1054,6 +1056,7 @@
                     : Math.max(rec?.openSlots?.length ?? 0, life.counterOrderCount),
             );
             const realizedPnl = gridRealizedById.get(grid.id) ?? new Decimal(0);
+            const trendHint = gridTrendHintKey(grid.trend_filter !== undefined, rec, life.status);
             return {
                 grid,
                 status: life.status,
@@ -1069,9 +1072,23 @@
                     : null,
                 startRefusedReason:
                     life.status === "closed" && rec?.stopReason === "start_refused"
-                        ? (rec.startRefusedReason ?? "")
+                        ? gridRefusalText(
+                              $_,
+                              { reason: rec.startRefusedReason ?? "", refusal: rec.placementRefused },
+                              isLiveGrid(grid),
+                          )
                         : null,
-                trendHint: gridTrendHintKey(grid.trend_filter !== undefined, rec, life.status),
+                trendHint,
+                placementHints: gridPlacementHints($_, {
+                    status: life.status,
+                    live: isLiveGrid(grid),
+                    record: rec,
+                    resting: restingOrderCount,
+                    killSwitch: riskState.isKillSwitchEngaged,
+                    held: trendHint !== null || grid.leverage === undefined,
+                    // A Run live start stores its copy before the orders rest.
+                    pending: pendingGridIds.has(grid.id),
+                }),
             };
         });
     });
@@ -1169,7 +1186,7 @@
                 : await startGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
+                gridActionError[gridId] = gridRefusalText($_, res, isLiveGrid(view.grid));
                 const next = gridRiskOffer(res.reason, "start", view.status);
                 if (next !== null) gridRiskOffers[gridId] = next;
             }
@@ -1201,10 +1218,13 @@
         }
         runningCopyId = paperGridId;
         pendingGridIds.add(paperGridId);
+        // A Run live start stores its copy before the orders rest.
+        const copyId = `grid-${crypto.randomUUID()}`;
+        pendingGridIds.add(copyId);
         try {
             const res = await runGridLive(
                 paperGridId,
-                { start: startGridBot, newId: () => `grid-${crypto.randomUUID()}`, now: Date.now },
+                { start: startGridBot, newId: () => copyId, now: Date.now },
                 {
                     ...options,
                     expectedAccountId: accountId,
@@ -1214,12 +1234,13 @@
             // The account or the grid changed while it ran: the row says what happened.
             const changed = storedGridRevision(paperGridId) !== confirmedRevision;
             if (!res.ok && (liveConfirmId !== paperGridId || changed)) {
-                gridActionError[paperGridId] = $_(gridRefusalKey(res.reason, true));
+                gridActionError[paperGridId] = gridRefusalText($_, res, true);
             }
             return res;
         } finally {
             runningCopyId = null;
             pendingGridIds.delete(paperGridId);
+            pendingGridIds.delete(copyId);
             alertState.gridsVersion += 1;
         }
     }
@@ -1321,7 +1342,7 @@
             });
             const changed = storedGridRevision(asked.id) !== asked.revision;
             if (!res.ok && (liveAsk !== asked || changed)) {
-                gridActionError[asked.id] = $_(gridRefusalKey(res.reason, true));
+                gridActionError[asked.id] = gridRefusalText($_, res, true);
                 const action = asked.mode === "resume" ? "resume" : "start";
                 const next = gridRiskOffer(res.reason, action, asked.status);
                 if (next !== null) gridRiskOffers[asked.id] = next;
@@ -1401,7 +1422,7 @@
             const res = await disarmGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason, gridViews.some((v) => v.grid.id === gridId && isLiveGrid(v.grid))));
+                gridActionError[gridId] = gridRefusalText($_, res, gridViews.some((v) => v.grid.id === gridId && isLiveGrid(v.grid)));
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1424,7 +1445,7 @@
                   : await resumeGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
+                gridActionError[gridId] = gridRefusalText($_, res, isLiveGrid(view.grid));
                 const next = resuming ? gridRiskOffer(res.reason, "resume", view.status) : null;
                 if (next !== null) gridRiskOffers[gridId] = next;
             }
@@ -1443,7 +1464,7 @@
             const res = await stopGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason, live));
+                gridActionError[gridId] = gridRefusalText($_, res, live);
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -2414,12 +2435,23 @@
                                     </td>
                                 </tr>
                             {/if}
+                            {#if view.placementHints.length > 0}
+                                <tr class="error-row" data-testid={`control-grid-placement-${g.id}`}>
+                                    <td colspan="10">
+                                        <div role="status">
+                                            {#each view.placementHints as hint (hint)}
+                                                <p class="text-xs text-[var(--warning-ink)]">{hint}</p>
+                                            {/each}
+                                        </div>
+                                    </td>
+                                </tr>
+                            {/if}
                             {#if view.startRefusedReason !== null && !gridActionError[g.id]}
                                 <tr class="error-row" data-testid={`control-grid-start-refused-${g.id}`}>
                                     <td colspan="10">
                                         <p class="text-xs text-[var(--warning-ink)]" role="status">
                                             {$_("botsList.grid.startRefused", {
-                                                values: { reason: $_(gridRefusalKey(view.startRefusedReason)) },
+                                                values: { reason: view.startRefusedReason },
                                             })}
                                         </p>
                                     </td>
