@@ -2,7 +2,9 @@
 id: BUG-1062
 title: "The journal menu for entries per page is cut off"
 type: bug
-status: ready
+status: done
+assignee: opencode
+branch: fix/bug-1062
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -44,12 +46,18 @@ None.
 
 ## Acceptance criteria
 
-- [ ] All page sizes can be reached and clicked, the first and the last too, with one and with many rows
-- [ ] The same holds at phone width and at 200 % zoom
-- [ ] The menu can be used with the keyboard: arrows, Enter, Escape, and the focus stays on the field
-- [ ] A browser test clicks a page size and fails without the fix
-- [ ] The table keeps its rounded corners, and other menus open as before
+- [x] All page sizes can be reached and clicked, the first and the last too, with one and with many rows
+- [x] The same holds at phone width and at 200 % zoom
+- [x] The menu can be used with the keyboard: arrows, Enter, Escape, and the focus stays on the field
+- [x] A browser test clicks a page size and fails without the fix
+- [x] The table keeps its rounded corners, and other menus open as before
 
 ## Out of scope
 
 Other changes to the journal table. The direction of other menus.
+
+## Done
+
+`SelectDropdown` has a `floating` option, used by the page-size field only: the list
+is drawn in the top layer, placed at the field, opens upwards when there is more
+room there and scrolls when neither side fits.

@@ -1153,6 +1153,7 @@
             <span class="text-[var(--text-secondary)]">{$_("journal.table.itemsPerPage")}:</span>
             <div class="w-20">
                 <SelectDropdown
+                    floating
                     id="journal-items-per-page"
                     testId="items-per-page-select"
                     label={$_("journal.table.itemsPerPage")}

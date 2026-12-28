@@ -40,14 +40,49 @@
         onSelect: (value: string) => void;
         /** Optional test ID applied to the trigger button. */
         testId?: string;
+        /**
+         * BUG-1062 — draws the list in the top layer, for a field inside a
+         * container that clips its overflow.
+         */
+        floating?: boolean;
     }
 
-    let { id, label, value, options, onSelect, testId }: Props = $props();
+    let { id, label, value, options, onSelect, testId, floating = false }: Props = $props();
 
     let open = $state(false);
     let activeIndex = $state(-1);
     let trigger: HTMLButtonElement | undefined = $state();
     let wrapper: HTMLDivElement | undefined = $state();
+
+    let list: HTMLUListElement | undefined = $state();
+    let placement = $state("");
+
+    $effect(() => {
+        if (!floating || !list || !trigger) return;
+        const popup = list;
+        const anchor = trigger;
+        const place = () => {
+            const box = anchor.getBoundingClientRect();
+            const gap = 4;
+            const edge = 8;
+            const below = window.innerHeight - box.bottom - gap - edge;
+            const above = box.top - gap - edge;
+            // 224px is the max-h-56 of the list in the flow.
+            const wanted = Math.min(popup.scrollHeight + 2, 224);
+            const upwards = below < wanted && above > below;
+            const height = Math.max(0, Math.min(wanted, upwards ? above : below));
+            const top = upwards ? box.top - gap - height : box.bottom + gap;
+            placement = `position:fixed;inset:auto;margin:0;left:${box.left}px;top:${top}px;width:${box.width}px;max-height:${height}px`;
+        };
+        popup.showPopover?.();
+        place();
+        window.addEventListener("scroll", place, true);
+        window.addEventListener("resize", place);
+        return () => {
+            window.removeEventListener("scroll", place, true);
+            window.removeEventListener("resize", place);
+        };
+    });
 
     let selectedLabel = $derived(
         options.find((option) => option.value === value)?.label ??
@@ -179,6 +214,9 @@
 
     {#if open}
         <ul
+            bind:this={list}
+            popover={floating ? "manual" : undefined}
+            style={floating ? placement : undefined}
             id="{id}-list"
             role="listbox"
             aria-label={label}
@@ -189,7 +227,10 @@
                 // listbox pattern; keyboard never enters the list.
                 event.preventDefault();
             }}
-            class="absolute left-0 right-0 top-full mt-1 z-50 max-h-56 overflow-y-auto custom-scrollbar bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-md p-1 shadow-xl"
+            class={[
+                "max-h-56 overflow-y-auto custom-scrollbar bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-md p-1 shadow-xl",
+                !floating && "absolute left-0 right-0 top-full mt-1 z-50",
+            ]}
         >
             {#each options as option, index (option.value)}
                 <!-- Keyboard lives on the trigger (focus never enters the
