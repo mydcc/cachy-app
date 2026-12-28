@@ -34,7 +34,8 @@ class ModalManager {
    *
    * BUG-1023 — `message` may be a function instead. It is then re-run whenever
    * the state it reads changes, so a dialog that states facts about the book
-   * keeps stating the current ones until it is answered.
+   * keeps stating the current ones until it is answered. The sentence
+   * about frozen strings holds for plain strings only.
    */
   show(
     title: string,
