@@ -111,8 +111,22 @@ resolve until the review on **2027-03-05**. Most `tar` alerts need `tar` 8,
 while the current `npm` and `@informalsystems/quint` still require `tar` 7.
 Alerts stay open in GitHub.
 
-- [ ] A weekly update run succeeds after the workflow change
+- [x] A weekly update run succeeds after the workflow change
 - [ ] Remaining alerts re-triaged by 2027-03-05
+
+## Interim triage (2026-12-28)
+
+This does not replace the review on 2027-03-05.
+
+- `npm audit --omit=dev` reports 0. `npm audit` reports 18 (4 high,
+  14 moderate); Dependabot lists 24 open alerts, all development scope
+  (19 of them `tar`).
+- The lockfile of the open weekly PR #5177 gives the same 18.
+- Sources: `semantic-release@26.0.3` with its bundled `npm` (release job),
+  `@informalsystems/quint` (`tar`) and `svelte-eslint-parser`
+  (`postcss-selector-parser`).
+- For the `semantic-release` chain, `npm audit` offers only a major downgrade
+  to 21.1.2. Not applied.
 
 ## Acceptance criteria
 
@@ -125,9 +139,8 @@ Alerts stay open in GitHub.
        Resolved: `^10.10.0` declared, 10.10.0 installed.
 - [x] `npm run check` passes. — Green in CI on the current develop HEAD
        (release rebuilds run it on every beta cut).
-- [ ] A weekly update run succeeds after the workflow change. — Reopened
-       2026-12-05 (see *Reopened* above); the four boxes above predate the
-       reopening and do not cover it.
+- [x] A weekly update run succeeds after the workflow change. — Scheduled
+       runs of 2026-12-06, -13, -20 and -27 succeeded.
 - [ ] Remaining alerts re-triaged by 2027-03-05. — Reopened 2026-12-05.
 
 ## Out of scope
