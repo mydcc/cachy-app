@@ -103,6 +103,24 @@ describe("AI action schema validation (BUG-0474)", () => {
     ).toBe(true);
   });
 
+  it("refuses an ambiguous price visibly instead of guessing it (BUG-1067)", async () => {
+    tradeState.entryPrice = "100";
+    vi.mocked(appFetch).mockResolvedValue(
+      streamResponse(actionBatch([{ action: "setEntryPrice", value: "65,000" }])),
+    );
+
+    await aiState.sendMessage("set entry");
+
+    expect(aiState.pendingActions.size).toBe(0);
+    expect(tradeState.entryPrice).toBe("100");
+    expect(
+      aiState.messages.some(
+        (message) =>
+          message.role === "system" && message.content.includes("setEntryPrice"),
+      ),
+    ).toBe(true);
+  });
+
   it("applies the valid action when a batch mixes valid and invalid", async () => {
     vi.mocked(appFetch).mockResolvedValue(
       streamResponse(

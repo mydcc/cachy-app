@@ -17,8 +17,8 @@
 
 import { get } from "svelte/store";
 import { _ } from "../locales/i18n";
+import { parseExternalNumber } from "../utils/externalNumber";
 import {
-  parseDecimal,
   parseDateString,
   generateId,
 } from "../utils/utils";
@@ -69,6 +69,21 @@ function safeScreenshotUrl(raw: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * A number cell of an imported row, or undefined when empty. A cell with digits
+ * that cannot be read without guessing throws, which skips and counts the row
+ * (BUG-1067). A placeholder without any digit ("n/a") reads as zero. The message
+ * names the column only: cells can hold anything.
+ */
+function readNumberCell(entry: Record<string, string>, column: string): Decimal | undefined {
+  const raw = entry[column]?.trim();
+  if (!raw) return undefined;
+  if (!/\d/.test(raw)) return new Decimal(0);
+  const value = parseExternalNumber(raw);
+  if (value === null) throw new Error(`Unreadable number in column ${column}`);
+  return value;
 }
 
 export const csvService = {
@@ -490,8 +505,8 @@ export const csvService = {
             const percentKey = `TP${j} %`;
             if (entry[priceKey] && entry[percentKey]) {
               targets.push({
-                price: parseDecimal(entry[priceKey] as string),
-                percent: parseDecimal(entry[percentKey] as string),
+                price: readNumberCell(entry, priceKey) ?? new Decimal(0),
+                percent: readNumberCell(entry, percentKey) ?? new Decimal(0),
                 isLocked: false,
               });
             }
@@ -543,6 +558,9 @@ export const csvService = {
           const parsedExitDate = parseOptionalIsoDate(entry["Exit Date"]);
           const parsedEntryDate = parseOptionalIsoDate(entry["Einstiegsdatum"]);
 
+          const num = (column: string) => readNumberCell(entry, column);
+          const numOr = (column: string, fallback: string) => num(column) ?? new Decimal(fallback);
+
           const importedTrade: JournalEntry = {
             id: internalId,
             date: rowDate,
@@ -554,27 +572,21 @@ export const csvService = {
             symbol: entry.Symbol,
             tradeType: normalizeTradeType(entry.Typ),
             status: rowStatus,
-            accountSize: parseDecimal(entry["Konto Guthaben"] || "0"),
-            riskPercentage: parseDecimal(entry["Risiko %"] || "0"),
-            leverage: parseDecimal(entry.Hebel || "1"),
-            fees: parseDecimal(entry["Gebuehren %"] || "0.1"),
-            entryPrice: entry.Einstieg ? parseDecimal(entry.Einstieg) : undefined,
-            exitPrice: entry.Exit ? parseDecimal(entry.Exit) : undefined,
-            mae: entry.MAE ? parseDecimal(entry.MAE) : undefined,
-            mfe: entry.MFE ? parseDecimal(entry.MFE) : undefined,
-            efficiency: entry.Efficiency
-              ? parseDecimal(entry.Efficiency)
-              : undefined,
-            stopLossPrice: parseDecimal(entry["Stop Loss"] || "0"),
-            totalRR: parseDecimal(entry["Gewichtetes R/R"] || "0"),
-            totalNetProfit: parseDecimal(entry["Gesamt Netto-Gewinn"] || "0"),
-            riskAmount: parseDecimal(
-              entry["Risiko pro Trade (Waehrung)"] || "0",
-            ),
-            totalFees: parseDecimal(entry["Gesamte Gebuehren"] || "0"),
-            maxPotentialProfit: parseDecimal(
-              entry["Max. potenzieller Gewinn"] || "0",
-            ),
+            accountSize: numOr("Konto Guthaben", "0"),
+            riskPercentage: numOr("Risiko %", "0"),
+            leverage: numOr("Hebel", "1"),
+            fees: numOr("Gebuehren %", "0.1"),
+            entryPrice: num("Einstieg"),
+            exitPrice: num("Exit"),
+            mae: num("MAE"),
+            mfe: num("MFE"),
+            efficiency: num("Efficiency"),
+            stopLossPrice: numOr("Stop Loss", "0"),
+            totalRR: numOr("Gewichtetes R/R", "0"),
+            totalNetProfit: numOr("Gesamt Netto-Gewinn", "0"),
+            riskAmount: numOr("Risiko pro Trade (Waehrung)", "0"),
+            totalFees: numOr("Gesamte Gebuehren", "0"),
+            maxPotentialProfit: numOr("Max. potenzieller Gewinn", "0"),
             notes: entry.Notizen || "",
             tags: entry.Tags
               ? entry.Tags.split(";")
@@ -589,21 +601,15 @@ export const csvService = {
               originalIdAsString ||
               undefined,
             orderId: entry["Order ID"] || undefined,
-            fundingFee: entry["Funding Fee"] ? parseDecimal(entry["Funding Fee"]) : undefined,
-            tradingFee: parseDecimal(entry["Trading Fee"] || "0"),
-            realizedPnl: parseDecimal(entry["Realized PnL"] || "0"),
+            fundingFee: num("Funding Fee"),
+            tradingFee: numOr("Trading Fee", "0"),
+            realizedPnl: numOr("Realized PnL", "0"),
             isManual: entry["Is Manual"] ? entry["Is Manual"] === "true" : true,
             entryDate: parsedEntryDate,
-            positionSize: entry["Position Size"]
-              ? parseDecimal(entry["Position Size"])
-              : undefined,
-            atrValue: entry.ATR ? parseDecimal(entry.ATR) : undefined,
-            entryFee: entry["Entry Fee"]
-              ? parseDecimal(entry["Entry Fee"])
-              : undefined,
-            exitFee: entry["Exit Fee"]
-              ? parseDecimal(entry["Exit Fee"])
-              : undefined,
+            positionSize: num("Position Size"),
+            atrValue: num("ATR"),
+            entryFee: num("Entry Fee"),
+            exitFee: num("Exit Fee"),
             isPaper:
               entry["Is Paper"] === "true"
                 ? true

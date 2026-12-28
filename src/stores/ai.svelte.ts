@@ -918,6 +918,17 @@ class AiManager {
     return actions;
   }
 
+  /** The number `raw` states, or null when the action has to be refused. */
+  private readAiNumber(action: AiAction, raw: unknown) {
+    const value = parseAiValue(raw as string);
+    if (value === null) {
+      logger.warn("ai", "AI action refused: unreadable number", {
+        action: action.action,
+      });
+    }
+    return value;
+  }
+
   private executeAction(action: AiAction, confirmNeeded: boolean): boolean {
     // confirmNeeded is now handled at the batch level in processResponse
     if (confirmNeeded) return false;
@@ -939,12 +950,16 @@ class AiManager {
       switch (action.action) {
         case "setEntryPrice":
           if (action.value !== undefined) {
-            tradeState.entryPrice = String(parseAiValue(action.value as string));
+            const price = this.readAiNumber(action, action.value);
+            if (price === null) return false;
+            tradeState.entryPrice = price.toString();
           }
           break;
         case "setStopLoss":
           if (action.value !== undefined) {
-            tradeState.stopLossPrice = String(parseAiValue(action.value as string));
+            const price = this.readAiNumber(action, action.value);
+            if (price === null) return false;
+            tradeState.stopLossPrice = price.toString();
           }
           break;
         case "setTakeProfit":
@@ -961,12 +976,12 @@ class AiManager {
               // Deep reactivity in Svelte 5 allows modifying properties directly
               // However, since it's an array of objects, we ensure reactivity triggers
               // by reassigning or mutating properly. Runes proxies handle deep mutation.
-              if (action.value !== undefined) {
-                currentTargets[idx].price = String(parseAiValue(action.value as string));
-              }
-              if (action.percent !== undefined) {
-                currentTargets[idx].percent = String(parseAiValue(action.percent as string));
-              }
+              // Read both before writing either: never half an action.
+              const price = action.value === undefined ? undefined : this.readAiNumber(action, action.value);
+              const percent = action.percent === undefined ? undefined : this.readAiNumber(action, action.percent);
+              if (price === null || percent === null) return false;
+              if (price) currentTargets[idx].price = price.toString();
+              if (percent) currentTargets[idx].percent = percent.toString();
             } else {
               logger.warn("ai", "Invalid TP index", { index: idx, total: currentTargets.length });
             }
@@ -974,7 +989,9 @@ class AiManager {
           break;
         case "setLeverage":
           if (action.value !== undefined) {
-            tradeState.leverage = String(parseAiValue(action.value as string));
+            const leverage = this.readAiNumber(action, action.value);
+            if (leverage === null) return false;
+            tradeState.leverage = leverage.toString();
           }
           break;
         case "setRisk":
@@ -984,14 +1001,16 @@ class AiManager {
             // locked amount so the intent takes effect; under a size lock
             // neither side is editable, so the action is refused instead of
             // silently writing a value nothing reads.
+            const risk = this.readAiNumber(action, action.value);
+            if (risk === null) return false;
             if (tradeState.isPositionSizeLocked) {
               logger.warn("ai", "setRisk refused: position size is locked", {
                 value: action.value,
               });
             } else if (tradeState.isRiskAmountLocked) {
               const account = parseAiValue(tradeState.accountSize);
-              if (account.gt(0)) {
-                tradeState.riskAmount = parseAiValue(action.value as string)
+              if (account?.gt(0)) {
+                tradeState.riskAmount = risk
                   .div(100)
                   .times(account)
                   .toString();
@@ -1001,15 +1020,16 @@ class AiManager {
                 });
               }
             } else {
-              tradeState.riskPercentage = String(parseAiValue(action.value as string));
+              tradeState.riskPercentage = risk.toString();
             }
           }
           break;
         case "setAtrMultiplier": {
           const mult = action.value || action.atrMultiplier;
           if (mult !== undefined) {
-            // parseAiValue returns Decimal, convert to string for tradeState
-            tradeState.atrMultiplier = parseAiValue(mult as string).toString();
+            const multiplier = this.readAiNumber(action, mult);
+            if (multiplier === null) return false;
+            tradeState.atrMultiplier = multiplier.toString();
             tradeState.useAtrSl = true;
           }
           break;
@@ -1025,6 +1045,10 @@ class AiManager {
           }
           break;
         case "addTakeProfit": {
+          // Read before adding the row, so a refusal leaves no empty one behind.
+          const price = action.value === undefined ? undefined : this.readAiNumber(action, action.value);
+          const percent = action.percent === undefined ? undefined : this.readAiNumber(action, action.percent);
+          if (price === null || percent === null) return false;
           const newIdx = app.addTakeProfitRow();
           if (newIdx === null) {
             // BUG-0705: the setup is full. Writing to `length - 1` here used to
@@ -1042,11 +1066,9 @@ class AiManager {
             ];
             return false;
           }
-          if (action.value !== undefined) {
-            tradeState.targets[newIdx].price = String(parseAiValue(action.value as string));
-            if (action.percent !== undefined) {
-              tradeState.targets[newIdx].percent = String(parseAiValue(action.percent as string));
-            }
+          if (price) {
+            tradeState.targets[newIdx].price = price.toString();
+            if (percent) tradeState.targets[newIdx].percent = percent.toString();
           }
           break;
         }

@@ -151,3 +151,43 @@ t2,2023-01-02,12:00,BTCUSDT,Long,Open,50000,49000`;
         expect(open.exitDate).toBeUndefined();
     });
 });
+
+describe('CSV Service — BUG-1067 (no guessed numbers)', () => {
+    const header = `ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Stop Loss`;
+    const parse = (rows: string[]) =>
+        csvService.parseCSVContentDetailed([header, ...rows].join("\n"), { useUtcDateParsing: true });
+
+    it('skips and counts a row with an ambiguous or unreadable number', () => {
+        const result = parse([
+            `t1,2023-01-01,12:00,BTCUSDT,Long,Won,"65,000",64000`,
+            `t2,2023-01-01,12:00,BTCUSDT,Long,Won,65000,"1,250"`,
+            `t3,2023-01-01,12:00,BTCUSDT,Long,Won,65000 USDT,64000`,
+            `t4,2023-01-01,12:00,BTCUSDT,Long,Won,65000,64000`,
+        ]);
+
+        expect(result.skippedCount).toBe(3);
+        expect(result.entries.map((e) => e.id)).toHaveLength(1);
+        expect(result.entries[0].tradeId).toBe("t4");
+    });
+
+    it('keeps reading unambiguous comma forms', () => {
+        const [trade] = parse([`t1,2023-01-01,12:00,BTCUSDT,Long,Won,"1.200,50","0,125"`]).entries;
+
+        expect(trade.entryPrice?.toString()).toBe("1200.5");
+        expect(trade.stopLossPrice?.toString()).toBe("0.125");
+    });
+
+    it('still reads a placeholder without digits as zero', () => {
+        const [trade] = parse([`t1,2023-01-01,12:00,BTCUSDT,Long,Won,65000,n/a`]).entries;
+
+        expect(trade.stopLossPrice?.toString()).toBe("0");
+    });
+
+    it('does not log the unreadable cell content', () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        parse([`t1,2023-01-01,12:00,BTCUSDT,Long,Won,secret 7 note,64000`]);
+
+        expect(JSON.stringify(warn.mock.calls.map((c) => c.map(String)))).not.toContain("secret note");
+        warn.mockRestore();
+    });
+});

@@ -76,8 +76,8 @@ export function triageAiActions(
   const malformedCount = actions.length - candidateActions.length;
 
   // Schema validation (BUG-0474): drop actions whose values do not match the
-  // declared tool schema before the lenient parsers (`parseAiValue` maps
-  // garbage to Decimal(0)) can see them.
+  // declared tool schema, so they are reported as dropped instead of being
+  // offered for confirmation.
   const validActions: ValidatedAiAction[] = [];
   const invalid: AiAction[] = [];
   for (const candidate of candidateActions) {
