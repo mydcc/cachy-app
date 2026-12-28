@@ -491,6 +491,8 @@ for (const viewport of [
         await expect(field).toHaveAttribute("data-value", last!);
 
         // Keyboard: Escape closes, arrows and Enter choose, focus stays put.
+        // The pointer would otherwise pick the option under it in the reopened list.
+        await page.mouse.move(0, 0);
         await field.focus();
         await page.keyboard.press("Enter");
         await page.keyboard.press("Escape");
