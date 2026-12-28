@@ -2,7 +2,9 @@
 id: BUG-1018
 title: "Trade panel display glitches seen in the live run"
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug-1023-1018
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -33,8 +35,15 @@ Format the balance to venue precision for display only; label or mark-price the 
 
 ## Acceptance criteria
 
-- [ ] Both are fixed or closed with a reason
+- [x] Both are fixed or closed with a reason
 
 ## Out of scope
 
 Calculation values themselves.
+
+## Done
+
+1. The balance field shortens more than four decimals for display, rounding down;
+   the stored value the calculation reads is unchanged.
+2. The dialog already used the mark price and falls back to the entry price when a
+   position has none. It now says which of the two the figure stands on.

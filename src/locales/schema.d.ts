@@ -4492,6 +4492,8 @@ export type TranslationKey =
   | "trade.closeAllConfirmMessage"
   | "trade.closeAllConfirmAccountWideMessage"
   | "trade.closeAllConfirmVerifyMessage"
+  | "trade.closeAllNotionalAtMark"
+  | "trade.closeAllNotionalAtEntry"
   | "trade.invalidSymbol"
   | "trade.apiError"
   | "trade.fetchFailed"

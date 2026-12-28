@@ -16,6 +16,7 @@
 -->
 
 <script lang="ts">
+  import { Decimal } from "decimal.js";
   import { handlers } from "svelte/legacy";
 
   import { numberInput } from "../../utils/inputUtils";
@@ -72,8 +73,16 @@
   const format = (val: string | number | null) =>
     val === null || val === undefined ? "" : String(val);
 
+  // BUG-1018 — a balance from the venue or the paper book carries more decimals
+  // than the field shows. Shortened for display only; `accountSize` keeps them.
+  const formatBalance = (val: string | number | null) => {
+    const text = format(val);
+    if (!/^-?\d+\.\d{5,}$/.test(text)) return text;
+    return new Decimal(text).toDecimalPlaces(4, Decimal.ROUND_FLOOR).toFixed();
+  };
+
   // Local state to prevent cursor jumps during updates
-  let localAccountSize = $state(format(accountSize));
+  let localAccountSize = $state(formatBalance(accountSize));
   let isAccountSizeFocused = $state(false);
 
   /*
@@ -116,8 +125,8 @@
 
   // Sync props to local state (One-way sync when NOT focused)
   $effect(() => {
-    if (!isAccountSizeFocused && format(accountSize) !== localAccountSize) {
-      localAccountSize = format(accountSize);
+    if (!isAccountSizeFocused && formatBalance(accountSize) !== localAccountSize) {
+      localAccountSize = formatBalance(accountSize);
     }
   });
 
