@@ -211,7 +211,13 @@ export function numberInput(
       if (!d.isFinite() || d.isNaN()) {
         stickyDecimalPlaces = null;
       } else {
-        stickyDecimalPlaces = getDecimalPlaces(cleanValue);
+        // BUG-1072 — zeros typed past the limit do not make the step finer.
+        const places = getDecimalPlaces(cleanValue);
+        const limit = maxDecimalPlaces ?? decimalPlaces ?? places;
+        stickyDecimalPlaces = Math.max(
+          getDecimalPlaces(cleanValue.replace(/0+$/, "")),
+          Math.min(places, limit),
+        );
       }
     } catch {
       stickyDecimalPlaces = null;

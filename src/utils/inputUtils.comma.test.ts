@@ -118,6 +118,15 @@ describe("numberInput stepping", () => {
         node.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }));
         expect(node.value).toBe("0.00000002");
     });
+
+    // BUG-1072 — typed zeros past the limit must not make the step finer.
+    it("keeps the step within the decimal limit after typed zeros", () => {
+        const { node, type } = field((n) => numberInput(n, { maxDecimalPlaces: 1 }));
+        type("65000.000");
+        node.selectionStart = node.selectionEnd = node.value.length;
+        node.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }));
+        expect(node.value).toBe("65000.1");
+    });
 });
 
 describe("BUG-1028 — a field that takes its value on change", () => {
