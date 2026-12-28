@@ -3596,7 +3596,7 @@
         "candlesRetry": "Retry",
         "backtestRefusedLeverage": "State a leverage first; the liquidation check needs it.",
         "backtestRefusedOther": "The backtest could not run: {reason}",
-        "backtestSummary": "Read {candles} candles, {fills} fills. Realised {realised}, unrealised {unrealised}, equity {equity}.",
+        "backtestSummary": "Read {candles} of {available} candles, {fills} fills. Realised {realised}, unrealised {unrealised}, equity {equity}.",
         "backtestFees": "Fees: maker {maker}, taker {taker}.",
         "backtestSource": "Document {hash} · {venue} {symbol} {timeframe} · {from} to {to} · fill model {model}. A simulation, not a forecast.",
         "backtestStopped": "Stopped out at candle {index} (price {price}).",
@@ -3769,7 +3769,8 @@
         "barBuffer": "Buffer",
         "tileAtLeverage": "at {leverage}x",
         "editPaperOff": "Paper trading is off and this grid was started. Switch paper trading on, stop the grid, then edit it.",
-        "editPaperUnread": "The paper account cannot be read, so it is unknown what this grid holds. Nothing was saved. Restore the paper account first."
+        "editPaperUnread": "The paper account cannot be read, so it is unknown what this grid holds. Nothing was saved. Restore the paper account first.",
+        "backtestStoppedAtOnce": "Stopped out at once: the first candle reached {reached}, past the stop {level}."
       },
       "orderRefusedNoPricePrecision": "“{name}” fired, but placed nothing: the price precision of the symbol is unknown.",
       "orderRefusedStopInsideTick": "“{name}” fired, but placed nothing: the stop is closer to the entry than one price step."

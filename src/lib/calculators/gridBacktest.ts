@@ -93,13 +93,16 @@ export interface GridReplayFill {
 
 export interface GridReplayResult {
   candlesRead: number;
+  /** Closed candles the replay was given; more than `candlesRead` after a stop-out. */
+  candlesAvailable: number;
   fills: GridReplayFill[];
   realisedPnl: Decimal;
   unrealisedPnl: Decimal;
   fees: { maker: Decimal; taker: Decimal };
   /** Realised PnL plus the held positions at the last close, minus fees. */
   equity: Decimal;
-  stopped: { candleIndex: number; price: Decimal } | null;
+  /** `price` is where the positions closed, `level` the stop, `reached` the candle's extreme. */
+  stopped: { candleIndex: number; price: Decimal; level: Decimal; reached: Decimal } | null;
   /** How many steps a trailing window moved; 0 for a fixed grid. */
   trailShifts: number;
   /** What this replay cannot know; reported as such, never as zero. */
@@ -158,8 +161,8 @@ function sideOf(slot: GridSlot, leg: "open" | "close"): "buy" | "sell" {
 function reachedStop(
   stops: readonly GridPriceStop[],
   c: { open: Decimal; high: Decimal; low: Decimal },
-): Decimal | null {
-  let best: { price: Decimal; distance: Decimal } | null = null;
+): { price: Decimal; level: Decimal; reached: Decimal } | null {
+  let best: { price: Decimal; distance: Decimal; level: Decimal; reached: Decimal } | null = null;
   for (const { op, price } of stops) {
     const down = op === "lt" || op === "lte";
     const touched = down ? c.low.lte(price) : c.high.gte(price);
@@ -167,9 +170,9 @@ function reachedStop(
     const gapped = down ? c.open.lte(price) : c.open.gte(price);
     const at = gapped ? c.open : price;
     const distance = gapped ? new Decimal(0) : at.minus(c.open).abs();
-    if (best === null || distance.lt(best.distance)) best = { price: at, distance };
+    if (best === null || distance.lt(best.distance)) best = { price: at, distance, level: price, reached: down ? c.low : c.high };
   }
-  return best?.price ?? null;
+  return best && { price: best.price, level: best.level, reached: best.reached };
 }
 
 export function replayGrid(input: GridReplayInput): GridReplayResult {
@@ -241,13 +244,13 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
       }
     }
 
-    const stopPrice = reachedStop(stops, c);
-    if (stopPrice !== null) {
+    const stop = reachedStop(stops, c);
+    if (stop !== null) {
       for (const slot of known.values()) {
-        if (heldAt.has(slot.index)) book(i, slot, "close", stopPrice, "taker");
+        if (heldAt.has(slot.index)) book(i, slot, "close", stop.price, "taker");
       }
       orders.clear();
-      stopped = { candleIndex: i, price: stopPrice };
+      stopped = { candleIndex: i, ...stop };
       break;
     }
 
@@ -334,6 +337,7 @@ export function replayGrid(input: GridReplayInput): GridReplayResult {
 
   return {
     candlesRead: read,
+    candlesAvailable: closed.length,
     fills,
     realisedPnl: realised,
     unrealisedPnl: unrealised,

@@ -99,7 +99,7 @@ describe("replayGrid — ADR-0033 fill model", () => {
     );
 
     expect(result.fills).toHaveLength(0);
-    expect(result.stopped).toEqual({ candleIndex: 0, price: D(90) });
+    expect(result.stopped).toMatchObject({ candleIndex: 0, price: D(90) });
   });
 
   it("closes what is held at the stop with a taker fee, and stops reading", () => {
@@ -324,6 +324,33 @@ describe("replayGrid — a trailing window (FEAT-0872, ADR-0027 point 15)", () =
       }),
     );
 
-    expect(result.stopped).toEqual({ candleIndex: 2, price: D(125) });
+    expect(result.stopped).toMatchObject({ candleIndex: 2, price: D(125) });
+  });
+});
+
+describe("BUG-1032: what was available and what stopped the run", () => {
+  it("counts every closed candle and names stop and reaching price after a first-candle stop", () => {
+    const candle = (i: number, low: string) => ({
+      open_time_ms: i * 60_000,
+      open: "70",
+      high: "71",
+      low,
+      close: "70",
+      volume: "1",
+    });
+    const result = replayGrid({
+      slots: [],
+      restingOpenings: [],
+      stops: [{ op: "lte", price: new Decimal("68") }],
+      candles: [candle(0, "67"), candle(1, "69"), candle(2, "69")],
+      candleMs: 60_000,
+      asOfMs: 3 * 60_000,
+      makerFeeRate: new Decimal(0),
+      takerFeeRate: new Decimal(0),
+    });
+
+    expect([result.candlesRead, result.candlesAvailable]).toEqual([1, 3]);
+    expect(result.stopped?.level.toString()).toBe("68");
+    expect(result.stopped?.reached.toString()).toBe("67");
   });
 });

@@ -647,6 +647,26 @@
         );
     }
 
+    /**
+     * BUG-1029 - the core reads a number it cannot parse as an unknown field
+     * without a name, so the form names the field itself.
+     */
+    function unreadableNumber(): { field: string; title: string } | null {
+        const fields = [
+            { raw: quoteBudget, field: `${idPrefix}-budget`, title: "settings.automation.grid.quoteBudget" },
+            { raw: triggerRow?.value, field: `${idPrefix}-trigger-value`, title: "settings.automation.grid.startTriggerTitle" },
+            { raw: trendRow?.value, field: `${idPrefix}-trend-value`, title: "settings.automation.grid.trendFilterTitle" },
+            ...stopOutRows.map((row, i) => ({
+                raw: row.value,
+                field: `${idPrefix}-stopout-${i}-value`,
+                title: "settings.automation.grid.stopOutTitle",
+            })),
+        ];
+        // An empty field has its own message further down.
+        const bad = fields.find((f) => f.raw?.trim() && !/^-?(\d+(\.\d*)?|\.\d+)$/.test(f.raw.trim()));
+        return bad ?? null;
+    }
+
     function assembleAndValidate(): GridDocument | null {
         refusalMessage = null;
         refusalField = null;
@@ -654,6 +674,12 @@
         if (!normalizedSym) {
             refusalField = `${idPrefix}-symbol`;
             refusalMessage = t("settings.automation.editor.symbolRequired");
+            return null;
+        }
+        const unreadable = unreadableNumber();
+        if (unreadable !== null) {
+            refusalField = unreadable.field;
+            refusalMessage = t("rules.refusal.invalidDecimal", { field: t(unreadable.title) });
             return null;
         }
         if (

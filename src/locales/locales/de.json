@@ -3596,7 +3596,7 @@
         "candlesRetry": "Erneut versuchen",
         "backtestRefusedLeverage": "Gib zuerst einen Hebel an; die Liquidationsprüfung braucht ihn.",
         "backtestRefusedOther": "Der Backtest konnte nicht laufen: {reason}",
-        "backtestSummary": "{candles} Kerzen gelesen, {fills} Fills. Realisiert {realised}, unrealisiert {unrealised}, Equity {equity}.",
+        "backtestSummary": "{candles} von {available} Kerzen gelesen, {fills} Fills. Realisiert {realised}, unrealisiert {unrealised}, Equity {equity}.",
         "backtestFees": "Gebühren: Maker {maker}, Taker {taker}.",
         "backtestSource": "Dokument {hash} · {venue} {symbol} {timeframe} · {from} bis {to} · Fill-Modell {model}. Eine Simulation, keine Prognose.",
         "backtestStopped": "Bei Kerze {index} ausgestoppt (Preis {price}).",
@@ -3769,7 +3769,8 @@
         "barBuffer": "Puffer",
         "tileAtLeverage": "bei {leverage}x",
         "editPaperOff": "Paper Trading ist aus und dieses Grid wurde gestartet. Schalte Paper Trading ein, stoppe das Grid und bearbeite es dann.",
-        "editPaperUnread": "Das Paper-Konto ist nicht lesbar, daher ist unbekannt, was dieses Grid hält. Nichts wurde gespeichert. Stelle zuerst das Paper-Konto wieder her."
+        "editPaperUnread": "Das Paper-Konto ist nicht lesbar, daher ist unbekannt, was dieses Grid hält. Nichts wurde gespeichert. Stelle zuerst das Paper-Konto wieder her.",
+        "backtestStoppedAtOnce": "Sofort ausgestoppt: Die erste Kerze erreichte {reached} und damit den Stop {level}."
       },
       "orderRefusedNoPricePrecision": "„{name}“ hat ausgelöst, aber nichts platziert: Die Preisgenauigkeit des Symbols ist unbekannt.",
       "orderRefusedStopInsideTick": "„{name}“ hat ausgelöst, aber nichts platziert: Der Stop liegt näher am Einstieg als eine Preisstufe."

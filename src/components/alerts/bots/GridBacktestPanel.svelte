@@ -26,6 +26,7 @@
 <script lang="ts">
     import { Decimal } from "decimal.js";
     import InfoTip from "../../shared/InfoTip.svelte";
+    import { gridRefusalKey } from "../../shared/gridRefusalKey";
     import { locale } from "../../../locales/i18n";
     import { intlTagFor } from "../../../lib/i18n/intlTag";
     import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
@@ -78,9 +79,12 @@
     let refusal = $derived.by(() => {
         if (outcome === null || outcome.ok) return null;
         const key = REFUSALS[outcome.reason];
-        return key !== undefined
-            ? t(key)
-            : t("settings.automation.grid.backtestRefusedOther", { reason: outcome.reason });
+        if (key !== undefined) return t(key);
+        // BUG-1029 - a reason is a code or a key of the rule core; neither is a sentence.
+        const reason = outcome.reason.startsWith("rules.")
+            ? "botsList.grid.refusal.invalidGrid"
+            : gridRefusalKey(outcome.reason);
+        return t("settings.automation.grid.backtestRefusedOther", { reason: t(reason) });
     });
     /** Missing history is a state of the data, not a mistake of the trader: no alarm colour. */
     let refusalIsNeutral = $derived(
@@ -166,6 +170,7 @@
         <p class="text-[var(--text-primary)]" data-testid="grid-backtest-summary">
             {t("settings.automation.grid.backtestSummary", {
                 candles: report.replay.candlesRead,
+                available: report.replay.candlesAvailable,
                 fills: report.replay.fills.length,
                 realised: money(report.replay.realisedPnl),
                 unrealised: money(report.replay.unrealisedPnl),
@@ -215,7 +220,12 @@
             </p>
         {/if}
         <p class="text-[var(--text-secondary)]" data-testid="grid-backtest-stop">
-            {#if report.replay.stopped !== null}
+            {#if report.replay.stopped?.candleIndex === 0}
+                {t("settings.automation.grid.backtestStoppedAtOnce", {
+                    level: report.replay.stopped.level.toFixed(),
+                    reached: report.replay.stopped.reached.toFixed(),
+                })}
+            {:else if report.replay.stopped !== null}
                 {t("settings.automation.grid.backtestStopped", {
                     index: report.replay.stopped.candleIndex,
                     price: report.replay.stopped.price.toFixed(),
