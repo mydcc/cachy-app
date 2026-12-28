@@ -29,10 +29,9 @@ examples, not the full list.
   the raw palette classes `bg-green-900`, `text-green-300`, `bg-red-900` and
   `text-red-300`. `AGENTS.md` forbids hardcoded colours.
 - Both files and `OrderDetailsTooltip.svelte`: literal sizes such as
-  `text-[9px]`, `text-[10px]`, `text-[11px]`, `w-[320px]`, `w-[100px]`,
-  `max-h-[500px]` and `z-[10000]`.
-- `OrderHistoryList.svelte`, `getTooltipPosition`: the panel size 320×400 and
-  the padding 10 are repeated in script.
+  `text-[9px]`, `text-[10px]`, `text-[11px]`, `w-[100px]` and `max-h-[500px]`.
+- `src/config/orderPopover.ts`: the order panel size and padding are numbers in
+  script, not theme tokens.
 
 ## Cause
 
@@ -46,7 +45,8 @@ why these places were left out was not examined.
    adding a token where none fits.
 3. Keep an exception only with a reason written next to it.
 
-The size and close delay of the order panel are handled with BUG-1046.
+BUG-1046 moved the order panel size and close delay into
+`src/config/orderPopover.ts` and its layer into `--z-popover`.
 
 ## Acceptance criteria
 
