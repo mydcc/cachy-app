@@ -205,3 +205,30 @@ describe("BUG-1028 — typed keys follow the Bitunix form", () => {
         expect(type({ inputmode: "decimal", "data-signed": "" }, "e")).toBe("ignored");
     });
 });
+
+describe("BUG-1028 — a signed field reads a negative number", () => {
+    const leave = (typed: string) => {
+        const node = document.body.appendChild(document.createElement("input"));
+        node.setAttribute("data-signed", "");
+        const action = decimalText(node);
+        node.value = typed;
+        node.dispatchEvent(new Event("input"));
+        const whileTyping = node.dataset.unreadable;
+        node.dispatchEvent(new Event("blur"));
+        action.destroy();
+        node.remove();
+        return { whileTyping, value: node.value, unreadable: node.dataset.unreadable };
+    };
+
+    it.each([
+        ["-0.0001", "-0.0001"],
+        ["-.5", "-0.5"],
+        ["\u221210", "-10"],
+    ])("takes %s", (typed, read) => {
+        expect(leave(typed)).toEqual({ whileTyping: undefined, value: read, unreadable: undefined });
+    });
+
+    it.each(["-", "--5", "5-"])("marks %j on leaving", (typed) => {
+        expect(leave(typed)).toMatchObject({ value: typed, unreadable: "true" });
+    });
+});

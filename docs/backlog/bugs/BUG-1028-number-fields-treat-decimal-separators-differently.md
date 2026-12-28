@@ -111,4 +111,5 @@ with a comma is refused with a message and the field keeps its value.
 - The unresolved-result dialog uses the same rule: `1.200` is now read as 1.2 and no longer refused.
 - `src/tests/numberFields.structure.test.ts` fails for a new field that is neither marked as a number nor listed as something else.
 - Exchange and AI values are not input: BUG-1067.
+- Not covered: a comma committed by an input-method composition.
 - Not checked: WebKit; Bitunix with a second decimal point or a pasted `1.000`.

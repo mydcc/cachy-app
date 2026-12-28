@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { parse } from "svelte/compiler";
 import { describe, expect, it } from "vitest";
 
 /*
@@ -42,17 +43,15 @@ const NOT_NUMBERS = [
     "TimeframeDropdown.svelte: customInput",
     "TimeframeSelector.svelte: inputValue",
     "TradeSetupInputs.svelte: localSymbol",
+    "VisualsBackground.svelte: settingsState.backgroundUrl",
     "VisualsLayout.svelte: nextRuleSymbol",
     "VisualsLayout.svelte: rule.match.value",
     // Takes its type from the caller; the default, "number", is covered at run time.
     "IndicatorField.svelte: no value",
 ];
 
-const INPUT = /<input\b(?:[^>"{}]|"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\})*>/g;
-const OTHER_TYPES =
-    /\btype="(checkbox|radio|range|color|date|file|password|time|datetime-local|search|email|url|hidden)"/;
-const NUMBER_MARK =
-    /\btype="number"|\binputmode=("|\{[^}]*")(decimal|numeric)"|\bdata-number\b|use:(numberInput|decimalText)\b/;
+const NOT_TEXT =
+    /^(checkbox|radio|range|color|date|file|password|time|datetime-local|search|email|url|hidden)$/;
 
 const components = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -61,18 +60,47 @@ const components = (dir: string): string[] =>
         return path.endsWith(".svelte") && !path.includes("TestHost") ? [path] : [];
     });
 
-const unmarkedFields = () =>
-    components("src").flatMap((path) =>
-        (readFileSync(path, "utf8").match(INPUT) ?? [])
-            .filter((tag) => !OTHER_TYPES.test(tag) && !NUMBER_MARK.test(tag))
-            .map((tag) => {
-                const held = /(?:bind:value|value)=\{((?:[^{}]|\{[^{}]*\})*)\}/.exec(tag);
-                return `${path.split("/").pop()}: ${held?.[1] ?? "no value"}`;
-            }),
+// The compiler, not a pattern: a handler with braces must not hide its field.
+const inputs = (node: unknown, source: string, found: string[] = []): string[] => {
+    if (Array.isArray(node)) node.forEach((child) => inputs(child, source, found));
+    if (!node || typeof node !== "object" || Array.isArray(node)) return found;
+    const element = node as { type?: string; name?: string; attributes?: { name: string; type: string; start: number; end: number }[] };
+    if (element.type === "RegularElement" && element.name === "input") {
+        const text = (name: string) => {
+            const attribute = element.attributes!.find((a) => a.name === name);
+            return attribute ? source.slice(attribute.start, attribute.end) : "";
+        };
+        const type = /^type="([\w-]+)"$/.exec(text("type"))?.[1] ?? "";
+        const marked =
+            type === "number" ||
+            /decimal|numeric/.test(text("inputmode")) ||
+            element.attributes!.some(
+                (a) =>
+                    a.name === "data-number" ||
+                    (a.type === "UseDirective" && /^(numberInput|decimalText)$/.test(a.name)),
+            );
+        if (!marked && !NOT_TEXT.test(type)) {
+            const held = /(?:bind:value|value)=\{([\s\S]*)\}/.exec(text("value"));
+            found.push(held?.[1] ?? "no value");
+        }
+    }
+    Object.values(node).forEach((child) => inputs(child, source, found));
+    return found;
+};
+
+const unmarked = (path: string, source: string) =>
+    inputs(parse(source, { modern: true }).fragment, source).map(
+        (held) => `${path.split("/").pop()}: ${held}`,
     );
 
 describe("BUG-1028 — no number field bypasses the shared rule", () => {
     it("knows every field that is not marked as a number", () => {
-        expect(unmarkedFields().sort()).toEqual([...NOT_NUMBERS].sort());
+        const found = components("src").flatMap((path) => unmarked(path, readFileSync(path, "utf8")));
+        expect(found.sort()).toEqual([...NOT_NUMBERS].sort());
+    });
+
+    it("sees a field whose handler has braces", () => {
+        const field = '<input bind:value={v} oninput={() => { const o = { a: 1 }; }} />';
+        expect(unmarked("X.svelte", field)).toEqual(["X.svelte: v"]);
     });
 });

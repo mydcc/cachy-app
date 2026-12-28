@@ -113,18 +113,27 @@ export function guardNumberFields(root: Document, refused: () => void): () => vo
   return () => root.removeEventListener("beforeinput", onBeforeInput, true);
 }
 
+/** The minus of a `data-signed` field, apart from the number behind it. */
+function splitSign(node: HTMLInputElement, raw: string): [sign: "" | "-", digits: string] {
+  const text = raw.trim();
+  const negative = node.dataset.signed !== undefined && NUMBER_INPUT.signKeys.test(text.charAt(0));
+  return negative ? ["-", text.slice(1)] : ["", text];
+}
+
 /** On leaving a field: `.5` becomes `0.5`; unreadable text stays and is marked. */
 function completeNumber(node: HTMLInputElement) {
   const raw = node.value;
-  const read = readNumberText(raw);
-  markUnreadable(node, read === null);
+  const [sign, digits] = splitSign(node, raw);
+  const read = readNumberText(digits);
+  // A minus with nothing behind it is not an empty field.
+  markUnreadable(node, read === null || (sign !== "" && read === ""));
   if (!read) return;
-  const complete = new Decimal(read).toFixed();
+  const complete = sign + new Decimal(read).toFixed();
   if (complete === raw) return;
   node.value = complete;
   // Only where the text was not yet a number: whoever holds the value has not
   // seen it. Tidying "1.50" must not count as the trader editing the field.
-  if (!/^\d+(\.\d+)?$/.test(raw)) {
+  if (!/^-?\d+(\.\d+)?$/.test(raw)) {
     node.dispatchEvent(new Event("input", { bubbles: true }));
     // For a field that takes its value on `change`, which fired before this.
     node.dispatchEvent(new Event("change", { bubbles: true }));
@@ -136,14 +145,15 @@ function completeNumber(node: HTMLInputElement) {
  * `shown` is the bound value, so the mark follows a value set by the app.
  */
 export function decimalText(node: HTMLInputElement, _shown?: string) {
-  const onInput = () => markUnreadable(node, !PARTIAL_NUMBER.test(node.value.trim()));
+  const isPartial = (text: string) => PARTIAL_NUMBER.test(splitSign(node, text)[1]);
+  const onInput = () => markUnreadable(node, !isPartial(node.value));
   const onBlur = () => completeNumber(node);
   node.dataset.number = "";
   node.addEventListener("input", onInput);
   node.addEventListener("blur", onBlur);
   return {
     update(shown?: string) {
-      if (shown !== undefined && PARTIAL_NUMBER.test(shown.trim())) markUnreadable(node, false);
+      if (shown !== undefined && isPartial(shown)) markUnreadable(node, false);
     },
     destroy() {
       node.removeEventListener("input", onInput);
