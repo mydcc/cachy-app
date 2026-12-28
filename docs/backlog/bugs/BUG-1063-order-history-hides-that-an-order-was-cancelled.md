@@ -2,7 +2,9 @@
 id: BUG-1063
 title: "The order history does not say that an order was cancelled"
 type: bug
-status: ready
+status: done
+assignee: opencode
+branch: fix/bug-1063-cancelled-orders
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -43,14 +45,22 @@ a complete one.
 
 ## Acceptance criteria
 
-- [ ] Cancelled, expired and partly filled orders are named as such; a test fails without the fix
-- [ ] The row shows the filled and the ordered quantity when they differ
-- [ ] A status Cachy does not know is shown in full, not hidden
-- [ ] A completely filled order is shown as before
-- [ ] Status and quantities are readable at phone width
-- [ ] New texts exist in German and English
+- [x] Cancelled, expired and partly filled orders are named as such; a test fails without the fix
+- [x] The row shows the filled and the ordered quantity when they differ
+- [x] A status Cachy does not know is shown in full, not hidden
+- [x] A completely filled order is shown as before
+- [x] Status and quantities are readable at phone width
+- [x] New texts exist in German and English
 
 ## Out of scope
 
 The tooltip of a row
 ([BUG-1046](BUG-1046-history-tooltip-cannot-be-reached.md)).
+
+## Done
+
+The history row names every outcome other than a complete fill, shows filled of
+ordered, and sets orders without any fill apart. Both history mappers now pass an
+unread filled quantity on as unread instead of `0`, and "hide unfilled orders"
+hides only what the exchange reported as zero. Readability at phone width is
+built in by wrapping text; it has not been checked on a device.

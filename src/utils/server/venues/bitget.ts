@@ -314,8 +314,9 @@ async function fetchBitgetHistoryOrders(
         type: o.orderType,
         side: o.side,
         price: formatApiNum(o.price) || "0",
-        amount: formatApiNum(o.qty) || "0",
-        filled: formatApiNum(o.cumExecQty) || "0",
+        amount: formatApiNum(o.qty) ?? "",
+        // BUG-1063 - "" when not read, as on Bitunix.
+        filled: formatApiNum(o.cumExecQty) ?? "",
         avgPrice: formatApiNum(o.avgPrice) || "0",
         // The store's vocabulary, as the WS path writes it (BUG-0860).
         status: normalizeBitgetOrderStatus(o.orderStatus) ?? "",

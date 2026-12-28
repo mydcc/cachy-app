@@ -103,7 +103,6 @@ vi.mock("./PositionsList.svelte", async () => ({
     default: (await import("../../tests/helpers/PositionsListTrigger.svelte")).default,
 }));
 vi.mock("./OpenOrdersList.svelte", stubComponent);
-vi.mock("./OrderHistoryList.svelte", stubComponent);
 vi.mock("./TpSlList.svelte", stubComponent);
 vi.mock("./ClosePositionModal.svelte", async () => ({
     default: (await import("../../tests/helpers/PositionProbeModal.svelte")).default,
@@ -300,5 +299,42 @@ describe("account balance before the first read", () => {
         flushSync();
 
         expect(headline()).toContain("- USDT");
+    });
+});
+
+// BUG-1063 - the real history list is mounted here to pin the filter's wiring.
+describe("hide unfilled orders", () => {
+    afterEach(() => {
+        settings.hideUnfilledOrders = false;
+    });
+
+    it("hides a reported zero and keeps an unread quantity in sight", async () => {
+        settings.hideUnfilledOrders = true;
+        const order = (orderId: string, symbol: string, filled: string) => ({
+            id: orderId, orderId, symbol, filled, amount: "1", price: "1", type: "LIMIT",
+            side: "BUY", status: "CANCELED", fee: "0", realizedPNL: "0", time: 1700000000000,
+        });
+        routeFetch();
+        const base = appFetchMock.getMockImplementation()!;
+        appFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (!String(url).startsWith("/api/orders")) return base(url, init);
+            return {
+                ok: true,
+                json: async () => ({
+                    orders: [order("1", "UNREADUSDT", ""), order("2", "ZEROUSDT", "0")],
+                }),
+            } as Response;
+        });
+        mounted.push(mount(PositionsSidebar, { target: host, props: {} }) as never);
+        await settle();
+
+        const tab = [...host.querySelectorAll<HTMLButtonElement>("button[data-active]")].find((b) =>
+            b.textContent?.includes(en.dashboard.history),
+        );
+        expect(tab).toBeDefined();
+        tab!.click();
+        await settleUntil(() => host.textContent?.includes("UNREADUSDT") === true);
+
+        expect(host.textContent).not.toContain("ZEROUSDT");
     });
 });
