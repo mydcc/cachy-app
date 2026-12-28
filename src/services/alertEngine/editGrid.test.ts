@@ -36,7 +36,14 @@ import { ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
 import type { PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
 import { liveBotAccount, PAPER_ACCOUNT } from "./botAccount";
-import { GridConflictError, GridRunningError, isGridEditable, saveGridEdit } from "./editGrid";
+import {
+  GridConflictError,
+  GridPaperOffError,
+  GridPaperUnreadError,
+  GridRunningError,
+  isGridEditable,
+  saveGridEdit,
+} from "./editGrid";
 import { GRIDS_STORAGE_KEY, readGrids, saveGrid, writeGridState } from "./gridStore";
 import type { GridBook } from "./gridState";
 
@@ -181,9 +188,10 @@ describe("saving a grid edit (FEAT-0850)", () => {
   it("refuses a grid on a book that cannot be read", () => {
     const snapshot = stored();
 
+    // Not "holds an order": what it holds is unknown.
     expect(() =>
       saveGridEdit({ snapshot, edited: snapshot }, { ...EMPTY_BOOK, bookUnreadable: true }),
-    ).toThrow(GridRunningError);
+    ).toThrow(GridPaperUnreadError);
   });
 
   it("refuses an armed grid that still holds a resting order", () => {
@@ -258,5 +266,49 @@ describe("BUG-0918 — a stopped live grid is edited against the venue, never th
       translationKey: `settings.automation.grid.${key}`,
     }));
     expect(raw()).toBe(before);
+  });
+});
+
+describe("BUG-1031 — paper trading is off", () => {
+  const off: GridBook = { ...EMPTY_BOOK, executingAccount: null };
+  const edit = (snapshot: GridDocument, book: GridBook = off) =>
+    saveGridEdit({ snapshot, edited: { ...snapshot, upper_price: "52000" } }, book);
+
+  it("rewrites a paper grid that never ran", () => {
+    expect(edit(stored()).upper_price).toBe("52000");
+  });
+
+  it.each(["active", "paused", "stopping", "waiting"] as const)(
+    "refuses a %s grid and names paper trading as what to switch on",
+    (status) => {
+      const snapshot = stored();
+      writeGridState(snapshot.id, { status });
+      const before = raw();
+
+      expect(() => edit(snapshot)).toThrow(GridPaperOffError);
+      expect(raw()).toBe(before);
+    },
+  );
+
+  it.each([
+    ["a position", { positions: [{ origin: "bot", botId: "grid-1" } as PaperPosition] }],
+    ["an order", { orders: [{ origin: "bot", botId: "grid-1", tradeSide: "OPEN" } as PaperOrder] }],
+  ])("refuses a never-started grid that holds %s", (_what, held) => {
+    const snapshot = stored();
+
+    expect(() => edit(snapshot, { ...off, ...held })).toThrow(GridPaperOffError);
+  });
+
+  it("refuses on an unreadable book", () => {
+    expect(() => edit(stored(), { ...off, bookUnreadable: true })).toThrow(GridPaperUnreadError);
+  });
+
+  it("keeps a never-started live grid locked while its venue book cannot be read", () => {
+    const snapshot = stored(makeGrid({ consequence_level: "send" }));
+
+    expect(() => edit(snapshot, { ...off, bookUnreadable: true })).toThrow(
+      expect.objectContaining({ translationKey: "settings.automation.grid.editVenueUnread" }),
+    );
+    expect(isGridEditable(snapshot, off)).toBe(false);
   });
 });

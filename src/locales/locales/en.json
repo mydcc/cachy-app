@@ -3756,7 +3756,9 @@
         "barStop": "Stop",
         "barLiquidation": "Liq.",
         "barBuffer": "Buffer",
-        "tileAtLeverage": "at {leverage}x"
+        "tileAtLeverage": "at {leverage}x",
+        "editPaperOff": "Paper trading is off and this grid was started. Switch paper trading on, stop the grid, then edit it.",
+        "editPaperUnread": "The paper account cannot be read, so it is unknown what this grid holds. Nothing was saved. Restore the paper account first."
       },
       "orderRefusedNoPricePrecision": "“{name}” fired, but placed nothing: the price precision of the symbol is unknown.",
       "orderRefusedStopInsideTick": "“{name}” fired, but placed nothing: the stop is closer to the entry than one price step."

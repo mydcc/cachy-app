@@ -2,7 +2,8 @@
 id: BUG-1031
 title: "A grid that never ran cannot be edited or deleted while paper trading is off"
 type: bug
-status: specced
+status: done
+assignee: opencode
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -46,10 +47,18 @@ about orders makes them search for orders that do not exist.
 
 ## Acceptance criteria
 
-- [ ] A test with a never-started grid and paper trading off fails without the fix
-- [ ] A grid that holds nothing can be deleted in this state
-- [ ] No message claims an order or position that does not exist
-- [ ] A live grid with an unreadable venue book stays locked
+- [x] A test with a never-started grid and paper trading off fails without the fix
+- [x] A grid that holds nothing can be deleted in this state
+- [x] No message claims an order or position that does not exist
+- [x] A live grid with an unreadable venue book stays locked
+
+## Done
+
+On branch `fix/bug-1031-never-started-grid`. A paper grid that was never
+started and holds nothing can be edited and deleted while paper trading is off.
+A started one is refused with "switch paper trading on, stop, then edit", and an
+unreadable paper book with a message that claims no order or position. Live
+grids are unchanged.
 
 ## Out of scope
 

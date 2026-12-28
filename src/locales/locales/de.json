@@ -3756,7 +3756,9 @@
         "barStop": "Stop",
         "barLiquidation": "Liq.",
         "barBuffer": "Puffer",
-        "tileAtLeverage": "bei {leverage}x"
+        "tileAtLeverage": "bei {leverage}x",
+        "editPaperOff": "Paper Trading ist aus und dieses Grid wurde gestartet. Schalte Paper Trading ein, stoppe das Grid und bearbeite es dann.",
+        "editPaperUnread": "Das Paper-Konto ist nicht lesbar, daher ist unbekannt, was dieses Grid hält. Nichts wurde gespeichert. Stelle zuerst das Paper-Konto wieder her."
       },
       "orderRefusedNoPricePrecision": "„{name}“ hat ausgelöst, aber nichts platziert: Die Preisgenauigkeit des Symbols ist unbekannt.",
       "orderRefusedStopInsideTick": "„{name}“ hat ausgelöst, aber nichts platziert: Der Stop liegt näher am Einstieg als eine Preisstufe."
