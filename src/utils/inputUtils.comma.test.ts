@@ -232,3 +232,44 @@ describe("BUG-1028 — a signed field reads a negative number", () => {
         expect(leave(typed)).toMatchObject({ value: typed, unreadable: "true" });
     });
 });
+
+// BUG-1072 — a field that attaches no action of its own gets the rule too.
+describe("guardNumberFields on leaving a field", () => {
+    function left(value: string, attributes: Record<string, string> = { inputmode: "decimal" }) {
+        const node = document.createElement("input");
+        Object.entries(attributes).forEach(([name, set]) => node.setAttribute(name, set));
+        node.value = value;
+        document.body.appendChild(node);
+        const events: string[] = [];
+        node.addEventListener("input", () => events.push(`input ${node.value}`));
+        node.addEventListener("change", () => events.push(`change ${node.value}`));
+        const remove = guardNumberFields(document, () => {});
+        node.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+        remove();
+        node.remove();
+        return { value: node.value, events };
+    }
+
+    it.each([
+        [".5", "0.5"],
+        [",5", "0.5"],
+        ["5.", "5"],
+    ])("completes %j to %j and reports it", (raw, complete) => {
+        expect(left(raw)).toEqual({
+            value: complete,
+            events: [`input ${complete}`, `change ${complete}`],
+        });
+    });
+
+    it("keeps the minus of a signed field", () => {
+        expect(left("-.5", { inputmode: "decimal", "data-signed": "" }).value).toBe("-0.5");
+    });
+
+    it.each(["", ".", "0.50", "1e-7", "-20", "abc."])("leaves %j alone", (raw) => {
+        expect(left(raw)).toEqual({ value: raw, events: [] });
+    });
+
+    it("leaves a field that takes no number alone", () => {
+        expect(left(".5", { type: "text" })).toEqual({ value: ".5", events: [] });
+    });
+});

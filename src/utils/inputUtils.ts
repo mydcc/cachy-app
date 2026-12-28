@@ -109,9 +109,23 @@ export function guardNumberFields(root: Document, refused: () => void): () => vo
     );
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
+  // `.5` becomes `0.5` in every number field, not only in those that attach an
+  // action. Nothing else is touched: a field keeps its own validation.
+  const onLeave = (event: Event) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement) || !field.matches(NUMBER_FIELDS)) return;
+    if (HALF_WRITTEN.test(splitSign(field, field.value)[1])) completeNumber(field);
+  };
   root.addEventListener("beforeinput", onBeforeInput, true);
-  return () => root.removeEventListener("beforeinput", onBeforeInput, true);
+  root.addEventListener("focusout", onLeave);
+  return () => {
+    root.removeEventListener("beforeinput", onBeforeInput, true);
+    root.removeEventListener("focusout", onLeave);
+  };
 }
+
+/** A number missing its leading zero or its decimals, such as `.5` or `5,`. */
+const HALF_WRITTEN = /^([.,]\d+|\d+[.,])$/;
 
 /** The minus of a `data-signed` field, apart from the number behind it. */
 function splitSign(node: HTMLInputElement, raw: string): [sign: "" | "-", digits: string] {
