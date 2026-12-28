@@ -576,7 +576,7 @@ async function fetchBitunixHistoryOrders(
     type: o.type ?? o.orderType ?? "",
     side: o.side,
     price: formatApiNum(o.price) || "0",
-    amount: formatApiNum(o.qty) || "0",
+    amount: formatApiNum(o.qty) ?? "",
     // BUG-1063 - "" when not read: "0" would be shown as "never executed".
     filled: formatApiNum(o.tradeQty) ?? "",
     avgPrice: formatApiNum(o.avgPrice ?? o.averagePrice) || "0",

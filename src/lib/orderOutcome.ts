@@ -53,7 +53,7 @@ export function orderOutcome(order: {
   filled: string;
   amount: string;
 }): OrderOutcome {
-  const venueStatus = order.status ?? "";
+  const venueStatus = (order.status ?? "").trim();
   const filled = quantity(order.filled);
   const amount = quantity(order.amount);
   const partly = filled?.gt(0) === true;
