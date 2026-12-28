@@ -254,7 +254,8 @@ export const csvService = {
         // Extended & round-trip values
         this.quoteCSVField(trade.tradeId),
         this.quoteCSVField(trade.orderId),
-        this.formatCsvDecimal(trade.fundingFee || new Decimal(0), 4),
+        // BUG-1044 — an empty cell for "not read", so that a re-import keeps it unknown.
+        trade.fundingFee === undefined ? this.quoteCSVField("") : this.formatCsvDecimal(trade.fundingFee, 4),
         this.formatCsvDecimal(trade.tradingFee || new Decimal(0), 4),
         this.formatCsvDecimal(trade.realizedPnl || new Decimal(0), 4),
         trade.isManual !== false ? "true" : "false",
@@ -588,7 +589,7 @@ export const csvService = {
               originalIdAsString ||
               undefined,
             orderId: entry["Order ID"] || undefined,
-            fundingFee: parseDecimal(entry["Funding Fee"] || "0"),
+            fundingFee: entry["Funding Fee"] ? parseDecimal(entry["Funding Fee"]) : undefined,
             tradingFee: parseDecimal(entry["Trading Fee"] || "0"),
             realizedPnl: parseDecimal(entry["Realized PnL"] || "0"),
             isManual: entry["Is Manual"] ? entry["Is Manual"] === "true" : true,

@@ -72,6 +72,10 @@ export const isUnreadable = (raw: unknown): boolean =>
 export const fundingCost = (position: { funding?: string | number }): Decimal =>
   new Decimal(0).minus(venueAmount(position.funding) ?? 0);
 
+/** BUG-1044 — what the journal stores: nothing for a figure that was not read, never 0. */
+export const storedFunding = (position: { funding?: string | number }): Decimal | undefined =>
+  venueAmount(position.funding) === null ? undefined : fundingCost(position);
+
 /**
  * BUG-1014 — what a closed position made, net of fee and funding whatever the
  * venue's docs say. `null` when the venue names none: a zero in its place
@@ -86,7 +90,7 @@ export const venueResult = (closed: {
 
 /** The note the sync writes on an open position; the trader's own never matches. */
 export const openPositionNote = (funding: string): string => `Open Position. Funding: ${funding}`;
-const OPEN_POSITION_NOTE = /^Open Position\. Funding: -?[\d.]+$/;
+const OPEN_POSITION_NOTE = /^Open Position\. Funding: (-?[\d.]+|—)$/;
 
 /**
  * Whether the sync wrote this entry for a position of this account. A grid, a
@@ -345,7 +349,7 @@ export function holdsFiguresOf(
     holds(entry.entryPrice, priceOf(closed.entryPrice, closed.avgOpenPrice)) &&
     holds(entry.exitPrice, venueAmount(closed.closePrice) ?? undefined) &&
     holds(entry.totalFees, venueAmount(closed.fee)?.abs()) &&
-    holds(entry.fundingFee, venueAmount(closed.funding) === null ? undefined : fundingCost(closed))
+    holds(entry.fundingFee, storedFunding(closed))
   );
 }
 
@@ -369,7 +373,8 @@ export function refreshOpenEntry(entry: JournalEntry, position: VenuePosition): 
     totalNetProfit: new Decimal(position.unrealizedPNL || 0),
     positionSize: new Decimal(position.qty || position.size || 0),
     totalFees: new Decimal(0),
-    fundingFee: fundingCost(position),
+    // An earlier reading stays; one from an older version holds the other sign (BUG-1014).
+    fundingFee: storedFunding(position) ?? (entry.resultIsNet === true ? entry.fundingFee : undefined),
     resultIsNet: true,
     ...(entry.status === "Open" && entry.unresolvedSince === undefined
       ? {}

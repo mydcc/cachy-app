@@ -254,6 +254,8 @@
   let fundingFeeVal = $derived(
     trade?.fundingFee ? new Decimal(trade.fundingFee) : new Decimal(0)
   );
+  /** BUG-1044 — no figure is not a fee of zero. */
+  let fundingUnknown = $derived(trade?.fundingFee === undefined || trade.fundingFee === null);
   /** BUG-1047 — closed without a result: the stored amount is from while it was open. */
   let unresolved = $derived(trade?.unresolvedSince !== undefined);
   let netPnlVal = $derived(
@@ -635,14 +637,18 @@
             </span>
           </div>
 
-          {#if fundingFeeVal.abs().gt(0)}
-            <div class="flex items-center justify-between">
-              <span>{$_("journal.drawer.fundingFee")}</span>
-              <span class="font-mono font-bold" data-testid="trade-detail-funding" class:text-[var(--danger-ink)]={fundingFeeVal.gt(0)} class:text-[var(--success-ink)]={fundingFeeVal.lt(0)}>
+          <div class="flex items-center justify-between">
+            <span>{$_("journal.drawer.fundingFee")}</span>
+            <span class="font-mono font-bold" data-testid="trade-detail-funding" class:text-[var(--danger-ink)]={fundingFeeVal.gt(0)} class:text-[var(--success-ink)]={fundingFeeVal.lt(0)}>
+              {#if fundingUnknown}
+                —
+              {:else if fundingFeeVal.isZero()}
+                0 {currency}
+              {:else}
                 {fundingFeeVal.gt(0) ? "-" : "+"}{formatDecimalDynamic(fundingFeeVal.abs(), 4, intlTag)} {currency}
-              </span>
-            </div>
-          {/if}
+              {/if}
+            </span>
+          </div>
 
           <div class="pt-2 border-t border-[var(--border-color)] flex items-center justify-between font-bold">
             <span>{$_("journal.drawer.totalFees")}</span>

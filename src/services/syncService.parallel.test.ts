@@ -1847,11 +1847,21 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
 
     it.each([
         ["fee", { fee: "NaN" }, { fees: "0", funding: "-0.00336559" }],
-        ["funding", { funding: "n/a" }, { fees: "0.03683799", funding: "0" }],
+        ["funding", { funding: "n/a" }, { fees: "0.03683799", funding: "undefined" }],
     ])("books the venue's result also when the %s cannot be read", async (_case, over, costs) => {
         await sync({ history: [closed({ realizedPNL: "-20", ...over })] });
         expect(amounts()).toEqual([{ status: "Lost", net: "-20", ...costs, marked: true }]);
         expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
+    });
+
+    it("keeps an earlier funding reading of an open position when a later one cannot be read (BUG-1044)", async () => {
+        await sync({ pending: [pending()] });
+        const [before] = journalEntriesMock.current as Entry[];
+        const read = String(before.fundingFee);
+        await sync({ pending: [pending({ funding: "n/a" })] });
+        const [after] = journalEntriesMock.current as Entry[];
+        expect(before.fundingFee).not.toBeUndefined();
+        expect(String(after.fundingFee)).toBe(read);
     });
 
     it.each(["n/a", "NaN"])("syncs an open position whose funding cannot be read, and says so: %s", async (funding) => {
@@ -1859,8 +1869,9 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
             uiMocks.showError.mockClear();
             await sync({ pending: [pending({ funding })], history: [closed({ positionId: "OTHER", symbol: "ETHUSDT", realizedPNL: "-20" })] });
             const open = (journalEntriesMock.current as Entry[]).find((e) => e.tradeId === "SOL-1");
-            expect(open).toMatchObject({ status: "Open", notes: "Open Position. Funding: 0.0000" });
-            expect(String(open?.fundingFee)).toBe("0");
+            expect(open).toMatchObject({ status: "Open", notes: "Open Position. Funding: —" });
+            // BUG-1044 — not read is not a fee of zero.
+            expect(open?.fundingFee).toBeUndefined();
             expect(journalEntriesMock.current).toHaveLength(2);
             expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncIncomplete");
         }
@@ -1905,7 +1916,7 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
         await sync({ pending: [pending()] });
         journalEntriesMock.current = (journalEntriesMock.current as Entry[]).map((e) => ({ ...e, resultIsNet: undefined, totalFees: "0.5", fundingFee: "0.5" }));
         await sync({ history: [closed({ realizedPNL: "-20", fee: "", funding: "" })] });
-        expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "0", marked: true }]);
+        expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "undefined", marked: true }]);
     });
 
     it.each([["60.12", ["1.88", "1.12"]], ["", [undefined, undefined]]])("measures the excursion only from a known entry price: %j", async (entryPrice, excursion) => {
@@ -1943,7 +1954,7 @@ describe("BUG-1014 — the venue's result is net, and its funding is positive wh
 
     it("takes absent costs for none", async () => {
         await sync({ history: [closed({ realizedPNL: "-20", fee: undefined, funding: "" })] });
-        expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "0", marked: true }]);
+        expect(amounts()).toEqual([{ status: "Lost", net: "-20", fees: "0", funding: "undefined", marked: true }]);
         expect(uiMocks.showError).not.toHaveBeenCalled();
     });
 

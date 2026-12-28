@@ -98,3 +98,29 @@ describe("csvService", () => {
     expect(entry.targets[0].price.toNumber()).toBe(51000);
   });
 });
+
+// BUG-1044 — a fee that was not read must not come back as a fee of zero.
+describe("csvService funding fee round trip", () => {
+  it.each([
+    ["no figure", undefined, undefined],
+    ["a fee of zero", new Decimal(0), "0"],
+    ["a small fee", new Decimal("0.0034"), "0.0034"],
+  ])("keeps %s", (_case, fundingFee, expected) => {
+    const entry = {
+      id: 1,
+      date: "2023-01-01T12:00:00.000Z",
+      symbol: "BTCUSDT",
+      tradeType: "long",
+      status: "Won",
+      entryPrice: new Decimal(50000),
+      stopLossPrice: new Decimal(49000),
+      targets: [],
+      calculatedTpDetails: [],
+      fundingFee,
+    } as unknown as JournalEntry;
+
+    const [parsed] = csvService.parseCSVContent(csvService.generateCSVContent([entry]), { useUtcDateParsing: true });
+
+    expect(parsed.fundingFee?.toString()).toBe(expected);
+  });
+});
