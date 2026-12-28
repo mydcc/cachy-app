@@ -34,3 +34,4 @@ ADR-0039: finance format everywhere. Branch `fix/number-display-en`.
 ## Out of scope
 
 - How the browser renders `type="number"` fields.
+- Comma thousands where a surface prints an ungrouped figure (BUG-1074).

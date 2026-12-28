@@ -30,6 +30,7 @@ One reading of a figure across the app, the venue and exported files.
 
 German readers get a number format that differs from their prose. Browser
 `type="number"` fields are still rendered by the browser and may show a comma.
+Some surfaces still print figures without thousands separators (BUG-1074).
 
 ### What is now forbidden
 
