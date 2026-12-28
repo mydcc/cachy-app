@@ -290,6 +290,7 @@
      the maximized and keep-above bands sit above that counter and below
      --z-modal. Keep these numbers in sync with src/lib/windows/zLayers.ts — a
      test asserts they match. */
+  --z-popover: 10000;
   --z-window: 11000;
   --z-window-dock: 1010000;
   --z-window-max: 1020000;

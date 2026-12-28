@@ -83,13 +83,6 @@ interface UiSnapshot {
   isLoading: boolean;
   loadingMessage: string;
   syncProgress: { total: number; current: number; step: string } | null;
-  tooltip: {
-    visible: boolean;
-    type: "position" | "order" | null;
-    data: unknown;
-    x: number;
-    y: number;
-  };
 }
 
 class UiManager {
@@ -159,19 +152,6 @@ class UiManager {
     step: string;
   } | null>(null);
 
-  tooltip = $state<{
-    visible: boolean;
-    type: "position" | "order" | null;
-    data: unknown;
-    x: number;
-    y: number;
-  }>({
-    visible: false,
-    type: null,
-    data: null,
-    x: 0,
-    y: 0,
-  });
 
   constructor() {
     if (browser) {
@@ -207,7 +187,6 @@ class UiManager {
       isLoading: this.isLoading,
       loadingMessage: this.loadingMessage,
       syncProgress: this.syncProgress,
-      tooltip: this.tooltip,
     });
 
     fn(getSnapshot());
@@ -256,7 +235,6 @@ class UiManager {
       isLoading: this.isLoading,
       loadingMessage: this.loadingMessage,
       syncProgress: this.syncProgress,
-      tooltip: this.tooltip,
     };
     const newState = fn(stateSnapshot);
     Object.assign(this, newState);
@@ -469,14 +447,6 @@ class UiManager {
     progress: { total: number; current: number; step: string } | null,
   ) {
     this.syncProgress = progress;
-  }
-
-  showTooltip(type: "position" | "order", data: unknown, x: number, y: number) {
-    this.tooltip = { visible: true, type, data, x, y };
-  }
-
-  hideTooltip() {
-    this.tooltip.visible = false;
   }
 
   showToast(message: string, type: "success" | "error" | "info" | "warning" = "info") {

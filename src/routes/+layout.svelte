@@ -30,7 +30,6 @@
   import type MarketDashboardModal from "../components/shared/MarketDashboardModal.svelte";
   import type AlertPanel from "../components/alerts/AlertPanel.svelte";
   import type AutoBackupRestoreModal from "../components/shared/AutoBackupRestoreModal.svelte";
-  import type OrderDetailsTooltip from "../components/shared/OrderDetailsTooltip.svelte";
 
   import DisclaimerModal from "../components/shared/DisclaimerModal.svelte";
   import OfflineBanner from "../components/shared/OfflineBanner.svelte";
@@ -103,7 +102,6 @@ import { afterNavigate } from "$app/navigation";
   let MarketDashboardModalComponent: typeof MarketDashboardModal | null = $state(null);
   let AlertPanelComponent: typeof AlertPanel | null = $state(null);
   let AutoBackupRestoreModalComponent: typeof AutoBackupRestoreModal | null = $state(null);
-  let OrderDetailsTooltipComponent: typeof OrderDetailsTooltip | null = $state(null);
 
   $effect(() => {
     if (uiState.showMarketDashboardModal && !MarketDashboardModalComponent) {
@@ -128,14 +126,6 @@ import { afterNavigate } from "$app/navigation";
       import("../components/shared/AutoBackupRestoreModal.svelte")
         .then((m) => (AutoBackupRestoreModalComponent = m.default))
         .catch((err) => handleLazyLoadFailure("AutoBackupRestoreModal", err));
-    }
-  });
-
-  $effect(() => {
-    if (uiState.tooltip.visible && uiState.tooltip.type === "order" && !OrderDetailsTooltipComponent) {
-      import("../components/shared/OrderDetailsTooltip.svelte")
-        .then((m) => (OrderDetailsTooltipComponent = m.default))
-        .catch((err) => handleLazyLoadFailure("OrderDetailsTooltip", err));
     }
   });
 
@@ -360,7 +350,6 @@ import { afterNavigate } from "$app/navigation";
         import("../components/shared/MarketDashboardModal.svelte");
         import("../components/alerts/AlertPanel.svelte");
         import("../components/shared/AutoBackupRestoreModal.svelte");
-        import("../components/shared/OrderDetailsTooltip.svelte");
       };
 
       if ("requestIdleCallback" in window) {
@@ -702,23 +691,6 @@ import { afterNavigate } from "$app/navigation";
 <GlobalTracker />
 {#if FXOverlayComponent}
   <FXOverlayComponent />
-{/if}
-
-{#if uiState.tooltip.visible}
-  <!-- Legacy hover-only consumers still share this portal. BUG-0562's
-       pending-order disclosure renders its own ordered dialog next to the
-       trigger instead of joining this tooltip container. -->
-  <div
-    class="fixed z-[10000] pointer-events-auto"
-    style="top: {uiState.tooltip.y}px; left: {uiState.tooltip.x}px;"
-    onmouseenter={() => {}}
-    onmouseleave={() => uiState.hideTooltip()}
-    role="tooltip"
-  >
-    {#if uiState.tooltip.type === "order" && OrderDetailsTooltipComponent}
-      <OrderDetailsTooltipComponent order={uiState.tooltip.data} />
-    {/if}
-  </div>
 {/if}
 
 <style>

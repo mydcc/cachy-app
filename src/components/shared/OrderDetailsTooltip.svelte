@@ -71,7 +71,7 @@
 </script>
 
 <div
-  class="bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded-lg p-3 text-xs text-[var(--text-primary)] w-[320px] max-w-[calc(100vw-20px)] pointer-events-auto"
+  class="bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded-lg p-3 text-xs text-[var(--text-primary)] w-full pointer-events-auto"
 >
   <div
     class="flex justify-between items-center mb-2 border-b border-[var(--border-color)] pb-1"

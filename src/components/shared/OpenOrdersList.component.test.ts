@@ -204,6 +204,10 @@ describe("BUG-0562 — order details use accessible disclosure semantics", () =>
 
         triggerEl.dispatchEvent(new PointerEvent("pointerenter", { clientX: 20, clientY: 20 }));
         flushSync();
+        // BUG-1046 — a click on a hover-opened panel pins it; the next one closes.
+        triggerEl.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        flushSync();
+        expect(dialog()).not.toBeNull();
         triggerEl.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
         flushSync();
         expect(dialog()).toBeNull();
@@ -269,7 +273,7 @@ describe("BUG-0562 — order details use accessible disclosure semantics", () =>
         render();
         activate(trigger());
 
-        expect(dialog()?.className).toContain("max-h-[calc(100vh-20px)]");
+        expect(dialog()?.getAttribute("style")).toContain("max-height: calc(100vh - ");
         expect(dialog()?.className).toContain("max-w-[calc(100vw-20px)]");
         expect(dialog()?.className).toContain("overflow-y-auto");
         expect(dialog()?.className).toContain("overscroll-contain");

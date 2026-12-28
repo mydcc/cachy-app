@@ -19,7 +19,7 @@
   import { _, locale } from "../../locales/i18n";
   import type { TranslationKey } from "../../locales/schema";
   import { formatDynamicDecimal } from "../../utils/utils";
-  import { uiState } from "../../stores/ui.svelte";
+  import OrderDetailsDisclosure from "./OrderDetailsDisclosure.svelte";
   import { OrderType } from "../../types/orderTypes";
   import type { NormalizedOrder } from "../../types/exchange";
   import { icons } from "../../lib/constants";
@@ -135,44 +135,6 @@
     } else if (hasMore && onloadmore) {
       onloadmore();
     }
-  }
-
-  // Removed local tooltip state in favor of uiStore
-
-  function handleMouseEnter(event: MouseEvent, order: NormalizedOrder) {
-    const pos = getTooltipPosition(event);
-    uiState.showTooltip("order", order, pos.x, pos.y);
-  }
-
-  function handleMouseLeave() {
-    uiState.hideTooltip();
-  }
-
-  function handleKeyDown(event: KeyboardEvent, order: NormalizedOrder) {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      // Calculate generic center position as we don't have mouse coordinates
-      const x = window.innerWidth / 2 - 160;
-      const y = window.innerHeight / 2 - 200;
-      uiState.showTooltip("order", order, x, y);
-    } else if (event.key === 'Escape') {
-      uiState.hideTooltip();
-    }
-  }
-
-  function getTooltipPosition(event: MouseEvent) {
-    const tooltipWidth = 320;
-    const tooltipHeight = 400;
-    const padding = 10;
-    let x = event.clientX + padding;
-    let y = event.clientY + padding;
-
-    if (x + tooltipWidth > window.innerWidth)
-      x = event.clientX - tooltipWidth - padding;
-    if (y + tooltipHeight > window.innerHeight)
-      y = event.clientY - tooltipHeight - padding;
-
-    return { x: Math.max(padding, x), y: Math.max(padding, y) };
   }
 
   function formatDate(timestamp: number) {
@@ -344,14 +306,10 @@
         >
           <div class="grid grid-cols-3 gap-1">
             <!-- Col 1: Identity & Time -->
-            <div
-              class="flex flex-col justify-center border-r border-[var(--border-color)] border-opacity-30 pr-1 cursor-help relative focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)] rounded"
-              onmouseenter={(e) => handleMouseEnter(e, order)}
-              onmouseleave={handleMouseLeave}
-              onkeydown={(e) => handleKeyDown(e, order)}
-              tabindex="0"
-              role="button"
-              aria-label={$_("dashboard.orderHistory.viewDetails")}
+            <OrderDetailsDisclosure
+              {order}
+              class="flex flex-col justify-center items-start text-left border-r border-[var(--border-color)] border-opacity-30 pr-1 cursor-help focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)] rounded"
+              label={$_("dashboard.orderHistory.viewDetails")}
             >
               <span
                 class="font-bold text-sm text-[var(--text-primary)] leading-tight underline decoration-dotted decoration-[var(--text-tertiary)] underline-offset-2"
@@ -360,7 +318,7 @@
               <span class="text-[10px] text-[var(--text-secondary)] mt-1"
                 >{formatDate(order.time)}</span
               >
-            </div>
+            </OrderDetailsDisclosure>
 
             <!-- Col 2: Execution Details -->
             <div
@@ -466,5 +424,3 @@
     </div>
   {/if}
 </div>
-
-<!-- Global Tooltip handled in +layout.svelte -->
