@@ -1430,7 +1430,9 @@
         "warning": "Real orders on your Bitunix account. The venue stop closes the whole position on that side, including anything added by hand.",
         "confirm": "Run live",
         "confirmAnyway": "Run live anyway",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "refusedAttempt": "Attempt {count}: {reason}",
+        "hedgeModeUnknown": "The account's position mode is not known. A live grid needs hedge mode."
       },
       "liveHidden": "Live grids listed under another account: {count}",
       "leaveCancelFailed": "{count, plural, one {# resting live-grid order} other {# resting live-grid orders}} could not be withdrawn before the switch and may still rest at the venue. Check the account.",

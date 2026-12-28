@@ -1430,7 +1430,9 @@
         "warning": "Echte Orders auf deinem Bitunix-Konto. Der Börsen-Stop schließt die gesamte Position dieser Seite, auch von Hand Hinzugefügtes.",
         "confirm": "Live schalten",
         "confirmAnyway": "Trotzdem live schalten",
-        "cancel": "Abbrechen"
+        "cancel": "Abbrechen",
+        "refusedAttempt": "Versuch {count}: {reason}",
+        "hedgeModeUnknown": "Der Positionsmodus des Kontos ist nicht bekannt. Ein Live-Grid braucht den Hedge-Modus."
       },
       "liveHidden": "Live-Grids unter einem anderen Konto: {count}",
       "leaveCancelFailed": "{count, plural, one {# ruhende Live-Grid-Order konnte vor dem Wechsel nicht zurückgezogen werden und liegt womöglich noch bei der Börse} other {# ruhende Live-Grid-Orders konnten vor dem Wechsel nicht zurückgezogen werden und liegen womöglich noch bei der Börse}}. Prüfe das Konto.",

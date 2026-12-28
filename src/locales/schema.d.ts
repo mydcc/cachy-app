@@ -1242,6 +1242,8 @@ export type TranslationKey =
   | "botsList.grid.runLive.confirm"
   | "botsList.grid.runLive.confirmAnyway"
   | "botsList.grid.runLive.cancel"
+  | "botsList.grid.runLive.refusedAttempt"
+  | "botsList.grid.runLive.hedgeModeUnknown"
   | "botsList.grid.liveHidden"
   | "botsList.grid.leaveCancelFailed"
   | "botsList.grid.liveHiddenPaper"
