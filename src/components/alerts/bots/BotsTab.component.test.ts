@@ -2750,9 +2750,8 @@ describe("BUG-1031 — a grid that never ran, with paper trading off", () => {
 
     remove()!.click();
     flushSync();
-    host
-      .querySelectorAll<HTMLButtonElement>('[data-testid="grid-delete-confirm-grid-idle"] button')
-      [1].click();
+    const confirm = host.querySelectorAll<HTMLButtonElement>('[data-testid="grid-delete-confirm-grid-idle"] button');
+    confirm[1].click();
     flushSync();
 
     expect(readGrids()).toEqual([]);
