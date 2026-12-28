@@ -4719,11 +4719,13 @@
       "pricePrecisionMissing": "Preisgenauigkeit für {symbol} nicht verfügbar — es wird keine Order berechnet.",
       "entryPricePrecision": "Der Limit-/Trigger-Preis {price} hat mehr Nachkommastellen als die Börse erlaubt ({decimals}). Bitte auf den Preisschritt runden.",
       "targetBelowTick": "Das Take-Profit-Ziel {price} liegt unter dem kleinsten Preisschritt der Börse.",
-      "sizeBelowMinimum": "Größe {size} liegt unter dem Instrumenten-Minimum von {minimum}.",
-      "sizeAboveMaximum": "Größe {size} überschreitet das Instrumenten-Maximum von {maximum}.",
-      "leverageAboveMaximum": "Hebel {leverage}x überschreitet das Instrumenten-Maximum von {maximum}x.",
+      "sizeBelowMinimum": "Keine Order: Die Größe {size} liegt unter dem Minimum von {minimum} für dieses Instrument. Erhöhe das Risiko pro Trade auf mindestens {needed} % oder setze den Stop näher an den Einstieg.",
+      "sizeAboveMaximum": "Keine Order: Die Größe {size} überschreitet das Maximum von {maximum} für dieses Instrument. Senke das Risiko pro Trade oder setze den Stop weiter vom Einstieg weg.",
+      "leverageAboveMaximum": "Keine Order: Der Hebel {leverage}x überschreitet das Maximum von {maximum}x für dieses Instrument. Senke den Hebel auf höchstens {maximum}x.",
       "unknownTradeType": "Die Handelsrichtung ist unlesbar. Wähle Long oder Short, bevor du rechnest.",
-      "generic": "Ein Fehler ist bei der Berechnung aufgetreten."
+      "generic": "Ein Fehler ist bei der Berechnung aufgetreten.",
+      "sizeBelowMinimumAmount": "Keine Order: Die Größe {size} liegt unter dem Minimum von {minimum} für dieses Instrument. Erhöhe den Risikobetrag auf mindestens {needed} oder setze den Stop näher an den Einstieg.",
+      "sizeBelowMinimumLocked": "Keine Order: Die feste Größe {size} liegt unter dem Minimum von {minimum} für dieses Instrument. Erhöhe die Positionsgröße auf mindestens {minimum}."
     },
     "logic": {
       "tpGoal": "{type}: Take-Profit Ziel {price}",
@@ -5750,8 +5752,8 @@
       "firstTargetOnly": "Diese Börse akzeptiert einen Take-Profit pro Order, daher wird nur dein erstes Ziel angehängt. Die übrigen bleiben im Rechner.",
       "balanceUnmeasured": "Kontostand nicht geladen — die Börse entscheidet, ob diese Order gedeckt ist.",
       "liveMarginShortfall": "Benötigt {actual} Margin, aber nur {limit} ist frei — das Gate wird diese Order ablehnen.",
-      "staleCalculation": "Nicht aktuell — diese Werte und die daraus entstehende Order passen nicht mehr zu den Angaben im Formular.",
-      "staleStopCleared": "Nicht aktuell — der Stop wurde entfernt, aber diese Werte wurden mit Stop berechnet. Die Positionsgröße braucht einen Stop, daher hat das Leeren keine neue Berechnung erzeugt."
+      "staleCalculation": "Nicht aktuell — diese Zahlen passen nicht mehr zum Formular, daher geht daraus keine Order raus. Warte auf die neue Berechnung oder prüfe Einstieg, Stop und Risiko.",
+      "staleStopCleared": "Nicht aktuell — der Stop wurde geleert, die Zahlen sind aber mit einem berechnet. Gib einen Stop ein, um neu zu berechnen."
     },
     "confirm": {
       "titleLive": "Diese Order platzieren?",

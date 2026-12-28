@@ -4793,11 +4793,13 @@
       "pricePrecisionMissing": "Price precision for {symbol} is not available — no order is calculated.",
       "entryPricePrecision": "The limit/trigger price {price} has more decimals than the venue allows ({decimals}). Round it to the price step.",
       "targetBelowTick": "The take-profit target {price} is below the venue's smallest price step.",
-      "sizeBelowMinimum": "Size {size} is below the instrument minimum of {minimum}.",
-      "sizeAboveMaximum": "Size {size} exceeds the instrument maximum of {maximum}.",
-      "leverageAboveMaximum": "Leverage {leverage}x exceeds the instrument maximum of {maximum}x.",
+      "sizeBelowMinimum": "No order: size {size} is below the instrument minimum of {minimum}. Raise the risk per trade to at least {needed} %, or move the stop closer to the entry.",
+      "sizeAboveMaximum": "No order: size {size} exceeds the instrument maximum of {maximum}. Lower the risk per trade, or move the stop further from the entry.",
+      "leverageAboveMaximum": "No order: leverage {leverage}x exceeds the instrument maximum of {maximum}x. Lower the leverage to {maximum}x or less.",
       "unknownTradeType": "Trade direction is unreadable. Choose long or short before calculating.",
-      "generic": "An error occurred during calculation."
+      "generic": "An error occurred during calculation.",
+      "sizeBelowMinimumAmount": "No order: size {size} is below the instrument minimum of {minimum}. Raise the risk amount to at least {needed}, or move the stop closer to the entry.",
+      "sizeBelowMinimumLocked": "No order: the fixed size {size} is below the instrument minimum of {minimum}. Raise the position size to at least {minimum}."
     },
     "logic": {
       "tpGoal": "{type}: Take-Profit Target {price}",
@@ -5750,8 +5752,8 @@
       "firstTargetOnly": "This exchange accepts one take-profit per order, so only your first target is attached. The rest stay in the calculator.",
       "balanceUnmeasured": "Balance not loaded — the venue decides whether this order is funded.",
       "liveMarginShortfall": "Needs {actual} margin but only {limit} is free — the gate will refuse this order.",
-      "staleCalculation": "Not current — these figures and the order they would produce no longer match what the form says.",
-      "staleStopCleared": "Not current — the stop was cleared, but these figures were calculated with one. Position sizing needs a stop, so clearing it produced no new calculation."
+      "staleCalculation": "Not current — these figures no longer match the form, so no order can be sent from them. Wait for the new calculation, or check entry, stop and risk.",
+      "staleStopCleared": "Not current — the stop was cleared, but these figures were calculated with one. Enter a stop to calculate again."
     },
     "confirm": {
       "titleLive": "Place this order?",

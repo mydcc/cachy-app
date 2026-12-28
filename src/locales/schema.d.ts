@@ -4089,6 +4089,8 @@ export type TranslationKey =
   | "calculator.errors.leverageAboveMaximum"
   | "calculator.errors.unknownTradeType"
   | "calculator.errors.generic"
+  | "calculator.errors.sizeBelowMinimumAmount"
+  | "calculator.errors.sizeBelowMinimumLocked"
   | "calculator.logic.tpGoal"
   | "calculator.logic.sumSold"
   | "candlestickPatterns.doji.name"

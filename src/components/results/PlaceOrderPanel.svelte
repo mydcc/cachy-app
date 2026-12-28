@@ -419,10 +419,15 @@
       hasMeta &&
       tradingAvailable &&
       volumeValid &&
+      !resultsState.refused &&
       marginFunded &&
       liveMarginFunded &&
       !accountUnverified,
   );
+
+  // BUG-1021 — `submit()` refuses stale figures and says why, so the button
+  // stays clickable for that, but it does not look ready.
+  const blockedByStale = $derived(ready && staleInputs && !calcPending);
 
   // An unreadable trade direction is not a long: the control stays
   // disabled, the summary falls back to notReady, and submit returns
@@ -843,7 +848,11 @@
   </div>
 
   <!-- What will be sent, from the calculator -->
-  {#if data && data.positionSize instanceof Decimal && data.positionSize.gt(0) && tradeDirectionKnown}
+  <!-- BUG-1021: a refused calculation names its reason in the app's error
+       line. The figures of an earlier one, and a second note, stay away. -->
+  {#if resultsState.refused}
+    <!-- nothing -->
+  {:else if data && data.positionSize instanceof Decimal && data.positionSize.gt(0) && tradeDirectionKnown}
     <dl class="summary">
       <div><dt>{$_("orderEntry.summary.size")}</dt><dd>{formatDynamicDecimal(data.positionSize, meta?.basePrecision ?? 4)}</dd></div>
       {#if marginCost}
@@ -931,7 +940,8 @@
   <Button
     variant={paperState.enabled ? "success" : "accent"}
     size="lg"
-    extraClasses="submit-btn w-full uppercase tracking-[0.03em]"
+    extraClasses={`submit-btn w-full uppercase tracking-[0.03em]${blockedByStale ? " opacity-50 cursor-not-allowed" : ""}`}
+    refusesWithReason={blockedByStale}
     disabled={!ready || !tradeDirectionKnown || submitting}
     onClick={submit}
   >

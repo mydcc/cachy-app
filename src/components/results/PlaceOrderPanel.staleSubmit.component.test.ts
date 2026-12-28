@@ -54,7 +54,8 @@ vi.mock("../../stores/settings.svelte", () => ({ settingsState: settings }));
 const paper = vi.hoisted(() => ({ enabled: false, config: {} }));
 vi.mock("../../stores/paperTrading.svelte", () => ({ paperState: paper }));
 
-vi.mock("../../stores/results.svelte", () => ({ resultsState: { isMarginExceeded: false } }));
+const results = vi.hoisted(() => ({ isMarginExceeded: false, refused: false }));
+vi.mock("../../stores/results.svelte", () => ({ resultsState: results }));
 
 vi.mock("../../stores/accountVerification.svelte", async (importOriginal) => {
     const actual =
@@ -318,6 +319,7 @@ beforeEach(() => {
     split.inputs.tradeType = "long";
     split.venue = { leverage: "10", marginMode: "CROSSED", fresh: true };
     split.noCalculation = false;
+    results.refused = false;
     paper.enabled = false;
     split.read.mockReset();
     split.read.mockResolvedValue(undefined);
@@ -871,5 +873,36 @@ describe("BUG-1016 — the form can move on while the dialog or a read is open",
         expect(showErrorMock).not.toHaveBeenCalled();
         expect(placeEntryGroupMock).toHaveBeenCalledTimes(1);
         expect(placeEntryGroupMock.mock.calls[0]?.[0]).toMatchObject({ symbol: "BTCUSDT" });
+    });
+});
+
+describe("BUG-1021 — a refused calculation and a blocked button", () => {
+    const button = () => host.querySelector<HTMLButtonElement>("button.submit-btn")!;
+
+    it("shows no earlier figures and no second note, whatever the price does", async () => {
+        results.refused = true;
+        split.inputs.entry = "61000";
+
+        const text = await render();
+
+        expect(text).not.toContain(split.calculated.positionSize);
+        expect(text).not.toContain(lookup("orderEntry.notes.staleCalculation"));
+        expect(text).not.toContain(lookup("orderEntry.notReady"));
+        expect(button().disabled).toBe(true);
+    });
+
+    it("marks the button as blocked while the figures are stale, and still says why", async () => {
+        split.inputs.entry = "61000";
+
+        await submit();
+
+        expect(button().getAttribute("aria-disabled")).toBe("true");
+        expectRefusal();
+    });
+
+    it("does not mark a button that would send", async () => {
+        await render();
+
+        expect(button().getAttribute("aria-disabled")).toBeNull();
     });
 });

@@ -108,6 +108,7 @@ export class CalculatorService {
        * guidance is re-announced each time. Keep them synchronous.
        */
       this.uiManager.hideError();
+      resultsState.refused = false;
       // Access state directly
       const currentTradeState = tradeState;
 
@@ -157,8 +158,16 @@ export class CalculatorService {
     }
   }
 
+  /** A refusal with its reason: what was calculated before is not shown again. */
+  private refuse(message: string): void {
+    resultsState.reset();
+    resultsState.refused = true;
+    this.uiManager.showError(message);
+  }
+
   public clearResults(showGuidance = false): void {
     resultsState.reset();
+    resultsState.refused = false;
     if (showGuidance) {
       this.uiManager.showError("dashboard.promptForData");
     } else {
@@ -191,6 +200,9 @@ export class CalculatorService {
         atrFormulaText: newResults.atrFormulaText,
         isAtrSlInvalid: true,
       });
+      // BUG-1021: earlier figures must not read as current. Not through
+      // `refuse()`, which would drop the ATR formula kept above.
+      resultsState.refused = true;
       return true; // Stop
     }
 
@@ -202,6 +214,7 @@ export class CalculatorService {
       // saw the figures disappear without being told why. Both effects are still
       // wanted; only their sequence was wrong.
       this.clearResults();
+      resultsState.refused = true;
       this.uiManager.showError(validationResult.message || "");
       return true; // Stop
     }
@@ -296,10 +309,10 @@ export class CalculatorService {
     // number that skipped its guards.
     if (!meta || meta.basePrecision === undefined) {
         const $t = get(_);
-        resultsState.reset();
-        this.uiManager.showError($t("calculator.errors.noSymbolMeta", { values: { symbol: rawSymbol } }));
+        this.refuse($t("calculator.errors.noSymbolMeta", { values: { symbol: rawSymbol } }));
         return;
     }
+    const unroundedSize = baseMetrics.positionSize;
     {
       const rounded = baseMetrics.positionSize.toDecimalPlaces(
         meta.basePrecision,
@@ -328,23 +341,35 @@ export class CalculatorService {
         const $t = get(_);
         if (meta.minTradeVolume !== undefined && meta.minTradeVolume !== null &&
             baseMetrics.positionSize.lt(meta.minTradeVolume)) {
-            resultsState.reset();
-            this.uiManager.showError($t("calculator.errors.sizeBelowMinimum", {
-                values: { size: baseMetrics.positionSize.toString(), minimum: meta.minTradeVolume.toString() },
-            }));
+            const size = baseMetrics.positionSize.toString();
+            const minimum = meta.minTradeVolume.toString();
+            // The size grows in proportion to the risk, so this is the risk
+            // that reaches the minimum. Rounded up: rounding down would refuse again.
+            const needed = (risk: Decimal) =>
+                risk.times(meta.minTradeVolume!).div(unroundedSize).toSignificantDigits(3, Decimal.ROUND_UP).toFixed();
+            // An amount of 0 drove nothing: the percentage sized this.
+            if (currentTradeState.isRiskAmountLocked && parseDecimal(currentTradeState.riskAmount).gt(0)) {
+                this.refuse($t("calculator.errors.sizeBelowMinimumAmount", {
+                    values: { size, minimum, needed: needed(parseDecimal(currentTradeState.riskAmount)) },
+                }));
+            } else if (currentTradeState.isPositionSizeLocked) {
+                this.refuse($t("calculator.errors.sizeBelowMinimumLocked", { values: { size, minimum } }));
+            } else {
+                this.refuse($t("calculator.errors.sizeBelowMinimum", {
+                    values: { size, minimum, needed: needed(values.riskPercentage) },
+                }));
+            }
             return;
         }
         if (meta.maxMarketOrderVolume !== undefined && meta.maxMarketOrderVolume !== null &&
             baseMetrics.positionSize.gt(meta.maxMarketOrderVolume)) {
-            resultsState.reset();
-            this.uiManager.showError($t("calculator.errors.sizeAboveMaximum", {
+            this.refuse($t("calculator.errors.sizeAboveMaximum", {
                 values: { size: baseMetrics.positionSize.toString(), maximum: meta.maxMarketOrderVolume.toString() },
             }));
             return;
         }
         if (meta.maxLeverage !== undefined && values.leverage.gt(meta.maxLeverage)) {
-            resultsState.reset();
-            this.uiManager.showError($t("calculator.errors.leverageAboveMaximum", {
+            this.refuse($t("calculator.errors.leverageAboveMaximum", {
                 values: { leverage: values.leverage.toString(), maximum: String(meta.maxLeverage) },
             }));
             return;
@@ -512,7 +537,7 @@ export class CalculatorService {
   private handleCalculationError(error: unknown): void {
     console.error("Calculation Error:", error);
     const $t = get(_);
-    this.uiManager.showError($t("calculator.errors.generic"));
+    this.refuse($t("calculator.errors.generic"));
   }
 
   private getAndValidateInputs(
