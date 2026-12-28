@@ -440,10 +440,7 @@ export class CalculatorService {
         totalMetrics.totalNetProfit,
         2,
       )}`;
-      newResults.totalPercentSold = `${formatDynamicDecimal(
-        values.totalPercentSold,
-        0,
-      )}%`;
+      newResults.totalPercentSold = `${values.totalPercentSold.toDecimalPlaces(2).toString()}%`;
       newResults.riskAmountCurrency = `-${formatDynamicDecimal(
         totalMetrics.riskAmount,
         2,
@@ -765,7 +762,7 @@ export class CalculatorService {
     if (values.totalPercentSold.gt(100)) {
       return {
         status: CONSTANTS.STATUS_INVALID,
-        message: $t("calculator.errors.totalPercentExceeded", { values: { percent: values.totalPercentSold.toFixed(0) } }),
+        message: $t("calculator.errors.totalPercentExceeded", { values: { percent: values.totalPercentSold.toDecimalPlaces(2).toString() } }),
         fields: [],
       };
     }

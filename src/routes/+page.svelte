@@ -643,7 +643,7 @@
           <div class="result-group">
             <h2 class="section-header">
               {$_("dashboard.takeProfit")}
-              {tpDetail.index + 1} ({tpDetail.percentSold.toFixed(0)}%)
+              {tpDetail.index + 1} ({tpDetail.percentSold.toDecimalPlaces(2).toString()}%)
             </h2>
             <div class="result-item">
               <span class="result-label">

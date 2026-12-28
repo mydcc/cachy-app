@@ -256,7 +256,10 @@ export function numberInput(
       return;
     }
 
-    if (isDecimalSeparator && node.value.includes(".")) {
+    // A selected separator is about to be replaced, so it does not count.
+    const { value: held, selectionStart: from, selectionEnd: to } = node;
+    const kept = from === null || to === null ? held : held.slice(0, from) + held.slice(to);
+    if (isDecimalSeparator && kept.includes(".")) {
       event.preventDefault();
       return;
     }
