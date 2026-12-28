@@ -504,14 +504,13 @@ export function escapeHtml(unsafe: string | null | undefined): string {
  * suffix. Returns null when the text cannot be read without guessing (BUG-1067);
  * callers refuse the value then.
  */
-export function parseAiValue(value: string | number | boolean): Decimal | null {
+export function parseAiValue(value: string | number): Decimal | null {
   if (typeof value === "number") {
     return Number.isFinite(value) ? new Decimal(value) : null;
   }
-  if (typeof value === "boolean") return value ? new Decimal(1) : new Decimal(0);
-  if (!value) return null;
+  if (typeof value !== "string" || !value) return null;
 
-  let str = String(value).trim().toLowerCase();
+  let str = value.trim().toLowerCase();
 
   // Multipliers
   let multiplier = new Decimal(1);

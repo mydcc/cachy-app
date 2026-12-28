@@ -135,6 +135,68 @@ describe("AI action schema validation (BUG-0474)", () => {
     }
   });
 
+  const targetsSnapshot = () => JSON.stringify(tradeState.targets);
+  const run = (action: unknown) =>
+    (aiState as unknown as { executeAction(a: unknown, c: boolean): boolean })
+      .executeAction(action, false);
+  const threeTargets = () => {
+    tradeState.targets = [
+      { price: "110", percent: "40", isLocked: false },
+      { price: "120", percent: "30", isLocked: false },
+      { price: "130", percent: "20", isLocked: false },
+    ];
+  };
+
+  it("removes no take-profit and redistributes nothing for TP1 or an unknown index", () => {
+    threeTargets();
+    const before = targetsSnapshot();
+
+    expect(run({ action: "removeTakeProfit", index: 0 })).toBe(false);
+    expect(run({ action: "removeTakeProfit", index: 99 })).toBe(false);
+    expect(targetsSnapshot()).toBe(before);
+  });
+
+  it("writes neither field of a take-profit when one is unreadable", () => {
+    threeTargets();
+    const before = targetsSnapshot();
+
+    expect(run({ action: "setTakeProfit", index: 1, value: "125", percent: "1,250" })).toBe(false);
+    expect(run({ action: "addTakeProfit", value: "65,000" })).toBe(false);
+    expect(targetsSnapshot()).toBe(before);
+  });
+
+  it("applies nothing from a confirmed batch when one action cannot be applied", async () => {
+    settingsState.aiConfirmActions = true;
+    settingsState.aiAllowedActions = [...AI_ALLOWED_ACTIONS_DEFAULT, "setRisk"];
+    tradeState.entryPrice = "100";
+    tradeState.stopLossPrice = "90";
+    vi.mocked(appFetch).mockResolvedValue(
+      streamResponse(
+        actionBatch([
+          { action: "setEntryPrice", value: "200" },
+          { action: "setRisk", value: "2" },
+        ]),
+      ),
+    );
+    await aiState.sendMessage("new setup");
+    const [id] = [...aiState.pendingActions.keys()];
+
+    tradeState.isPositionSizeLocked = true;
+    try {
+      aiState.confirmAction(id);
+    } finally {
+      tradeState.isPositionSizeLocked = false;
+    }
+
+    expect(tradeState.entryPrice).toBe("100");
+    expect(aiState.pendingActions.size).toBe(0);
+    expect(
+      aiState.messages.some(
+        (message) => message.role === "system" && message.content.includes("setRisk"),
+      ),
+    ).toBe(true);
+  });
+
   it("applies the valid action when a batch mixes valid and invalid", async () => {
     vi.mocked(appFetch).mockResolvedValue(
       streamResponse(

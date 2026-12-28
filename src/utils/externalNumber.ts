@@ -38,6 +38,10 @@ const COMMA_GROUPS_POINT_DECIMAL = /^[+-]?[1-9]\d{0,2}(,\d{3})+\.\d+$/;
 const COMMA_GROUPS = /^[+-]?[1-9]\d{0,2}(,\d{3}){2,}$/;
 const POINT_GROUPS = /^[+-]?[1-9]\d{0,2}(\.\d{3}){2,}$/;
 
+// Far beyond any price or amount; anything larger is a broken or hostile cell.
+const MAX_LENGTH = 100;
+const MAX_EXPONENT = 30;
+
 /** `text` with a point as its only separator, or null when that needs a guess. */
 function toPlain(text: string): string | null {
   if (PLAIN.test(text)) return text;
@@ -59,8 +63,11 @@ function toPlain(text: string): string | null {
 
 /** The number `text` states, or null when it is not readable without guessing. */
 export function parseExternalNumber(text: string): Decimal | null {
+  if (text.length > MAX_LENGTH) return null;
   const plain = toPlain(text.trim());
   if (plain === null) return null;
   const value = new Decimal(plain);
-  return value.isFinite() ? value : null;
+  // Underflow turns "1e-9999999999999999" into zero: that is not what it says.
+  if (value.isZero() && /^[+-]?[\d.]*[1-9]/.test(plain)) return null;
+  return value.isFinite() && Math.abs(value.e) <= MAX_EXPONENT ? value : null;
 }

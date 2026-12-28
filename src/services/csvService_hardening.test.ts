@@ -192,6 +192,16 @@ describe('CSV Service — BUG-1067 (no guessed numbers)', () => {
         expect(trade.stopLossPrice?.toString()).toBe("0");
     });
 
+    it('skips a row with a digit-less cell that is no known placeholder', () => {
+        const result = parse([
+            `t1,2023-01-01,12:00,BTCUSDT,Long,Won,65000,unknown`,
+            `t2,2023-01-01,12:00,BTCUSDT,Long,Won,Infinity,64000`,
+            `t3,2023-01-01,12:00,BTCUSDT,Long,Won,65000,-`,
+        ]);
+
+        expect(result.skippedCount).toBe(2);
+    });
+
     it('does not log the unreadable cell content', () => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         parse([`t1,2023-01-01,12:00,BTCUSDT,Long,Won,secret 7 note,64000`]);

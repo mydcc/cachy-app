@@ -33,7 +33,7 @@
  * flows into `filterPermittedActions` and `executeAction` unchanged.
  */
 
-import { parseExternalNumber } from "../../utils/externalNumber";
+import { parseAiValue } from "../../utils/utils";
 
 export interface ValidatedAiAction {
   action: string;
@@ -83,18 +83,12 @@ const MAX_NOTES = 500;
 const MAX_TAGS = 10;
 
 /**
- * The number an action value states, read the way `parseAiValue` reads it, so
- * the validator drops what the parser would refuse ("high", "65,000").
+ * The number execution would write for an action value, k/m suffix included, so
+ * a range check cannot be passed by a value that is scaled afterwards.
  */
 function toFiniteNumber(value: string | number): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  // A k/m suffix only scales the magnitude, which validation ignores.
-  const parsed = parseExternalNumber(value.trim().replace(/[kKmM]$/, ""));
-  if (parsed === null) return null;
-  const n = parsed.toNumber();
-  return Number.isFinite(n) ? n : null;
+  const n = parseAiValue(value)?.toNumber();
+  return n !== undefined && Number.isFinite(n) ? n : null;
 }
 
 /** Finite number-like, excluding booleans/arrays/objects (never coerce). */

@@ -114,9 +114,9 @@ function lowRiskReward(permitted: readonly ValidatedAiAction[]): string | null {
     return null;
   }
   // Read the values the way execution reads them ("65k", "65000,5").
-  const entryD = parseAiValue(entryAction.value);
-  const slD = parseAiValue(slAction.value);
-  const tp1D = parseAiValue(tp1Action.value);
+  const entryD = parseAiValue(entryAction.value as string | number);
+  const slD = parseAiValue(slAction.value as string | number);
+  const tp1D = parseAiValue(tp1Action.value as string | number);
   if (entryD && slD && tp1D) {
     const risk = entryD.minus(slD).abs();
     const reward = tp1D.minus(entryD).abs();

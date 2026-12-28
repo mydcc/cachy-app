@@ -71,16 +71,18 @@ function safeScreenshotUrl(raw: string | undefined): string | undefined {
   }
 }
 
+/** Spellings of "no value" that have always been imported as zero. */
+const PLACEHOLDER = /^(n\/a|na|null|-|–|—)$/i;
+
 /**
- * A number cell of an imported row, or undefined when empty. A cell with digits
- * that cannot be read without guessing throws, which skips and counts the row
- * (BUG-1067). A placeholder without any digit ("n/a") reads as zero. The message
- * names the column only: cells can hold anything.
+ * A number cell of an imported row, or undefined when empty. A cell that cannot
+ * be read without guessing throws, which skips and counts the row (BUG-1067).
+ * The message names the column only: cells can hold anything.
  */
 function readNumberCell(entry: Record<string, string>, column: string): Decimal | undefined {
   const raw = entry[column]?.trim();
   if (!raw) return undefined;
-  if (!/\d/.test(raw)) return new Decimal(0);
+  if (PLACEHOLDER.test(raw)) return new Decimal(0);
   const value = parseExternalNumber(raw);
   if (value === null) throw new Error(`Unreadable number in column ${column}`);
   return value;

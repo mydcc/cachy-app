@@ -929,6 +929,27 @@ class AiManager {
     return value;
   }
 
+  /** Every trade field `executeAction` can write. */
+  private snapshotSetup() {
+    return {
+      entryPrice: tradeState.entryPrice,
+      stopLossPrice: tradeState.stopLossPrice,
+      targets: tradeState.targets.map((target) => ({ ...target })),
+      leverage: tradeState.leverage,
+      riskPercentage: tradeState.riskPercentage,
+      riskAmount: tradeState.riskAmount,
+      atrMultiplier: tradeState.atrMultiplier,
+      useAtrSl: tradeState.useAtrSl,
+      tradeType: tradeState.tradeType,
+      tradeNotes: tradeState.tradeNotes,
+      tags: [...tradeState.tags],
+    };
+  }
+
+  private restoreSetup(snapshot: ReturnType<AiManager["snapshotSetup"]>) {
+    tradeState.update((state) => ({ ...state, ...snapshot }));
+  }
+
   private executeAction(action: AiAction, confirmNeeded: boolean): boolean {
     // confirmNeeded is now handled at the batch level in processResponse
     if (confirmNeeded) return false;
@@ -1005,9 +1026,7 @@ class AiManager {
             const risk = this.readAiNumber(action, action.value);
             if (risk === null) return false;
             if (tradeState.isPositionSizeLocked) {
-              logger.warn("ai", "setRisk refused: position size is locked", {
-                value: action.value,
-              });
+              logger.warn("ai", "setRisk refused: position size is locked");
               return false;
             } else if (tradeState.isRiskAmountLocked) {
               const account = parseAiValue(tradeState.accountSize);
@@ -1017,9 +1036,7 @@ class AiManager {
                   .times(account)
                   .toString();
               } else {
-                logger.warn("ai", "setRisk refused: account size is not positive", {
-                  value: action.value,
-                });
+                logger.warn("ai", "setRisk refused: account size is not positive or unreadable");
                 return false;
               }
             } else {
@@ -1069,18 +1086,21 @@ class AiManager {
             ];
             return false;
           }
-          if (price) {
-            tradeState.targets[newIdx].price = price.toString();
-            if (percent) tradeState.targets[newIdx].percent = percent.toString();
-          }
+          if (price) tradeState.targets[newIdx].price = price.toString();
+          if (percent) tradeState.targets[newIdx].percent = percent.toString();
           break;
         }
         case "removeTakeProfit":
-          if (typeof action.index === "number" && tradeState.targets.length > 1) {
-            app.removeTakeProfitRow(action.index);
-          } else {
+          // TP1 cannot be removed, and an unknown index would still make
+          // removeTakeProfitRow redistribute the percentages.
+          if (
+            typeof action.index !== "number" ||
+            action.index < 1 ||
+            action.index >= tradeState.targets.length
+          ) {
             return false;
           }
+          app.removeTakeProfitRow(action.index);
           break;
         case "setNotes":
           if (typeof action.value === "string") {
@@ -1265,23 +1285,34 @@ class AiManager {
       ];
     }
 
-    // Execute all still-permitted actions in batch. The count matters: a batch
-    // whose only action was refused at execution time must not render as
-    // "confirmed" (BUG-0705 — an addTakeProfit at the four-target cap).
-    let applied = 0;
-    for (const action of permitted) {
-      if (this.executeAction(action, false)) applied += 1;
+    // All or nothing (BUG-1067): half a setup (new entry, old stop) must not
+    // stay behind. A batch with no applied action never looks confirmed.
+    const before = this.snapshotSetup();
+    const failed = permitted.filter((action) => !this.executeAction(action, false));
+    if (failed.length > 0) {
+      this.restoreSetup(before);
+      const t = get(_);
+      this.messages = [
+        ...this.messages,
+        {
+          id: generateId(),
+          role: "system",
+          content: `⛔ ${t("settings.ai.permissions.notAppliedNotice", {
+            values: { actions: failed.map((action) => action.action).join(", ") },
+          })}`,
+          timestamp: Date.now(),
+        },
+      ];
     }
 
     // Remove from pending
     this.pendingActions.delete(actionId);
 
     // Update message to show confirmed status — "rejected" when nothing was
-    // still permitted or nothing could be applied, so a refused batch never
-    // looks confirmed.
+    // still permitted or the batch was not applied.
     this.updateActionMessage(
       actionId,
-      applied > 0 ? "confirmed" : "rejected",
+      permitted.length > 0 && failed.length === 0 ? "confirmed" : "rejected",
     );
     this.save();
   }

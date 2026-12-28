@@ -21,11 +21,7 @@ non-keyboard source could be read with the wrong magnitude.
 
 ## Evidence
 
-*Derived*, and only from a text search; the code has not been read.
-
-- `src/utils/utils.ts`, around lines 158-171 and 539-571: several paths remove
-  `.` or `,` depending on the shape of the text.
-- `src/lib/ai/actionValidation.ts`, around lines 109-116: the same pattern.
+*Derived* from the code; see the table below.
 
 ## Cause
 
@@ -50,9 +46,14 @@ the decimal sign, and a single comma before exactly three digits is refused
 unless a lone zero precedes it. A refused AI action appears in the blocked
 notice; a refused CSV row is skipped and counted.
 
-`parseDecimal` stays for venue responses and stored values, which are
-machine-written with a point. A CSV cell without any digit (`n/a`) is still
-imported as zero.
+`parseDecimal` stays for venue responses, stored values and calculator state;
+the last is fed by the BUG-1028 input path. A CSV cell spelling "no value"
+(`n/a`, `na`, `null`, `-`) is still imported as zero; any other digit-less
+text skips the row.
+
+The same review added: values are range-checked with their `k`/`m` suffix
+applied, magnitudes beyond 1e30 are refused, and a confirmed AI batch is
+applied completely or not at all.
 
 Keyboard and clipboard input is covered by BUG-1028 and is unchanged.
 
@@ -69,3 +70,4 @@ Input fields (BUG-1028).
 ## Links
 
 - BUG-1028
+- BUG-1070

@@ -66,6 +66,22 @@ describe("parseExternalNumber (AI and CSV text)", () => {
   });
 });
 
+describe("parseExternalNumber bounds", () => {
+  it("refuses absurd magnitudes and lengths", () => {
+    for (const text of ["1e999999", "1e-999999", "1e31", "9".repeat(101)]) {
+      expect(read(text), text.slice(0, 20)).toBeNull();
+    }
+    expect(read("1e30")).not.toBeNull();
+    expect(read("0")).toBe("0");
+  });
+
+  it("parseAiValue reads only text and finite numbers", () => {
+    for (const value of [true, ["65000"], {}, 10n]) {
+      expect(parseAiValue(value as unknown as string), String(value)).toBeNull();
+    }
+  });
+});
+
 describe("parsers that use it", () => {
   it("parseAiValue refuses instead of guessing", () => {
     expect(parseAiValue("65,000")).toBeNull();

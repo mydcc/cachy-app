@@ -238,11 +238,6 @@ describe("parseAiValue", () => {
     expect(parseAiValue("1.000.000")?.toNumber()).toBe(1000000);
   });
 
-  it("should handle booleans", () => {
-    expect(parseAiValue(true)?.toNumber()).toBe(1);
-    expect(parseAiValue(false)?.toNumber()).toBe(0);
-  });
-
   it("returns null when there is no readable value", () => {
     expect(parseAiValue(null as unknown as string)).toBeNull();
     expect(parseAiValue(undefined as unknown as string)).toBeNull();

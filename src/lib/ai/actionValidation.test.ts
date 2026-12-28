@@ -74,6 +74,14 @@ describe("validateAiAction (BUG-0474)", () => {
     expect(validateAiAction({ action: "setStopLoss", value: "1,5" })).not.toBeNull();
   });
 
+  it("range-checks the value execution would write, suffix included", () => {
+    expect(validateAiAction({ action: "setRisk", value: "5m" })).toBeNull();
+    expect(validateAiAction({ action: "setRisk", value: "1,5k" })).toBeNull();
+    expect(validateAiAction({ action: "setRisk", value: "0.5k" })).toBeNull();
+    expect(validateAiAction({ action: "addTakeProfit", value: "100", percent: "1,5k" })).toBeNull();
+    expect(validateAiAction({ action: "setEntryPrice", value: "65k" })).not.toBeNull();
+  });
+
   it("checks index and percent shapes on take-profit actions", () => {
     expect(
       validateAiAction({ action: "setTakeProfit", index: 0, value: 52000 }),
