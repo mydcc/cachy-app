@@ -2071,6 +2071,7 @@ export type TranslationKey =
   | "settings.ai.permissions.count"
   | "settings.ai.permissions.confirmBadge"
   | "settings.ai.permissions.blockedNotice"
+  | "settings.ai.permissions.notAppliedNotice"
   | "settings.ai.permissions.tpCapNotice"
   | "settings.ai.permissions.tpCapBadge"
   | "settings.ai.permissions.malformedCount"

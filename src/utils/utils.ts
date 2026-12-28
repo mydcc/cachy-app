@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { parseExternalNumber } from "./externalNumber";
 import { Decimal } from "decimal.js";
 
 /**
@@ -499,21 +500,17 @@ export function escapeHtml(unsafe: string | null | undefined): string {
 }
 
 /**
- * Smart parsing of AI-generated number strings, handling international formats (DE/EN).
- *
- * Scenarios:
- * - "1,200.50" (EN) -> 1200.5
- * - "1.200,50" (DE) -> 1200.5
- * - "50k" -> 50000
- * - "1.5m" -> 1500000
- * - "100" -> 100
+ * Read a value an AI answer carries: a number, or text with an optional `k`/`m`
+ * suffix. Returns null when the text cannot be read without guessing (BUG-1067);
+ * callers refuse the value then.
  */
-export function parseAiValue(value: string | number | boolean): Decimal {
-  if (typeof value === "number") return new Decimal(value);
-  if (typeof value === "boolean") return value ? new Decimal(1) : new Decimal(0);
-  if (!value) return new Decimal(0);
+export function parseAiValue(value: string | number): Decimal | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? new Decimal(value) : null;
+  }
+  if (typeof value !== "string" || !value) return null;
 
-  let str = String(value).trim().toLowerCase();
+  let str = value.trim().toLowerCase();
 
   // Multipliers
   let multiplier = new Decimal(1);
@@ -525,69 +522,5 @@ export function parseAiValue(value: string | number | boolean): Decimal {
     str = str.slice(0, -1);
   }
 
-  // Detect format
-  const hasComma = str.includes(",");
-  const hasDot = str.includes(".");
-
-  if (hasComma && hasDot) {
-    // Both present. The last one is the decimal separator.
-    const lastComma = str.lastIndexOf(",");
-    const lastDot = str.lastIndexOf(".");
-
-    if (lastComma > lastDot) {
-      // German format: 1.200,50
-      str = str.replace(/\./g, "").replace(",", ".");
-    } else {
-      // English format: 1,200.50
-      str = str.replace(/,/g, "");
-    }
-  } else if (hasComma) {
-    // Only comma. Could be 1,200 (EN) or 1,5 (DE).
-    // Heuristic: If there are exactly 3 digits after comma, and more digits before, it MIGHT be thousands.
-    // But "1,200" is ambiguous (1.200 DE vs 1200 EN).
-    // AI context usually implies standard English format for large numbers, or German if explicitly prompted.
-    // However, safest assumption for "X,Y" where Y is 1-2 digits is Decimal.
-    // "1,200" -> Assume 1200 (EN) if it looks like thousands sep.
-    // "50,5" -> Assume 50.5 (DE).
-
-    const parts = str.split(",");
-    // If multiple commas "1,000,000", definitely EN thousands.
-    if (parts.length > 2) {
-      str = str.replace(/,/g, "");
-    } else if (parts.length === 2) {
-      // One comma. "1,200" (EN) vs "50,5" (DE) vs "0,005" (DE).
-      const suffix = parts[1];
-
-      // Special case: "0,..." is always decimal in DE context (English would be "0....")
-      if (str.startsWith("0,")) {
-        str = str.replace(",", ".");
-      }
-      // "1,200" -> 3 digits -> Assume Thousands (EN)
-      else if (suffix.length === 3) {
-        str = str.replace(/,/g, "");
-      }
-      // "50,5" or "50,50" -> Assume Decimal (DE)
-      else {
-        str = str.replace(",", ".");
-      }
-    }
-  }
-  // If only dot, usually standard float (1200.50) or German thousands (1.200).
-  // AI outputting "1.200" is ambiguous. We assume standard float unless it has multiple dots "1.000.000".
-  else if (hasDot) {
-    const parts = str.split(".");
-    if (parts.length > 2) {
-      // "1.000.000" -> German thousands
-      str = str.replace(/\./g, "");
-    }
-    // "1.200" -> treated as 1.2 in standard JS.
-  }
-
-  try {
-    const d = new Decimal(str);
-    if (d.isNaN()) return new Decimal(0);
-    return d.times(multiplier);
-  } catch {
-    return new Decimal(0);
-  }
+  return parseExternalNumber(str)?.times(multiplier) ?? null;
 }

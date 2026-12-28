@@ -116,7 +116,7 @@ export interface ActionPriceCheck {
 function asPositiveNumber(value: unknown): number | null {
   if (typeof value !== "number" && typeof value !== "string") return null;
   const parsed = parseAiValue(value);
-  if (!parsed.isFinite() || parsed.lte(0)) return null;
+  if (parsed === null || parsed.lte(0)) return null;
   return parsed.toNumber();
 }
 

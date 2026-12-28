@@ -2358,6 +2358,7 @@
         "count": "{enabled} of {total} allowed",
         "confirmBadge": "asks",
         "blockedNotice": "Blocked by your agent permissions: {actions}",
+        "notAppliedNotice": "Nothing applied: {actions} could not be executed. The setup is unchanged.",
         "tpCapNotice": "Add take-profit refused: the setup already has 4 targets.",
         "tpCapBadge": "Add take-profit refused (4 targets reached)",
         "malformedCount": "{count} malformed",

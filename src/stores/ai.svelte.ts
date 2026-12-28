@@ -918,6 +918,41 @@ class AiManager {
     return actions;
   }
 
+  /** The number `raw` states, or null when the action has to be refused. */
+  private readAiNumber(action: AiAction, raw: unknown) {
+    const value = parseAiValue(raw as string);
+    if (value === null) {
+      logger.warn("ai", "AI action refused: unreadable number", {
+        action: action.action,
+      });
+    }
+    return value;
+  }
+
+  /** Every trade field `executeAction` can write. */
+  private snapshotSetup() {
+    return {
+      entryPrice: tradeState.entryPrice,
+      stopLossPrice: tradeState.stopLossPrice,
+      targets: tradeState.targets.map((target) => ({ ...target })),
+      leverage: tradeState.leverage,
+      riskPercentage: tradeState.riskPercentage,
+      riskAmount: tradeState.riskAmount,
+      atrMultiplier: tradeState.atrMultiplier,
+      useAtrSl: tradeState.useAtrSl,
+      tradeType: tradeState.tradeType,
+      tradeNotes: tradeState.tradeNotes,
+      tags: [...tradeState.tags],
+      // Sizing drops the lock when it fails for a half-applied batch.
+      isPositionSizeLocked: tradeState.isPositionSizeLocked,
+      lockedPositionSize: tradeState.lockedPositionSize,
+    };
+  }
+
+  private restoreSetup(snapshot: ReturnType<AiManager["snapshotSetup"]>) {
+    tradeState.update((state) => ({ ...state, ...snapshot }));
+  }
+
   private executeAction(action: AiAction, confirmNeeded: boolean): boolean {
     // confirmNeeded is now handled at the batch level in processResponse
     if (confirmNeeded) return false;
@@ -939,12 +974,16 @@ class AiManager {
       switch (action.action) {
         case "setEntryPrice":
           if (action.value !== undefined) {
-            tradeState.entryPrice = String(parseAiValue(action.value as string));
+            const price = this.readAiNumber(action, action.value);
+            if (price === null) return false;
+            tradeState.entryPrice = price.toString();
           }
           break;
         case "setStopLoss":
           if (action.value !== undefined) {
-            tradeState.stopLossPrice = String(parseAiValue(action.value as string));
+            const price = this.readAiNumber(action, action.value);
+            if (price === null) return false;
+            tradeState.stopLossPrice = price.toString();
           }
           break;
         case "setTakeProfit":
@@ -961,20 +1000,23 @@ class AiManager {
               // Deep reactivity in Svelte 5 allows modifying properties directly
               // However, since it's an array of objects, we ensure reactivity triggers
               // by reassigning or mutating properly. Runes proxies handle deep mutation.
-              if (action.value !== undefined) {
-                currentTargets[idx].price = String(parseAiValue(action.value as string));
-              }
-              if (action.percent !== undefined) {
-                currentTargets[idx].percent = String(parseAiValue(action.percent as string));
-              }
+              // Read both before writing either: never half an action.
+              const price = action.value === undefined ? undefined : this.readAiNumber(action, action.value);
+              const percent = action.percent === undefined ? undefined : this.readAiNumber(action, action.percent);
+              if (price === null || percent === null) return false;
+              if (price) currentTargets[idx].price = price.toString();
+              if (percent) currentTargets[idx].percent = percent.toString();
             } else {
               logger.warn("ai", "Invalid TP index", { index: idx, total: currentTargets.length });
+              return false;
             }
           }
           break;
         case "setLeverage":
           if (action.value !== undefined) {
-            tradeState.leverage = String(parseAiValue(action.value as string));
+            const leverage = this.readAiNumber(action, action.value);
+            if (leverage === null) return false;
+            tradeState.leverage = leverage.toString();
           }
           break;
         case "setRisk":
@@ -984,32 +1026,33 @@ class AiManager {
             // locked amount so the intent takes effect; under a size lock
             // neither side is editable, so the action is refused instead of
             // silently writing a value nothing reads.
+            const risk = this.readAiNumber(action, action.value);
+            if (risk === null) return false;
             if (tradeState.isPositionSizeLocked) {
-              logger.warn("ai", "setRisk refused: position size is locked", {
-                value: action.value,
-              });
+              logger.warn("ai", "setRisk refused: position size is locked");
+              return false;
             } else if (tradeState.isRiskAmountLocked) {
               const account = parseAiValue(tradeState.accountSize);
-              if (account.gt(0)) {
-                tradeState.riskAmount = parseAiValue(action.value as string)
+              if (account?.gt(0)) {
+                tradeState.riskAmount = risk
                   .div(100)
                   .times(account)
                   .toString();
               } else {
-                logger.warn("ai", "setRisk refused: account size is not positive", {
-                  value: action.value,
-                });
+                logger.warn("ai", "setRisk refused: account size is not positive or unreadable");
+                return false;
               }
             } else {
-              tradeState.riskPercentage = String(parseAiValue(action.value as string));
+              tradeState.riskPercentage = risk.toString();
             }
           }
           break;
         case "setAtrMultiplier": {
           const mult = action.value || action.atrMultiplier;
           if (mult !== undefined) {
-            // parseAiValue returns Decimal, convert to string for tradeState
-            tradeState.atrMultiplier = parseAiValue(mult as string).toString();
+            const multiplier = this.readAiNumber(action, mult);
+            if (multiplier === null) return false;
+            tradeState.atrMultiplier = multiplier.toString();
             tradeState.useAtrSl = true;
           }
           break;
@@ -1025,6 +1068,10 @@ class AiManager {
           }
           break;
         case "addTakeProfit": {
+          // Read before adding the row, so a refusal leaves no empty one behind.
+          const price = action.value === undefined ? undefined : this.readAiNumber(action, action.value);
+          const percent = action.percent === undefined ? undefined : this.readAiNumber(action, action.percent);
+          if (price === null || percent === null) return false;
           const newIdx = app.addTakeProfitRow();
           if (newIdx === null) {
             // BUG-0705: the setup is full. Writing to `length - 1` here used to
@@ -1042,18 +1089,21 @@ class AiManager {
             ];
             return false;
           }
-          if (action.value !== undefined) {
-            tradeState.targets[newIdx].price = String(parseAiValue(action.value as string));
-            if (action.percent !== undefined) {
-              tradeState.targets[newIdx].percent = String(parseAiValue(action.percent as string));
-            }
-          }
+          if (price) tradeState.targets[newIdx].price = price.toString();
+          if (percent) tradeState.targets[newIdx].percent = percent.toString();
           break;
         }
         case "removeTakeProfit":
-          if (typeof action.index === "number" && tradeState.targets.length > 1) {
-            app.removeTakeProfitRow(action.index);
+          // TP1 cannot be removed, and an unknown index would still make
+          // removeTakeProfitRow redistribute the percentages.
+          if (
+            typeof action.index !== "number" ||
+            action.index < 1 ||
+            action.index >= tradeState.targets.length
+          ) {
+            return false;
           }
+          app.removeTakeProfitRow(action.index);
           break;
         case "setNotes":
           if (typeof action.value === "string") {
@@ -1238,23 +1288,37 @@ class AiManager {
       ];
     }
 
-    // Execute all still-permitted actions in batch. The count matters: a batch
-    // whose only action was refused at execution time must not render as
-    // "confirmed" (BUG-0705 — an addTakeProfit at the four-target cap).
-    let applied = 0;
-    for (const action of permitted) {
-      if (this.executeAction(action, false)) applied += 1;
+    // All or nothing (BUG-1067): half a setup (new entry, old stop) must not
+    // stay behind. A batch with no applied action never looks confirmed.
+    const before = this.snapshotSetup();
+    const failed = permitted.filter((action) => !this.executeAction(action, false));
+    if (failed.length > 0) {
+      this.restoreSetup(before);
+      // Results may still show the half batch, and the calculator skips inputs
+      // equal to the ones it last saw.
+      app.calculateAndDisplay();
+      const t = get(_);
+      this.messages = [
+        ...this.messages,
+        {
+          id: generateId(),
+          role: "system",
+          content: `⛔ ${t("settings.ai.permissions.notAppliedNotice", {
+            values: { actions: failed.map((action) => action.action).join(", ") },
+          })}`,
+          timestamp: Date.now(),
+        },
+      ];
     }
 
     // Remove from pending
     this.pendingActions.delete(actionId);
 
     // Update message to show confirmed status — "rejected" when nothing was
-    // still permitted or nothing could be applied, so a refused batch never
-    // looks confirmed.
+    // still permitted or the batch was not applied.
     this.updateActionMessage(
       actionId,
-      applied > 0 ? "confirmed" : "rejected",
+      permitted.length > 0 && failed.length === 0 ? "confirmed" : "rejected",
     );
     this.save();
   }

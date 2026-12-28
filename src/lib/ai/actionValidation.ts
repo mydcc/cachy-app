@@ -18,21 +18,22 @@
  *
  * `actionSchema.ts` is the wire contract shown to the model; this module
  * enforces it on the way back in. `parseActions` casts whatever JSON the
- * model emits, and `parseAiValue` maps unparseable garbage to Decimal(0),
- * so without this step a `setLeverage: "high"` would silently become "0".
+ * model emits, and `parseAiValue` refuses what it cannot read; this step
+ * drops such an action before it is offered for confirmation.
  * Every action returning null here is dropped with a `logger.warn` before
  * it can reach `executeAction`, on both the regex path and the tool-buffer
  * path (they converge before the permission filter).
  *
- * This module is deliberately dependency-free and mirrors `actionPolicy.ts`:
+ * This module mirrors `actionPolicy.ts`:
  * validation answers "is this shape sane", the policy answers "may it run".
  * A non-catalog action (e.g. `setSymbol`) can therefore pass validation and
  * still be refused by the permission filter — each layer warns on its own.
  *
- * Pure and dependency-free, so the validator is testable without a store or
- * a network. The output type is structurally identical to `AiAction`, so it
+ * Pure, so the validator is testable without a store or a network. The output type is structurally identical to `AiAction`, so it
  * flows into `filterPermittedActions` and `executeAction` unchanged.
  */
+
+import { parseAiValue } from "../../utils/utils";
 
 export interface ValidatedAiAction {
   action: string;
@@ -72,9 +73,6 @@ const SCHEMA_ACTIONS: ReadonlySet<string> = new Set([
 /** `setSymbol` may only carry an uppercase alphanumeric pair code. */
 const SYMBOL_PATTERN = /^[A-Z0-9]{2,20}$/;
 
-/** Plain decimal after separator normalization (no hex, no whitespace). */
-const DECIMAL_PATTERN = /^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/;
-
 /** Short free-text mode/timeframe names the schema advertises. */
 const MAX_SHORT_TEXT = 32;
 
@@ -85,46 +83,12 @@ const MAX_NOTES = 500;
 const MAX_TAGS = 10;
 
 /**
- * Normalize thousand/decimal separators the same way `parseAiValue` does, so
- * the validator accepts what the parser understands ("1,200.50", "50,5")
- * and rejects what it would silently turn into 0 ("high", true, arrays).
- * Returns null when the input is not numeric at all.
+ * The number execution would write for an action value, k/m suffix included, so
+ * a range check cannot be passed by a value that is scaled afterwards.
  */
 function toFiniteNumber(value: string | number): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  let str = value.trim();
-  if (str === "" || /[^0-9.,+\-eE]/.test(str.replace(/[kKmM]$/, ""))) {
-    return null;
-  }
-  // A single k/m suffix only scales the magnitude, which validation ignores.
-  str = str.replace(/[kKmM]$/, "").trim();
-  if (str === "") return null;
-
-  const hasComma = str.includes(",");
-  const hasDot = str.includes(".");
-  if (hasComma && hasDot) {
-    if (str.lastIndexOf(",") > str.lastIndexOf(".")) {
-      str = str.replace(/\./g, "").replace(",", ".");
-    } else {
-      str = str.replace(/,/g, "");
-    }
-  } else if (hasComma) {
-    const parts = str.split(",");
-    if (parts.length > 2) {
-      str = str.replace(/,/g, "");
-    } else {
-      const [head, tail] = parts;
-      str = head === "0" || tail.length !== 3 ? `${head}.${tail}` : `${head}${tail}`;
-    }
-  } else if (hasDot && str.split(".").length > 2) {
-    str = str.replace(/\./g, "");
-  }
-
-  if (!DECIMAL_PATTERN.test(str)) return null;
-  const parsed = Number(str);
-  return Number.isFinite(parsed) ? parsed : null;
+  const n = parseAiValue(value)?.toNumber();
+  return n !== undefined && Number.isFinite(n) ? n : null;
 }
 
 /** Finite number-like, excluding booleans/arrays/objects (never coerce). */
