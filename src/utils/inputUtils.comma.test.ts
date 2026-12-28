@@ -80,6 +80,20 @@ describe.each([
         expect(node.hasAttribute("data-unreadable")).toBe(false);
     });
 
+    // BUG-1072 — "1,000" typed stays "1.000", as in the Bitunix form.
+    it.each([
+        ["1,000", "1.000"],
+        ["1.000", "1.000"],
+        ["10,50", "10.50"],
+        [",50", "0.50"],
+        ["007", "7"],
+    ])("keeps the typed decimals of %j on leaving", (raw, kept) => {
+        const { node, type, leave } = field(attach);
+        type(raw);
+        leave();
+        expect(node.value).toBe(kept);
+    });
+
     it("never writes an exponent", () => {
         const { node, type, leave } = field(attach);
         type("0,00000001");
@@ -89,9 +103,9 @@ describe.each([
 
     it("reports nothing for a field that was only tidied", () => {
         const { node, leave, seen } = field(attach);
-        node.value = "1.50";
+        node.value = "007";
         leave();
-        expect(node.value).toBe("1.5");
+        expect(node.value).toBe("7");
         expect(seen).not.toHaveBeenCalled();
     });
 });

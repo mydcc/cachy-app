@@ -142,7 +142,8 @@ function completeNumber(node: HTMLInputElement) {
   // A minus with nothing behind it is not an empty field.
   markUnreadable(node, read === null || (sign !== "" && read === ""));
   if (!read) return;
-  const complete = sign + new Decimal(read).toFixed();
+  // Typed decimals stay ("1.000" is not rewritten to "1"); only leading zeros go.
+  const complete = sign + read.replace(/^0+(?=\d)/, "");
   if (complete === raw) return;
   node.value = complete;
   // Only where the text was not yet a number: whoever holds the value has not

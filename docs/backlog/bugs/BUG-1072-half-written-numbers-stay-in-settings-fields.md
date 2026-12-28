@@ -30,11 +30,14 @@ They are marked as number fields but attach neither `numberInput` nor
 ## Fix
 
 The global input guard completes a half-written number when any number field is
-left, so a field needs no action of its own for it. Branch `fix/half-numbers`.
+left, so a field needs no action of its own for it.
+Leaving a field also keeps the typed decimals: `1,000` stays `1.000` instead of
+becoming `1`. Branch `fix/half-numbers`.
 
 ## Acceptance criteria
 
 - [x] `.5` and `,5` read `0.5`, `5.` reads `5`, in every number field.
+- [x] Typed trailing zeros stay.
 - [x] The stored value follows the completed text.
 - [x] Other text is left as it is.
 
