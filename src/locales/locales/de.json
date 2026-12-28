@@ -272,6 +272,17 @@
         "reduceOnly": "Nur reduzieren",
         "entry": "Einstieg",
         "mark": "Mark"
+      },
+      "status": {
+        "filled": "Ausgeführt",
+        "cancelled": "Storniert",
+        "partCancelled": "Teilweise ausgeführt, storniert",
+        "expired": "Abgelaufen",
+        "partExpired": "Teilweise ausgeführt, abgelaufen",
+        "rejected": "Abgelehnt",
+        "partFilled": "Teilweise ausgeführt",
+        "open": "Offen",
+        "unknown": "Status unbekannt"
       }
     },
     "type": "Typ",

@@ -272,6 +272,17 @@
         "fok": "FOK",
         "postOnly": "Post Only",
         "unknown": "Unknown"
+      },
+      "status": {
+        "filled": "Filled",
+        "cancelled": "Cancelled",
+        "partCancelled": "Partly filled, cancelled",
+        "expired": "Expired",
+        "partExpired": "Partly filled, expired",
+        "rejected": "Rejected",
+        "partFilled": "Partly filled",
+        "open": "Open",
+        "unknown": "Status unknown"
       }
     },
     "type": "Type",

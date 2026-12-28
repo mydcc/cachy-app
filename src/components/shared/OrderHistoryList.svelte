@@ -24,6 +24,7 @@
   import type { NormalizedOrder } from "../../types/exchange";
   import { icons } from "../../lib/constants";
   import Decimal from "decimal.js";
+  import { orderOutcome } from "../../lib/orderOutcome";
 
   interface Props {
     orders?: NormalizedOrder[];
@@ -323,8 +324,14 @@
   {:else}
     <div class="flex flex-col gap-2">
       {#each visibleOrders as order}
+        {@const outcome = orderOutcome(order)}
+        {@const differs =
+          !outcome.complete &&
+          !(outcome.filled !== null && outcome.amount !== null && outcome.filled.eq(outcome.amount))}
         <div
           class="bg-[var(--bg-primary)] rounded-lg p-2 border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-colors"
+          class:border-dashed={outcome.notExecuted}
+          data-not-executed={outcome.notExecuted}
         >
           <div class="grid grid-cols-3 gap-1">
             <!-- Col 1: Identity & Time -->
@@ -353,11 +360,13 @@
               <!-- Unified Badge -->
               <div class="flex items-center gap-1 mb-1 max-w-full">
                 <span
+                  class:bg-[var(--bg-tertiary)]={outcome.notExecuted}
+                  class:text-[var(--text-secondary)]={outcome.notExecuted}
                   class="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1 whitespace-nowrap"
-                  class:bg-green-900={order.side === "BUY"}
-                  class:text-green-300={order.side === "BUY"}
-                  class:bg-red-900={order.side === "SELL"}
-                  class:text-red-300={order.side === "SELL"}
+                  class:bg-green-900={order.side === "BUY" && !outcome.notExecuted}
+                  class:text-green-300={order.side === "BUY" && !outcome.notExecuted}
+                  class:bg-red-900={order.side === "SELL" && !outcome.notExecuted}
+                  class:text-red-300={order.side === "SELL" && !outcome.notExecuted}
                   title={`${$_("dashboard.type")}: ${order.type || "-"}`}
                 >
                   {getTypeLabel(order.type)}
@@ -374,10 +383,25 @@
               </div>
 
               <span
-                class="text-[11px] text-[var(--text-primary)] font-mono font-medium"
+                class="text-[11px] text-[var(--text-primary)] font-mono font-medium text-center break-all"
+                data-testid="order-quantity"
               >
-                {formatDynamicDecimal(order.filled)}
+                {#if differs}
+                  {outcome.filled === null ? "—" : formatDynamicDecimal(order.filled)} / {outcome.amount === null
+                    ? "—"
+                    : formatDynamicDecimal(order.amount)}
+                {:else}
+                  {formatDynamicDecimal(order.filled)}
+                {/if}
               </span>
+              {#if !outcome.complete}
+                <span
+                  class="text-[10px] font-bold text-[var(--text-primary)] text-center leading-tight mt-0.5 max-w-full break-words [overflow-wrap:anywhere]"
+                  data-testid="order-status"
+                >
+                  {outcome.labelKey === null ? outcome.venueStatus : $_(outcome.labelKey)}
+                </span>
+              {/if}
             </div>
 
             <!-- Col 3: Financials -->
