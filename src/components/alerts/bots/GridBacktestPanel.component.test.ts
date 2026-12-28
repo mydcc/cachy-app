@@ -182,7 +182,7 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
             ok: true,
             source,
             report: report({
-                replay: { ...report().replay, stopped: { candleIndex: 7, price: D("38000") } },
+                replay: { ...report().replay, stopped: { candleIndex: 7, level: D(1), reached: D(1), price: D("38000") } },
             }),
         });
 
@@ -400,6 +400,23 @@ describe("GridBotEditor — FEAT-0880 backtest entry", () => {
         expect(host.textContent).toContain(
             tr("rules.refusal.invalidDecimal", { field: tr("settings.automation.grid.trendFilterTitle") }),
         );
+    });
+
+    it.each(["+0.3", "3e-1", "1_000"])("runs with %s, which the core reads", (spelling) => {
+        const onbacktest = vi.fn().mockResolvedValue({ ok: true, report: report(), source });
+        mountEditor(onbacktest);
+        host.querySelector<HTMLButtonElement>('[data-testid="grid-trend-add"]')!.click();
+        flushSync();
+        const value = host.querySelector<HTMLInputElement>("#grid-edit-grid-bt-trend-value")!;
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(value, spelling);
+        value.dispatchEvent(new Event("input", { bubbles: true }));
+        flushSync();
+
+        run()!.click();
+        flushSync();
+
+        expect(onbacktest).toHaveBeenCalledTimes(1);
     });
 
     it("does not run a draft the editor itself refuses", async () => {

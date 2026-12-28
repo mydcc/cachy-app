@@ -3770,7 +3770,8 @@
         "tileAtLeverage": "bei {leverage}x",
         "editPaperOff": "Paper Trading ist aus und dieses Grid wurde gestartet. Schalte Paper Trading ein, stoppe das Grid und bearbeite es dann.",
         "editPaperUnread": "Das Paper-Konto ist nicht lesbar, daher ist unbekannt, was dieses Grid hält. Nichts wurde gespeichert. Stelle zuerst das Paper-Konto wieder her.",
-        "backtestStoppedAtOnce": "Sofort ausgestoppt: Die erste Kerze erreichte {reached} und damit den Stop {level}."
+        "backtestStoppedAtOnce": "Sofort ausgestoppt: Die erste Kerze erreichte {reached} und damit den Stop {level}.",
+        "backtestInvalidValues": "Der Regelkern lehnt die Werte dieses Grids ab. Bitte die Felder prüfen."
       },
       "orderRefusedNoPricePrecision": "„{name}“ hat ausgelöst, aber nichts platziert: Die Preisgenauigkeit des Symbols ist unbekannt.",
       "orderRefusedStopInsideTick": "„{name}“ hat ausgelöst, aber nichts platziert: Der Stop liegt näher am Einstieg als eine Preisstufe."

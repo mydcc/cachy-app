@@ -324,7 +324,7 @@ describe("replayGrid — a trailing window (FEAT-0872, ADR-0027 point 15)", () =
       }),
     );
 
-    expect(result.stopped).toMatchObject({ candleIndex: 2, price: D(125) });
+    expect(result.stopped).toMatchObject({ candleIndex: 2, price: D(125), level: D(125) });
   });
 });
 
@@ -352,5 +352,35 @@ describe("BUG-1032: what was available and what stopped the run", () => {
     expect([result.candlesRead, result.candlesAvailable]).toEqual([1, 3]);
     expect(result.stopped?.level.toString()).toBe("68");
     expect(result.stopped?.reached.toString()).toBe("67");
+  });
+});
+
+describe("BUG-1032: level and reaching price of a stop", () => {
+  const stopped = (stops: Parameters<typeof replayGrid>[0]["stops"], open: string, high: string, low: string) => {
+    const result = replayGrid({
+      slots: [],
+      restingOpenings: [],
+      stops,
+      candles: [{ open_time_ms: 0, open, high, low, close: open, volume: "1" }],
+      candleMs: 60_000,
+      asOfMs: 60_000,
+      makerFeeRate: new Decimal(0),
+      takerFeeRate: new Decimal(0),
+    }).stopped;
+    return [result?.price.toString(), result?.level.toString(), result?.reached.toString()];
+  };
+  const below = { op: "lte" as const, price: new Decimal("68") };
+  const above = { op: "gte" as const, price: new Decimal("75") };
+
+  it("keeps the stop as level when the candle gaps past it", () => {
+    expect(stopped([below], "66", "67", "65")).toEqual(["66", "68", "65"]);
+  });
+
+  it("reads the high for a stop above", () => {
+    expect(stopped([above], "70", "76", "69")).toEqual(["75", "75", "76"]);
+  });
+
+  it("describes the stop nearer the open when one candle touches both", () => {
+    expect(stopped([below, above], "74", "76", "67")).toEqual(["75", "75", "76"]);
   });
 });

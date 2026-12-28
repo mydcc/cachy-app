@@ -662,8 +662,10 @@
                 title: "settings.automation.grid.stopOutTitle",
             })),
         ];
-        // An empty field has its own message further down.
-        const bad = fields.find((f) => f.raw?.trim() && !/^-?(\d+(\.\d*)?|\.\d+)$/.test(f.raw.trim()));
+        // An empty field has its own message further down. The pattern is the
+        // core's number grammar (rust_decimal): signs, exponents, underscores.
+        const readable = /^[+-]?(\d[\d_]*(\.[\d_]*)?|\.\d[\d_]*)([eE][+-]?\d+)?$/;
+        const bad = fields.find((f) => f.raw?.trim() && !readable.test(f.raw.trim()));
         return bad ?? null;
     }
 

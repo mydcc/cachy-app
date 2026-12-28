@@ -3770,7 +3770,8 @@
         "tileAtLeverage": "at {leverage}x",
         "editPaperOff": "Paper trading is off and this grid was started. Switch paper trading on, stop the grid, then edit it.",
         "editPaperUnread": "The paper account cannot be read, so it is unknown what this grid holds. Nothing was saved. Restore the paper account first.",
-        "backtestStoppedAtOnce": "Stopped out at once: the first candle reached {reached}, past the stop {level}."
+        "backtestStoppedAtOnce": "Stopped out at once: the first candle reached {reached}, at or past the stop {level}.",
+        "backtestInvalidValues": "The rule core refuses the values of this grid. Check the fields."
       },
       "orderRefusedNoPricePrecision": "“{name}” fired, but placed nothing: the price precision of the symbol is unknown.",
       "orderRefusedStopInsideTick": "“{name}” fired, but placed nothing: the stop is closer to the entry than one price step."

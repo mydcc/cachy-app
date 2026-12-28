@@ -81,8 +81,9 @@
         const key = REFUSALS[outcome.reason];
         if (key !== undefined) return t(key);
         // BUG-1029 - a reason is a code or a key of the rule core; neither is a sentence.
+        // The stored-grid sentence speaks of placing and stopping; a backtest does neither.
         const reason = outcome.reason.startsWith("rules.")
-            ? "botsList.grid.refusal.invalidGrid"
+            ? "settings.automation.grid.backtestInvalidValues"
             : gridRefusalKey(outcome.reason);
         return t("settings.automation.grid.backtestRefusedOther", { reason: t(reason) });
     });

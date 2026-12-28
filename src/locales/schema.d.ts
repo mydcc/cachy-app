@@ -3295,6 +3295,7 @@ export type TranslationKey =
   | "settings.automation.grid.editPaperOff"
   | "settings.automation.grid.editPaperUnread"
   | "settings.automation.grid.backtestStoppedAtOnce"
+  | "settings.automation.grid.backtestInvalidValues"
   | "settings.automation.orderRefusedNoPricePrecision"
   | "settings.automation.orderRefusedStopInsideTick"
   | "settings.densityTitle"
