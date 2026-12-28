@@ -2,7 +2,9 @@
 id: BUG-1032
 title: "The grid backtest reads a single candle and reports it as a result"
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug-1029-1032
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -45,12 +47,21 @@ A trader may judge a grid by a backtest that tested nothing.
 
 ## Acceptance criteria
 
-- [ ] The cause is recorded here and covered by a test
-- [ ] An incomplete candle range is stated in the result
-- [ ] A stop-out at the first candle names the stop and the price that reached it
-- [ ] Both cases have a test
-- [ ] New texts exist in German and English
+- [x] The cause is recorded here and covered by a test
+- [x] An incomplete candle range is stated in the result
+- [x] A stop-out at the first candle names the stop and the price that reached it
+- [x] Both cases have a test
+- [x] New texts exist in German and English
 
 ## Out of scope
 
 The fill model.
+
+## Done
+
+Cause: the replay counts candles up to the stop, so a stop-out at the first candle
+read one of the candles it had. The result now states read and available candles,
+and after a first-candle stop names the stop and the price that reached it. A
+shorter candle range than asked was already stated by the partial-history note.
+Whether the reported run also lacked candles cannot be told from the screenshot.
+

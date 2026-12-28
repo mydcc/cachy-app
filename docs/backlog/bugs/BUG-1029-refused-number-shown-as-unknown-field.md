@@ -2,7 +2,9 @@
 id: BUG-1029
 title: "A refused number is shown as rules.refusal.unknownField"
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug-1029-1032
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -46,10 +48,17 @@ every reason the backtest can return. Mark the field, as saving already does.
 
 ## Acceptance criteria
 
-- [ ] A test with `,3` in the trend filter fails without the fix
-- [ ] The message names the field and says that the number is not readable
-- [ ] No backtest reason is shown as a raw key, in German and English
+- [x] A test with `,3` in the trend filter fails without the fix
+- [x] The message names the field and says that the number is not readable
+- [x] No backtest reason is shown as a raw key, in German and English
 
 ## Out of scope
 
 Accepting the comma ([BUG-1028](BUG-1028-number-fields-treat-decimal-separators-differently.md)).
+
+## Done
+
+The grid form refuses an unreadable number before save and backtest, names the
+field and marks it. Backtest reasons are shown as sentences. The rule core still
+reports such a value as an unknown field; only the form's own path is covered.
+
