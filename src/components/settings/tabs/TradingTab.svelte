@@ -19,7 +19,7 @@
     import Button from "../../shared/Button.svelte";
     import { _ } from "../../../locales/i18n";
     import { settingsState, type PnlViewMode } from "../../../stores/settings.svelte";
-    import { numberInput } from "../../../utils/inputUtils";
+    import { numberInput, readNumberText } from "../../../utils/inputUtils";
     import Toggle from "../../shared/Toggle.svelte";
     import RiskLimitsSettings from "../RiskLimitsSettings.svelte";
     import ConfirmationSettings from "../ConfirmationSettings.svelte";
@@ -168,9 +168,10 @@
                                     use:numberInput={{ maxDecimalPlaces: 4 }}
                                     value={settingsState.feeRates[exchange].maker}
                                     oninput={(e) => {
-                                        settingsState.feeRates[exchange].maker = (
-                                            e.target as HTMLInputElement
-                                        ).value;
+                                        const value = (e.target as HTMLInputElement).value;
+                                        // BUG-1028: unreadable text is marked, not saved.
+                                        if (readNumberText(value) === null) return;
+                                        settingsState.feeRates[exchange].maker = value;
                                     }}
                                     class="input-field w-full pr-8"
                                 />
@@ -190,9 +191,10 @@
                                     use:numberInput={{ maxDecimalPlaces: 4 }}
                                     value={settingsState.feeRates[exchange].taker}
                                     oninput={(e) => {
-                                        settingsState.feeRates[exchange].taker = (
-                                            e.target as HTMLInputElement
-                                        ).value;
+                                        const value = (e.target as HTMLInputElement).value;
+                                        // BUG-1028: unreadable text is marked, not saved.
+                                        if (readNumberText(value) === null) return;
+                                        settingsState.feeRates[exchange].taker = value;
                                     }}
                                     class="input-field w-full pr-8"
                                 />

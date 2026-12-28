@@ -24,6 +24,8 @@
 -->
 
 <script lang="ts">
+    import { decimalText } from "../../../utils/inputUtils";
+    import { fromAction } from "svelte/attachments";
     import { flushSync, untrack } from "svelte";
     import { Decimal } from "decimal.js";
     import { logger } from "../../../services/logger";
@@ -1137,6 +1139,7 @@
                 id={`${idPrefix}-lower`}
                 type="text"
                 inputmode="decimal"
+                {@attach fromAction(decimalText, () => lowerPrice)}
                 bind:value={lowerPrice}
                 aria-invalid={refusalField === `${idPrefix}-lower` ? "true" : "false"}
                 aria-describedby={describedBy(`${idPrefix}-lower`)}
@@ -1151,6 +1154,7 @@
                 id={`${idPrefix}-upper`}
                 type="text"
                 inputmode="decimal"
+                {@attach fromAction(decimalText, () => upperPrice)}
                 bind:value={upperPrice}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             />
@@ -1168,6 +1172,7 @@
                         id={`${idPrefix}-below`}
                         type="text"
                         inputmode="decimal"
+                        {@attach fromAction(decimalText, () => belowPct)}
                         bind:value={belowPct}
                         aria-invalid={refusalField === `${idPrefix}-below` ? "true" : "false"}
                         aria-describedby={describedBy(`${idPrefix}-below`)}
@@ -1179,6 +1184,7 @@
                         id={`${idPrefix}-above`}
                         type="text"
                         inputmode="decimal"
+                        {@attach fromAction(decimalText, () => abovePct)}
                         bind:value={abovePct}
                         aria-invalid={refusalField === `${idPrefix}-above` ? "true" : "false"}
                         aria-describedby={describedBy(`${idPrefix}-above`)}
@@ -1190,6 +1196,7 @@
                         id={`${idPrefix}-stop`}
                         type="text"
                         inputmode="decimal"
+                        {@attach fromAction(decimalText, () => stopPct)}
                         bind:value={stopPct}
                         aria-invalid={refusalField === `${idPrefix}-stop` ? "true" : "false"}
                         aria-describedby={describedBy(`${idPrefix}-stop`)}
@@ -1207,6 +1214,7 @@
                 id={`${idPrefix}-levels`}
                 type="text"
                 inputmode="numeric"
+                {@attach fromAction(decimalText, () => levelCountRaw)}
                 bind:value={levelCountRaw}
                 aria-invalid={refusalField === `${idPrefix}-levels` ? "true" : "false"}
                 aria-describedby={describedBy(`${idPrefix}-levels`)}
@@ -1247,6 +1255,7 @@
                 id={`${idPrefix}-budget`}
                 type="text"
                 inputmode="decimal"
+                {@attach fromAction(decimalText, () => quoteBudget)}
                 bind:value={quoteBudget}
                 aria-invalid={refusalField === `${idPrefix}-budget` ? "true" : "false"}
                 aria-describedby={describedBy(`${idPrefix}-budget`)}
@@ -1261,6 +1270,7 @@
                 id={`${idPrefix}-leverage`}
                 type="text"
                 inputmode="numeric"
+                {@attach fromAction(decimalText, () => leverageRaw)}
                 value={leverageRaw}
                 oninput={(event) => (leverageTyped = event.currentTarget.value)}
                 aria-invalid={refusalField === `${idPrefix}-leverage` || !leverageValid ? "true" : "false"}
@@ -1403,6 +1413,7 @@
                                 id={`${idPrefix}-trigger-value`}
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => triggerRow?.value)}
                                 bind:value={triggerRow.value}
                                 aria-invalid={refusalField === `${idPrefix}-trigger-value` ? "true" : "false"}
                                 aria-describedby={describedBy(`${idPrefix}-trigger-value`)}
@@ -1466,6 +1477,7 @@
                         id={`${idPrefix}-trail-max`}
                         type="text"
                         inputmode="numeric"
+                        {@attach fromAction(decimalText, () => trailMaxShiftsRaw)}
                         bind:value={trailMaxShiftsRaw}
                         data-testid="grid-trail-max"
                         aria-invalid={refusalField === `${idPrefix}-trail-max` || !trailMaxShiftsValid ? "true" : "false"}
@@ -1482,6 +1494,7 @@
                         id={`${idPrefix}-trail-limit`}
                         type="text"
                         inputmode="decimal"
+                        {@attach fromAction(decimalText, () => trailLimitRaw)}
                         bind:value={trailLimitRaw}
                         data-testid="grid-trail-limit"
                         aria-invalid={refusalField === `${idPrefix}-trail-limit` ? "true" : "false"}
@@ -1573,6 +1586,7 @@
                                 id={`${idPrefix}-trend-value`}
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => trendRow?.value)}
                                 bind:value={trendRow.value}
                                 aria-invalid={refusalField === `${idPrefix}-trend-value` ? "true" : "false"}
                                 aria-describedby={describedBy(`${idPrefix}-trend-value`)}
@@ -1650,6 +1664,7 @@
                                 id={`${idPrefix}-stopout-${idx}-value`}
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => row.value)}
                                 bind:value={row.value}
                                 aria-invalid={refusalField === `${idPrefix}-stopout-${idx}-value` ? "true" : "false"}
                                 aria-describedby={describedBy(`${idPrefix}-stopout-${idx}-value`)}

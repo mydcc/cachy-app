@@ -28,6 +28,8 @@
 -->
 
 <script lang="ts">
+    import { decimalText } from "../../../utils/inputUtils";
+    import { fromAction } from "svelte/attachments";
     import { untrack } from "svelte";
     import { _ } from "../../../locales/i18n";
     import type { EntryTriggerMode, FiringPolicy } from "../../../lib/rules/types";
@@ -190,6 +192,7 @@
                     id={`${anchor}-${field.key}`}
                     type="text"
                     inputmode="decimal"
+                    {@attach fromAction(decimalText, () => field.value())}
                     value={field.value()}
                     oninput={(e) => {
                         field.set(e.currentTarget.value);

@@ -3441,6 +3441,7 @@ export type TranslationKey =
   | "common.orderType"
   | "common.refresh"
   | "common.roi"
+  | "common.pastedCommaRefused"
   | "analyst.trend.bullish"
   | "analyst.trend.bearish"
   | "analyst.trend.neutral"

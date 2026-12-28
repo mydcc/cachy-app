@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
+import { app } from "../../services/app";
 import type { Writable } from "svelte/store";
 
 const settingsStateMock = vi.hoisted(() => ({ showTooltips: true }));
@@ -122,5 +123,45 @@ describe("TakeProfitRow figures", () => {
 
         render("12.345", "1");
         expect(header()).toContain("+$12,35");
+    });
+});
+
+describe("BUG-1028 — an unreadable share changes no other row", () => {
+    it("keeps the text and redistributes nothing", () => {
+        tradeStateMock.targets = [{ price: "70000", percent: "30", isLocked: false }];
+        render("1", "1");
+        const input = Array.from(host.querySelectorAll("input")).find((i) => i.value === "30")!;
+        vi.mocked(app.adjustTpPercentages).mockClear();
+
+        input.value = "3..0";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        flushSync();
+
+        expect(app.adjustTpPercentages).not.toHaveBeenCalled();
+        expect(input.value).toBe("3..0");
+        // Stored as nothing: further down, "3..0" would be read as 30.
+        const write = tradeStateMock.update.mock.lastCall![0] as (s: object) => {
+            targets: Array<{ percent: unknown }>;
+        };
+        expect(write({ targets: tradeStateMock.targets }).targets[0].percent).toBeNull();
+    });
+});
+
+describe("BUG-1028 — an unreadable target price", () => {
+    it("stores nothing and keeps the text", () => {
+        tradeStateMock.targets = [{ price: "70000", percent: "30", isLocked: false }];
+        render("1", "1");
+        const input = host.querySelector<HTMLInputElement>("#tp-price-0")!;
+        tradeStateMock.update.mockClear();
+
+        input.value = "1.000,5";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        flushSync();
+
+        const write = tradeStateMock.update.mock.lastCall![0] as (s: object) => {
+            targets: Array<{ price: unknown }>;
+        };
+        expect(write({ targets: tradeStateMock.targets }).targets[0].price).toBeNull();
+        expect(input.value).toBe("1.000,5");
     });
 });

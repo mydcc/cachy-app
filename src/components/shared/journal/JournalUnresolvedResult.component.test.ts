@@ -380,8 +380,6 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
     it.each([
         ["nothing", "", undefined],
         ["a grouped number", "1.200,50", undefined],
-        ["a number that reads as 1200 or as 1.2", "-1.200", undefined],
-        ["the same with a comma", "-12,345", undefined],
         ["text", "loss", undefined],
         ["a day before it opened", "-5", "2026-12-23"],
         ["a day after the mark", "-5", "2026-12-27"],
@@ -392,6 +390,18 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(button().disabled).toBe(true);
         submit();
         expect(onUpdateTrade).not.toHaveBeenCalled();
+    });
+
+    // BUG-1028 — one rule for every field: a single point or comma is the decimal sign.
+    it.each([
+        ["-1.200", "-1.2"],
+        ["-12,345", "-12.345"],
+        ["\u22125", "-5"],
+    ])("reads %s as %s", (typed, booked) => {
+        render(marked());
+        enter(typed);
+        submit();
+        expect(String(onUpdateTrade.mock.calls[0][1].totalNetProfit)).toBe(booked);
     });
 
     it.each(["someday", "0", "12/26/2026"])("can be settled when the mark carries no usable date (%s)", (mark) => {

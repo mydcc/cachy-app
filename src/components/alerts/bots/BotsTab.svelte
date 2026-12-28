@@ -31,6 +31,8 @@
 -->
 
 <script lang="ts">
+    import { decimalText } from "../../../utils/inputUtils";
+    import { fromAction } from "svelte/attachments";
     import { settingsState } from "../../../stores/settings.svelte";
     import { onDestroy, tick } from "svelte";
     import { SvelteSet } from "svelte/reactivity";
@@ -1670,6 +1672,7 @@
                                 id="promote-size"
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => size)}
                                 bind:value={size}
                                 aria-invalid={promoteRefusedInput === "size" ? "true" : "false"}
                                 aria-describedby={promoteRefusedInput === "size" ? "promote-refusal" : undefined}
@@ -1681,6 +1684,7 @@
                                 id="promote-stop-distance"
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => stopDistance)}
                                 bind:value={stopDistance}
                                 aria-invalid={promoteRefusedInput === "stop" ? "true" : "false"}
                                 aria-describedby={promoteRefusedInput === "stop" ? "promote-refusal" : undefined}

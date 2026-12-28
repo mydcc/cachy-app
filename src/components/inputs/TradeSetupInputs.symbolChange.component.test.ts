@@ -122,7 +122,8 @@ describe("BUG-1016 — a focused price field and a change of symbol", () => {
         flushSync();
         const el = focus(id);
         const before = tradeState[key];
-        append(el, ".");
+        el.value = "";
+        append(el, "7.");
         const typed = el.value;
 
         tradeState.symbol = "sol/usdt";

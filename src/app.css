@@ -283,3 +283,9 @@ option {
   background-color: var(--bg-secondary);
   color: var(--text-primary);
 }
+
+/* BUG-1028: a number field whose text cannot be read. */
+input[data-unreadable] {
+    border-color: var(--danger-ink) !important;
+    color: var(--danger-ink) !important;
+}

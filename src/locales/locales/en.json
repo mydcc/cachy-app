@@ -3930,7 +3930,8 @@
     "unknown": "Unknown",
     "orderType": "Type: {type}",
     "refresh": "Refresh",
-    "roi": "ROI"
+    "roi": "ROI",
+    "pastedCommaRefused": "The pasted text contains a comma and was not inserted. Type the number instead."
   },
   "analyst": {
     "trend": {

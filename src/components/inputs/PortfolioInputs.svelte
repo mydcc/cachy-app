@@ -19,7 +19,7 @@
   import { Decimal } from "decimal.js";
   import { handlers } from "svelte/legacy";
 
-  import { numberInput } from "../../utils/inputUtils";
+  import { numberInput, readNumberText } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
   import { _ } from "../../locales/i18n";
   import { onboardingService } from "../../services/onboardingService";
@@ -125,7 +125,11 @@
 
   // Sync props to local state (One-way sync when NOT focused)
   $effect(() => {
-    if (!isAccountSizeFocused && formatBalance(accountSize) !== localAccountSize) {
+    if (
+      !isAccountSizeFocused &&
+      formatBalance(accountSize) !== localAccountSize &&
+      !keepsUnreadable(localAccountSize, format(accountSize))
+    ) {
       localAccountSize = formatBalance(accountSize);
     }
   });
@@ -155,13 +159,13 @@
   });
 
   $effect(() => {
-    if (!isRiskPercentageFocused && shownRiskPercentage !== localRiskPercentage) {
+    if (!isRiskPercentageFocused && shownRiskPercentage !== localRiskPercentage && !keepsUnreadable(localRiskPercentage, shownRiskPercentage)) {
       localRiskPercentage = shownRiskPercentage;
     }
   });
 
   $effect(() => {
-    if (!isRiskAmountFocused && shownRiskAmount !== localRiskAmount) {
+    if (!isRiskAmountFocused && shownRiskAmount !== localRiskAmount && !keepsUnreadable(localRiskAmount, shownRiskAmount)) {
       localRiskAmount = shownRiskAmount;
     }
   });
@@ -179,47 +183,48 @@
     return val;
   }
 
-  function handleAccountSizeInput(e: Event) {
-    const target = e.target as HTMLInputElement;
-    const value = target.value;
-    // Hardening: Disallow negative inputs immediately
-    if (value && !/^\d*\.?\d*$/.test(value)) return; // Regex basic check for positive numbers
+  /** Unreadable text is stored as "0"; that must not wipe it from the field. */
+  function keepsUnreadable(local: string, stored: string): boolean {
+    return (stored === "" || stored === "0") && readNumberText(local) === null;
+  }
 
-    const validated = validateInput(value, true, 0);
+  /** The number to size against; "0" for text that cannot be read (BUG-1028). */
+  function typedNumber(value: string, max = Infinity): string {
+    const read = readNumberText(value);
+    return read === null ? "0" : (validateInput(read, true, 0, max) ?? "0");
+  }
+
+  function handleAccountSizeInput(e: Event) {
+    const value = (e.target as HTMLInputElement).value;
+    const validated = typedNumber(value);
     localAccountSize = value; // Keep user input in UI
     // BUG-0683 — a number the trader put here is theirs; the paper mirror
     // stops overwriting it while it is still the value in the field.
-    userAccountSize = value;
-    liveBalanceSync.adopt(validated ?? "0");
+    userAccountSize = value === "" ? value : validated;
+    liveBalanceSync.adopt(validated);
     tradeState.update((s) => ({
       ...s,
-      accountSize: validated ?? "0",
+      accountSize: validated,
     }));
   }
 
   function handleRiskPercentageInput(e: Event) {
-    const target = e.target as HTMLInputElement;
-    const value = target.value;
-    if (value && !/^\d*\.?\d*$/.test(value)) return;
-
-    const validated = validateInput(value, true, 0, 100);
+    const value = (e.target as HTMLInputElement).value;
+    const validated = typedNumber(value, 100);
     localRiskPercentage = value;
     tradeState.update((s) => ({
       ...s,
-      riskPercentage: validated ?? "0",
+      riskPercentage: validated,
     }));
   }
 
   function handleRiskAmountInput(e: Event) {
-    const target = e.target as HTMLInputElement;
-    const value = target.value;
-    if (value && !/^\d*\.?\d*$/.test(value)) return;
-
-    const validated = validateInput(value, true, 0);
+    const value = (e.target as HTMLInputElement).value;
+    const validated = typedNumber(value);
     localRiskAmount = value;
     tradeState.update((s) => ({
       ...s,
-      riskAmount: validated ?? "0",
+      riskAmount: validated,
     }));
   }
 
@@ -301,7 +306,7 @@
           id="account-size"
           name="accountSize"
           type="text"
-          use:numberInput={{ maxDecimalPlaces: 4 }}
+          use:numberInput={{ shown: localAccountSize, maxDecimalPlaces: 4 }}
           use:enhancedInput={{
             step: 100,
             min: 0,
@@ -349,7 +354,7 @@
           id="risk-percentage"
           name="riskPercentage"
           type="text"
-          use:numberInput={{
+          use:numberInput={{ shown: localRiskPercentage,
             maxDecimalPlaces: 2,
             isPercentage: true,
             maxValue: 100,
@@ -386,7 +391,7 @@
           id="risk-amount"
           name="riskAmount"
           type="text"
-          use:numberInput={{ maxDecimalPlaces: 2 }}
+          use:numberInput={{ shown: localRiskAmount, maxDecimalPlaces: 2 }}
           use:enhancedInput={{
             step: 10,
             min: 0,

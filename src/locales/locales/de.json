@@ -3893,7 +3893,8 @@
     "unknown": "Unbekannt",
     "orderType": "Typ: {type}",
     "refresh": "Aktualisieren",
-    "roi": "ROI"
+    "roi": "ROI",
+    "pastedCommaRefused": "Der eingefügte Text enthält ein Komma und wurde nicht übernommen. Bitte die Zahl eintippen."
   },
   "analyst": {
     "trend": {

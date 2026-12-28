@@ -18,7 +18,7 @@
 <script lang="ts">
   import { debounce, formatDynamicDecimal } from "../../utils/utils";
   import { untrack } from "svelte";
-  import { numberInput } from "../../utils/inputUtils";
+  import { numberInput, readNumberText } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
   import { _, locale } from "../../locales/i18n";
   import { trackCustomEvent } from "../../services/trackingService";
@@ -256,7 +256,7 @@
     const currentFocused = isEntryPriceFocused;
 
     untrack(() => {
-      if (!currentFocused && currentEntryPrice !== localEntryPrice) {
+      if (!currentFocused && currentEntryPrice !== localEntryPrice && !keepsUnreadable(localEntryPrice, currentEntryPrice)) {
         localEntryPrice = currentEntryPrice;
       }
     });
@@ -267,7 +267,7 @@
     const currentFocused = isStopLossPriceFocused;
 
     untrack(() => {
-      if (!currentFocused && currentStopLossPrice !== localStopLossPrice) {
+      if (!currentFocused && currentStopLossPrice !== localStopLossPrice && !keepsUnreadable(localStopLossPrice, currentStopLossPrice)) {
         localStopLossPrice = currentStopLossPrice;
       }
     });
@@ -278,7 +278,7 @@
     const currentFocused = isAtrValueFocused;
 
     untrack(() => {
-      if (!currentFocused && currentAtrValue !== localAtrValue) {
+      if (!currentFocused && currentAtrValue !== localAtrValue && !keepsUnreadable(localAtrValue, currentAtrValue)) {
         localAtrValue = currentAtrValue;
       }
     });
@@ -289,7 +289,7 @@
     const currentFocused = isAtrMultiplierFocused;
 
     untrack(() => {
-      if (!currentFocused && currentAtrMultiplier !== localAtrMultiplier) {
+      if (!currentFocused && currentAtrMultiplier !== localAtrMultiplier && !keepsUnreadable(localAtrMultiplier, currentAtrMultiplier)) {
         localAtrMultiplier = currentAtrMultiplier;
       }
     });
@@ -390,24 +390,16 @@
   function parseInputVal(val: string): string | null | undefined {
     if (val === "") return null;
 
-    // Normalize dots and commas
-    const normalized = val.replace(",", ".");
+    const read = readNumberText(val);
+    // Unreadable text stands marked in the field; the calculation gets nothing.
+    if (read === null) return null;
+    // "123." is not sent until the next digit, or until the field is left.
+    return /[.,]$/.test(val.trim()) ? undefined : read;
+  }
 
-    // Strict validation:
-    // 1. Must be a valid number
-    // 2. Must not end with a dot (incomplete decimal)
-    // 3. Must not start with a dot without a leading zero (though parseFloat handles .123, APIs might not like it)
-
-    // Regex for complete, valid decimal number:
-    // ^\d+(\.\d+)?$  -> Matches "123", "123.45"
-    // Does NOT match "123.", ".45", "12.3.4"
-    if (/^\d+(\.\d+)?$/.test(normalized)) {
-        return normalized;
-    }
-
-    // Allow partial typing in local state (handled by bind:value), but return undefined for store update
-    // This prevents "123." from being sent to store until "123.4" is typed.
-    return undefined;
+  /** An empty store must not wipe text the trader can still correct (BUG-1028). */
+  function keepsUnreadable(local: string, stored: string): boolean {
+    return (stored === "" || stored === "0") && readNumberText(local) === null;
   }
 
   function handleEntryPriceInput(e: Event) {
@@ -442,7 +434,10 @@
     const value = target.value;
     localAtrMultiplier = value;
 
-    const validated = parseInputVal(value);
+    const parsed = parseInputVal(value);
+    // Not null: the calculator reads an empty multiplier as its default, and
+    // would size from a figure that is not on screen (BUG-1028).
+    const validated = parsed === null && value !== "" ? "0" : parsed;
     if (validated !== undefined && atrMultiplier !== validated) {
       tradeState.update((s) => ({ ...s, atrMultiplier: validated }));
     }
@@ -642,7 +637,7 @@
         name="entryPrice"
         type="text"
         data-track-id="input-entry-price"
-        use:numberInput={{ maxDecimalPlaces: symbolMeta?.quotePrecision ?? 20 }}
+        use:numberInput={{ shown: localEntryPrice, maxDecimalPlaces: symbolMeta?.quotePrecision ?? 20 }}
         use:enhancedInput={{
           step: priceStep,
           min: 0,
@@ -802,7 +797,7 @@
           name="stopLossPrice"
           type="text"
           data-track-id="input-stop-loss-price"
-          use:numberInput={{
+          use:numberInput={{ shown: localStopLossPrice,
             maxDecimalPlaces: symbolMeta?.quotePrecision ?? 20,
           }}
           use:enhancedInput={{
@@ -831,7 +826,7 @@
               name="atrValue"
               type="text"
               data-track-id="input-atr-value"
-              use:numberInput={{ maxDecimalPlaces: 20 }}
+              use:numberInput={{ shown: localAtrValue, maxDecimalPlaces: 20 }}
               use:enhancedInput={{
                 step: 0.1,
                 min: 0,
@@ -851,7 +846,7 @@
               name="atrMultiplier"
               type="text"
               data-track-id="input-atr-multiplier"
-              use:numberInput={{ maxDecimalPlaces: 4 }}
+              use:numberInput={{ shown: localAtrMultiplier, maxDecimalPlaces: 4 }}
               use:enhancedInput={{
                 step: 0.1,
                 min: 0.1,
@@ -915,7 +910,7 @@
                 name="atrValueAuto"
                 type="text"
                 data-track-id="input-atr-value"
-                use:numberInput={{ maxDecimalPlaces: 20 }}
+                use:numberInput={{ shown: localAtrValue, maxDecimalPlaces: 20 }}
                 use:enhancedInput={{
                   step: 0.1,
                   min: 0,
@@ -967,7 +962,7 @@
                 name="atrMultiplierAuto"
                 type="text"
                 data-track-id="input-atr-multiplier"
-                use:numberInput={{ maxDecimalPlaces: 4 }}
+                use:numberInput={{ shown: localAtrMultiplier, maxDecimalPlaces: 4 }}
                 use:enhancedInput={{
                   step: 0.1,
                   min: 0.1,
