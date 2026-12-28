@@ -93,38 +93,59 @@ export function guardNumberFields(root: Document, refused: () => void): () => vo
       return;
     }
     // A whole-number field has no decimal sign; its own check refuses the comma.
-    if (!/^[.,]$/.test(text) || field.getAttribute("inputmode") === "numeric") return;
-    const end = field.value.length;
-    const from = field.selectionStart ?? end;
-    const to = field.selectionEnd ?? end;
-    // BUG-1072 — a separator typed first brings its zero: "." reads "0." at once.
-    // A number field has no selection API, so only an empty one is known.
-    const first =
-      field.type === "number"
-        ? field.value === ""
-        : splitSign(field, field.value.slice(0, from))[1] === "" &&
-          !/[.,]/.test(field.value.slice(to));
-    if (text === "." && !first) return;
+    if (text !== "," || field.getAttribute("inputmode") === "numeric") return;
     event.preventDefault();
-    const sign = first ? "0" + NUMBER_INPUT.typedCommaBecomes : NUMBER_INPUT.typedCommaBecomes;
     if (field.type === "number") {
-      root.execCommand("insertText", false, sign);
+      // A number field has no selection API.
+      root.execCommand("insertText", false, NUMBER_INPUT.typedCommaBecomes);
       return;
     }
-    field.setRangeText(sign, from, to, "end");
+    const end = field.value.length;
+    field.setRangeText(
+      NUMBER_INPUT.typedCommaBecomes,
+      field.selectionStart ?? end,
+      field.selectionEnd ?? end,
+      "end",
+    );
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
   // `.5` becomes `0.5` in every number field, not only in those that attach an
   // action. Nothing else is touched: a field keeps its own validation.
+  // "0." shows as the point is typed, after the app has taken the ".": the zero
+  // is for the eye, so a stored limit never turns into a 0 nobody typed. A
+  // number field is left out: it would report that zero.
+  const zeroShown = new WeakSet<HTMLInputElement>();
+  const onTyped = (event: Event) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement) || !field.matches(NUMBER_FIELDS)) return;
+    zeroShown.delete(field);
+    if (field.type === "number") return;
+    const typed = field.value;
+    const [sign, digits] = splitSign(field, typed);
+    if (digits !== ".") return;
+    // After the app's own update of the field, which runs first.
+    queueMicrotask(() => {
+      if (field.value !== typed) return;
+      field.value = sign + "0.";
+      zeroShown.add(field);
+    });
+  };
   const onLeave = (event: Event) => {
     const field = event.target;
     if (!(field instanceof HTMLInputElement) || !field.matches(NUMBER_FIELDS)) return;
+    if (zeroShown.delete(field)) {
+      // No digit followed: back to what the app was given.
+      field.value = field.value.replace("0.", ".");
+      return;
+    }
     if (HALF_WRITTEN.test(splitSign(field, field.value)[1])) completeNumber(field);
   };
   root.addEventListener("beforeinput", onBeforeInput, true);
   // Capture phase: before the field's own blur handler reads and commits it.
   root.addEventListener("blur", onLeave, true);
+  root.addEventListener("input", onTyped);
   return () => {
+    root.removeEventListener("input", onTyped);
     root.removeEventListener("beforeinput", onBeforeInput, true);
     root.removeEventListener("blur", onLeave, true);
   };

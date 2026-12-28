@@ -185,11 +185,11 @@ describe("BUG-1028 — the comma rule for every number field", () => {
         }
     });
 
-    it("writes a zero and a point for a comma typed first", () => {
+    it("writes a point for a typed comma", () => {
         expect(insert({ inputmode: "decimal" }, "insertText", ",")).toEqual({
             taken: false,
             refused: 0,
-            value: "0.",
+            value: ".",
         });
     });
 
@@ -351,40 +351,59 @@ describe("completion order against a field's own blur handler", () => {
     });
 });
 
-// BUG-1072 — the leading zero appears with the separator, not only on leaving.
-describe("a separator typed first", () => {
-    function typed(value: string, caret: number, key: string, signed = false) {
+// BUG-1072 — "0." shows as the point is typed. The zero is for the eye only: a
+// field that stores on every keystroke must not take a 0 nobody typed, or a
+// risk limit of 500 becomes "block everything".
+describe("the zero shown for a point typed first", () => {
+    async function typedPoint(value: string, attributes: Record<string, string> = { inputmode: "decimal" }) {
         const node = document.body.appendChild(document.createElement("input"));
-        node.setAttribute("inputmode", "decimal");
-        if (signed) node.dataset.signed = "";
-        node.value = value;
-        node.setSelectionRange(caret, caret);
+        for (const [name, set] of Object.entries(attributes)) node.setAttribute(name, set);
         const stop = guardNumberFields(document, () => {});
-        const event = new InputEvent("beforeinput", {
-            inputType: "insertText",
-            data: key,
-            bubbles: true,
-            cancelable: true,
-        });
-        node.dispatchEvent(event);
-        stop();
-        node.remove();
-        return event.defaultPrevented ? node.value : "left to the browser";
+        const seen: string[] = [];
+        node.addEventListener("input", () => seen.push(node.value));
+        node.focus();
+        node.value = value;
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+        await Promise.resolve();
+        const close = () => {
+            stop();
+            node.remove();
+        };
+        return { node, seen, close };
     }
 
     it.each([
-        ["", 0, ".", "0."],
-        ["", 0, ",", "0."],
-        ["5", 0, ".", "0.5"],
-    ])("completes %j at %i on %j to %j", (value, caret, key, complete) => {
-        expect(typed(value, caret, key)).toBe(complete);
+        [".", "0."],
+        ["-.", "-0."],
+    ])("shows %j as %j and reports only what was typed", async (value, shown) => {
+        const { node, seen, close } = await typedPoint(value, { inputmode: "decimal", "data-signed": "" });
+        expect(node.value).toBe(shown);
+        expect(seen).toEqual([value]);
+        close();
     });
 
-    it("keeps the minus of a signed field", () => {
-        expect(typed("-", 1, ".", true)).toBe("-0.");
+    it("takes the zero back on leaving if no digit followed", async () => {
+        const { node, seen, close } = await typedPoint(".");
+        node.blur();
+        expect(node.value).toBe(".");
+        expect(seen).toEqual(["."]);
+        close();
     });
 
-    it("leaves a point after a digit to the browser", () => {
-        expect(typed("10", 2, ".")).toBe("left to the browser");
+    it("keeps it once a digit followed", async () => {
+        const { node, seen, close } = await typedPoint(".");
+        node.value += "5";
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+        node.blur();
+        expect(node.value).toBe("0.5");
+        expect(seen).toEqual([".", "0.5"]);
+        close();
+    });
+
+    it("keeps a zero the trader typed", async () => {
+        const { node, close } = await typedPoint("0.");
+        node.blur();
+        expect(node.value).toBe("0");
+        close();
     });
 });
