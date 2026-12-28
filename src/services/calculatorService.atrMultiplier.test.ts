@@ -27,7 +27,6 @@ import { tradeState, INITIAL_TRADE_STATE } from "../stores/trade.svelte";
 import { resultsState } from "../stores/results.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { marketState, type TradingPairInfo } from "../stores/market.svelte";
-import { uiState } from "../stores/ui.svelte";
 import { app } from "./app";
 
 vi.mock("../stores/ui.svelte", () => ({
