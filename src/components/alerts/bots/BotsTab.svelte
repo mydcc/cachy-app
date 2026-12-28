@@ -957,6 +957,8 @@
     });
 
     interface ControlGridView {
+        /** BUG-1031 — never started, holds nothing, paper trading off. */
+        idleSwitchedOff: boolean;
         grid: GridDocument;
         status: GridLifeStatus;
         filledCount: number;
