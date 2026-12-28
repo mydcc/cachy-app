@@ -20,7 +20,7 @@
   import { untrack } from "svelte";
   import { numberInput, readNumberText } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   import { trackCustomEvent } from "../../services/trackingService";
   import { onboardingService } from "../../services/onboardingService";
   import { normalizeSymbol } from "../../utils/symbolUtils";
@@ -33,7 +33,6 @@
   import { fundingRateService } from "../../services/fundingRateService.svelte";
   import { signedFundingCashFlow24h } from "../../lib/fundingCashFlow";
   import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { windowManager } from "../../lib/windows/WindowManager.svelte";
   import { SymbolPickerWindow } from "../../lib/windows/implementations/SymbolPickerWindow.svelte";
   import { app } from "../../services/app";
@@ -187,10 +186,9 @@
   let holdingAmount24h = $derived.by(() => {
     const amount = estimatedHoldingCost24h?.abs();
     if (!amount) return "";
-    const tag = intlTagFor($locale);
     const least = "0.0001";
-    if (amount.gt(0) && amount.lt(least)) return `<${formatDecimalDynamic(least, 4, tag)}`;
-    return formatDecimalDynamic(amount, amount.gte(1) ? 2 : 4, tag);
+    if (amount.gt(0) && amount.lt(least)) return `<${formatDecimalDynamic(least, 4)}`;
+    return formatDecimalDynamic(amount, amount.gte(1) ? 2 : 4);
   });
 
   // On symbol change, fetch funding history on demand if not cached

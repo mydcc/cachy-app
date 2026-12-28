@@ -310,15 +310,14 @@ describe("BUG-0562 — account details are a disclosure, not a hover", () => {
         expect(text).toContain("20.0");
     });
 
-    // FEAT-0998 slice 4 - a German trader must not read 1.250,00 as 1.25.
-    it("writes the equity with German separators", () => {
+    it("writes English-format numbers in the German UI", () => {
         uiLocale.store.set("de");
         render({ available: 1000, margin: 250, currency: "USDT" });
 
         activate(trigger());
         const text = panel()?.textContent ?? "";
-        expect(text).toContain("1.250,00");
-        expect(text).toContain("20,0%");
+        expect(text).toContain("1,250.00");
+        expect(text).toContain("20.0%");
     });
 
     it("opens on focus alone and closes on blur", () => {

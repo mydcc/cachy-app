@@ -67,6 +67,10 @@ export async function initZoomPlugin() {
   }
 }
 
+// Numbers on axes and tooltips use the finance format (65,000.50) in every
+// app language; without this Chart.js follows the browser locale.
+ChartJS.defaults.locale = "en-US";
+
 // Global defaults for dark theme
 ChartJS.defaults.color = "#94a3b8"; // text-slate-400
 ChartJS.defaults.borderColor = "#334155"; // border-slate-700

@@ -26,9 +26,8 @@
   import { untrack } from "svelte";
   import { Decimal } from "decimal.js";
   import { directionOfSide } from "../../../lib/tradeDirection";
-  import { _, locale } from "../../../locales/i18n";
+  import { _ } from "../../../locales/i18n";
   import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../../lib/i18n/intlTag";
   import { unresolvedMarkTime } from "../../../lib/journalEntry";
   import type { JournalEntry } from "../../../stores/types";
   import { readGridStates, readGrids } from "../../../services/alertEngine/gridStore";
@@ -107,7 +106,7 @@
   // Every place typed: beside a grid 0 means something else than 0.001.
   let written = $derived(
     result &&
-      `${formatDecimalDynamic(result, result.decimalPlaces(), intlTagFor($locale))} ${currency}`,
+      `${formatDecimalDynamic(result, result.decimalPlaces())} ${currency}`,
   );
   // "explain" asks for the exchange's whole result, which would count a grid's part twice.
   let explanation = $derived(

@@ -2208,7 +2208,7 @@
                                     class:negative={view.realizedPnl.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-realized-${g.id}`}
                                 >
-                                    {formatDecimalFixed(view.realizedPnl, 2, intlTagFor($locale))}
+                                    {formatDecimalFixed(view.realizedPnl, 2)}
                                 </td>
                                 <td
                                     class="control-table-mono col-wide"
@@ -2216,7 +2216,7 @@
                                     class:negative={view.unrealizedPnl?.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-unrealized-${g.id}`}
                                 >
-                                    {view.unrealizedPnl ? formatDecimalFixed(view.unrealizedPnl, 2, intlTagFor($locale)) : "—"}
+                                    {view.unrealizedPnl ? formatDecimalFixed(view.unrealizedPnl, 2) : "—"}
                                 </td>
                                 <td
                                     class="control-table-mono"
@@ -2224,7 +2224,7 @@
                                     class:negative={view.mtmPnl?.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-mtm-${g.id}`}
                                 >
-                                    {view.mtmPnl ? formatDecimalFixed(view.mtmPnl, 2, intlTagFor($locale)) : "—"}
+                                    {view.mtmPnl ? formatDecimalFixed(view.mtmPnl, 2) : "—"}
                                 </td>
                                 <td>
                                     <div class="control-table-actions">

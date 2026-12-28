@@ -233,7 +233,7 @@
                     {#each recentHistory as entry}
                         <tr>
                             <td class="engine-name">{engineLabel(entry.engine)}</td>
-                            <td>{entry.candleCount.toLocaleString()}</td>
+                            <td>{entry.candleCount.toLocaleString("en-US")}</td>
                             <td>{formatMs(entry.executionTime)}</td>
                             <td>{formatMemory(entry.memoryUsed)}</td>
                         </tr>

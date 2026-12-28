@@ -37,9 +37,8 @@
   import { externalLinkService } from "../../services/externalLinkService";
   import { icons } from "../../lib/constants";
   import DOMPurify from "dompurify";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { formatDynamicDecimal } from "../../utils/utils";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { getCoinglassUrl, getCoinankUrl } from "../../utils/heatmapUtils";
@@ -785,7 +784,7 @@
                     class:text-[var(--success-ink)]={fundingRate.gt(0)}
                     class:text-[var(--danger-ink)]={fundingRate.lt(0)}
                   >
-                    {formatDecimalDynamic(fundingRate.times(100), 4, intlTagFor($locale))}%
+                    {formatDecimalDynamic(fundingRate.times(100), 4)}%
                   </span>
                 </div>
                 <div class="flex flex-col text-right">

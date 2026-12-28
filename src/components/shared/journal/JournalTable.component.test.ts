@@ -165,8 +165,7 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         expect(pnlHeader?.classList.contains("sticky-col-right")).toBe(false);
     });
 
-    // FEAT-0998 slice 2 — a German trader must not read 61.500 as 61.5.
-    it("writes prices and the P/L with German separators", () => {
+    it("writes English-format numbers in the German UI", () => {
         uiLocale.current = "de";
         component = mount(JournalTable, {
             target,
@@ -175,9 +174,9 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         flushSync();
 
         const text = target.textContent || "";
-        expect(text).toContain("60.000");
-        expect(text).toContain("61.500");
-        expect(text).toContain("+98,45 USDT");
+        expect(text).toContain("60,000");
+        expect(text).toContain("61,500");
+        expect(text).toContain("+98.45 USDT");
     });
 
     it("renders Maker and Taker fee badges in the table row", () => {

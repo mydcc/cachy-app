@@ -392,7 +392,7 @@ describe("BUG-0559 — the funding estimate carries the trade direction", () => 
         expect(estimateText()).toBe("1.23 USDT");
     });
 
-    it.each([["0.0000002", "0,01 USDT"], ["0.0000000002", "<0,0001 USDT"]])("writes the amount the German way: %s a day", (perDay, text) => {
+    it.each([["0.0000002", "0.01 USDT"], ["0.0000000002", "<0.0001 USDT"]])("writes the amount with a decimal point in the German UI: %s a day", (perDay, text) => {
         (locale as unknown as { set: (value: string) => void }).set("de");
         fundingRateService.historyState.BTCUSDT.perDay = new Decimal(perDay);
         render();

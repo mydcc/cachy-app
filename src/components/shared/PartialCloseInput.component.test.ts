@@ -301,12 +301,11 @@ describe("FEAT-0256 — the readout", () => {
         expect(host.textContent).toContain("+10.00");
     });
 
-    // FEAT-0998 slice 3 - a German trader must not read +1.010,00 as +1.01.
-    it("writes the gain with German separators and grouping", () => {
+    it("writes English-format numbers in the German UI", () => {
         uiLocale.store.set("de");
         const rich = { ...LONG, markPrice: new Decimal(1110) };
         render({ ctx: rich, quantity: new Decimal(1), onChange: vi.fn() });
-        expect(host.textContent).toContain("+1.010,00");
+        expect(host.textContent).toContain("+1,010.00");
     });
 
     it("states a loss as a loss", () => {

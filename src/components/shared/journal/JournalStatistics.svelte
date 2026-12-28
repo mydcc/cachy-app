@@ -17,9 +17,8 @@
 
 <script lang="ts">
     import { Decimal } from "decimal.js";
-    import { _, locale } from "../../../locales/i18n";
+    import { _ } from "../../../locales/i18n";
     import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
 
     interface PerformanceData {
         totalPnl?: number | null;
@@ -55,9 +54,8 @@
     // exact .xx5 tie the last digit can differ by one from Number#toFixed
     // (which rounds the binary float). Deliberate: half-up is the app-wide
     // display convention; the tie is pinned by a test.
-    let intlTag = $derived(intlTagFor($locale));
     function fixed(value: number, places: number, signed = false): string {
-        return formatDecimalFixed(new Decimal(value), places, intlTag, { signed });
+        return formatDecimalFixed(new Decimal(value), places, { signed });
     }
 
     // Sign of a figure after rounding to the places it is shown with, so a

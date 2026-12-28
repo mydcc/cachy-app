@@ -30,12 +30,10 @@
     import { app } from "../../services/app";
     import { toastService } from "../../services/toastService.svelte";
     import { isMobileDevice } from "../../services/capabilityDetection";
-    import { _, locale } from "../../locales/i18n";
+    import { _ } from "../../locales/i18n";
     import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
     import { formatFundingRate, formatMarketPrice, formatQuoteVolume } from "../../lib/i18n/marketFigures";
-    import { intlTagFor } from "../../lib/i18n/intlTag";
     // FEAT-0998 - figures are written in the app's language.
-    const intlTag = $derived(intlTagFor($locale));
     import { Decimal } from "decimal.js";
     import Tooltip from "./Tooltip.svelte";
     import {
@@ -163,13 +161,13 @@
     function fundingOf(symbol: string): string | null {
         const rate = marketState.data[symbol]?.fundingRate;
         if (rate === null || rate === undefined) return null;
-        return formatFundingRate(rate, intlTag);
+        return formatFundingRate(rate);
     }
 
     function volumeOf(symbol: string): string | null {
         const vol = marketState.data[symbol]?.quoteVolume;
         if (vol === null || vol === undefined) return null;
-        return formatQuoteVolume(vol, intlTag);
+        return formatQuoteVolume(vol);
     }
 
     // Row click = load this symbol into the calculator, exactly like the
@@ -324,7 +322,7 @@
 
     function formatPrice(price: string | number) {
         const p = typeof price === "string" ? parseFloat(price) : price;  // audit: safe — display formatting of a market snapshot, not an order value
-        return formatMarketPrice(p, intlTag);
+        return formatMarketPrice(p);
     }
 </script>
 
@@ -764,7 +762,7 @@
                                             ? 'text-[var(--success-ink)]'
                                             : 'text-[var(--danger-ink)]'}"
                                     >
-                                        {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2, intlTag)}%
+                                        {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2)}%
                                     </span>
                                 {/if}
                             </div>
@@ -910,7 +908,7 @@
                                                 ? 'text-[var(--success-ink)]'
                                                 : 'text-[var(--danger-ink)]'}"
                                         >
-                                            {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2, intlTag)}%
+                                            {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2)}%
                                         </span>
                                     {/if}
                                 </div>

@@ -129,7 +129,7 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
   });
 
   // FEAT-0998 slice 2 — a German trader must not read 61.500,5 as 61.5005.
-  it("writes the net P/L and the entry price with German separators", () => {
+  it("writes English-format numbers in the German UI", () => {
     uiLocale.current = "de";
     mounted = mount(TradeDetailDrawer, {
       target: host,
@@ -144,8 +144,8 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
     });
     flushSync();
 
-    expect(host.textContent).toContain("+1.234,5");
-    expect(host.textContent).toContain("61.500,5");
+    expect(host.textContent).toContain("+1,234.5");
+    expect(host.textContent).toContain("61,500.5");
   });
 
   // BUG-1014 — the live example, and the same position while it was open.

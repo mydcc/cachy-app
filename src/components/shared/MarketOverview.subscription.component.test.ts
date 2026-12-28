@@ -115,12 +115,12 @@ describe("MarketOverview subscription lifecycle", () => {
     mounted = mount(MarketOverview, { target: document.body, props: { customSymbol: "BTCUSDT" } });
     flushSync();
     const trigger = document.querySelector(".funding-popover-container")!;
-    expect(trigger.textContent).toContain("0,0077%");
+    expect(trigger.textContent).toContain("0.0077%");
 
     trigger.dispatchEvent(new MouseEvent("mouseenter"));
     flushSync();
     const popover = trigger.querySelector('[role="tooltip"]')!.textContent!;
-    expect(popover).toContain("0,0077%");
+    expect(popover).toContain("0.0077%");
     // The market data names no interval yet.
     expect(popover).toContain("marketOverview.fundingRateInterval: -");
   });
