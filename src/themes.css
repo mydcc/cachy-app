@@ -280,6 +280,9 @@
   --font-semibold: 600;
   --font-bold: 700;
 
+  /* Anchored to its row, below every floating layer; not part of the window stack. */
+  --z-popover: 10000;
+
   /* --- Floating Surface Stacking (ADR-0006 / FEAT-0041) ---
      One ordered source for every floating surface's z-index. No component
      may hard-code a numeric z-index for a floating surface; anchored/local

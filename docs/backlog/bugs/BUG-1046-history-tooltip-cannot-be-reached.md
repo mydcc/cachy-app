@@ -29,13 +29,19 @@ The view needs a redesign. Trader's reference: the Bitunix position details,
 with closed PnL, fees, funding and a lifecycle (open, TP/SL set and changed,
 funding, close), opened by click and staying open.
 
+### First step (2026-12-28, agreed with the trader)
+
+History and open orders share `OrderDetailsDisclosure.svelte`: the panel sits
+beside the row, stays while the pointer or focus is inside, and a click pins it.
+Still open: closed PnL, fees, funding and the lifecycle view.
+
 ## Money consequence
 
 The trader cannot check what a trade cost in Cachy.
 
 ## Acceptance criteria
 
-- [ ] The details open and stay reachable with mouse, touch and keyboard
+- [x] The details open and stay reachable with mouse, touch and keyboard
 - [ ] The details show closed PnL, fees and funding
 - [ ] The redesign is agreed with the trader before implementation
 
