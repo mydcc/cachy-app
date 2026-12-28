@@ -96,6 +96,7 @@ describe.each([
     input(id).setSelectionRange(0, 4);
     typeKeys(input(id), ",5");
 
-    expect(input(id).value).toBe(".5");
+    // BUG-1072 — the separator typed over the selection brings its zero.
+    expect(input(id).value).toBe("0.5");
   });
 });

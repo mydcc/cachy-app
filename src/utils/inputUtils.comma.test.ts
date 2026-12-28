@@ -185,11 +185,11 @@ describe("BUG-1028 — the comma rule for every number field", () => {
         }
     });
 
-    it("writes a point for a typed comma", () => {
+    it("writes a zero and a point for a comma typed first", () => {
         expect(insert({ inputmode: "decimal" }, "insertText", ",")).toEqual({
             taken: false,
             refused: 0,
-            value: ".",
+            value: "0.",
         });
     });
 
@@ -348,5 +348,43 @@ describe("completion order against a field's own blur handler", () => {
         expect(draft).toBeNull();
         remove();
         node.remove();
+    });
+});
+
+// BUG-1072 — the leading zero appears with the separator, not only on leaving.
+describe("a separator typed first", () => {
+    function typed(value: string, caret: number, key: string, signed = false) {
+        const node = document.body.appendChild(document.createElement("input"));
+        node.setAttribute("inputmode", "decimal");
+        if (signed) node.dataset.signed = "";
+        node.value = value;
+        node.setSelectionRange(caret, caret);
+        const stop = guardNumberFields(document, () => {});
+        const event = new InputEvent("beforeinput", {
+            inputType: "insertText",
+            data: key,
+            bubbles: true,
+            cancelable: true,
+        });
+        node.dispatchEvent(event);
+        stop();
+        node.remove();
+        return event.defaultPrevented ? node.value : "left to the browser";
+    }
+
+    it.each([
+        ["", 0, ".", "0."],
+        ["", 0, ",", "0."],
+        ["5", 0, ".", "0.5"],
+    ])("completes %j at %i on %j to %j", (value, caret, key, complete) => {
+        expect(typed(value, caret, key)).toBe(complete);
+    });
+
+    it("keeps the minus of a signed field", () => {
+        expect(typed("-", 1, ".", true)).toBe("-0.");
+    });
+
+    it("leaves a point after a digit to the browser", () => {
+        expect(typed("10", 2, ".")).toBe("left to the browser");
     });
 });

@@ -93,20 +93,25 @@ export function guardNumberFields(root: Document, refused: () => void): () => vo
       return;
     }
     // A whole-number field has no decimal sign; its own check refuses the comma.
-    if (text !== "," || field.getAttribute("inputmode") === "numeric") return;
+    if (!/^[.,]$/.test(text) || field.getAttribute("inputmode") === "numeric") return;
+    const end = field.value.length;
+    const from = field.selectionStart ?? end;
+    const to = field.selectionEnd ?? end;
+    // BUG-1072 — a separator typed first brings its zero: "." reads "0." at once.
+    // A number field has no selection API, so only an empty one is known.
+    const first =
+      field.type === "number"
+        ? field.value === ""
+        : splitSign(field, field.value.slice(0, from))[1] === "" &&
+          !/[.,]/.test(field.value.slice(to));
+    if (text === "." && !first) return;
     event.preventDefault();
+    const sign = first ? "0" + NUMBER_INPUT.typedCommaBecomes : NUMBER_INPUT.typedCommaBecomes;
     if (field.type === "number") {
-      // A number field has no selection API.
-      root.execCommand("insertText", false, NUMBER_INPUT.typedCommaBecomes);
+      root.execCommand("insertText", false, sign);
       return;
     }
-    const end = field.value.length;
-    field.setRangeText(
-      NUMBER_INPUT.typedCommaBecomes,
-      field.selectionStart ?? end,
-      field.selectionEnd ?? end,
-      "end",
-    );
+    field.setRangeText(sign, from, to, "end");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
   // `.5` becomes `0.5` in every number field, not only in those that attach an

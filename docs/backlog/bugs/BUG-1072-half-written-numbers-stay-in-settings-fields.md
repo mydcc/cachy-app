@@ -37,6 +37,7 @@ becoming `1`. Branch `fix/half-numbers`.
 ## Acceptance criteria
 
 - [x] `.5` and `,5` read `0.5`, `5.` reads `5`, in every number field.
+- [x] A separator typed first shows `0.` at once.
 - [x] Typed trailing zeros stay.
 - [x] The stored value follows the completed text.
 - [x] Other text is left as it is.
