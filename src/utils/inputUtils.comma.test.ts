@@ -19,7 +19,7 @@
 /* BUG-1028 — one rule for typed numbers. */
 
 import { describe, it, expect, vi } from "vitest";
-import { decimalText, numberInput, readNumberText } from "./inputUtils";
+import { PASTED_COMMA_REFUSED, decimalText, numberInput, readNumberText } from "./inputUtils";
 
 describe("readNumberText", () => {
     it.each([
@@ -134,5 +134,39 @@ describe("BUG-1028 — arrow keys keep unreadable text", () => {
         action.destroy();
 
         expect(node.value).toBe("1.000,5");
+    });
+});
+
+describe.each([
+    ["decimalText", (node: HTMLInputElement) => decimalText(node)],
+    ["numberInput", (node: HTMLInputElement) => numberInput(node, {})],
+])("BUG-1028 — a pasted comma, %s", (_name, attach) => {
+    const insert = (inputType: string, data: string) => {
+        const node = document.createElement("input");
+        const action = attach(node);
+        const said = vi.fn();
+        node.addEventListener(PASTED_COMMA_REFUSED, said);
+        const event = new InputEvent("beforeinput", { inputType, data, cancelable: true });
+        node.dispatchEvent(event);
+        action.destroy();
+        return { refused: event.defaultPrevented, said: said.mock.calls.length };
+    };
+
+    it.each([
+        ["insertFromPaste", "1,000"],
+        ["insertFromPaste", "48,163.2"],
+        ["insertFromDrop", "1,5"],
+        ["insertReplacementText", "1,5"],
+        ["insertText", "1,000"],
+    ])("refuses %s of %j and says so", (inputType, data) => {
+        expect(insert(inputType, data)).toEqual({ refused: true, said: 1 });
+    });
+
+    it.each([
+        ["insertText", ","],
+        ["insertFromPaste", "1000.5"],
+        ["insertCompositionText", "12,5"],
+    ])("leaves %s of %j alone", (inputType, data) => {
+        expect(insert(inputType, data)).toEqual({ refused: false, said: 0 });
     });
 });

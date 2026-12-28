@@ -23,6 +23,15 @@
 <script lang="ts">
     import { toastService } from "../../services/toastService.svelte";
     import ToastItem from "./ToastItem.svelte";
+    import { _ } from "../../locales/i18n";
+    import { PASTED_COMMA_REFUSED } from "../../utils/inputUtils";
+
+    // BUG-1028 — number fields report a refused paste; they cannot reach a service.
+    $effect(() => {
+        const say = () => toastService.error($_("common.pastedCommaRefused"));
+        document.addEventListener(PASTED_COMMA_REFUSED, say);
+        return () => document.removeEventListener(PASTED_COMMA_REFUSED, say);
+    });
 </script>
 
 <div class="toast-container">

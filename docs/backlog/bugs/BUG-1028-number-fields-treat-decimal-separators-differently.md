@@ -100,3 +100,6 @@ Deviations outside the shared rule:
 ## Out of scope
 
 How numbers are displayed outside input fields.
+
+Decided by the trader (2026-12-28): a typed comma is the decimal sign; a pasted text
+with a comma is refused with a message and the field keeps its value.
