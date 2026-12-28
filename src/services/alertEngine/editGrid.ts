@@ -43,7 +43,7 @@ import type { GridBacktestCacheOutcome } from "./gridBacktestOnCache";
 import type { GridLoadOptions } from "./gridCandleLoader";
 import type { PositionTier } from "../../stores/market/types";
 import { readGrids, readGridState, saveGrid } from "./gridStore";
-import { deriveGridState, type GridBook } from "./gridState";
+import { deriveGridState, isIdleSwitchedOffPaperGrid, type GridBook } from "./gridState";
 import { isGridAccountExecuting, isLiveGrid } from "./botAccount";
 import { gridJournalHold, type GridJournalHold } from "./liveGridFillHold";
 
@@ -120,6 +120,26 @@ export class GridRunningError extends Error {
   }
 }
 
+/** A started paper grid while paper trading is off: it can be stopped only once it is on. */
+export class GridPaperOffError extends Error {
+  public readonly translationKey = "settings.automation.grid.editPaperOff";
+
+  constructor(gridId: string) {
+    super(`grid ${gridId} was started and paper trading is off`);
+    this.name = "GridPaperOffError";
+  }
+}
+
+/** The paper book cannot be read, so what a paper grid holds is unknown. */
+export class GridPaperUnreadError extends Error {
+  public readonly translationKey = "settings.automation.grid.editPaperUnread";
+
+  constructor(gridId: string) {
+    super(`the paper book of grid ${gridId} cannot be read`);
+    this.name = "GridPaperUnreadError";
+  }
+}
+
 /** A live grid whose own account's book cannot be read right now. */
 export class GridVenueUnreadError extends Error {
   public readonly translationKey = "settings.automation.grid.editVenueUnread";
@@ -158,6 +178,17 @@ function assertLiveEditable(grid: GridDocument, book: GridBook): void {
   if (hold !== null) throw new GridFillWaitingError(grid.id, hold);
 }
 
+/** Why `isGridEditable` said no, so that no refusal names what may not exist. */
+function refusalFor(grid: GridDocument, book: GridBook): Error {
+  if (!isLiveGrid(grid)) {
+    if (book.bookUnreadable) return new GridPaperUnreadError(grid.id);
+    if (deriveGridState(grid, readGridState(grid.id), book).status === "account_unavailable") {
+      return new GridPaperOffError(grid.id);
+    }
+  }
+  return new GridRunningError(grid.id);
+}
+
 export interface GridEdit {
   /** The grid as it was opened, or `null` for a new one. */
   snapshot: GridDocument | null;
@@ -182,13 +213,16 @@ function sameDocument(a: GridDocument, b: GridDocument): boolean {
 }
 
 /**
- * Whether a grid may be rewritten: armed or closed, holding nothing.
+ * Whether a grid may be rewritten: armed or closed, holding nothing. A paper
+ * grid that was never started stays so while paper trading is off (BUG-1031).
  *
  * The desk's row hides its edit buttons on the same grounds, read from its own
  * reactive view; this is the check that counts, at the moment of the write.
  */
 export function isGridEditable(grid: GridDocument, book: GridBook): boolean {
-  const life = deriveGridState(grid, readGridState(grid.id), book);
+  const record = readGridState(grid.id);
+  if (isIdleSwitchedOffPaperGrid(grid, record, book)) return true;
+  const life = deriveGridState(grid, record, book);
   if (life.status !== "armed" && life.status !== "closed") return false;
   return !life.hasPosition && life.openOrderCount === 0 && life.counterOrderCount === 0;
 }
@@ -208,7 +242,7 @@ export function saveGridEdit({ snapshot, edited }: GridEdit, book: GridBook): Gr
       throw new GridConflictError(snapshot.id);
     }
     if (isLiveGrid(current)) assertLiveEditable(current, book);
-    if (!isGridEditable(current, book)) throw new GridRunningError(snapshot.id);
+    if (!isGridEditable(current, book)) throw refusalFor(current, book);
   }
   const written = saveGrid(edited).find((grid) => grid.id === edited.id);
   if (!written) throw new GridConflictError(edited.id);

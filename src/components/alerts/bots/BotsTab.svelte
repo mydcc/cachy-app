@@ -76,7 +76,11 @@
         readGrids,
         readGridStates,
     } from "../../../services/alertEngine/gridStore";
-    import { deriveGridState, type GridLifeStatus } from "../../../services/alertEngine/gridState";
+    import {
+        deriveGridState,
+        isIdleSwitchedOffPaperGrid,
+        type GridLifeStatus,
+    } from "../../../services/alertEngine/gridState";
     import { promoteAlertToBot } from "../../../services/alertEngine/promoteAlert";
     import {
         executingBotAccount,
@@ -693,7 +697,7 @@
             }
             if (
                 paperState.bookUnreadable ||
-                (current.status !== "armed" && current.status !== "closed") ||
+                (current.status !== "armed" && current.status !== "closed" && !current.idleSwitchedOff) ||
                 current.positions.length > 0 ||
                 current.restingOrderCount > 0
             ) {
@@ -953,6 +957,8 @@
     });
 
     interface ControlGridView {
+        /** BUG-1031 — never started, holds nothing, paper trading off. */
+        idleSwitchedOff: boolean;
         grid: GridDocument;
         status: GridLifeStatus;
         filledCount: number;
@@ -1042,6 +1048,7 @@
             // Without a venue runtime a live grid reads as account unavailable.
             const own = isLiveGrid(grid) ? (venueBook ?? { ...book, executingAccount: null, positions: [], orders: [] }) : book;
             const life = deriveGridState(grid, rec, own);
+            const idleSwitchedOff = isIdleSwitchedOffPaperGrid(grid, rec, own);
             const positions = own.positions.filter(
                 (p) => p.origin === "bot" && p.botId === grid.id,
             );
@@ -1058,6 +1065,7 @@
             const realizedPnl = gridRealizedById.get(grid.id) ?? new Decimal(0);
             const trendHint = gridTrendHintKey(grid.trend_filter !== undefined, rec, life.status);
             return {
+                idleSwitchedOff,
                 grid,
                 status: life.status,
                 filledCount,
@@ -2115,7 +2123,7 @@
                             {@const g = view.grid}
                             {@const offer = gridRiskOffers[g.id]}
                             {@const deletable =
-                                (view.status === "armed" || view.status === "closed") &&
+                                (view.status === "armed" || view.status === "closed" || view.idleSwitchedOff) &&
                                 view.restingOrderCount === 0 &&
                                 view.positions.length === 0}
                             {@const canRunLive = liveAccount !== null && isGridPaperOnly(g)}

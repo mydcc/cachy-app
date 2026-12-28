@@ -40,6 +40,8 @@
     import {
         GridConflictError,
         GridFillWaitingError,
+        GridPaperOffError,
+        GridPaperUnreadError,
         GridRunningError,
         GridVenueUnreadError,
         saveGridEdit,
@@ -119,6 +121,8 @@
             const refused =
                 e instanceof GridConflictError ||
                 e instanceof GridRunningError ||
+                e instanceof GridPaperOffError ||
+                e instanceof GridPaperUnreadError ||
                 e instanceof GridVenueUnreadError ||
                 e instanceof GridFillWaitingError ||
                 isRuleRefusedError(e);

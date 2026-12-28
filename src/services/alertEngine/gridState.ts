@@ -22,7 +22,7 @@
 
 import { gridDirections, type GridDirection, type GridDocument, type GridSide } from "../../lib/rules/types";
 import type { PaperOrder, PaperPosition } from "../../stores/paperTrading.svelte";
-import { gridAccountUnavailable, type BotAccount } from "./botAccount";
+import { gridAccountUnavailable, isGridPaperOnly, type BotAccount } from "./botAccount";
 import { slotKey } from "./botState";
 import type { GridLifecycleStatus, GridRuntimeRecord, GridStopReason } from "./gridStore";
 
@@ -140,6 +140,28 @@ export function deriveGridState(
     counterOrderCount,
     stopReason: runtimeRecord?.stopReason,
   };
+}
+
+/**
+ * BUG-1031 — a paper grid that was never started and holds nothing, while
+ * paper trading is off. It reads `account_unavailable` like a running one, but
+ * no ladder or stop-out of its own is frozen with the book, so its document may
+ * be rewritten or removed. Never a live grid, and never on an unreadable book.
+ */
+export function isIdleSwitchedOffPaperGrid(
+  grid: GridDocument,
+  runtimeRecord: GridRuntimeRecord | undefined,
+  book: GridBook,
+): boolean {
+  if (!isGridPaperOnly(grid) || book.bookUnreadable) return false;
+  if ((runtimeRecord?.status ?? "armed") !== "armed") return false;
+  const life = deriveGridState(grid, runtimeRecord, book);
+  return (
+    life.status === "account_unavailable" &&
+    !life.hasPosition &&
+    life.openOrderCount === 0 &&
+    life.counterOrderCount === 0
+  );
 }
 
 /**

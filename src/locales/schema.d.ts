@@ -3283,6 +3283,8 @@ export type TranslationKey =
   | "settings.automation.grid.barLiquidation"
   | "settings.automation.grid.barBuffer"
   | "settings.automation.grid.tileAtLeverage"
+  | "settings.automation.grid.editPaperOff"
+  | "settings.automation.grid.editPaperUnread"
   | "settings.automation.orderRefusedNoPricePrecision"
   | "settings.automation.orderRefusedStopInsideTick"
   | "settings.densityTitle"

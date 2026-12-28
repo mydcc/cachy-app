@@ -2728,3 +2728,38 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     await vi.waitFor(() => expect(host.querySelector('[data-testid="live-grid-confirm"]')).toBeNull());
   });
 });
+
+describe("BUG-1031 — a grid that never ran, with paper trading off", () => {
+  const stateRow = () => host.querySelector('[data-testid="control-grid-state-grid-idle"]')?.textContent?.trim();
+  const remove = () => host.querySelector<HTMLButtonElement>('[data-testid="grid-delete-grid-idle"]');
+
+  function list(status?: "active") {
+    localStorage.clear();
+    paperState.setEnabled(false);
+    saveGrid(grid("grid-idle", { name: "Idle Ladder" }));
+    if (status) writeGridState("grid-idle", { status });
+    render();
+    showBotView("grids");
+  }
+
+  it("can be deleted, and offers no start", () => {
+    list();
+    expect(stateRow()).toBe(en.botsList.state.account_unavailable);
+    const row = host.querySelector('[data-testid="control-grid-row-grid-idle"]')!;
+    expect(row.textContent).not.toContain(en.botsList.grid.start);
+
+    remove()!.click();
+    flushSync();
+    const confirm = host.querySelectorAll<HTMLButtonElement>('[data-testid="grid-delete-confirm-grid-idle"] button');
+    confirm[1].click();
+    flushSync();
+
+    expect(readGrids()).toEqual([]);
+  });
+
+  it("offers no delete once it was started", () => {
+    list("active");
+
+    expect(remove()).toBeNull();
+  });
+});
