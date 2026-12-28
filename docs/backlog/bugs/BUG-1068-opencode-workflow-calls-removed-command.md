@@ -2,7 +2,7 @@
 id: BUG-1068
 title: The opencode workflow calls a command the current CLI no longer has
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -44,11 +44,14 @@ public repository, so it must also:
 3. Exclude fork PRs on the comment-triggered path too, or say that it does not.
 4. Use a token that cannot push.
 
+Decided 2026-12-28 by the trader: remove the workflow now. Rebuilding it is
+FEAT-1069.
+
 ## Acceptance criteria
 
-- [ ] The workflow is repaired or removed
-- [ ] A kept workflow has a green run that produced model output
-- [ ] A kept review job meets the four points under Fix
+- [x] The workflow is repaired or removed
+- [x] Not applicable, the workflow is removed: a kept workflow has a green run that produced model output
+- [x] Not applicable, the workflow is removed: a kept review job meets the four points under Fix
 
 ## Out of scope
 
@@ -56,4 +59,4 @@ The permission assertion recorded in BUG-0945.
 
 ## Links
 
-- BUG-0945, PR #5221
+- FEAT-1069, BUG-0945, PR #5221

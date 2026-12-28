@@ -2,7 +2,7 @@
 id: BUG-0945
 title: opencode review workflow fails on the bot permission assertion
 type: bug
-status: specced
+status: dropped
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -17,6 +17,9 @@ depends_on: []
 Filed from GitHub issue #2331 (2026-08-25). This file is the backlog home
 of that issue; the issue closes as superseded once the mirror sync has
 created this item's issue.
+
+Dropped 2026-12-28: the workflow was removed (BUG-1068), so there is nothing
+left to fix. A rebuild (FEAT-1069) must not reuse a token the action refuses.
 
 ## Symptom
 
