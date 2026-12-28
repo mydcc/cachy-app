@@ -107,45 +107,38 @@ export function guardNumberFields(root: Document, refused: () => void): () => vo
       field.selectionEnd ?? end,
       "end",
     );
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new InputEvent("input", { inputType: "insertText", bubbles: true }));
   };
-  // `.5` becomes `0.5` in every number field, not only in those that attach an
-  // action. Nothing else is touched: a field keeps its own validation.
-  // "0." shows as the point is typed, after the app has taken the ".": the zero
-  // is for the eye, so a stored limit never turns into a 0 nobody typed. A
-  // number field is left out: it would report that zero.
-  const zeroShown = new WeakSet<HTMLInputElement>();
+  // The first digit behind a leading point brings the zero: ".5" reads "0.5".
+  // Capture phase, so the app only ever sees what the field shows. Deleting adds
+  // nothing: "1.5" being retyped as "2.5" must not pass through "0.5". A number
+  // field has no caret to keep, so it is completed on leaving instead.
   const onTyped = (event: Event) => {
     const field = event.target;
     if (!(field instanceof HTMLInputElement) || !field.matches(NUMBER_FIELDS)) return;
-    zeroShown.delete(field);
-    if (field.type === "number") return;
-    const typed = field.value;
-    const [sign, digits] = splitSign(field, typed);
-    if (digits !== ".") return;
-    // After the app's own update of the field, which runs first.
-    queueMicrotask(() => {
-      if (field.value !== typed) return;
-      field.value = sign + "0.";
-      zeroShown.add(field);
-    });
+    if (field.type === "number" || !(event as InputEvent).inputType?.startsWith("insert")) return;
+    const [sign, digits] = splitSign(field, field.value);
+    if (!/^\.\d/.test(digits)) return;
+    const caret = field.selectionStart;
+    field.value = `${sign}0${digits}`;
+    if (caret !== null) {
+      const at = caret > sign.length ? caret + 1 : caret;
+      field.setSelectionRange(at, at);
+    }
   };
+  // `.5` becomes `0.5` in every number field, not only in those that attach an
+  // action. Nothing else is touched: a field keeps its own validation.
   const onLeave = (event: Event) => {
     const field = event.target;
     if (!(field instanceof HTMLInputElement) || !field.matches(NUMBER_FIELDS)) return;
-    if (zeroShown.delete(field)) {
-      // No digit followed: back to what the app was given.
-      field.value = field.value.replace("0.", ".");
-      return;
-    }
     if (HALF_WRITTEN.test(splitSign(field, field.value)[1])) completeNumber(field);
   };
   root.addEventListener("beforeinput", onBeforeInput, true);
   // Capture phase: before the field's own blur handler reads and commits it.
   root.addEventListener("blur", onLeave, true);
-  root.addEventListener("input", onTyped);
+  root.addEventListener("input", onTyped, true);
   return () => {
-    root.removeEventListener("input", onTyped);
+    root.removeEventListener("input", onTyped, true);
     root.removeEventListener("beforeinput", onBeforeInput, true);
     root.removeEventListener("blur", onLeave, true);
   };

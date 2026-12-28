@@ -37,7 +37,7 @@ becoming `1`. Branch `fix/half-numbers`.
 ## Acceptance criteria
 
 - [x] `.5` and `,5` read `0.5`, `5.` reads `5`, in every number field.
-- [x] A point typed first shows `0.` at once in text fields, without storing a 0.
+- [x] In text fields `.5` reads `0.5` with the first digit; the app sees the same.
 - [x] Typed trailing zeros stay.
 - [x] The stored value follows the completed text.
 - [x] Other text is left as it is.

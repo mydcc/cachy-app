@@ -351,59 +351,41 @@ describe("completion order against a field's own blur handler", () => {
     });
 });
 
-// BUG-1072 — "0." shows as the point is typed. The zero is for the eye only: a
-// field that stores on every keystroke must not take a 0 nobody typed, or a
-// risk limit of 500 becomes "block everything".
-describe("the zero shown for a point typed first", () => {
-    async function typedPoint(value: string, attributes: Record<string, string> = { inputmode: "decimal" }) {
+// BUG-1072 — the leading zero comes with the first digit, so the field never
+// shows anything the app was not given.
+describe("the leading zero while typing", () => {
+    function edited(value: string, caret: number, inputType: string, attributes: Record<string, string> = { inputmode: "decimal" }) {
         const node = document.body.appendChild(document.createElement("input"));
         for (const [name, set] of Object.entries(attributes)) node.setAttribute(name, set);
         const stop = guardNumberFields(document, () => {});
         const seen: string[] = [];
         node.addEventListener("input", () => seen.push(node.value));
-        node.focus();
         node.value = value;
-        node.dispatchEvent(new Event("input", { bubbles: true }));
-        await Promise.resolve();
-        const close = () => {
-            stop();
-            node.remove();
-        };
-        return { node, seen, close };
+        node.setSelectionRange(caret, caret);
+        node.dispatchEvent(new InputEvent("input", { inputType, bubbles: true }));
+        const result = { value: node.value, caret: node.selectionStart, seen };
+        stop();
+        node.remove();
+        return result;
     }
 
     it.each([
-        [".", "0."],
-        ["-.", "-0."],
-    ])("shows %j as %j and reports only what was typed", async (value, shown) => {
-        const { node, seen, close } = await typedPoint(value, { inputmode: "decimal", "data-signed": "" });
-        expect(node.value).toBe(shown);
-        expect(seen).toEqual([value]);
-        close();
+        [".5", 2, "0.5", 3],
+        [".5", 1, "0.5", 2],
+    ])("reads %j with the caret at %i as %j before the app sees it", (value, caret, complete, after) => {
+        expect(edited(value, caret, "insertText")).toEqual({ value: complete, caret: after, seen: [complete] });
     });
 
-    it("takes the zero back on leaving if no digit followed", async () => {
-        const { node, seen, close } = await typedPoint(".");
-        node.blur();
-        expect(node.value).toBe(".");
-        expect(seen).toEqual(["."]);
-        close();
+    it("keeps the minus of a signed field", () => {
+        expect(edited("-.5", 3, "insertText", { inputmode: "decimal", "data-signed": "" }).seen).toEqual(["-0.5"]);
     });
 
-    it("keeps it once a digit followed", async () => {
-        const { node, seen, close } = await typedPoint(".");
-        node.value += "5";
-        node.dispatchEvent(new Event("input", { bubbles: true }));
-        node.blur();
-        expect(node.value).toBe("0.5");
-        expect(seen).toEqual([".", "0.5"]);
-        close();
+    it.each(["", "."])("leaves %j alone", (value) => {
+        expect(edited(value, value.length, "insertText").seen).toEqual([value]);
     });
 
-    it("keeps a zero the trader typed", async () => {
-        const { node, close } = await typedPoint("0.");
-        node.blur();
-        expect(node.value).toBe("0");
-        close();
+    // Deleting the "1" of "1.5" to type "2" must give "2.5", not "20.5".
+    it.each(["deleteContentBackward", "deleteContentForward", "historyUndo"])("adds no zero on %s", (inputType) => {
+        expect(edited(".5", 0, inputType)).toEqual({ value: ".5", caret: 0, seen: [".5"] });
     });
 });
