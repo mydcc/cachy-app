@@ -28,7 +28,7 @@
  * notice for everything dropped.
  */
 
-import { Decimal } from "decimal.js";
+import { parseAiValue } from "../../utils/utils";
 import type { AiAction } from "../../stores/ai.svelte";
 import { filterPermittedActions } from "./actionPolicy";
 import { validateAiAction, type ValidatedAiAction } from "./actionValidation";
@@ -113,19 +113,16 @@ function lowRiskReward(permitted: readonly ValidatedAiAction[]): string | null {
   if (entryAction?.value == null || slAction?.value == null || tp1Action?.value == null) {
     return null;
   }
-  try {
-    const entryD = new Decimal(entryAction.value as string | number);
-    const slD = new Decimal(slAction.value as string | number);
-    const tp1D = new Decimal(tp1Action.value as string | number);
+  // Read the values the way execution reads them ("65k", "65000,5").
+  const entryD = parseAiValue(entryAction.value);
+  const slD = parseAiValue(slAction.value);
+  const tp1D = parseAiValue(tp1Action.value);
+  if (entryD && slD && tp1D) {
     const risk = entryD.minus(slD).abs();
     const reward = tp1D.minus(entryD).abs();
     if (!risk.isZero() && reward.div(risk).lt(MIN_REWARD_RISK)) {
       return reward.div(risk).toFixed(2);
     }
-  } catch {
-    // Parsing failed — no ratio to report. Every price action asks for
-    // confirmation anyway (`shouldForceConfirm`), so nothing is applied
-    // unseen because of this.
   }
   return null;
 }

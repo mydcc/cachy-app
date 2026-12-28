@@ -177,6 +177,15 @@ describe('CSV Service — BUG-1067 (no guessed numbers)', () => {
         expect(trade.stopLossPrice?.toString()).toBe("0.125");
     });
 
+    it('skips a row whose one-sided take-profit cell is unreadable', () => {
+        const result = csvService.parseCSVContentDetailed(
+            `${header},TP1 Preis,TP1 %\nt1,2023-01-01,12:00,BTCUSDT,Long,Won,65000,64000,"66,000",`,
+            { useUtcDateParsing: true },
+        );
+
+        expect(result.skippedCount).toBe(1);
+    });
+
     it('still reads a placeholder without digits as zero', () => {
         const [trade] = parse([`t1,2023-01-01,12:00,BTCUSDT,Long,Won,65000,n/a`]).entries;
 
@@ -187,7 +196,7 @@ describe('CSV Service — BUG-1067 (no guessed numbers)', () => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         parse([`t1,2023-01-01,12:00,BTCUSDT,Long,Won,secret 7 note,64000`]);
 
-        expect(JSON.stringify(warn.mock.calls.map((c) => c.map(String)))).not.toContain("secret note");
+        expect(JSON.stringify(warn.mock.calls.map((c) => c.map(String)))).not.toContain("secret 7 note");
         warn.mockRestore();
     });
 });

@@ -121,6 +121,20 @@ describe("AI action schema validation (BUG-0474)", () => {
     ).toBe(true);
   });
 
+  it("reports an action it could not apply as not executed", () => {
+    const execute = (action: unknown) =>
+      (aiState as unknown as { executeAction(a: unknown, c: boolean): boolean })
+        .executeAction(action, false);
+
+    expect(execute({ action: "setTakeProfit", index: 99, value: 1 })).toBe(false);
+    tradeState.isPositionSizeLocked = true;
+    try {
+      expect(execute({ action: "setRisk", value: 1 })).toBe(false);
+    } finally {
+      tradeState.isPositionSizeLocked = false;
+    }
+  });
+
   it("applies the valid action when a batch mixes valid and invalid", async () => {
     vi.mocked(appFetch).mockResolvedValue(
       streamResponse(

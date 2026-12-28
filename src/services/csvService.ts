@@ -503,10 +503,14 @@ export const csvService = {
           for (let j = 1; j <= 5; j++) {
             const priceKey = `TP${j} Preis`;
             const percentKey = `TP${j} %`;
-            if (entry[priceKey] && entry[percentKey]) {
+            // Read both first: an unreadable cell skips the row even when its
+            // partner is empty and no target comes of it.
+            const price = readNumberCell(entry, priceKey);
+            const percent = readNumberCell(entry, percentKey);
+            if (price && percent) {
               targets.push({
-                price: readNumberCell(entry, priceKey) ?? new Decimal(0),
-                percent: readNumberCell(entry, percentKey) ?? new Decimal(0),
+                price,
+                percent,
                 isLocked: false,
               });
             }

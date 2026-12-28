@@ -984,6 +984,7 @@ class AiManager {
               if (percent) currentTargets[idx].percent = percent.toString();
             } else {
               logger.warn("ai", "Invalid TP index", { index: idx, total: currentTargets.length });
+              return false;
             }
           }
           break;
@@ -1007,6 +1008,7 @@ class AiManager {
               logger.warn("ai", "setRisk refused: position size is locked", {
                 value: action.value,
               });
+              return false;
             } else if (tradeState.isRiskAmountLocked) {
               const account = parseAiValue(tradeState.accountSize);
               if (account?.gt(0)) {
@@ -1018,6 +1020,7 @@ class AiManager {
                 logger.warn("ai", "setRisk refused: account size is not positive", {
                   value: action.value,
                 });
+                return false;
               }
             } else {
               tradeState.riskPercentage = risk.toString();
@@ -1075,6 +1078,8 @@ class AiManager {
         case "removeTakeProfit":
           if (typeof action.index === "number" && tradeState.targets.length > 1) {
             app.removeTakeProfitRow(action.index);
+          } else {
+            return false;
           }
           break;
         case "setNotes":
