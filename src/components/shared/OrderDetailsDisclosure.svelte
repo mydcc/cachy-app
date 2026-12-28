@@ -43,7 +43,7 @@
   const uid = $props.id();
   const popoverId = `order-details-popover-${uid}`;
   let orderId = $derived(String(order.id || order.orderId));
-  let triggerId = $derived(`order-details-trigger-${encodeURIComponent(orderId)}`);
+  let triggerId = $derived(`order-details-trigger-${uid}-${encodeURIComponent(orderId)}`);
   let openFor = $state<string | null>(null);
   let pinned = false;
   let open = $derived(openFor === orderId);
@@ -96,7 +96,7 @@
   }
 
   function handleFocusOut(event: FocusEvent) {
-    if (open && !isInside(event.relatedTarget)) hide();
+    if (open && !pinned && !isInside(event.relatedTarget)) hide();
   }
 
   $effect(() => {
@@ -104,7 +104,7 @@
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // Focus first: refocusing while still open does not open it again.
-      if (triggerEl?.isConnected) triggerEl.focus({ preventScroll: true });
+      if (isInside(document.activeElement)) triggerEl?.focus({ preventScroll: true });
       hide();
     };
     const onPointerDown = (event: PointerEvent) => {

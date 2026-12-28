@@ -118,4 +118,23 @@ describe("BUG-1046 — history order details", () => {
         expect(panels()).toHaveLength(1);
         expect(first.getAttribute("aria-expanded")).toBe("false");
     });
+
+    it("stays pinned when the focus moves on", () => {
+        const [trigger] = triggers();
+        send(trigger, "click");
+        trigger.dispatchEvent(new FocusEvent("blur", { relatedTarget: document.body }));
+        flushSync();
+        expect(panels()).toHaveLength(1);
+    });
+
+    it("does not pull the focus out of another field on Escape", () => {
+        const field = document.body.appendChild(document.createElement("input"));
+        send(triggers()[0], "pointerenter");
+        field.focus();
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        flushSync();
+        expect(panels()).toHaveLength(0);
+        expect(document.activeElement).toBe(field);
+        field.remove();
+    });
 });
