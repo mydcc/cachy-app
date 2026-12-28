@@ -48,6 +48,14 @@ Derived from #2331: the action asserts collaborator permissions for
 `github-actions[bot]`, which GitHub resolves to `none` for the default
 token, regardless of the job's declared `permissions:` block.
 
+## Finding (2026-12-28)
+
+The review job did not run at all: the step `Detect code changes` had no
+`id: gate`, so `needs.changes.outputs.code` was empty and `review` was skipped
+while the run stayed green. The missing line is added. The permission assertion
+can only be judged once a review has run on a PR that touches code, so this item
+stays open until then.
+
 ## Fix
 
 Decide between the directions from #2331, then apply one:

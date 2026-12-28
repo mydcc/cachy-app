@@ -224,6 +224,7 @@ jobs:
 
     steps:
       - name: Detect code changes
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
 
