@@ -125,7 +125,7 @@
     if (trade.resultIsNet === true) return {};
     const funding = new Decimal(trade.fundingFee ?? 0);
     return {
-      fundingFee: new Decimal(0).minus(funding),
+      fundingFee: trade.fundingFee === undefined ? undefined : new Decimal(0).minus(funding),
       totalFees: Decimal.max(0, new Decimal(trade.totalFees ?? 0).minus(funding.abs())),
       resultIsNet: true,
     };

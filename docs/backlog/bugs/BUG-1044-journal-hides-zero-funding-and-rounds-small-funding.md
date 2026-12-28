@@ -43,6 +43,10 @@ The table was done with BUG-1014 (four decimals, "—" for unknown). The drawer
 shows the row always: "0", the amount, or "—". Branch
 `fix/bug-1044-funding-fee-unknown`.
 
+A fee the sync or a CSV import did not read is no longer stored as 0: the field
+stays empty, and an earlier reading is kept. Entries stored before this change
+keep their 0, which cannot be told apart from a measured one.
+
 ## Out of scope
 
 The sign and the sums (BUG-1014).

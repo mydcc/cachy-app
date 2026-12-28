@@ -58,6 +58,7 @@ import {
   fundingCost,
   holdsFiguresOf,
   isUnreadable,
+  storedFunding,
   venueAmount,
   venueResult,
   withoutResult,
@@ -488,7 +489,7 @@ export const syncService = {
           continue;
         }
 
-        const funding = venueAmount(p.funding) ?? new Decimal(0);
+        const funding = venueAmount(p.funding);
 
         const pendingEntry: JournalEntry = {
           id: generateId(),
@@ -503,7 +504,7 @@ export const syncService = {
           stopLossPrice: new Decimal(0), // Pending
           totalNetProfit: new Decimal(p.unrealizedPNL || 0), // Unrealized
           totalFees: new Decimal(0), // Fees usually not final for open pos
-          notes: openPositionNote(funding.toFixed(4)),
+          notes: openPositionNote(funding?.toFixed(4) ?? "—"),
           positionSize: new Decimal(p.qty || p.size || 0),
           isManual: false,
           totalRR: new Decimal(0),
@@ -515,7 +516,7 @@ export const syncService = {
           targets: [],
           calculatedTpDetails: [],
           tags: [],
-          fundingFee: fundingCost(p),
+          fundingFee: storedFunding(p),
           resultIsNet: true,
         };
         newEntries.push(pendingEntry);
@@ -732,7 +733,8 @@ export const syncService = {
           const waited = settles.get(p);
           const known = waited?.resultIsNet === true ? waited : undefined;
           const fee = venueAmount(p.fee) ?? new Decimal(known?.totalFees ?? 0);
-          const fundingFee = venueAmount(p.funding) === null ? new Decimal(known?.fundingFee ?? 0) : fundingCost(p);
+          const fundingFee =
+            storedFunding(p) ?? (known?.fundingFee === undefined ? undefined : new Decimal(known.fundingFee));
           const side = directionOf(p);
           const entryPrice = priceOf(p.entryPrice, p.avgOpenPrice, waited?.entryPrice);
           const closePrice = venueAmount(p.closePrice) ?? new Decimal(waited?.exitPrice ?? 0);
@@ -851,7 +853,7 @@ export const syncService = {
             exitFee,
             entryFeeType: "taker" as const,
             exitFeeType: "taker" as const,
-            notes: `Synced Position. Funding: ${new Decimal(0).minus(fundingFee).toFixed(4)}`,
+            notes: `Synced Position. Funding: ${fundingFee ? new Decimal(0).minus(fundingFee).toFixed(4) : "—"}`,
             isManual: false,
             positionSize: qty,
             accountSize: new Decimal(0),

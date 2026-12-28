@@ -156,6 +156,8 @@ export function normalizeJournalEntry(trade: any): JournalEntry {
 
   // An entry price nobody named stays unknown; parsed, it would become a zero.
   if (newTrade.entryPrice === undefined || newTrade.entryPrice === null) delete newTrade.entryPrice;
+  // BUG-1044 — likewise a funding fee that was not read.
+  if (newTrade.fundingFee === undefined || newTrade.fundingFee === null || newTrade.fundingFee === "") delete newTrade.fundingFee;
 
   decimalFields.forEach((key) => {
     if (Object.prototype.hasOwnProperty.call(newTrade, key)) {
