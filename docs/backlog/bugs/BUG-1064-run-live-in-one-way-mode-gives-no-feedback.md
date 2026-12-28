@@ -2,7 +2,9 @@
 id: BUG-1064
 title: "Run live gives no visible answer when the account is in one-way mode"
 type: bug
-status: ready
+status: done
+assignee: opencode
+branch: fix/bug-1064
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -47,14 +49,20 @@ None: nothing is placed.
 
 ## Acceptance criteria
 
-- [ ] In one-way mode a press shows a refusal that was not there before; a test fails without the fix
-- [ ] A second press is visible as a new answer
-- [ ] The button can be reached and pressed with the keyboard, and the answer is announced as an alert
-- [ ] After a switch to hedge mode a press starts the grid without reopening the dialog
-- [ ] With an unknown mode the refusal names that the mode is not known
-- [ ] The same holds for start, arm and resume
-- [ ] New texts exist in German and English
+- [x] In one-way mode a press shows a refusal that was not there before; a test fails without the fix
+- [x] A second press is visible as a new answer
+- [x] The button can be reached and pressed with the keyboard, and the answer is announced as an alert
+- [x] After a switch to hedge mode a press starts the grid without reopening the dialog
+- [x] With an unknown mode the refusal names that the mode is not known
+- [x] The same holds for start, arm and resume
+- [x] New texts exist in German and English
 
 ## Out of scope
 
 Switching the position mode from this dialog. How old the known mode may be (BUG-1057).
+
+## Done
+
+A refusal after a press reads "Attempt N: reason", so it differs from the standing
+notice and a repeated press gets a new number. A refusal over an unknown position
+mode says that the mode is not known. All four dialog actions share the component.

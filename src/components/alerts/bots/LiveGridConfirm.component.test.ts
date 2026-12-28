@@ -131,6 +131,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
   });
 
   const alertText = () => host.querySelector('[role="alert"]')?.textContent?.trim();
+  const attempt = (reason: string, count = 1) => `Attempt ${count}: ${reason}`;
 
   it.each([
     ["HEDGE", en.botsList.grid.runLive.positionModeHedge, undefined],
@@ -174,7 +175,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     accountState.setPositionMode("ONE_WAY");
     render(vi.fn(async () => ({ ok: false as const, reason: "book-unreadable" })));
     click("live-grid-run");
-    await vi.waitFor(() => expect(alertText()).toBe(en.botsList.grid.refusal.liveBookUnreadable));
+    await vi.waitFor(() => expect(alertText()).toBe(attempt(en.botsList.grid.refusal.liveBookUnreadable)));
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
 
     accountState.setPositionMode("HEDGE");
@@ -182,7 +183,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
 
     expect(fact("positionMode")).toBe(en.botsList.grid.runLive.positionModeHedge);
     // Only the mode's own refusal is settled by the mode.
-    expect(alertText()).toBe(en.botsList.grid.refusal.liveBookUnreadable);
+    expect(alertText()).toBe(attempt(en.botsList.grid.refusal.liveBookUnreadable));
   });
 
   const refusesHedge = () => vi.fn(async () => ({ ok: false as const, reason: "live-hedge-mode-required" }));
@@ -196,7 +197,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     render(refusesHedge());
     click("live-grid-run");
     await settled();
-    expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
+    expect(alertText()).toBe(attempt(en.botsList.grid.refusal.liveHedgeModeRequired));
 
     accountState.setPositionMode("HEDGE");
     flushSync();
@@ -214,7 +215,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     flushSync();
 
     expect(fact("positionMode")).toBe(en.botsList.grid.runLive.positionModeUnknown);
-    expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
+    expect(alertText()).toBe(attempt(en.botsList.grid.refusal.liveHedgeModeRequired));
   });
 
   it("BUG-1033: still shows a hedge refusal that contradicts the mode it knows", async () => {
@@ -223,7 +224,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     click("live-grid-run");
     await settled();
 
-    expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
+    expect(alertText()).toBe(attempt(en.botsList.grid.refusal.liveHedgeModeRequired));
   });
 
   it("BUG-1033: announces a refusal again when it repeats the notice", async () => {
@@ -233,7 +234,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     click("live-grid-run");
     await settled();
 
-    expect(alertText()).toBe(en.botsList.grid.refusal.liveHedgeModeRequired);
+    expect(alertText()).toBe(attempt(en.botsList.grid.refusal.liveHedgeModeRequired));
     expect(host.querySelector('[role="alert"]')).not.toBe(notice);
   });
 
@@ -263,7 +264,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     render(refusesKilled());
     click("live-grid-run");
     await settled();
-    expect(alerts()).toEqual([en.orderGate.killSwitch]);
+    expect(alerts()).toEqual([attempt(en.orderGate.killSwitch)]);
 
     riskState.releaseKillSwitch({ confirmed: true });
     flushSync();
@@ -275,7 +276,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     click("live-grid-run");
     await settled();
 
-    expect(alerts()).toEqual([en.orderGate.killSwitch]);
+    expect(alerts()).toEqual([attempt(en.orderGate.killSwitch)]);
   });
 
   it("BUG-1034: settles a kill-switch refusal once a switch engaged after it is released", async () => {
@@ -307,7 +308,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     click("live-grid-run");
     await settled();
 
-    expect(alerts()).toEqual([en.settings.automation.grid.startFailed]);
+    expect(alerts()).toEqual([attempt(en.settings.automation.grid.startFailed)]);
   });
 
   it("BUG-1034: says a refusal in the language chosen afterwards", async () => {
@@ -336,7 +337,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     click("live-grid-run");
     await settled();
 
-    expect(alerts()).toEqual([en.botsList.grid.runLive.killSwitchOn, en.botsList.grid.refusal.liveBookUnreadable]);
+    expect(alerts()).toEqual([en.botsList.grid.runLive.killSwitchOn, attempt(en.botsList.grid.refusal.liveBookUnreadable)]);
   });
 
   it("starts nothing until confirmed, and nothing at all when cancelled", () => {
@@ -412,9 +413,7 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     click("live-grid-run");
 
     await vi.waitFor(() =>
-      expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
-        en.botsList.grid.refusal.liveBookUnreadable,
-      ),
+      expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBe(attempt(en.botsList.grid.refusal.liveBookUnreadable)),
     );
   });
 
@@ -439,5 +438,77 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
       confirmLiquidationRisk: true,
       acceptedRisks: ["tiers-unknown"],
     });
+  });
+});
+
+describe("LiveGridConfirm — BUG-1064 every press is answered", () => {
+  let host: HTMLElement;
+  let component: ReturnType<typeof mount> | null = null;
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    if (component) unmount(component);
+    component = null;
+    accountState.reset();
+    host.remove();
+  });
+
+  it.each(["runLive", "start", "arm", "resume"] as const)(
+    "answers each %s press in one-way mode with a new numbered alert",
+    async (mode) => {
+      accountState.setPositionMode("ONE_WAY");
+      const onrun = vi.fn(async () => ({ ok: false as const, reason: "live-hedge-mode-required" }));
+      component = mount(LiveGridConfirm, {
+        target: host,
+        props: { mode, grid, accountName: "Main account", limits, onrun, onclose: vi.fn() },
+      });
+      flushSync();
+      const alert = () => host.querySelector('[role="alert"]');
+      const notice = alert()?.textContent?.trim();
+      const press = () => {
+        host.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+        flushSync();
+      };
+
+      press();
+      await vi.waitFor(() => expect(alert()?.textContent?.trim()).toBe(`Attempt 1: ${notice}`));
+      const first = alert();
+      press();
+      await vi.waitFor(() => expect(alert()?.textContent?.trim()).toBe(`Attempt 2: ${notice}`));
+      expect(alert()).not.toBe(first);
+    },
+  );
+
+  it("says the mode is not known when it was not, and starts once hedge mode is read", async () => {
+    const onrun = vi
+      .fn<() => Promise<{ ok: true } | { ok: false; reason: string }>>()
+      .mockResolvedValueOnce({ ok: false, reason: "live-hedge-mode-required" })
+      .mockResolvedValue({ ok: true });
+    const onclose = vi.fn();
+    component = mount(LiveGridConfirm, {
+      target: host,
+      props: { grid, accountName: "Main account", limits, onrun, onclose },
+    });
+    flushSync();
+    const press = () => {
+      host.querySelector<HTMLButtonElement>('button[id^="live-grid-run-"]')!.click();
+      flushSync();
+    };
+
+    press();
+    await vi.waitFor(() =>
+      expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+        `Attempt 1: ${en.botsList.grid.runLive.hedgeModeUnknown}`,
+      ),
+    );
+    accountState.setPositionMode("HEDGE");
+    flushSync();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    press();
+    await vi.waitFor(() => expect(onclose).toHaveBeenCalledOnce());
   });
 });

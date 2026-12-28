@@ -152,9 +152,16 @@
     let refusalText = $derived.by(() => {
         if (openRefusal === null) return null;
         // A live grid's failure is never about the paper book (BUG-0910).
-        return openRefusal.result
-            ? gridRefusalText($_, openRefusal.result, true)
-            : $_("settings.automation.grid.startFailed");
+        const reason = !openRefusal.result
+            ? $_("settings.automation.grid.startFailed")
+            : openRefusal.about === "mode" && refusedInMode === null
+              ? $_("botsList.grid.runLive.hedgeModeUnknown")
+              : gridRefusalText($_, openRefusal.result, true);
+        // BUG-1064 — a refusal may repeat the notice word for word; numbered,
+        // every press visibly has its own answer.
+        return $_("botsList.grid.runLive.refusedAttempt", {
+            values: { count: String(refusals), reason },
+        });
     });
     /* A switch engaged after the refusal can be released too. */
     $effect(() => {

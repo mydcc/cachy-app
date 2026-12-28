@@ -2479,7 +2479,7 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     run().click();
 
     await vi.waitFor(() =>
-      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(t("botsList.grid.refusal.internal")),
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(`Attempt 1: ${t("botsList.grid.refusal.internal")}`),
     );
   });
 
@@ -2636,7 +2636,7 @@ describe("BUG-0975 — a live grid asks before it places orders", () => {
     finish({ ok: false, reason: "grid-changed" });
 
     await vi.waitFor(() =>
-      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(t("botsList.grid.refusal.changed")),
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(`Attempt 1: ${t("botsList.grid.refusal.changed")}`),
     );
     expect(dialog()).not.toBeNull();
     host.querySelector<HTMLButtonElement>('button[id^="live-grid-cancel-"]')!.click();
