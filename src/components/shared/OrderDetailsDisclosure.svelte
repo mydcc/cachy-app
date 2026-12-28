@@ -104,7 +104,8 @@
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       // Focus first: refocusing while still open does not open it again.
-      if (isInside(document.activeElement)) triggerEl?.focus({ preventScroll: true });
+      const active = document.activeElement;
+      if (active === document.body || isInside(active)) triggerEl?.focus({ preventScroll: true });
       hide();
     };
     const onPointerDown = (event: PointerEvent) => {
