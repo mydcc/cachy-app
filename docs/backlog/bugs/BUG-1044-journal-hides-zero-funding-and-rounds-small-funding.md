@@ -2,7 +2,8 @@
 id: BUG-1044
 title: "The journal hides a zero funding fee and rounds a small one to 0"
 type: bug
-status: specced
+status: done
+assignee: opencode
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -36,9 +37,11 @@ A real cost or income reads as none.
 
 ## Acceptance criteria
 
-- [ ] Zero, unknown and 0.0034 are distinguishable in drawer and table
+- [x] Zero, unknown and 0.0034 are distinguishable in drawer and table
 
-The table is done with BUG-1014 (four decimals, "—" for unknown). The drawer is open.
+The table was done with BUG-1014 (four decimals, "—" for unknown). The drawer
+shows the row always: "0", the amount, or "—". Branch
+`fix/bug-1044-funding-fee-unknown`.
 
 ## Out of scope
 

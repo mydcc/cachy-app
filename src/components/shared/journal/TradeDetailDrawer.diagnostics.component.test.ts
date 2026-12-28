@@ -152,7 +152,7 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
   it.each([
     ["a closed position", { status: "Won", totalNetProfit: "0.0322276", totalFees: "0.03683799", fundingFee: "-0.00336559", resultIsNet: true }, "+0.07 USDT", "+0.0034 USDT"],
     ["an open position", { status: "Open", totalNetProfit: "0.0657", totalFees: "0", fundingFee: "-0.00336559", resultIsNet: true }, "+0.07 USDT", "+0.0034 USDT"],
-    ["an open paper position, as before", { status: "Open", totalNetProfit: "-0.02", totalFees: "0.02", fundingFee: undefined, isPaper: true }, "+0 USDT", null],
+    ["an open paper position, as before", { status: "Open", totalNetProfit: "-0.02", totalFees: "0.02", fundingFee: undefined, isPaper: true }, "+0 USDT", "—"],
   ])("states the price result as gross and received funding as income for %s", (_case, over, gross, funding) => {
     const amounts = Object.fromEntries(
       Object.entries(over).map(([key, value]) => [key, key.startsWith("total") || key === "fundingFee" ? value && new Decimal(value as string) : value]),
@@ -165,6 +165,21 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
 
     const shown = (testid: string) => host.querySelector(`[data-testid="${testid}"]`)?.textContent?.trim() ?? null;
     expect([shown("trade-detail-gross-pnl"), shown("trade-detail-funding")]).toEqual([gross, funding]);
+  });
+
+  // BUG-1044 — none, small and not read are three different things.
+  it.each([
+    ["a fee of zero", new Decimal(0), "0 USDT"],
+    ["a small fee", new Decimal("0.0034"), "-0.0034 USDT"],
+    ["no figure", undefined, "—"],
+  ])("shows the funding row for %s", (_case, fundingFee, text) => {
+    mounted = mount(TradeDetailDrawer, {
+      target: host,
+      props: { trade: makeTrade({ fundingFee }), isOpen: true, onClose: vi.fn() },
+    });
+    flushSync();
+
+    expect(host.querySelector('[data-testid="trade-detail-funding"]')?.textContent?.trim()).toBe(text);
   });
 
   it("calls repairTradeAtr(id) instead of repairMissingAtr when timeframe changes, and shows loading text", async () => {
