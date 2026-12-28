@@ -258,7 +258,7 @@ describe("guardNumberFields on leaving a field", () => {
         node.addEventListener("input", () => events.push(`input ${node.value}`));
         node.addEventListener("change", () => events.push(`change ${node.value}`));
         const remove = guardNumberFields(document, () => {});
-        node.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+        node.dispatchEvent(new FocusEvent("blur"));
         remove();
         node.remove();
         return { value: node.value, events };
@@ -285,5 +285,59 @@ describe("guardNumberFields on leaving a field", () => {
 
     it("leaves a field that takes no number alone", () => {
         expect(left(".5", { type: "text" })).toEqual({ value: ".5", events: [] });
+    });
+});
+
+// BUG-1072 — the price precision must not swallow typed zeros: "1,000" is "1.000".
+describe("numberInput with a decimal limit", () => {
+    function press(value: string, caret: number, key: string) {
+        const node = document.createElement("input");
+        numberInput(node, { maxDecimalPlaces: 1 });
+        node.value = value;
+        node.setSelectionRange(caret, caret);
+        const event = new KeyboardEvent("keydown", { key, cancelable: true });
+        node.dispatchEvent(event);
+        return !event.defaultPrevented;
+    }
+
+    it.each(["1.0", "1.00", "65000.5"])("takes a further zero at the end of %j", (value) => {
+        expect(press(value, value.length, "0")).toBe(true);
+    });
+
+    it("still refuses a further digit that changes the value", () => {
+        expect(press("1.0", 3, "5")).toBe(false);
+        expect(press("1.00", 4, "5")).toBe(false);
+    });
+
+    it("still refuses a zero that moves a digit past the limit", () => {
+        expect(press("1.5", 2, "0")).toBe(false);
+    });
+});
+
+// BUG-1072 — a field that commits on blur must read the completed text, and
+// completing afterwards would bring its cleared draft back.
+describe("completion order against a field's own blur handler", () => {
+    it("completes before the field commits", () => {
+        const node = document.createElement("input");
+        node.setAttribute("inputmode", "decimal");
+        document.body.appendChild(node);
+        let draft: string | null = null;
+        const committed: (string | null)[] = [];
+        node.addEventListener("input", () => (draft = node.value));
+        node.addEventListener("blur", () => {
+            committed.push(draft);
+            draft = null;
+        });
+        const remove = guardNumberFields(document, () => {});
+
+        node.focus();
+        node.value = ".5";
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+        node.blur();
+
+        expect(committed).toEqual(["0.5"]);
+        expect(draft).toBeNull();
+        remove();
+        node.remove();
     });
 });

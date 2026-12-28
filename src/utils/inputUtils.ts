@@ -117,10 +117,11 @@ export function guardNumberFields(root: Document, refused: () => void): () => vo
     if (HALF_WRITTEN.test(splitSign(field, field.value)[1])) completeNumber(field);
   };
   root.addEventListener("beforeinput", onBeforeInput, true);
-  root.addEventListener("focusout", onLeave);
+  // Capture phase: before the field's own blur handler reads and commits it.
+  root.addEventListener("blur", onLeave, true);
   return () => {
     root.removeEventListener("beforeinput", onBeforeInput, true);
-    root.removeEventListener("focusout", onLeave);
+    root.removeEventListener("blur", onLeave, true);
   };
 }
 
@@ -293,8 +294,11 @@ export function numberInput(
         const decimalPointIndex = value.indexOf(".");
 
         if (decimalPointIndex !== -1 && selectionStart > decimalPointIndex) {
+          // BUG-1072 — the limit counts digits that change the value, so a
+          // typed "1.000" stays on a field with one decimal place.
+          const next = value.slice(0, selectionStart) + event.key + value.slice(selectionEnd);
           if (
-            getDecimalPlaces(value) >= limit &&
+            getDecimalPlaces(next.replace(/0+$/, "")) > limit &&
             selectionStart === selectionEnd
           ) {
             event.preventDefault();
