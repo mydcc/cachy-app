@@ -70,6 +70,7 @@
   import AccountSummary from "./AccountSummary.svelte";
   import OpenOrdersList from "./OpenOrdersList.svelte";
   import OrderHistoryList from "./OrderHistoryList.svelte";
+  import { isKnownUnfilled } from "../../lib/orderOutcome";
   import TpSlList from "./TpSlList.svelte";
   import ClosePositionModal from "./ClosePositionModal.svelte";
   import ConfirmActionModal from "./ConfirmActionModal.svelte";
@@ -1143,7 +1144,7 @@
   // Filter History
   let filteredHistoryOrders = $derived(
     settingsState.hideUnfilledOrders
-      ? historyOrders.filter((o) => Number(o.filled || 0) > 0)  // audit: safe — zero test to decide whether a history row has fills; the amount is rendered as Decimal
+      ? historyOrders.filter((o) => !isKnownUnfilled(o))
       : historyOrders,
   );
 

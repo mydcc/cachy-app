@@ -96,3 +96,11 @@ export function orderOutcome(order: {
       return { ...base, labelKey: null };
   }
 }
+
+/**
+ * True only when the venue said that nothing filled. An unread quantity keeps
+ * the row in sight, so that "hide unfilled" cannot hide an execution.
+ */
+export function isKnownUnfilled(order: { filled: string }): boolean {
+  return quantity(order.filled)?.isZero() === true;
+}

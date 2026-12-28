@@ -109,6 +109,41 @@ describe("POST /api/orders history maps reduceOnly", () => {
   });
 });
 
+describe("POST /api/orders history keeps an unread filled quantity unread (BUG-1063)", () => {
+  it.each([
+    [{}, ""],
+    [{ tradeQty: "0" }, "0"],
+  ])("maps %j to %j", async (quantity, filled) => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          code: 0,
+          data: {
+            orderList: [
+              {
+                orderId: "4", symbol: "BTCUSDT", type: "LIMIT", side: "SELL",
+                price: "50000", qty: "1", status: "CANCELED",
+                ctime: 1700000000000, ...quantity,
+              },
+            ],
+          },
+          msg: "Success",
+        }),
+    });
+
+    const { request, url } = await historyRequest();
+    const res = await POST({
+      request,
+      url,
+      getClientAddress,
+    } as unknown as Parameters<typeof POST>[0]);
+
+    const body = await res.json();
+    expect(body.orders[0].filled).toBe(filled);
+  });
+});
+
 describe("POST /api/orders history maps the order type (BUG-0954)", () => {
   it("reads the venue's documented orderType field", async () => {
     fetchMock.mockResolvedValue({

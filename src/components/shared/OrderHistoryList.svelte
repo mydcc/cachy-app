@@ -118,6 +118,17 @@
   let visibleOrders = $derived(orders.slice(0, page * pageSize));
   let hasLocalMore = $derived(visibleOrders.length < orders.length);
 
+  let rows = $derived(
+    visibleOrders.map((order) => {
+      const outcome = orderOutcome(order);
+      // BUG-1063 - both quantities unless the venue shows the order as whole.
+      const differs =
+        !outcome.complete &&
+        !(outcome.filled !== null && outcome.amount !== null && outcome.filled.eq(outcome.amount));
+      return { order, outcome, differs };
+    }),
+  );
+
   function handleLoadMore() {
     if (hasLocalMore) {
       page++;
@@ -323,14 +334,12 @@
     </div>
   {:else}
     <div class="flex flex-col gap-2">
-      {#each visibleOrders as order}
-        {@const outcome = orderOutcome(order)}
-        {@const differs =
-          !outcome.complete &&
-          !(outcome.filled !== null && outcome.amount !== null && outcome.filled.eq(outcome.amount))}
+      {#each rows as { order, outcome, differs }}
         <div
-          class="bg-[var(--bg-primary)] rounded-lg p-2 border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-colors"
-          class:border-dashed={outcome.notExecuted}
+          class={[
+            "bg-[var(--bg-primary)] rounded-lg p-2 border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-colors",
+            outcome.notExecuted && "border-dashed",
+          ]}
           data-not-executed={outcome.notExecuted}
         >
           <div class="grid grid-cols-3 gap-1">
@@ -360,9 +369,10 @@
               <!-- Unified Badge -->
               <div class="flex items-center gap-1 mb-1 max-w-full">
                 <span
-                  class:bg-[var(--bg-tertiary)]={outcome.notExecuted}
-                  class:text-[var(--text-secondary)]={outcome.notExecuted}
-                  class="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1 whitespace-nowrap"
+                  class={[
+                    "text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1 whitespace-nowrap",
+                    outcome.notExecuted && "bg-[var(--bg-tertiary)] text-[var(--text-secondary)]",
+                  ]}
                   class:bg-green-900={order.side === "BUY" && !outcome.notExecuted}
                   class:text-green-300={order.side === "BUY" && !outcome.notExecuted}
                   class:bg-red-900={order.side === "SELL" && !outcome.notExecuted}
