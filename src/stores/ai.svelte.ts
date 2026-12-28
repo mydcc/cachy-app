@@ -943,6 +943,9 @@ class AiManager {
       tradeType: tradeState.tradeType,
       tradeNotes: tradeState.tradeNotes,
       tags: [...tradeState.tags],
+      // Sizing drops the lock when it fails for a half-applied batch.
+      isPositionSizeLocked: tradeState.isPositionSizeLocked,
+      lockedPositionSize: tradeState.lockedPositionSize,
     };
   }
 
@@ -1291,6 +1294,9 @@ class AiManager {
     const failed = permitted.filter((action) => !this.executeAction(action, false));
     if (failed.length > 0) {
       this.restoreSetup(before);
+      // Results may still show the half batch, and the calculator skips inputs
+      // equal to the ones it last saw.
+      app.calculateAndDisplay();
       const t = get(_);
       this.messages = [
         ...this.messages,

@@ -27,6 +27,7 @@ vi.mock("../lib/appAuth", () => ({
 }));
 
 import { appFetch } from "../lib/appAuth";
+import { app } from "../services/app";
 import { aiState } from "./ai.svelte";
 import { settingsState } from "./settings.svelte";
 import { tradeState } from "./trade.svelte";
@@ -195,6 +196,48 @@ describe("AI action schema validation (BUG-0474)", () => {
         (message) => message.role === "system" && message.content.includes("setRisk"),
       ),
     ).toBe(true);
+  });
+
+  it("restores the lock and recalculates after taking a batch back", async () => {
+    settingsState.aiAllowedActions = [
+      ...AI_ALLOWED_ACTIONS_DEFAULT,
+      "setRisk",
+      "removeTakeProfit",
+    ];
+    tradeState.targets = [
+      { price: "110", percent: "40", isLocked: false },
+      { price: "120", percent: "30", isLocked: false },
+      { price: "130", percent: "30", isLocked: false },
+    ];
+    vi.mocked(appFetch).mockResolvedValue(
+      streamResponse(
+        actionBatch([
+          { action: "setRisk", value: "2" },
+          { action: "removeTakeProfit", index: 2 },
+        ]),
+      ),
+    );
+    await aiState.sendMessage("new setup");
+    const [id] = [...aiState.pendingActions.keys()];
+
+    const rowsAtCalculation: number[] = [];
+    const lockAtCalculation: boolean[] = [];
+    tradeState.isPositionSizeLocked = true;
+    // Stands in for a failed sizing, which drops the lock on the half batch.
+    const calculate = vi.spyOn(app, "calculateAndDisplay").mockImplementation(() => {
+      lockAtCalculation.push(tradeState.isPositionSizeLocked);
+      tradeState.isPositionSizeLocked = false;
+      rowsAtCalculation.push(tradeState.targets.length);
+    });
+    try {
+      aiState.confirmAction(id);
+      expect(rowsAtCalculation[0]).toBe(2);
+      expect(rowsAtCalculation.at(-1)).toBe(3);
+      expect(lockAtCalculation.at(-1)).toBe(true);
+    } finally {
+      calculate.mockRestore();
+      tradeState.isPositionSizeLocked = false;
+    }
   });
 
   it("applies the valid action when a batch mixes valid and invalid", async () => {

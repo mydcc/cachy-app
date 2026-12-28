@@ -29,6 +29,9 @@ cannot import a file at all.
   on commas only, so the file is rejected for missing columns.
 - A comma decimal with exponent (`1,23E-05`) is refused.
 - The number of actions in one AI answer is not capped.
+- `setRisk` under an amount lock reads the calculator's account size with the
+  external-text parser, so a grouped value is refused rather than computed.
+- Actions applied without confirmation (notes, tags) ignore a `false` result.
 
 ## Cause
 
