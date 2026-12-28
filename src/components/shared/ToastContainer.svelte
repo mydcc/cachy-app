@@ -24,14 +24,13 @@
     import { toastService } from "../../services/toastService.svelte";
     import ToastItem from "./ToastItem.svelte";
     import { _ } from "../../locales/i18n";
-    import { PASTED_COMMA_REFUSED } from "../../utils/inputUtils";
+    import { NUMBER_INPUT } from "../../config/numberInput";
+    import { guardNumberFields } from "../../utils/inputUtils";
 
-    // BUG-1028 — number fields report a refused paste; they cannot reach a service.
-    $effect(() => {
-        const say = () => toastService.error($_("common.pastedCommaRefused"));
-        document.addEventListener(PASTED_COMMA_REFUSED, say);
-        return () => document.removeEventListener(PASTED_COMMA_REFUSED, say);
-    });
+    // BUG-1028 — one comma rule for every number field on the page.
+    $effect(() =>
+        guardNumberFields(document, () => toastService.error($_(NUMBER_INPUT.pastedCommaMessage))),
+    );
 </script>
 
 <div class="toast-container">

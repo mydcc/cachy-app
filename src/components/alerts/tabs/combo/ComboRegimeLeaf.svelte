@@ -88,6 +88,7 @@
         {@attach fromAction(decimalText, () => leaf.value)}
         type="text"
         inputmode="decimal"
+        data-signed
         value={leaf.value}
         oninput={(e) => onpatch({ value: e.currentTarget.value })}
     />

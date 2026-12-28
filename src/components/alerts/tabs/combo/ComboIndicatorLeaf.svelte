@@ -230,6 +230,7 @@
                 {@attach param.kind === "period"
                     ? undefined
                     : fromAction(decimalText, () => String(leaf.form.subject.params[param.name] ?? ""))}
+                data-signed
                 value={leaf.form.subject.params[param.name]}
                 aria-invalid={invalidParams[param.name] ? "true" : undefined}
                 aria-describedby={invalidParams[param.name] ? hintId(param.name) : undefined}
@@ -337,6 +338,7 @@
             {@attach fromAction(decimalText, () => (leaf.form.reference.kind === "constant" ? leaf.form.reference.value : ""))}
             type="text"
             inputmode="decimal"
+            data-signed
             value={leaf.form.reference.value}
             onchange={(e) => setReference({ kind: "constant", value: e.currentTarget.value })}
         />

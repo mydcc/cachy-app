@@ -16,6 +16,7 @@
  */
 
 import { Decimal } from "decimal.js";
+import { NUMBER_INPUT } from "../config/numberInput";
 
 export type NumberInputOptions = {
   decimalPlaces?: number;
@@ -56,26 +57,60 @@ function markUnreadable(node: HTMLInputElement, unreadable: boolean) {
   }
 }
 
-/** Bubbles from a number field that refused a pasted text; `ToastContainer` says why. */
-export const PASTED_COMMA_REFUSED = "cachy:pasted-comma-refused";
+/** Every field that takes a number; `data-number` is set by the actions below. */
+const NUMBER_FIELDS =
+  'input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], input[data-number]';
 
 /** Whether this insertion is text from elsewhere rather than a key being typed. */
-function isForeignText(event: InputEvent, text: string): boolean {
-  if (/^insertFrom|^insertReplacementText$/.test(event.inputType)) return true;
+function isForeignText(inputType: string, text: string): boolean {
+  if (/^insertFrom|^insertReplacementText$/.test(inputType)) return true;
   // A keyboard's clipboard chip arrives as one `insertText` of several characters.
-  return event.inputType === "insertText" && text.length > 1;
+  return inputType === "insertText" && text.length > 1;
 }
 
 /**
- * BUG-1028 — a typed comma is the decimal sign. A pasted one may just as well
- * separate thousands ("1,000"), so such a text never reaches the field.
+ * BUG-1028 — one input rule for every number field, set in `config/numberInput`.
+ * A typed comma is the decimal sign: an English browser would otherwise turn
+ * "1,5" into 15 in a number field. A pasted one may just as well separate
+ * thousands ("1,000"), so such a text never reaches the field.
  */
-function refusePastedComma(event: Event) {
-  const { data, dataTransfer } = event as InputEvent;
-  const text = data ?? dataTransfer?.getData("text/plain") ?? "";
-  if (!text.includes(",") || !isForeignText(event as InputEvent, text)) return;
-  event.preventDefault();
-  event.target?.dispatchEvent(new CustomEvent(PASTED_COMMA_REFUSED, { bubbles: true }));
+export function guardNumberFields(root: Document, refused: () => void): () => void {
+  const onBeforeInput = (event: Event) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement) || !field.matches(NUMBER_FIELDS)) return;
+    const { data, dataTransfer, inputType } = event as InputEvent;
+    const text = data ?? dataTransfer?.getData("text/plain") ?? "";
+    if (isForeignText(inputType, text)) {
+      if (!text.includes(",")) return;
+      event.preventDefault();
+      refused();
+      return;
+    }
+    if (inputType !== "insertText" || text === "" || !event.cancelable) return;
+    const signed = field.dataset.signed !== undefined && NUMBER_INPUT.signKeys.test(text);
+    if (!signed && !NUMBER_INPUT.typedKeys.test(text)) {
+      event.preventDefault();
+      return;
+    }
+    // A whole-number field has no decimal sign; its own check refuses the comma.
+    if (text !== "," || field.getAttribute("inputmode") === "numeric") return;
+    event.preventDefault();
+    if (field.type === "number") {
+      // A number field has no selection API.
+      root.execCommand("insertText", false, NUMBER_INPUT.typedCommaBecomes);
+      return;
+    }
+    const end = field.value.length;
+    field.setRangeText(
+      NUMBER_INPUT.typedCommaBecomes,
+      field.selectionStart ?? end,
+      field.selectionEnd ?? end,
+      "end",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  root.addEventListener("beforeinput", onBeforeInput, true);
+  return () => root.removeEventListener("beforeinput", onBeforeInput, true);
 }
 
 /** On leaving a field: `.5` becomes `0.5`; unreadable text stays and is marked. */
@@ -103,7 +138,7 @@ function completeNumber(node: HTMLInputElement) {
 export function decimalText(node: HTMLInputElement, _shown?: string) {
   const onInput = () => markUnreadable(node, !PARTIAL_NUMBER.test(node.value.trim()));
   const onBlur = () => completeNumber(node);
-  node.addEventListener("beforeinput", refusePastedComma);
+  node.dataset.number = "";
   node.addEventListener("input", onInput);
   node.addEventListener("blur", onBlur);
   return {
@@ -111,7 +146,6 @@ export function decimalText(node: HTMLInputElement, _shown?: string) {
       if (shown !== undefined && PARTIAL_NUMBER.test(shown.trim())) markUnreadable(node, false);
     },
     destroy() {
-      node.removeEventListener("beforeinput", refusePastedComma);
       node.removeEventListener("input", onInput);
       node.removeEventListener("blur", onBlur);
     },
@@ -131,6 +165,7 @@ export function numberInput(
     minValue,
   } = options;
   let stickyDecimalPlaces: number | null = null;
+  node.dataset.number = "";
 
   const getDecimalPlaces = (value: string): number => {
     if (value.includes(".")) {
@@ -385,7 +420,6 @@ export function numberInput(
     node.setSelectionRange(newCursorPosition, newCursorPosition);
   }
 
-  node.addEventListener("beforeinput", refusePastedComma);
   node.addEventListener("input", handleInput);
   node.addEventListener("keydown", handleKeyDown);
   node.addEventListener("blur", handleBlur);
@@ -405,7 +439,6 @@ export function numberInput(
       updateStickyPrecision(node.value);
     },
     destroy() {
-      node.removeEventListener("beforeinput", refusePastedComma);
       node.removeEventListener("input", handleInput);
       node.removeEventListener("keydown", handleKeyDown);
       node.removeEventListener("blur", handleBlur);

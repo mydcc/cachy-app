@@ -19,7 +19,7 @@
 /* BUG-1028 — one rule for typed numbers. */
 
 import { describe, it, expect, vi } from "vitest";
-import { PASTED_COMMA_REFUSED, decimalText, numberInput, readNumberText } from "./inputUtils";
+import { decimalText, guardNumberFields, numberInput, readNumberText } from "./inputUtils";
 
 describe("readNumberText", () => {
     it.each([
@@ -137,19 +137,17 @@ describe("BUG-1028 — arrow keys keep unreadable text", () => {
     });
 });
 
-describe.each([
-    ["decimalText", (node: HTMLInputElement) => decimalText(node)],
-    ["numberInput", (node: HTMLInputElement) => numberInput(node, {})],
-])("BUG-1028 — a pasted comma, %s", (_name, attach) => {
-    const insert = (inputType: string, data: string) => {
-        const node = document.createElement("input");
-        const action = attach(node);
-        const said = vi.fn();
-        node.addEventListener(PASTED_COMMA_REFUSED, said);
-        const event = new InputEvent("beforeinput", { inputType, data, cancelable: true });
+describe("BUG-1028 — the comma rule for every number field", () => {
+    const insert = (attributes: Record<string, string>, inputType: string, data: string) => {
+        const node = document.body.appendChild(document.createElement("input"));
+        for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+        const refused = vi.fn();
+        const stop = guardNumberFields(document, refused);
+        const event = new InputEvent("beforeinput", { inputType, data, bubbles: true, cancelable: true });
         node.dispatchEvent(event);
-        action.destroy();
-        return { refused: event.defaultPrevented, said: said.mock.calls.length };
+        stop();
+        node.remove();
+        return { taken: !event.defaultPrevented, refused: refused.mock.calls.length, value: node.value };
     };
 
     it.each([
@@ -159,14 +157,51 @@ describe.each([
         ["insertReplacementText", "1,5"],
         ["insertText", "1,000"],
     ])("refuses %s of %j and says so", (inputType, data) => {
-        expect(insert(inputType, data)).toEqual({ refused: true, said: 1 });
+        for (const attributes of [{ inputmode: "decimal" }, { type: "number" }, { "data-number": "" }]) {
+            expect(insert(attributes, inputType, data)).toEqual({ taken: false, refused: 1, value: "" });
+        }
+    });
+
+    it("writes a point for a typed comma", () => {
+        expect(insert({ inputmode: "decimal" }, "insertText", ",")).toEqual({
+            taken: false,
+            refused: 0,
+            value: ".",
+        });
     });
 
     it.each([
-        ["insertText", ","],
-        ["insertFromPaste", "1000.5"],
-        ["insertCompositionText", "12,5"],
-    ])("leaves %s of %j alone", (inputType, data) => {
-        expect(insert(inputType, data)).toEqual({ refused: false, said: 0 });
+        [{ inputmode: "decimal" }, "insertFromPaste", "1000.5"],
+        [{ inputmode: "numeric" }, "insertText", ","],
+        [{ type: "text" }, "insertFromPaste", "a,b"],
+    ])("leaves %j alone on %s of %j", (attributes, inputType, data) => {
+        expect(insert(attributes, inputType, data)).toEqual({ taken: true, refused: 0, value: "" });
+    });
+});
+
+describe("BUG-1028 — typed keys follow the Bitunix form", () => {
+    const type = (attributes: Record<string, string>, key: string) => {
+        const node = document.body.appendChild(document.createElement("input"));
+        for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+        const stop = guardNumberFields(document, vi.fn());
+        const event = new InputEvent("beforeinput", {
+            inputType: "insertText",
+            data: key,
+            bubbles: true,
+            cancelable: true,
+        });
+        node.dispatchEvent(event);
+        stop();
+        node.remove();
+        return event.defaultPrevented ? "ignored" : "taken";
+    };
+
+    it.each(["-", "+", "e", " ", "a"])("ignores %j in an unsigned field", (key) => {
+        expect(type({ inputmode: "decimal" }, key)).toBe("ignored");
+    });
+
+    it("takes a minus only where the field is signed", () => {
+        expect(type({ inputmode: "decimal", "data-signed": "" }, "-")).toBe("taken");
+        expect(type({ inputmode: "decimal", "data-signed": "" }, "e")).toBe("ignored");
     });
 });

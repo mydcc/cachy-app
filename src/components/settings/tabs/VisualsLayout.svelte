@@ -680,6 +680,7 @@
                                     type="number"
                                     step="1"
                                     class="input-field"
+                                    data-signed
                                     value={rule.x ?? ""}
                                     oninput={(e) =>
                                         setNumber(
@@ -697,6 +698,7 @@
                                     type="number"
                                     step="1"
                                     class="input-field"
+                                    data-signed
                                     value={rule.y ?? ""}
                                     oninput={(e) =>
                                         setNumber(

@@ -50,6 +50,7 @@
         {id}
         {type}
         bind:value
+        data-signed
         {min}
         {max}
         {step}

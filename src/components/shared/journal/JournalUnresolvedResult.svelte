@@ -22,6 +22,7 @@
 -->
 
 <script lang="ts">
+  import { readNumberText } from "../../../utils/inputUtils";
   import { untrack } from "svelte";
   import { Decimal } from "decimal.js";
   import { directionOfSide } from "../../../lib/tradeDirection";
@@ -90,16 +91,13 @@
   let amount = $state("");
   let closedOn = $state(latestDay);
 
-  /**
-   * One decimal mark and no grouping. "1.200" is one thousand two hundred in
-   * one language and one point two in another, so it is refused, not guessed.
-   */
+  /** BUG-1028 — read by the rule every number field uses, with a sign. */
   function amountOf(typed: string): Decimal | null {
-    const text = typed.trim().replace("−", "-");
+    const [, sign, digits] = /^([+\-−]?)(.*)$/s.exec(typed.trim())!;
+    const read = readNumberText(digits);
     // No more places than the button can show: a small amount shown as 0 would mean something else.
-    if (!/^[+-]?\d+([.,]\d{1,20})?$/.test(text)) return null;
-    if (/^[+-]?[1-9]\d{0,2}[.,]\d{3}$/.test(text)) return null;
-    return new Decimal(text.replace(",", "."));
+    if (!read || (read.split(".")[1]?.length ?? 0) > 20) return null;
+    return new Decimal(sign === "+" || sign === "" ? read : `-${read}`);
   }
   let result = $derived(amountOf(amount));
   let openedOn = $derived(trade.date ? trade.date.slice(0, 10) : "");
@@ -187,7 +185,9 @@
         id="journal-unresolved-amount"
         type="text"
         inputmode="text"
-        placeholder={formatDecimalDynamic(new Decimal("-12.5"), 2, intlTagFor($locale))}
+        data-number
+        data-signed
+        placeholder="-12.5"
         autocomplete="off"
         bind:value={amount}
         aria-invalid={amount !== "" && result === null}
