@@ -512,3 +512,17 @@ describe("account balance state hint", () => {
         ).toBeTruthy();
     });
 });
+
+describe("PortfolioInputs balance display (BUG-1018)", () => {
+    it.each([
+        ["9987.123456789012", "9987.1234"],
+        ["9987.5", "9987.5"],
+    ])("shows %s as %s and keeps the stored value", (stored, shown) => {
+        render();
+        bound.set("accountSize", stored);
+        flushSync();
+
+        expect(input("account-size").value).toBe(shown);
+        expect(boundAccountSize()).toBe(stored);
+    });
+});

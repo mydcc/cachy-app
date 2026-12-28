@@ -91,10 +91,11 @@ describe("closeAllFlow", () => {
 
         expect(outcome).toEqual({ confirmed: 2 });
         expect(showMock).toHaveBeenCalledTimes(1);
-        const [title, message] = showMock.mock.calls[0];
+        const [title, render] = showMock.mock.calls[0];
+        const message = render();
         expect(title).toBe("trade.closeAllConfirmTitle");
         expect(message).toBe(
-            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmAccountWideMessage {"count":"2","notional":"102000.00"}',
+            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmAccountWideMessage {"count":"2","notional":"102000.00"}<br><br>trade.closeAllNotionalAtMark',
         );
         expect(closeAllMock).toHaveBeenCalledTimes(1);
         expect(closeAllMock).toHaveBeenCalledWith(
@@ -117,10 +118,11 @@ describe("closeAllFlow", () => {
 
         expect(outcome).toEqual({ confirmed: 1 });
         expect(showMock).toHaveBeenCalledTimes(1);
-        const [title, message, type] = showMock.mock.calls[0];
+        const [title, render, type] = showMock.mock.calls[0];
+        const message = render();
         expect(title).toBe("trade.closeAllConfirmTitle");
         expect(message).toBe(
-            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmMessage {"count":"1","notional":"51000.00"}',
+            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmMessage {"count":"1","notional":"51000.00"}<br><br>trade.closeAllNotionalAtMark',
         );
         expect(type).toBe("confirm");
         expect(closeAllMock).toHaveBeenCalledWith(
@@ -169,7 +171,7 @@ describe("closeAllFlow", () => {
         expect(await confirmAndCloseAllPositions()).toBeNull();
         expect(showMock).toHaveBeenCalledTimes(1);
         expect(showMock.mock.calls[0][0]).toBe("trade.closeAllConfirmTitle");
-        expect(showMock.mock.calls[0][1]).toBe(
+        expect((showMock.mock.calls[0][1] as () => string)()).toBe(
             'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmVerifyMessage',
         );
         expect(closeAllMock).toHaveBeenCalledWith(
@@ -254,7 +256,7 @@ describe("closeAllFlow", () => {
 
         await confirmAndCloseAllPositions();
 
-        const [, message] = showMock.mock.calls[0];
+        const message = (showMock.mock.calls[0][1] as () => string)();
         // 2 × 50000 entry, not 2 × 0 mark.
         expect(message).toContain("100000");
     });
@@ -307,5 +309,38 @@ describe("closeAllFlow", () => {
                 });
             }
         }
+    });
+});
+
+describe("closeAllFlow dialog figures (BUG-1023, BUG-1018)", () => {
+    it("states the current book when a position closes while the dialog is open", async () => {
+        positionsMock.list = [position("BTCUSDT"), position("ETHUSDT")] as never[];
+        let answer!: (value: boolean) => void;
+        showMock.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+        closeAllMock.mockResolvedValue({});
+
+        const pending = confirmAndCloseAllPositions();
+        const render = showMock.mock.calls[0][1] as () => string;
+        expect(render()).toContain('"count":"2","notional":"102000.00"');
+
+        positionsMock.list = [position("ETHUSDT")] as never[];
+        expect(render()).toContain('"count":"1","notional":"51000.00"');
+
+        answer(true);
+        await expect(pending).resolves.toEqual({ confirmed: 1 });
+    });
+
+    it.each([
+        ["a mark price", new Decimal(51000), "trade.closeAllNotionalAtMark", "51000.00"],
+        ["no mark price", new Decimal(0), 'trade.closeAllNotionalAtEntry {"count":"1"}', "50000.00"],
+    ])("says which price the notional stands on with %s", async (_name, markPrice, basis, notional) => {
+        positionsMock.list = [{ ...position("BTCUSDT"), markPrice }] as never[];
+        showMock.mockResolvedValue(false);
+
+        await confirmAndCloseAllPositions();
+
+        const message = (showMock.mock.calls[0][1] as () => string)();
+        expect(message).toContain(basis);
+        expect(message).toContain(notional);
     });
 });

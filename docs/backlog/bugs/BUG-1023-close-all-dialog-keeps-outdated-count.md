@@ -2,7 +2,9 @@
 id: BUG-1023
 title: "Close All confirmation keeps the old position count after a position closed"
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug-1023-1018
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -32,9 +34,15 @@ opening time and point out that the positions have changed.
 
 ## Acceptance criteria
 
-- [ ] A test that removes a position while the dialog is open fails without the fix
-- [ ] The dialog does not present an outdated count as current
+- [x] A test that removes a position while the dialog is open fails without the fix
+- [x] The dialog does not present an outdated count as current
 
 ## Out of scope
 
 The live reconciliation that Close All performs after confirmation.
+
+## Done
+
+The dialog message is now a function that is re-run while the dialog is open
+(`modalState.show`), so count and total notional follow the book and the account
+shown. The success toast counts what the book held at confirmation.
