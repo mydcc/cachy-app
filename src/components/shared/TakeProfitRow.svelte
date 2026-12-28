@@ -258,7 +258,6 @@
           name="tpPercent-{index}"
           type="text"
           use:numberInput={{
-            noDecimals: true,
             isPercentage: true,
             minValue: 0,
             maxValue: 100,
@@ -267,7 +266,6 @@
             step: 1,
             min: 0,
             max: 100,
-            noDecimals: true,
           }}
           value={format(percent) || (unreadablePercent ?? "")}
           oninput={handlePercentInput}
