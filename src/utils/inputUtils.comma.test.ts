@@ -80,6 +80,20 @@ describe.each([
         expect(node.hasAttribute("data-unreadable")).toBe(false);
     });
 
+    // BUG-1072 — "1,000" typed stays "1.000", as in the Bitunix form.
+    it.each([
+        ["1,000", "1.000"],
+        ["1.000", "1.000"],
+        ["10,50", "10.50"],
+        [",50", "0.50"],
+        ["007", "7"],
+    ])("keeps the typed decimals of %j on leaving", (raw, kept) => {
+        const { node, type, leave } = field(attach);
+        type(raw);
+        leave();
+        expect(node.value).toBe(kept);
+    });
+
     it("never writes an exponent", () => {
         const { node, type, leave } = field(attach);
         type("0,00000001");
@@ -89,9 +103,9 @@ describe.each([
 
     it("reports nothing for a field that was only tidied", () => {
         const { node, leave, seen } = field(attach);
-        node.value = "1.50";
+        node.value = "007";
         leave();
-        expect(node.value).toBe("1.5");
+        expect(node.value).toBe("7");
         expect(seen).not.toHaveBeenCalled();
     });
 });
@@ -103,6 +117,15 @@ describe("numberInput stepping", () => {
         node.selectionStart = node.selectionEnd = node.value.length;
         node.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }));
         expect(node.value).toBe("0.00000002");
+    });
+
+    // BUG-1072 — typed zeros past the limit must not make the step finer.
+    it("keeps the step within the decimal limit after typed zeros", () => {
+        const { node, type } = field((n) => numberInput(n, { maxDecimalPlaces: 1 }));
+        type("65000.000");
+        node.selectionStart = node.selectionEnd = node.value.length;
+        node.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }));
+        expect(node.value).toBe("65000.1");
     });
 });
 
@@ -230,5 +253,139 @@ describe("BUG-1028 — a signed field reads a negative number", () => {
 
     it.each(["-", "--5", "5-"])("marks %j on leaving", (typed) => {
         expect(leave(typed)).toMatchObject({ value: typed, unreadable: "true" });
+    });
+});
+
+// BUG-1072 — a field that attaches no action of its own gets the rule too.
+describe("guardNumberFields on leaving a field", () => {
+    function left(value: string, attributes: Record<string, string> = { inputmode: "decimal" }) {
+        const node = document.createElement("input");
+        Object.entries(attributes).forEach(([name, set]) => node.setAttribute(name, set));
+        node.value = value;
+        document.body.appendChild(node);
+        const events: string[] = [];
+        node.addEventListener("input", () => events.push(`input ${node.value}`));
+        node.addEventListener("change", () => events.push(`change ${node.value}`));
+        const remove = guardNumberFields(document, () => {});
+        node.dispatchEvent(new FocusEvent("blur"));
+        remove();
+        node.remove();
+        return { value: node.value, events };
+    }
+
+    it.each([
+        [".5", "0.5"],
+        [",5", "0.5"],
+        ["5.", "5"],
+    ])("completes %j to %j and reports it", (raw, complete) => {
+        expect(left(raw)).toEqual({
+            value: complete,
+            events: [`input ${complete}`, `change ${complete}`],
+        });
+    });
+
+    it("keeps the minus of a signed field", () => {
+        expect(left("-.5", { inputmode: "decimal", "data-signed": "" }).value).toBe("-0.5");
+    });
+
+    it.each(["", ".", "0.50", "1e-7", "-20", "abc."])("leaves %j alone", (raw) => {
+        expect(left(raw)).toEqual({ value: raw, events: [] });
+    });
+
+    it("leaves a field that takes no number alone", () => {
+        expect(left(".5", { type: "text" })).toEqual({ value: ".5", events: [] });
+    });
+});
+
+// BUG-1072 — the price precision must not swallow typed zeros: "1,000" is "1.000".
+describe("numberInput with a decimal limit", () => {
+    function press(value: string, caret: number, key: string) {
+        const node = document.createElement("input");
+        numberInput(node, { maxDecimalPlaces: 1 });
+        node.value = value;
+        node.setSelectionRange(caret, caret);
+        const event = new KeyboardEvent("keydown", { key, cancelable: true });
+        node.dispatchEvent(event);
+        return !event.defaultPrevented;
+    }
+
+    it.each(["1.0", "1.00", "65000.5"])("takes a further zero at the end of %j", (value) => {
+        expect(press(value, value.length, "0")).toBe(true);
+    });
+
+    it("still refuses a further digit that changes the value", () => {
+        expect(press("1.0", 3, "5")).toBe(false);
+        expect(press("1.00", 4, "5")).toBe(false);
+    });
+
+    it("still refuses a zero that moves a digit past the limit", () => {
+        expect(press("1.5", 2, "0")).toBe(false);
+    });
+});
+
+// BUG-1072 — a field that commits on blur must read the completed text, and
+// completing afterwards would bring its cleared draft back.
+describe("completion order against a field's own blur handler", () => {
+    it("completes before the field commits", () => {
+        const node = document.createElement("input");
+        node.setAttribute("inputmode", "decimal");
+        document.body.appendChild(node);
+        let draft: string | null = null;
+        const committed: (string | null)[] = [];
+        node.addEventListener("input", () => (draft = node.value));
+        node.addEventListener("blur", () => {
+            committed.push(draft);
+            draft = null;
+        });
+        const remove = guardNumberFields(document, () => {});
+
+        node.focus();
+        node.value = ".5";
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+        node.blur();
+
+        expect(committed).toEqual(["0.5"]);
+        expect(draft).toBeNull();
+        remove();
+        node.remove();
+    });
+});
+
+// BUG-1072 — the leading zero comes with the first digit, so the field never
+// shows anything the app was not given.
+describe("the leading zero while typing", () => {
+    function edited(value: string, caret: number, inputType: string, attributes: Record<string, string> = { inputmode: "decimal" }) {
+        const node = document.body.appendChild(document.createElement("input"));
+        for (const [name, set] of Object.entries(attributes)) node.setAttribute(name, set);
+        const stop = guardNumberFields(document, () => {});
+        const seen: string[] = [];
+        node.addEventListener("input", () => seen.push(node.value));
+        node.value = value;
+        node.setSelectionRange(caret, caret);
+        node.dispatchEvent(new InputEvent("input", { inputType, bubbles: true }));
+        const result = { value: node.value, caret: node.selectionStart, seen };
+        stop();
+        node.remove();
+        return result;
+    }
+
+    it.each([
+        [".5", 2, "0.5", 3],
+        [".5", 1, "0.5", 2],
+    ])("reads %j with the caret at %i as %j before the app sees it", (value, caret, complete, after) => {
+        expect(edited(value, caret, "insertText")).toEqual({ value: complete, caret: after, seen: [complete] });
+    });
+
+    it("keeps the minus of a signed field", () => {
+        expect(edited("-.5", 3, "insertText", { inputmode: "decimal", "data-signed": "" }).seen).toEqual(["-0.5"]);
+    });
+
+    it.each(["", "."])("leaves %j alone", (value) => {
+        expect(edited(value, value.length, "insertText").seen).toEqual([value]);
+    });
+
+    // Deleting the "1" of "1.5" to type "2" must give "2.5", not "20.5".
+    it.each(["deleteContentBackward", "deleteContentForward", "historyUndo"])("adds no zero on %s", (inputType) => {
+        expect(edited(".5", 0, inputType)).toEqual({ value: ".5", caret: 0, seen: [".5"] });
     });
 });

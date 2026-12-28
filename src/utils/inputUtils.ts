@@ -107,11 +107,45 @@ export function guardNumberFields(root: Document, refused: () => void): () => vo
       field.selectionEnd ?? end,
       "end",
     );
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new InputEvent("input", { inputType: "insertText", bubbles: true }));
+  };
+  // The first digit behind a leading point brings the zero: ".5" reads "0.5".
+  // Capture phase, so the app only ever sees what the field shows. Deleting adds
+  // nothing: "1.5" being retyped as "2.5" must not pass through "0.5". A number
+  // field has no caret to keep, so it is completed on leaving instead.
+  const onTyped = (event: Event) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement) || !field.matches(NUMBER_FIELDS)) return;
+    if (field.type === "number" || !(event as InputEvent).inputType?.startsWith("insert")) return;
+    const [sign, digits] = splitSign(field, field.value);
+    if (!/^\.\d/.test(digits)) return;
+    const caret = field.selectionStart;
+    field.value = `${sign}0${digits}`;
+    if (caret !== null) {
+      const at = caret > sign.length ? caret + 1 : caret;
+      field.setSelectionRange(at, at);
+    }
+  };
+  // `.5` becomes `0.5` in every number field, not only in those that attach an
+  // action. Nothing else is touched: a field keeps its own validation.
+  const onLeave = (event: Event) => {
+    const field = event.target;
+    if (!(field instanceof HTMLInputElement) || !field.matches(NUMBER_FIELDS)) return;
+    if (HALF_WRITTEN.test(splitSign(field, field.value)[1])) completeNumber(field);
   };
   root.addEventListener("beforeinput", onBeforeInput, true);
-  return () => root.removeEventListener("beforeinput", onBeforeInput, true);
+  // Capture phase: before the field's own blur handler reads and commits it.
+  root.addEventListener("blur", onLeave, true);
+  root.addEventListener("input", onTyped, true);
+  return () => {
+    root.removeEventListener("input", onTyped, true);
+    root.removeEventListener("beforeinput", onBeforeInput, true);
+    root.removeEventListener("blur", onLeave, true);
+  };
 }
+
+/** A number missing its leading zero or its decimals, such as `.5` or `5,`. */
+const HALF_WRITTEN = /^([.,]\d+|\d+[.,])$/;
 
 /** The minus of a `data-signed` field, apart from the number behind it. */
 function splitSign(node: HTMLInputElement, raw: string): [sign: "" | "-", digits: string] {
@@ -128,7 +162,8 @@ function completeNumber(node: HTMLInputElement) {
   // A minus with nothing behind it is not an empty field.
   markUnreadable(node, read === null || (sign !== "" && read === ""));
   if (!read) return;
-  const complete = sign + new Decimal(read).toFixed();
+  // Typed decimals stay ("1.000" is not rewritten to "1"); only leading zeros go.
+  const complete = sign + read.replace(/^0+(?=\d)/, "");
   if (complete === raw) return;
   node.value = complete;
   // Only where the text was not yet a number: whoever holds the value has not
@@ -195,7 +230,13 @@ export function numberInput(
       if (!d.isFinite() || d.isNaN()) {
         stickyDecimalPlaces = null;
       } else {
-        stickyDecimalPlaces = getDecimalPlaces(cleanValue);
+        // BUG-1072 — zeros typed past the limit do not make the step finer.
+        const places = getDecimalPlaces(cleanValue);
+        const limit = maxDecimalPlaces ?? decimalPlaces ?? places;
+        stickyDecimalPlaces = Math.max(
+          getDecimalPlaces(cleanValue.replace(/0+$/, "")),
+          Math.min(places, limit),
+        );
       }
     } catch {
       stickyDecimalPlaces = null;
@@ -278,8 +319,11 @@ export function numberInput(
         const decimalPointIndex = value.indexOf(".");
 
         if (decimalPointIndex !== -1 && selectionStart > decimalPointIndex) {
+          // BUG-1072 — the limit counts digits that change the value, so a
+          // typed "1.000" stays on a field with one decimal place.
+          const next = value.slice(0, selectionStart) + event.key + value.slice(selectionEnd);
           if (
-            getDecimalPlaces(value) >= limit &&
+            getDecimalPlaces(next.replace(/0+$/, "")) > limit &&
             selectionStart === selectionEnd
           ) {
             event.preventDefault();

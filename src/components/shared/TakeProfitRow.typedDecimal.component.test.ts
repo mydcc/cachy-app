@@ -50,7 +50,7 @@ function typeKeys(node: HTMLInputElement, keys: string) {
     node.dispatchEvent(before);
     if (before.defaultPrevented) continue;
     node.setRangeText(key, node.selectionStart ?? 0, node.selectionEnd ?? 0, "end");
-    node.dispatchEvent(new Event("input", { bubbles: true }));
+    node.dispatchEvent(new InputEvent("input", { inputType: "insertText", bubbles: true }));
     flushSync();
   }
 }
@@ -96,6 +96,7 @@ describe.each([
     input(id).setSelectionRange(0, 4);
     typeKeys(input(id), ",5");
 
-    expect(input(id).value).toBe(".5");
+    // BUG-1072 — the first digit brings the leading zero.
+    expect(input(id).value).toBe("0.5");
   });
 });
