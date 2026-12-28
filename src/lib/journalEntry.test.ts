@@ -30,6 +30,13 @@ describe("normalizeJournalEntry", () => {
     expect(typeof entry.id).toBe("string");
   });
 
+  it("does not turn an unread funding fee into a zero (BUG-1044)", () => {
+    const stored = { id: "a", date: "2026-12-26T10:00:00.000Z", status: "Won" };
+    expect(normalizeJournalEntry({ ...stored, fundingFee: null }).fundingFee).toBeUndefined();
+    expect(normalizeJournalEntry({ ...stored, fundingFee: "" }).fundingFee).toBeUndefined();
+    expect(String(normalizeJournalEntry({ ...stored, fundingFee: "0" }).fundingFee)).toBe("0");
+  });
+
   it("keeps the mark of a missing result (BUG-1047)", () => {
     const stored = { id: "a", date: "2026-12-24T10:00:00.000Z", status: "Open", unresolvedSince: "2026-12-26T17:00:00.000Z" };
     const loaded = normalizeJournalEntry(JSON.parse(JSON.stringify(stored)));
