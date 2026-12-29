@@ -110,7 +110,7 @@ describe("CSV import refusals (BUG-1070)", () => {
 
   it.each(["1,23E+15", "123abc", "42.5"])("never shortens the id %s to a number", (id) => {
     const [entry] = parse(file(";", row(id, "1,5"))).entries;
-    expect(entry.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(entry.id).toMatch(/^csv-[0-9a-f]{16}$/);
     expect(entry.tradeId).toBe(id);
   });
 
