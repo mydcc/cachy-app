@@ -16,7 +16,7 @@
 -->
 
 <script lang="ts">
-  import { debounce, formatDynamicDecimal } from "../../utils/utils";
+  import { debounce } from "../../utils/utils";
   import { untrack } from "svelte";
   import { numberInput, readNumberText } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
@@ -32,7 +32,7 @@
   import { resultsState } from "../../stores/results.svelte";
   import { fundingRateService } from "../../services/fundingRateService.svelte";
   import { signedFundingCashFlow24h } from "../../lib/fundingCashFlow";
-  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
+  import { formatDecimalDynamic, groupThousands } from "../../lib/i18n/formatDecimal";
   import { windowManager } from "../../lib/windows/WindowManager.svelte";
   import { SymbolPickerWindow } from "../../lib/windows/implementations/SymbolPickerWindow.svelte";
   import { app } from "../../services/app";
@@ -707,8 +707,8 @@
       {/if}
       {#if symbolMeta.minTradeVolume}
         <span
-          >{$_("dashboard.symbolInfo.minSize")}: {formatDynamicDecimal(
-            symbolMeta.minTradeVolume,
+          >{$_("dashboard.symbolInfo.minSize")}: {formatDecimalDynamic(
+            symbolMeta.minTradeVolume, 4
           )}</span
         >
       {/if}
@@ -985,7 +985,7 @@
           class="text-center text-xs mt-2 whitespace-nowrap"
           style="color: var(--text-primary);"
         >
-          <span>{formula}</span>
+          <span>{groupThousands(formula)}</span>
           <span
             role="button"
             tabindex="0"
@@ -998,7 +998,7 @@
               }
             }}
             title={$_("dashboard.tradeSetupInputs.copyToClipboard")}
-            >{result}</span
+            >{groupThousands(result)}</span
           >
         </div>
       {/if}

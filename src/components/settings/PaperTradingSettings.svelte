@@ -24,6 +24,7 @@
 
 <script lang="ts">
   import { _ } from "../../locales/i18n";
+  import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
   import { paperState, type PaperFailureMode } from "../../stores/paperTrading.svelte";
   import { paperTradingService } from "../../services/paperTradingService";
   import Button from "../shared/Button.svelte";
@@ -138,7 +139,7 @@
       {#if paperState.enabled}
         <p class="text-[11px] mt-2">
           {$_("settings.paper.balance", {
-            values: { amount: paperState.balance.toFixed(2) },
+            values: { amount: formatDecimalFixed(paperState.balance, 2) },
           })}
         </p>
       {/if}

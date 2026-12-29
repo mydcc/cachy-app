@@ -291,9 +291,9 @@ describe("BUG-0555 — confirmation renders the normalized plan", () => {
         const sentPrices = plan.takeProfits.map((p) => p.toString());
         expect(sentPrices).toEqual(["52000", "53000"]);
         for (const price of sentPrices) {
-            expect(message).toContain(price);
+            expect(message).toContain(Number(price).toLocaleString("en-US"));
         }
-        expect(message).toContain("49000");
+        expect(message).toContain("49,000");
         expect(message).toContain("10x (ISOLATION)");
         // FEAT-0378: the account is the first line, and the placeholder is
         // actually filled — the test's settings mock has no accounts, so the
@@ -326,7 +326,7 @@ describe("BUG-0555 — confirmation renders the normalized plan", () => {
         ];
         const { message } = await submitAndConfirm();
 
-        expect(message).toContain("52000");
+        expect(message).toContain("52,000");
         expect(message).toContain("—");
     });
 
@@ -366,9 +366,9 @@ describe("BUG-0555 — confirmation renders the normalized plan", () => {
 
         expect(title).toBe(lookup("orderEntry.confirm.titlePaper"));
         for (const price of plan.takeProfits.map((p) => p.toString())) {
-            expect(message).toContain(price);
+            expect(message).toContain(Number(price).toLocaleString("en-US"));
         }
-        expect(message).toContain("49000");
+        expect(message).toContain("49,000");
         expect(message).toContain("10x (ISOLATION)");
         // FEAT-0378: paper names the paper account, not the live one — the
         // simulator fills this order and reads no credentials.

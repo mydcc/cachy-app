@@ -1749,7 +1749,7 @@ describe("FEAT-0395 — creating an alert from the chart", () => {
         await mountChart();
         await rightClickAt(60500);
 
-        expect(menuItem()?.textContent).toContain("60500");
+        expect(menuItem()?.textContent).toContain("60,500");
     });
 
     it("hands the clicked level to the panel as a crossing", async () => {
@@ -1803,7 +1803,7 @@ describe("FEAT-0395 — creating an alert from the chart", () => {
         );
         await settle();
 
-        expect(menuItem()?.textContent).toContain("60050");
+        expect(menuItem()?.textContent).toContain("60,050");
     });
 
     it("also opens on Shift+F10, the other context-menu shortcut", async () => {

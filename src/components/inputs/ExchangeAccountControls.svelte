@@ -79,7 +79,7 @@ import { Decimal } from "decimal.js";
   import { activeExchange } from "../../services/exchange";
   import { toastService } from "../../services/toastService.svelte";
   import { getDisplayMessage } from "../../utils/errorUtils";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { normalizeMarginMode } from "../../utils/marginMode";
   import { projectLiquidation } from "../../lib/calculators/liquidation";
@@ -587,8 +587,8 @@ import { Decimal } from "decimal.js";
               $_("exchange.accountSettings.confirmLeverageLiquidationSide", {
                 values: {
                   side: sideLabel,
-                  from: formatDynamicDecimal(projection.from),
-                  to: formatDynamicDecimal(projection.to),
+                  from: formatDecimalDynamic(projection.from, 4),
+                  to: formatDecimalDynamic(projection.to, 4),
                 },
               }),
             ]

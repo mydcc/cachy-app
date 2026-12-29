@@ -16,7 +16,7 @@
 -->
 
 <script lang="ts">
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { _ } from "../../locales/i18n";
   import AccountTooltip from "./AccountTooltip.svelte";
   import { Decimal } from "decimal.js";
@@ -230,7 +230,7 @@
         >
       </span>
       <span class="text-sm font-bold text-[var(--text-primary)]"
-        >{formatDynamicDecimal(available, 2)} {currency}{#if notice && available !== null}{@render outdatedBadge()}{/if}</span
+        >{formatDecimalDynamic(available, 2)} {currency}{#if notice && available !== null}{@render outdatedBadge()}{/if}</span
       >
     </button>
 
@@ -272,7 +272,7 @@
       >{$_("dashboard.account.margin")}</span
     >
     <span class="text-sm font-bold text-[var(--text-primary)]"
-      >{formatDynamicDecimal(margin, 2)} {currency}{#if notice && margin !== null}{@render outdatedBadge()}{/if}</span
+      >{formatDecimalDynamic(margin, 2)} {currency}{#if notice && margin !== null}{@render outdatedBadge()}{/if}</span
     >
   </div>
 
@@ -289,7 +289,7 @@
       aria-live="off"
     >
       <!-- Ticking PnL should have aria-live="off" to prevent overwhelming screen reader users -->
-      {new Decimal(pnl || 0).gt(0) ? "+" : ""}{formatDynamicDecimal(pnl, 2)}
+      {new Decimal(pnl || 0).gt(0) ? "+" : ""}{formatDecimalDynamic(pnl, 2)}
       {currency}
       {#if notice && !new Decimal(pnl || 0).isZero()}{@render outdatedBadge()}{/if}
       {#if pnlStale}
@@ -310,7 +310,7 @@
         >{$_("dashboard.account.totalPositionSize")}</span
       >
       <span class="text-sm font-bold text-[var(--text-primary)]"
-        >{formatDynamicDecimal(totalPositionSize, 2)} {currency}{#if notice}{@render outdatedBadge()}{/if}</span
+        >{formatDecimalDynamic(totalPositionSize, 2)} {currency}{#if notice}{@render outdatedBadge()}{/if}</span
       >
     </div>
   {/if}

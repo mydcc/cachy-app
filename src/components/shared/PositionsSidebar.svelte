@@ -75,7 +75,7 @@
   import ClosePositionModal from "./ClosePositionModal.svelte";
   import ConfirmActionModal from "./ConfirmActionModal.svelte";
   import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import AdjustMarginModal from "./AdjustMarginModal.svelte";
   import AddToPositionModal from "./AddToPositionModal.svelte";
   import TpSlCreateModal from "./TpSlCreateModal.svelte";
@@ -1250,14 +1250,14 @@
       { label: $_("orderGate.fields.account"), value: activeAccountLabel() },
       { label: $_("positionsList.symbol"), value: pos.symbol },
       { label: $_("positionsList.side"), value: pos.side.toUpperCase() },
-      { label: $_("positionsList.size"), value: formatDynamicDecimal(pos.amount) },
+      { label: $_("positionsList.size"), value: formatDecimalDynamic(pos.amount, 4) },
       {
         label: $_("positionsList.markPrice"),
-        value: pos.markPrice ? formatDynamicDecimal(pos.markPrice) : "—",
+        value: pos.markPrice ? formatDecimalDynamic(pos.markPrice, 4) : "—",
       },
       {
         label: $_("positionsList.unrealizedPnl"),
-        value: `${pnl.gt(0) ? "+" : ""}${formatDynamicDecimal(pnl)}`,
+        value: `${pnl.gt(0) ? "+" : ""}${formatDecimalDynamic(pnl, 4)}`,
         tone: pnl.isNegative() ? ("danger" as const) : ("success" as const),
       },
     ];

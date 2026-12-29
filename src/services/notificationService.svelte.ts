@@ -43,7 +43,7 @@ import { logger } from "./logger";
 import { get } from "svelte/store";
 import { _ } from "../locales/i18n";
 import { registerOrderTransitionObserver } from "./omsService";
-import { formatDynamicDecimal } from "../utils/utils";
+import { formatDecimalDynamic } from "../lib/i18n/formatDecimal";
 import type { OMSOrder } from "./omsTypes";
 import type { NotificationCategory } from "../lib/notificationPolicy";
 import type { LocalNotificationChannel } from "../lib/notificationPolicy";
@@ -472,7 +472,7 @@ export function installOrderNotifications(): void {
                 values: {
                     symbol: order.symbol,
                     side: (order.side ?? "").toUpperCase(),
-                    qty: order.amount ? formatDynamicDecimal(order.amount) : "",
+                    qty: order.amount ? formatDecimalDynamic(order.amount, 4) : "",
                 },
             }),
         });

@@ -17,7 +17,7 @@
 
 import { describe, expect, it } from "vitest";
 import { Decimal } from "decimal.js";
-import { formatDecimalDynamic, formatDecimalFixed } from "./formatDecimal";
+import { formatDecimalDynamic, formatDecimalFixed , groupThousands } from "./formatDecimal";
 
 describe("formatDecimalFixed", () => {
   it("writes a decimal point and comma thousands, whatever the app's language", () => {
@@ -74,4 +74,16 @@ describe("formatDecimalDynamic", () => {
     expect(formatDecimalDynamic("limit", 2)).toBe("-");
     expect(formatDecimalDynamic(null, 2)).toBe("-");
   });
+});
+
+describe("groupThousands (BUG-1074)", () => {
+  it.each([
+    ["65000.5", "65,000.5"],
+    ["+1234567", "+1,234,567"],
+    ["-1500", "-1,500"],
+    ["0.123456", "0.123456"],
+    ["999", "999"],
+    ["-", "-"],
+    ["SL = 65000 - (1234.5678 × 2) = 62530.8644", "SL = 65,000 - (1,234.5678 × 2) = 62,530.8644"],
+  ])("writes %s as %s", (text, grouped) => expect(groupThousands(text)).toBe(grouped));
 });

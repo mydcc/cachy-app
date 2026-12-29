@@ -2,7 +2,8 @@
 id: BUG-1074
 title: "Some figures print without thousands separators"
 type: bug
-status: ready
+status: in-progress
+assignee: opencode
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -29,7 +30,12 @@ result strings ungrouped, because other code may parse them.
 ## Acceptance criteria
 
 - [ ] Displayed figures and counts from 1000 up carry comma thousands.
-- [ ] No value that is parsed, copied into an input or sent to a venue changes.
+- [x] No value that is parsed, copied into an input or sent to a venue changes.
+
+Done (branch `fix/ungrouped-figures`): the listed figures, and the trade, import
+and journal counts. Open: the remaining counters that can pass 1000, such as how
+often a bot or an alert fired, grid cycles, funding settlements and analysed
+articles.
 
 ## Out of scope
 

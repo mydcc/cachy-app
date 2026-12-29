@@ -201,7 +201,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         await new Promise((r) => setTimeout(r, 10));
 
         expect(mockShowToast).toHaveBeenCalledWith(
-            'journal.csvSkippedRowsColumns:{"values":{"count":1,"columns":"Datum"}}',
+            'journal.csvSkippedRowsColumns:{"values":{"count":"1","columns":"Datum"}}',
             "warning",
         );
         expect(mockJournalSet).toHaveBeenCalledTimes(1);

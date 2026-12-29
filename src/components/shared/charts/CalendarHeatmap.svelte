@@ -19,7 +19,7 @@
   import { onDestroy } from "svelte";
   import { computePosition, flip, shift, offset, arrow, autoUpdate } from "@floating-ui/dom";
   import { _ } from "../../../locales/i18n";
-  import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+  import { formatDecimalFixed, groupThousands } from "../../../lib/i18n/formatDecimal";
   import { Decimal } from "decimal.js";
   // FEAT-0998 - figures are written in the app's language.
 
@@ -252,7 +252,7 @@
             ${formatDecimalFixed(new Decimal(stats.totalPnl ?? 0), 0)}
           </div>
           <div class="text-[var(--text-tertiary)]">
-            {$_("charts.tradesCount", { values: { count: stats.totalTrades } })}
+            {$_("charts.tradesCount", { values: { count: groupThousands(String(stats.totalTrades)) } })}
           </div>
         </div>
       </div>

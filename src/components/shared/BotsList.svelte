@@ -90,7 +90,8 @@
   import { paperState, type PaperPosition } from "../../stores/paperTrading.svelte";
   import { paperAccountFeed } from "../../services/paperAccountFeed";
   import type { OMSPosition } from "../../services/omsTypes";
-  import { formatDynamicDecimal, parseDecimal } from "../../utils/utils";
+  import { parseDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { Decimal } from "decimal.js";
 
   interface Props {
@@ -1094,9 +1095,9 @@
   function stopNoticeText(notice: StopNotice, symbol: string): string {
     const values = { side: notice.side.toUpperCase(), symbol };
     if (notice.kind !== "changed") return $_(STOP_NOTICE_KEYS[notice.kind], { values });
-    const to = formatDynamicDecimal(notice.to);
+    const to = formatDecimalDynamic(notice.to, 4);
     if (notice.from === null) return $_("botsList.grid.stopRestored", { values: { ...values, to } });
-    return $_("botsList.grid.stopChanged", { values: { ...values, from: formatDynamicDecimal(notice.from), to } });
+    return $_("botsList.grid.stopChanged", { values: { ...values, from: formatDecimalDynamic(notice.from, 4), to } });
   }
 
   function showCloseFailure(gridId: string, reason: string): void {
@@ -1336,7 +1337,7 @@
                       orders: row.restingOrderCount,
                       side: row.positions.map(({ position }) => position.side.toUpperCase()).join(" + "),
                       amount: row.positions
-                        .map(({ position }) => formatDynamicDecimal(gridOwnedAmount(position).toString()))
+                        .map(({ position }) => formatDecimalDynamic(gridOwnedAmount(position).toString(), 4))
                         .join(" + "),
                       symbol: row.symbol,
                     },
@@ -1456,7 +1457,7 @@
                     positions: row.positions
                       .map(
                         ({ position }) =>
-                          `${position.side.toUpperCase()} ${formatDynamicDecimal(gridOwnedAmount(position).toString())}`,
+                          `${position.side.toUpperCase()} ${formatDecimalDynamic(gridOwnedAmount(position).toString(), 4)}`,
                       )
                       .join(" + "),
                     symbol: row.symbol,
@@ -1532,7 +1533,7 @@
                   class:text-[var(--danger-ink)]={row.runPnl.gridProfit.isNegative()}
                   data-testid="grid-run-profit"
                 >
-                  {row.runPnl.gridProfit.gt(0) ? "+" : ""}{formatDynamicDecimal(row.runPnl.gridProfit)}
+                  {row.runPnl.gridProfit.gt(0) ? "+" : ""}{formatDecimalDynamic(row.runPnl.gridProfit, 4)}
                 </span>
                 · {$_("botsList.grid.realized")}
                 <span
@@ -1541,7 +1542,7 @@
                   class:text-[var(--danger-ink)]={row.runPnl.realized.isNegative()}
                   data-testid="grid-run-realized"
                 >
-                  {row.runPnl.realized.gt(0) ? "+" : ""}{formatDynamicDecimal(row.runPnl.realized)}
+                  {row.runPnl.realized.gt(0) ? "+" : ""}{formatDecimalDynamic(row.runPnl.realized, 4)}
                 </span>
                 {#if total !== null}
                   · {$_("botsList.grid.total")}
@@ -1551,7 +1552,7 @@
                     class:text-[var(--danger-ink)]={total.isNegative()}
                     data-testid="grid-run-total"
                   >
-                    {total.gt(0) ? "+" : ""}{formatDynamicDecimal(total)}
+                    {total.gt(0) ? "+" : ""}{formatDecimalDynamic(total, 4)}
                   </span>
                 {/if}
               </p>
@@ -1566,7 +1567,7 @@
                 {$_("botsList.grid.funding")}
                 <!-- Uncoloured: the venue does not document which sign is paid. -->
                 <span class="font-mono text-[var(--text-primary)]">
-                  {row.funding.total === null ? "—" : formatDynamicDecimal(row.funding.total)}
+                  {row.funding.total === null ? "—" : formatDecimalDynamic(row.funding.total, 4)}
                 </span>
                 {#if row.funding.incomplete}
                   {$_("botsList.grid.fundingIncomplete")}
@@ -1581,11 +1582,11 @@
                   <span class="font-mono text-[var(--text-primary)]">
                     {row.entryDue || !parseDecimal(entry.position.entryPrice).gt(0)
                       ? $_("botsList.grid.entryDue")
-                      : formatDynamicDecimal(entry.position.entryPrice)}
+                      : formatDecimalDynamic(entry.position.entryPrice, 4)}
                   </span>
                   ·
                   <span class="font-mono text-[var(--text-primary)]">
-                    {formatDynamicDecimal(gridOwnedAmount(entry.position).toString())}
+                    {formatDecimalDynamic(gridOwnedAmount(entry.position).toString(), 4)}
                   </span>
                   {#if entry.pnl !== null}
                     · {$_("botsList.grid.pnl")}
@@ -1596,7 +1597,7 @@
                       class:text-[var(--text-primary)]={entry.pnl.isZero()}
                       data-testid="grid-position-pnl"
                     >
-                      {entry.pnl.gt(0) ? "+" : ""}{formatDynamicDecimal(entry.pnl)}
+                      {entry.pnl.gt(0) ? "+" : ""}{formatDecimalDynamic(entry.pnl, 4)}
                     </span>
                   {/if}
                 </p>

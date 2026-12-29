@@ -9,6 +9,7 @@
 
 // Stores
 import { withResultAsked } from "../lib/journalEntry";
+import { groupThousands } from "../lib/i18n/formatDecimal";
 import { get } from "svelte/store";
 
 import { tradeState, INITIAL_TRADE_STATE } from "../stores/trade.svelte";
@@ -472,15 +473,15 @@ export const app = {
           const columns = skippedColumns?.join(", ");
           uiState.showToast(
             columns
-              ? t("journal.csvSkippedRowsColumns", { values: { count: skippedCount, columns } })
-              : t("journal.csvSkippedRows", { values: { count: skippedCount } }),
+              ? t("journal.csvSkippedRowsColumns", { values: { count: groupThousands(String(skippedCount)), columns } })
+              : t("journal.csvSkippedRows", { values: { count: groupThousands(String(skippedCount)) } }),
             "warning",
           );
         }
         if (entries.length > 0) {
           const confirmed = await modalState.show(
             t("modals.import.title"),
-            t("modals.import.message", { values: { count: entries.length } }),
+            t("modals.import.message", { values: { count: entries.length, shown: groupThousands(String(entries.length)) } }),
             "confirm",
           );
           if (confirmed) {

@@ -104,7 +104,7 @@
     import { marketState } from "../../../stores/market.svelte";
     import { journalState } from "../../../stores/journal.svelte";
     import { uiState } from "../../../stores/ui.svelte";
-    import { formatDynamicDecimal } from "../../../utils/utils";
+    import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
 
     import { botTrackRecords, entriesForTradeMode } from "../../../lib/botTrackRecord";
     import { logger } from "../../../services/logger";
@@ -2347,7 +2347,7 @@
                                                             orders: stoppingGrid.restingOrderCount,
                                                             side: stoppingGrid.positions.map((p) => p.side.toUpperCase()).join(" + "),
                                                             amount: stoppingGrid.positions
-                                                                .map((p) => formatDynamicDecimal(gridOwnedAmount(p).toString()))
+                                                                .map((p) => formatDecimalDynamic(gridOwnedAmount(p).toString(), 4))
                                                                 .join(" + "),
                                                             symbol: g.symbol,
                                                         },

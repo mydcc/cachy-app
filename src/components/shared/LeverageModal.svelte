@@ -42,7 +42,7 @@
   import { untrack } from "svelte";
   import { Decimal } from "decimal.js";
   import { _ } from "../../locales/i18n";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { projectLiquidation } from "../../lib/calculators/liquidation";
   import { normalizeMarginMode } from "../../utils/marginMode";
   import ModalFrame from "./ModalFrame.svelte";
@@ -279,14 +279,14 @@
             >
             <span class="font-mono">
               <span class="text-[var(--text-tertiary)]"
-                >{formatDynamicDecimal(row.projection.from)}</span
+                >{formatDecimalDynamic(row.projection.from, 4)}</span
               >
               <span class="text-[var(--text-tertiary)]">→</span>
               <span
                 class={row.projection.tighter
                   ? "text-[var(--warning-ink)]"
                   : "text-[var(--text-primary)]"}
-                >{formatDynamicDecimal(row.projection.to)}</span
+                >{formatDecimalDynamic(row.projection.to, 4)}</span
               >
             </span>
           </div>

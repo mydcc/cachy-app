@@ -81,7 +81,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         buildPendingOrdersQueryParams,
         buildPositionsQueryParams,
     } from "../../../utils/exchange/venueQueries";
-    import { unwrapApiEnvelope, formatDynamicDecimal, deriveTickSizeFromPrice } from "../../../utils/utils";
+    import { unwrapApiEnvelope, deriveTickSizeFromPrice } from "../../../utils/utils";
+    import { formatDecimalDynamic, formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
     import {
         buildAxisFormatters,
         formatCountdown,
@@ -336,7 +337,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     let alertMenuPriceLabel = $derived(
         alertMenu === null
             ? ""
-            : new Decimal(alertMenu.price).toFixed(priceDecimals()),
+            : formatDecimalFixed(new Decimal(alertMenu.price), priceDecimals()),
     );
 
     $effect(() => {
@@ -1496,7 +1497,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                                         normalizeSymbol(symbol, "bitunix")
                                     ]?.quotePrecision,
                                 );
-                                win.currentPrice = formatDynamicDecimal(
+                                win.currentPrice = formatDecimalDynamic(
                                     currentLastKline.close,
                                     decimals,
                                 );

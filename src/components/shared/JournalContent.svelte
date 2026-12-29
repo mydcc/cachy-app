@@ -47,7 +47,7 @@
         journalDateRange,
     } from "../../lib/journalDateRange";
     import { _ } from "../../locales/i18n";
-    import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
+    import { formatDecimalFixed, groupThousands } from "../../lib/i18n/formatDecimal";
     // FEAT-0998 - figures are written in the app's language.
     import type { TranslationKey } from "../../locales/schema";
     import { CONSTANTS, icons } from "../../lib/constants";
@@ -1028,7 +1028,7 @@
         if (repairIds.length === 0) {
             uiState.showToast(
                 $_("journal.bulkTimeframe.appliedNoRepair", {
-                    values: { count: applied, timeframe: normalizedTarget },
+                    values: { count: groupThousands(String(applied)), timeframe: normalizedTarget },
                 }),
                 "success",
             );
@@ -1053,15 +1053,15 @@
                         reasonText
                             ? $_("journal.bulkTimeframe.retryPartialWithReason", {
                                   values: {
-                                      repaired: result.repaired,
-                                      failed: result.failed,
+                                      repaired: groupThousands(String(result.repaired)),
+                                      failed: groupThousands(String(result.failed)),
                                       reason: reasonText,
                                   },
                               })
                             : $_("journal.bulkTimeframe.retryPartial", {
                                   values: {
-                                      repaired: result.repaired,
-                                      failed: result.failed,
+                                      repaired: groupThousands(String(result.repaired)),
+                                      failed: groupThousands(String(result.failed)),
                                   },
                               }),
                         "warning",
@@ -1071,19 +1071,19 @@
                         reasonText
                             ? $_("journal.bulkTimeframe.appliedPartialWithReason", {
                                   values: {
-                                      count: applied,
+                                      count: groupThousands(String(applied)),
                                       timeframe: normalizedTarget,
-                                      repaired: result.repaired,
-                                      failed: result.failed,
+                                      repaired: groupThousands(String(result.repaired)),
+                                      failed: groupThousands(String(result.failed)),
                                       reason: reasonText,
                                   },
                               })
                             : $_("journal.bulkTimeframe.appliedPartial", {
                                   values: {
-                                      count: applied,
+                                      count: groupThousands(String(applied)),
                                       timeframe: normalizedTarget,
-                                      repaired: result.repaired,
-                                      failed: result.failed,
+                                      repaired: groupThousands(String(result.repaired)),
+                                      failed: groupThousands(String(result.failed)),
                                   },
                               }),
                         "warning",
@@ -1094,7 +1094,7 @@
                     $_("journal.bulkTimeframe.retrySuccess", {
                         values: {
                             timeframe: normalizedTarget,
-                            repaired: result.repaired,
+                            repaired: groupThousands(String(result.repaired)),
                         },
                     }),
                     "success",
@@ -1103,9 +1103,9 @@
                 uiState.showToast(
                     $_("journal.bulkTimeframe.appliedSuccess", {
                         values: {
-                            count: applied,
+                            count: groupThousands(String(applied)),
                             timeframe: normalizedTarget,
-                            repaired: result.repaired,
+                            repaired: groupThousands(String(result.repaired)),
                         },
                     }),
                     "success",
@@ -1117,15 +1117,15 @@
                     ? $_("journal.bulkTimeframe.retryPartial", {
                           values: {
                               repaired: 0,
-                              failed: repairIds.length,
+                              failed: groupThousands(String(repairIds.length)),
                           },
                       })
                     : $_("journal.bulkTimeframe.appliedPartial", {
                           values: {
-                              count: applied,
+                              count: groupThousands(String(applied)),
                               timeframe: normalizedTarget,
                               repaired: 0,
-                              failed: repairIds.length,
+                              failed: groupThousands(String(repairIds.length)),
                           },
                       }),
                 "warning",
@@ -1608,8 +1608,8 @@
                     <span>
                         {$_("journal.bulkTimeframe.repairingProgress", {
                             values: {
-                                current: bulkRepairDone,
-                                count: bulkRepairingCount,
+                                current: groupThousands(String(bulkRepairDone)),
+                                count: groupThousands(String(bulkRepairingCount)),
                             },
                         })}
                     </span>

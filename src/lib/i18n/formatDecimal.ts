@@ -67,3 +67,16 @@ export function formatDecimalDynamic(
   const places = plain.includes(".") ? plain.split(".")[1].length : 0;
   return formatDecimalFixed(new Decimal(plain), places);
 }
+
+/**
+ * Comma thousands for figures already written with a point, such as the
+ * calculator's result strings, which stay ungrouped because they are copied and
+ * read back. Text around the figures is kept.
+ *
+ * Display only. Never parse the result back into a number.
+ */
+export function groupThousands(text: string): string {
+  return text.replace(/(?<![\d.])\d{4,}/g, (integer) =>
+    integer.replace(/\B(?=(\d{3})+$)/g, ","),
+  );
+}
