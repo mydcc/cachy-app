@@ -39,6 +39,8 @@ export const CONSTANTS = {
   // FEAT-0966. Class A: timestamp of the last local JSON/CSV export & snooze state.
   LOCAL_STORAGE_BACKUP_REMINDER_KEY: "cachy_backup_reminder_v1",
   LOCAL_STORAGE_PRESETS_KEY: "cryptoCalculatorPresets",
+  // FEAT-1079. Class A: CSV rows that did not reach the journal.
+  LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY: "cachy_import_unresolved_v1",
   // FEAT-0013. Class A, and deliberately its own key rather than a corner of
   // the settings blob: the kill switch is written synchronously on every
   // change, and it must not share a debounced save with anything else.

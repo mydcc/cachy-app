@@ -34,6 +34,7 @@ import { tradeState } from "../stores/trade.svelte";
 import { accountState } from "../stores/account.svelte";
 import { paperState } from "../stores/paperTrading.svelte";
 import { journalState } from "../stores/journal.svelte";
+import { unresolvedBlocksDay } from "../lib/importUnresolvedRows";
 import { riskState } from "../stores/riskLimits.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { logger } from "./logger";
@@ -96,6 +97,8 @@ export interface DailyLossAssessment {
      * Null exactly when `complete` is true.
      */
     cause: DailyLossCause | null;
+    /** The first cause that refuses even without a loss limit. */
+    holding?: DailyLossCause | null;
     /** With `stale-sync`: the name of the account not synced today. */
     account?: string;
     /** Trades of an account no longer set up are among the ones counted. */
@@ -113,6 +116,7 @@ export type DailyLossCause =
     | "unknown-status"
     | "stale-sync"
     | "unresolved-position"
+    | "unresolved-import"
     | "journal-loading"
     | "journal-unreadable";
 
@@ -128,6 +132,7 @@ const DAILY_LOSS_CAUSE_KEYS: Record<DailyLossCause, TranslationKey> = {
     "unknown-status": "orderGate.dailyLossUnmeasurableUnknownStatus",
     "stale-sync": "orderGate.dailyLossUnmeasurableStaleSync",
     "unresolved-position": "orderGate.dailyLossUnmeasurableUnresolvedPosition",
+    "unresolved-import": "orderGate.dailyLossUnmeasurableUnresolvedImport",
     "journal-loading": "orderGate.dailyLossUnmeasurableJournalLoading",
     "journal-unreadable": "orderGate.dailyLossUnmeasurableJournalUnreadable",
 };
@@ -312,6 +317,14 @@ function readRealisedAmount(entry: JournalEntry): Decimal | null {
         return null;
     }
 }
+
+// These refuse an order even when only the kill switch threshold is set.
+const HOLDS_WITHOUT_LIMIT: ReadonlySet<DailyLossCause> = new Set([
+    "journal-loading",
+    "journal-unreadable",
+    "unresolved-position",
+    "unresolved-import",
+]);
 
 class RiskManagementService {
     private profile: RiskProfile = {
@@ -546,6 +559,7 @@ class RiskManagementService {
      *   attribute — the `JournalStatus` union guards the type, this guards
      *   runtime data),
      * - a synced position that closed without a known result (BUG-1047),
+     * - a CSV row that never became an entry (FEAT-1079),
      * - synced trades in the journal without a same-day position-history
      *   sync (anything the venue closed since is invisible).
      *
@@ -585,8 +599,11 @@ class RiskManagementService {
         let total = new Decimal(0);
         let complete = true;
         let cause: DailyLossCause | null = null;
+        let holding: DailyLossCause | null = null;
         const markIncomplete = (kind: DailyLossCause): void => {
             complete = false;
+            // Kept apart: another cause found first must not lift such a hold.
+            if (holding === null && HOLDS_WITHOUT_LIMIT.has(kind)) holding = kind;
             // First cause wins: the refusal names one concrete remedy.
             if (cause === null) cause = kind;
         };
@@ -672,7 +689,11 @@ class RiskManagementService {
             markIncomplete("stale-sync");
         }
 
-        return { loss: total, complete, cause, account, removedAccount };
+        // FEAT-1079: a CSV row that never became an entry may be today's loss.
+        // Marked last, so a cause the journal itself names comes first.
+        if (unresolvedBlocksDay(dayStart)) markIncomplete("unresolved-import");
+
+        return { loss: total, complete, cause, holding, account, removedAccount };
     }
 
     /** Today's realised loss as a positive number, or zero if today is up. */
@@ -831,17 +852,16 @@ class RiskManagementService {
         // any limit runs.
         const assessment = this.assessDailyLoss(now);
         if (!assessment.complete) {
-            const holdsWithoutLimit =
-                assessment.cause === "journal-loading" ||
-                assessment.cause === "journal-unreadable" ||
-                assessment.cause === "unresolved-position";
-            if (max === null && !holdsWithoutLimit) {
-                return null;
-            }
+            const held =
+                assessment.holding ??
+                (assessment.cause && HOLDS_WITHOUT_LIMIT.has(assessment.cause) ? assessment.cause : null);
+            if (max === null && held === null) return null;
+            // Without a limit only the holding cause refuses, so it is the one named.
+            const cause = max === null ? held : assessment.cause;
             const fieldKey = max !== null ? "maxDailyLoss" : "killSwitch";
             const messageKey =
-                assessment.cause !== null
-                    ? DAILY_LOSS_CAUSE_KEYS[assessment.cause]
+                cause !== null
+                    ? DAILY_LOSS_CAUSE_KEYS[cause]
                     : "orderGate.riskLimitUnmeasurable";
             return {
                 field: fieldKey,

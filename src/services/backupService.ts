@@ -23,6 +23,11 @@ import { cryptoService } from "./cryptoService";
 import { journalStorageService } from "./journalStorageService";
 import { recordExternalBackup } from "./backupReminderService";
 import { safeLocalStorage } from "../utils/storageWrapper";
+import {
+  addUnresolved,
+  exportUnresolved,
+  parseRows,
+} from "../lib/importUnresolvedRows";
 
 // Version 4: PBKDF2 600k Iterations + Strict Data Validation
 // Version 5: bots, rules and grids (BUG-0866)
@@ -50,6 +55,8 @@ export interface BackupData {
   ruleOrigin?: string | null;
   grids?: string | null;
   gridState?: string | null;
+  // FEAT-1079: without them a restore would lift the daily limit's hold.
+  importUnresolved?: string | null;
 }
 
 /**
@@ -63,6 +70,7 @@ export const BOT_STORAGE_KEYS = {
   ruleOrigin: "cachy_rule_origin_v1",
   grids: "cachy_grids_v1",
   gridState: "cachy_grid_state_v1",
+  importUnresolved: "cachy_import_unresolved_v1",
 } as const;
 
 type BotSection = keyof typeof BOT_STORAGE_KEYS;
@@ -75,11 +83,13 @@ const BOT_SECTION_SHAPE: Record<BotSection, "array" | "object"> = {
   ruleOrigin: "object",
   grids: "array",
   gridState: "object",
+  importUnresolved: "array",
 };
 
 export function validateBotSection(section: BotSection, raw: unknown): boolean {
   if (typeof raw !== "string" || !raw.trim()) return false;
   try {
+    if (section === "importUnresolved") return !parseRows(raw).damaged;
     const parsed: unknown = JSON.parse(raw);
     if (BOT_SECTION_SHAPE[section] === "array") return Array.isArray(parsed);
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
@@ -653,6 +663,7 @@ async function buildBackupPayloadWithMeta(
     ruleOrigin: getValidatedData(BOT_STORAGE_KEYS.ruleOrigin),
     grids: getValidatedData(BOT_STORAGE_KEYS.grids),
     gridState: getValidatedData(BOT_STORAGE_KEYS.gridState),
+    importUnresolved: exportUnresolved(),
   };
 
   const backupFile: BackupFile = {
@@ -881,9 +892,23 @@ export async function restoreFromBackup(
       }
     };
 
+    // FEAT-1079: rows hold the daily limit until the trader discards them, so a
+    // restore only ever adds to them. That is also why this section is not a
+    // full-replace field and needs no BACKUP_VERSION bump. They are written
+    // before the journal: a failure then leaves a hold too many, never one
+    // missing. Unreadable stored text refuses them, or they would be lost.
+    const heldRows = data.importUnresolved ? parseRows(data.importUnresolved).rows : [];
+    const heldRefused = {
+      success: false,
+      message: "app.backupRejected",
+      messageParams: { sections: "importUnresolved" },
+      rejectedSections: ["importUnresolved"],
+    };
+
     // Restore journal FIRST before mutating settings/presets or clearing WALs so
     // a validation or IDB failure never drops WAL entries or causes partial restore (H1, H4, H6).
     let journalRestored = false;
+    if (!data.journal && !addUnresolved(heldRows)) return heldRefused;
     if (data.journal) {
       let parsed: unknown;
       try {
@@ -930,6 +955,7 @@ export async function restoreFromBackup(
           };
         }
       }
+      if (!addUnresolved(heldRows)) return heldRefused;
       if (typeof indexedDB !== "undefined") {
         try {
           await journalStorageService.commitChanges({
@@ -984,7 +1010,7 @@ export async function restoreFromBackup(
     restoreField(data.paperTrading, CONSTANTS.LOCAL_STORAGE_PAPER_KEY);
     restoreField(data.orderAudit, CONSTANTS.LOCAL_STORAGE_ORDER_AUDIT_KEY);
     for (const section of BOT_SECTIONS) {
-      restoreField(data[section], BOT_STORAGE_KEYS[section]);
+      if (section !== "importUnresolved") restoreField(data[section], BOT_STORAGE_KEYS[section]);
     }
 
     if (journalRestored) {

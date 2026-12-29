@@ -27,6 +27,7 @@ import {
   type CsvConflictRow,
   type CsvParseResult,
 } from "./csvService";
+import type { CsvRowFacts } from "../lib/importUnresolvedRows";
 import { withResultAsked } from "../lib/journalEntry";
 import { CLOSED_JOURNAL_STATUSES, type JournalStatus } from "../lib/journalStatus";
 import type { JournalEntry } from "../stores/types";
@@ -80,6 +81,10 @@ export interface ImportPlan {
   vanished: number;
   /** Two writes share an ID: nothing may be written. */
   collision: boolean;
+  /** Rows that reach the journal neither way; paper rows are not money. */
+  unresolved: CsvRowFacts[];
+  /** Lines whose trade the journal holds after this import, with its ID. */
+  settles: { key: string; id: string }[];
   /** What the import adds or overwrites. */
   writes: JournalEntry[];
 }
@@ -323,6 +328,7 @@ export function buildImportPlan(
   const stored = new Map(journal.map((entry) => [idKey(entry.id), entry]));
   const resolved: JournalEntry[] = [];
   let takenRows = 0;
+  const picked: string[][] = [];
   const conflicts = parsed.conflicts.map((c) => {
     const choice = choices.conflicts.get(c.id) ?? ("none" as ConflictChoice);
     const split = splitRows(c.id, c.rows, stored, columns, options);
@@ -334,6 +340,7 @@ export function buildImportPlan(
     }
     resolved.push(...taken);
     takenRows += taken.length;
+    picked.push(taken.map((entry) => idKey(entry.id)));
     return { ...c, choice: choice === "all" && !split ? ("none" as const) : choice, allAllowed: !!split };
   });
 
@@ -343,6 +350,16 @@ export function buildImportPlan(
   const touched = new Set<string>();
   let unchanged = 0;
   let vanished = 0;
+  // Trades the journal holds as the file says, once written.
+  const booked = new Set<string>();
+  // Of those, the ones the journal holds as closed.
+  const closed = new Set<string>();
+  const book = (key: string, entry: JournalEntry) => {
+    booked.add(key);
+    if (CLOSED_JOURNAL_STATUSES.has(entry.status)) closed.add(key);
+  };
+  // A close the file states that nobody chose to book or to leave.
+  const undecided = new Set<string>();
 
   for (const incoming of [...parsed.entries, ...resolved]) {
     const key = idKey(incoming.id);
@@ -353,6 +370,7 @@ export function buildImportPlan(
       else {
         added.push(incoming);
         writes.push(incoming);
+        book(key, incoming);
       }
       continue;
     }
@@ -361,6 +379,7 @@ export function buildImportPlan(
     const differing = differingColumns(asImported(old, options) ?? old, next, columns);
     if (differing.length === 0) {
       unchanged++;
+      book(key, next);
       continue;
     }
     // Both sides of the decision: everything stored, and what the row says.
@@ -384,16 +403,47 @@ export function buildImportPlan(
         ? "replace"
         : "keep";
     changes.push({ key, stored: old, incoming: next, columns: differing, choice, fingerprint, missing });
-    if (choice === "replace") writes.push(next);
+    if (choice === "replace") {
+      writes.push(next);
+      book(key, next);
+    } else if (made?.seen !== fingerprint && closes(old, incoming)) undecided.add(key);
   }
 
-  const booked = new Set(resolved.map((e) => idKey(e.id)));
+  const taken = new Set(resolved.map((e) => idKey(e.id)));
   const skippedIds = new Set(parsed.skippedIds.map(idKey));
   const keptStored = journal.filter((entry) => {
     const key = idKey(entry.id);
-    if (touched.has(key) || booked.has(key)) return false;
+    if (touched.has(key) || taken.has(key)) return false;
     return skippedIds.has(key) || (!!entry.tradeId && skippedIds.has(idKey(entry.tradeId)));
   }).length;
+
+  // A line that never became an entry is held. So is a close left undecided.
+  const unresolved: CsvRowFacts[] = [...parsed.skipped];
+  const settles: ImportPlan["settles"] = [];
+  for (const entry of parsed.entries) {
+    const facts = parsed.rowOf.get(entry);
+    const id = idKey(entry.id);
+    if (!facts) continue;
+    if (booked.has(id)) settles.push({ key: facts.key, id });
+    else if (undecided.has(id)) unresolved.push({ ...facts, column: "Status" });
+  }
+  // Picking one row of a shared ID decides the others only once it is booked as
+  // closed: until then another row may name a loss the journal lacks.
+  const factsOf = new Map(parsed.rows.map((facts) => [facts.row, facts]));
+  conflicts.forEach((conflict, n) => {
+    const ids = picked[n];
+    const rows = conflict.rows.flatMap((r) => factsOf.get(r.row) ?? []);
+    if (ids.length > 0 && ids.every((id) => booked.has(id))) {
+      rows.forEach((facts, i) => {
+        const all = ids.length > 1;
+        if (all || facts.row === conflict.choice || facts.open || closed.has(ids[0])) {
+          settles.push({ key: facts.key, id: ids[all ? i : 0] });
+        } else unresolved.push({ ...facts, column: "ID" });
+      });
+    } else if (ids.length === 0 || ids.some((id) => undecided.has(id))) {
+      unresolved.push(...rows.map((facts) => ({ ...facts, column: "ID" })));
+    }
+  });
 
   const leftOpen = conflicts.some((c) => c.choice !== "all");
   const unreadableColumns = parsed.unreadable.map((u) => u.column).filter(Boolean);
@@ -414,6 +464,8 @@ export function buildImportPlan(
     keptStored,
     vanished,
     collision: new Set(writes.map((e) => idKey(e.id))).size !== writes.length,
+    unresolved: unresolved.filter((row) => !row.paper),
+    settles,
     writes,
   };
 }

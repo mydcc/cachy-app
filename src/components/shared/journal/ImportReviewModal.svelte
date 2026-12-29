@@ -26,7 +26,9 @@
   import ModalFrame from "../ModalFrame.svelte";
   import Button from "../Button.svelte";
   import { importReview } from "../../../stores/importReview.svelte";
+  import { importUnresolved } from "../../../stores/importUnresolved.svelte";
   import { journalState } from "../../../stores/journal.svelte";
+  import { releasedBy } from "../../../lib/importUnresolvedRows";
   import {
     buildImportPlan,
     emptyChoices,
@@ -56,6 +58,14 @@
       ? buildImportPlan(session.text, journalState.entries, choices, { ...session.options, cache })
       : null,
   );
+
+  // A corrected file may change nothing and still let held rows go.
+  const releases = $derived(
+    !!plan &&
+      plan.writes.length === 0 &&
+      importUnresolved.list.rows.some(releasedBy(plan, journalState.entries)),
+  );
+  const idle = $derived(!!plan && plan.writes.length === 0 && plan.unresolved.length === 0 && !releases);
 
   // Only what needs no decision, or is left out without one, may be cut off.
   const SHOWN = { statuses: 20, conflicts: 50, unreadable: 50 };
@@ -249,26 +259,35 @@
         <p class="text-[var(--text-secondary)]">{$_("modals.import.skippedKeptNote", count(plan.keptStored))}</p>
       {/if}
 
+      {#if plan.unresolved.length > 0 && !plan.collision}
+        <p class="text-[var(--warning-ink)]">{$_("modals.import.unresolvedNote", count(plan.unresolved.length))}</p>
+      {/if}
       {#if plan.vanished > 0}
         <p class="text-[var(--warning-ink)]">{$_("modals.import.vanished", count(plan.vanished))}</p>
       {/if}
       {#if plan.collision}
         <p class="text-[var(--danger-ink)]">{$_("journal.csvIdCollision")}</p>
-      {:else if plan.writes.length === 0}
+      {:else if idle}
         <p class="text-[var(--text-secondary)]">{$_("modals.import.nothing")}</p>
       {/if}
 
       <div class="flex justify-end gap-2">
         <Button variant="outline" testid="import-cancel" onClick={() => answer(null)}>
-          {plan.writes.length === 0 ? $_("modals.import.close") : $_("settings.confirmations.dialog.cancel")}
+          {idle
+            ? $_("modals.import.close")
+            : $_("settings.confirmations.dialog.cancel")}
         </Button>
         <Button
           variant="accent"
           testid="import-confirm"
-          disabled={plan.writes.length === 0 || plan.collision}
+          disabled={idle || plan.collision}
           onClick={() => answer(choices)}
         >
-          {$_("modals.import.confirm", count(plan.writes.length))}
+          {plan.writes.length === 0 && plan.unresolved.length > 0
+            ? $_(releases ? "modals.import.keepAndReleaseRows" : "modals.import.keepRows")
+            : releases
+            ? $_("modals.import.releaseRows")
+            : $_("modals.import.confirm", count(plan.writes.length))}
         </Button>
       </div>
     </div>
