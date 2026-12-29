@@ -148,24 +148,31 @@ export class JournalManager {
     }, delayMs);
   }
 
-  /** Immediately flush any pending debounced save; `false` while a write to the device is failing. */
+  /** Writes what is pending; `true` only when nothing is left to save. */
   async flush(): Promise<boolean> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
     const reloadsBefore = this.reloadCount;
-    await this.save();
-    // save() returns quietly when the store is torn down or must not write,
-    // and a reload meanwhile resets what the failure count says.
-    return (
-      browser &&
-      this.effectActive &&
-      this.mayWrite() &&
-      !journalStorageService.isRestoreHeld &&
-      this.saveRetryCount === 0 &&
-      reloadsBefore === this.reloadCount
-    );
+    // A change made during a write is saved in a further round. Bounded, so
+    // that steady changes end in `false` instead of holding the caller.
+    for (let round = 0; round < 3; round++) {
+      await this.save();
+      // save() returns quietly when the store is torn down or must not write,
+      // and a reload meanwhile resets what the failure count says.
+      const writable =
+        browser &&
+        this.effectActive &&
+        this.mayWrite() &&
+        !journalStorageService.isRestoreHeld &&
+        this.saveRetryCount === 0 &&
+        reloadsBefore === this.reloadCount;
+      if (!writable) return false;
+      // A batch taken by a running save is not pending, but not stored either.
+      if (!this.inFlightSave && !this.buildCommitChanges()) return true;
+    }
+    return false;
   }
 
   private rebuildIndex(): void {
@@ -267,7 +274,7 @@ export class JournalManager {
     this.reloadCount += 1;
     if (options?.discardPending) this.discardPendingChanges();
     // A commit still in flight must not latch the store again after this reload.
-    if (this.inFlightSave) await this.inFlightSave;
+    if (this.inFlightSave) await this.inFlightSave.catch(() => {});
     // A load still running would overwrite what this one reads with older data.
     let running: Promise<void>;
     do {
@@ -560,7 +567,8 @@ export class JournalManager {
 
     if (this.inFlightSave) {
       this.pendingSaveRequested = true;
-      await this.inFlightSave;
+      // A rejection belongs to the save that started it; this request still runs.
+      await this.inFlightSave.catch(() => {});
       if (this.pendingSaveRequested) {
         return this.save();
       }
@@ -625,12 +633,13 @@ export class JournalManager {
       } catch (e) {
         console.error("[Journal] Save error:", e);
         this.saveRetryCount += 1;
-        if (this.saveRetryCount === 1) {
-          uiState.showError("journal.saveError");
-        }
+        // Scheduled first, so that a failing notice cannot cost the retry.
         if (this.effectActive && this.saveRetryCount <= 5) {
           const backoffMs = Math.min(30_000, 500 * 2 ** (this.saveRetryCount - 1));
           this.scheduleSave(backoffMs);
+        }
+        if (this.saveRetryCount === 1) {
+          uiState.showError("journal.saveError");
         }
       } finally {
         this.inFlightCommitChanges = null;
@@ -642,6 +651,9 @@ export class JournalManager {
     this.inFlightSave = run;
     try {
       await run;
+    } catch (e) {
+      // Only the error handler above can end here; the failure is counted.
+      console.error("[Journal] Save error handler failed:", e);
     } finally {
       if (this.inFlightSave === run) this.inFlightSave = null;
     }

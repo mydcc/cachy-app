@@ -2,7 +2,8 @@
 id: BUG-1085
 title: A journal flush can report success while a newer change is still unsaved
 type: bug
-status: ready
+status: done
+assignee: opencode
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -33,10 +34,12 @@ request would be dropped with the rejection.
 
 ## Acceptance criteria
 
-- [ ] A test adds a change during an in-flight flush and fails without the fix
-- [ ] `flush()` returns `true` only when nothing is left to save, or saves it first
-- [ ] A rejected in-flight save does not drop a waiting save request
+- [x] A test adds a change during an in-flight flush and fails without the fix
+- [x] `flush()` returns `true` only when nothing is left to save, or saves it first
+- [x] A rejected in-flight save does not drop a waiting save request
 
 ## Out of scope
 
 Writes blocked by a reload or restore (BUG-1082, BUG-1083).
+
+Branch: `fix/journal-flush-reports-unsaved`.
