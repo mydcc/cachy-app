@@ -347,8 +347,11 @@ export const csvService = {
       const dateStr = validDate
         ? isoString.split("T")[0]
         : this.quoteCSVField(`${UNREADABLE}${trade.date ?? ""}`);
-      const dateCell = (value: string | undefined) =>
-        !value || isReadableDate(value) ? value || "" : this.quoteCSVField(`${UNREADABLE}${value}`);
+      // Stored rows can be corrupt; one odd value must not stop the export.
+      const dateCell = (value: string | undefined) => {
+        const text = String(value ?? "");
+        return !text || isReadableDate(text) ? text : this.quoteCSVField(`${UNREADABLE}${text}`);
+      };
       const timeStr = validDate ? isoString.split("T")[1].split(".")[0] : "";
 
       const escape = (val: string | undefined | null) =>
@@ -373,7 +376,7 @@ export const csvService = {
         dateStr,
         timeStr,
         // An import refuses an empty symbol; "UNKNOWN" is the journal's own word for it.
-        this.quoteCSVField(trade.symbol?.trim() ? trade.symbol : "UNKNOWN"),
+        this.quoteCSVField(String(trade.symbol ?? "").trim() ? trade.symbol : "UNKNOWN"),
         this.quoteCSVField(trade.tradeType),
         this.quoteCSVField(trade.status),
         this.formatCsvDecimal(trade.accountSize || new Decimal(0), 2),
@@ -605,6 +608,8 @@ export const csvService = {
     const badCells = new Map<string, number[]>();
     const otherRows: number[] = [];
     const skippedIds: string[] = [];
+    // The ID cell of each row as written; the entry may carry a new id instead.
+    const idCells: string[] = [];
 
     const parsedRows = lines
       .slice(1)
@@ -649,6 +654,7 @@ export const csvService = {
           }
 
           const originalIdAsString = entry.ID;
+          idCells[lineIndex] = originalIdAsString;
 
           // UUID v4 pattern: xxxxxxxx-xxxx-4xxx-[89ab]xxx-xxxxxxxxxxxx
           const uuidV4Regex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -786,16 +792,17 @@ export const csvService = {
     // ones count once; differing ones are all left out, as none is the right one.
     const rowsById = new Map<string, number[]>();
     parsedRows.forEach((entry, index) => {
-      if (!entry) return;
-      const id = String(entry.id);
+      const id = idCells[index];
+      // A spreadsheet's "1,23E+15" stands for many different long ids.
+      if (!entry || !id || /^\d+([.,]\d+)?e\+\d+$/i.test(id)) return;
       rowsById.set(id, [...(rowsById.get(id) ?? []), index]);
     });
     const dropped = new Set<number>();
     const idColumn = headers.find((h) => headerMap[h] === "ID") ?? "ID";
     for (const [id, indexes] of rowsById) {
       if (indexes.length < 2) continue;
-      const first = JSON.stringify(parsedRows[indexes[0]]);
-      const identical = indexes.every((i) => JSON.stringify(parsedRows[i]) === first);
+      const content = (i: number) => JSON.stringify({ ...parsedRows[i], id: undefined });
+      const identical = indexes.every((i) => content(i) === content(indexes[0]));
       for (const index of identical ? indexes.slice(1) : indexes) {
         dropped.add(index);
         skippedIds.push(id);

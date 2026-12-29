@@ -89,6 +89,18 @@ describe("CSV rows sharing an id (BUG-1075)", () => {
     expect(result.skippedColumns).toEqual(["ID"]);
   });
 
+  it("also catches an id the journal replaces with its own", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const foreign = (status: string) => row({ status }).replace(/^1,/, "t1,");
+    expect(parse(foreign("Won"), foreign("Lost")).entries).toEqual([]);
+    expect(parse(foreign("Won"), foreign("Won")).entries).toHaveLength(1);
+  });
+
+  it("keeps rows whose long ids a spreadsheet shortened to the same text", () => {
+    const mangled = (status: string) => row({ status }).replace(/^1,/, "1.23E+15,");
+    expect(parse(mangled("Won"), mangled("Lost")).entries).toHaveLength(2);
+  });
+
   it("reports the id of a row it skips for another reason", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(parse(row({ status: "Offen" })).skippedIds).toEqual(["1"]);
@@ -117,6 +129,10 @@ describe("Cachy's own export comes back whole (BUG-1075)", () => {
     expect(result.skippedCount).toBe(0);
     expect(result.entries[0].date).toBe(date);
     expect(result.entries[0].exitDate || "").toBe(date);
+  });
+
+  it("exports a row whose fields have the wrong type", () => {
+    expect(() => roundTrip({ symbol: 5, entryDate: 5 })).not.toThrow();
   });
 
   it("keeps a trade without a symbol, as UNKNOWN", () => {

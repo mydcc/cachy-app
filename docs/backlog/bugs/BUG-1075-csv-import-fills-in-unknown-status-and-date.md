@@ -59,8 +59,10 @@ says how many. Cachy's export writes an unreadable stored date as
 `unreadable:<value>` and an empty symbol as `UNKNOWN`, so its own file comes back
 whole. An empty entry price stays unknown (decided).
 
-Accepted consequences: a skipped row does not reach the daily loss limit, and
-foreign files with other status words are skipped.
+Accepted consequences: a skipped row does not reach the daily loss limit. Foreign
+files with other status words are skipped, and so is every row of a foreign file
+that reuses one id for differing rows. The `unreadable:` marker is read from any
+file.
 
 Open: a percent cell written as a fraction, a row with an empty id, `065.000` in
 `;` files, the quadratic splitter and the missing size check.
