@@ -231,7 +231,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         ].join("\n");
 
     it("importFromCSV writes what was decided in the review (BUG-1075)", async () => {
-        mockEntries.push({ id: "1", date: "2026-02-01T10:00:00.000Z", symbol: "BTCUSDT", status: "Open" } as JournalEntry);
+        mockEntries.push({ id: "1", date: "2026-02-01T10:00:00.000Z", symbol: "BTCUSDT", tradeType: "long", status: "Open" } as JournalEntry);
 
         await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
 

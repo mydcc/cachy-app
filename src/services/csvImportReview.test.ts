@@ -286,3 +286,73 @@ describe("CSV import review: an old figure is no result", () => {
     expect(written.unresolvedSince).toEqual(expect.any(String));
   });
 });
+
+describe("CSV import review: an empty cell states nothing", () => {
+  const wide = `${HEADER},Trade ID,Gesamt Netto-Gewinn,Hebel,Stop Loss,Is Paper,Account ID,TP1 Preis,TP1 %,Unresolved Since`;
+  const sheet = (status: string, cells = ",,,,,,,,", entry = "50000") =>
+    [wide, `${row("1", status, entry)},${cells}`].join("\n");
+  const linked = (status = "Open") => {
+    const journal = stored(sheet(status, "918273645,-50,20,48000,true,acc-9,60000,100,"));
+    Object.assign(journal[0], { calculatedTpDetails: [{ kept: true }] });
+    return journal;
+  };
+  const replaced = (text: string, journal: JournalEntry[]) => {
+    const choices = emptyChoices();
+    choices.changes.set("1", { choice: "replace", seen: plan(text, journal).changes[0].fingerprint });
+    return plan(text, journal, choices).writes[0];
+  };
+
+  it("keeps the venue link, the amounts, the flags and the targets", () => {
+    const written = replaced(sheet("Open", ",,,,,,,,", "51000"), linked());
+    expect(written).toMatchObject({ tradeId: "918273645", isPaper: true, accountId: "acc-9" });
+    expect([written.totalNetProfit, written.leverage, written.stopLossPrice].map(String)).toEqual(["-50", "20", "48000"]);
+    expect(written.targets).toHaveLength(1);
+    expect(written.calculatedTpDetails).toEqual([]);
+  });
+
+  it("does not close a synced position at zero", () => {
+    const journal = linked();
+    Object.assign(journal[0], { resultIsNet: true });
+    const written = replaced(sheet("Closed"), journal);
+    expect(written.status).toBe("Open");
+    expect(written.totalNetProfit?.toString()).toBe("-50");
+    expect(written.exitDate).toBeUndefined();
+  });
+
+  it("keeps the targets when only half of a pair is stated", () => {
+    expect(replaced(sheet("Open", ",,,,,,70000,,", "51000"), linked()).targets).toHaveLength(1);
+  });
+
+  it("does not move the day a result has been missing since", () => {
+    const journal = linked();
+    Object.assign(journal[0], { unresolvedSince: "2026-02-02T00:00:00.000Z" });
+    const written = replaced(sheet("Open", ",,,,,,,,2026-02-09T00:00:00.000Z", "51000"), journal);
+    expect(written.unresolvedSince).toBe("2026-02-02T00:00:00.000Z");
+  });
+
+  it("drops the mark once the file states a finished result", () => {
+    const journal = linked();
+    Object.assign(journal[0], { resultIsNet: true, unresolvedSince: "2026-02-02T00:00:00.000Z" });
+    const written = replaced(sheet("Lost", ",-80,,,,,,,"), journal);
+    expect([written.status, written.unresolvedSince]).toEqual(["Lost", undefined]);
+  });
+
+  it("keeps the mark a file states for a result it does not give", () => {
+    const journal = linked();
+    Object.assign(journal[0], { resultIsNet: true });
+    const written = replaced(sheet("Lost", ",,,,,,,,2026-02-05T00:00:00.000Z"), journal);
+    expect(written.unresolvedSince).toBe("2026-02-05T00:00:00.000Z");
+  });
+
+  it("does not preselect replacing when the file names another instrument", () => {
+    const result = plan(file(row("1", "Open", "3000", "ETHUSDT")), stored(file(row("1", "Open"))));
+    expect(result.changes[0].choice).toBe("keep");
+  });
+
+  it("drops a choice when the row it was made for changes", () => {
+    const journal = stored(file(row("1", "Open")));
+    const choices = emptyChoices();
+    choices.changes.set("1", { choice: "replace", seen: plan(file(row("1", "Lost")), journal).changes[0].fingerprint });
+    expect(plan(file(row("1", "Won")), journal, choices).changes[0].choice).toBe("keep");
+  });
+});

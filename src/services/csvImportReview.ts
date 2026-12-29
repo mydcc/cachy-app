@@ -192,39 +192,59 @@ function read(text: string, options: ParseOptions, statusMap?: ImportChoices["st
   return result;
 }
 
-/** A stored trade with what the file says about it, and nothing else, changed. */
+// Figures worked out from these no longer apply once one of them changes.
+const DETAIL_INPUTS = [
+  "symbol",
+  "tradeType",
+  "entryPrice",
+  "stopLossPrice",
+  "leverage",
+  "fees",
+  "accountSize",
+  "riskPercentage",
+  "targets",
+];
+
+/** A stored trade with what its row states, and nothing else, changed. */
 function merged(
   old: JournalEntry,
   incoming: JournalEntry,
-  columns: ReadonlySet<string>,
+  stated: ReadonlySet<string>,
   options: ParseOptions,
 ): JournalEntry {
   const before = asImported(old, options);
   const updates: Record<string, unknown> = {};
   const next = incoming as unknown as Record<string, unknown>;
   const was = (before ?? old) as unknown as Record<string, unknown>;
-  const stored = old as unknown as Record<string, unknown>;
 
   for (const [field, needed] of Object.entries(FIELD_COLUMNS)) {
-    const given = needed.some((column) => columns.has(column));
-    const value = next[field];
-    // What the file does not say never removes a stored value, but may fill a gap.
-    if (!given && stored[field] !== undefined) continue;
-    if (value === undefined && !before) continue;
-    if (JSON.stringify(value) !== JSON.stringify(was[field])) updates[field] = value;
+    // An empty cell, or one the parser cannot use, never removes a stored value.
+    if (!needed.some((column) => stated.has(column)) || next[field] === undefined) continue;
+    if (field === "targets" && incoming.targets.length === 0) continue;
+    if (JSON.stringify(next[field]) !== JSON.stringify(was[field])) updates[field] = next[field];
   }
 
-  // An empty Exit Date is read as the entry day; a known close day stays.
-  if (old.exitDate && incoming.exitDate === incoming.date) delete updates.exitDate;
-  // A missing result stays missing until the file states a finished one.
-  const settled =
+  const finished =
     CLOSED_JOURNAL_STATUSES.has(incoming.status) &&
-    columns.has("Gesamt Netto-Gewinn") &&
-    !incoming.totalNetProfit?.isZero();
-  if (old.unresolvedSince && !incoming.unresolvedSince && !settled) delete updates.unresolvedSince;
-  // Details worked out for other targets no longer apply.
-  if ("targets" in updates) updates.calculatedTpDetails = [];
-  return { ...old, ...withResultAsked(old, updates as Partial<JournalEntry>), id: old.id };
+    stated.has("Gesamt Netto-Gewinn") &&
+    // Beside a synced position's unrealised figure, only another one is a result.
+    (!old.resultIsNet || "totalNetProfit" in updates);
+  if (old.unresolvedSince) {
+    // A missing result keeps its day until the file states a finished one.
+    delete updates.unresolvedSince;
+    if (finished) updates.unresolvedSince = undefined;
+  }
+  if (DETAIL_INPUTS.some((field) => field in updates)) updates.calculatedTpDetails = [];
+
+  const asked = withResultAsked(old, updates as Partial<JournalEntry>) as Partial<JournalEntry>;
+  // The day the file states beats the moment of this import.
+  if (!old.unresolvedSince && asked.unresolvedSince && updates.unresolvedSince) {
+    asked.unresolvedSince = updates.unresolvedSince as string;
+  }
+  const result: JournalEntry = { ...old, ...asked, id: old.id };
+  // A closed trade needs a close day; the parser takes the entry day for none.
+  if (!result.exitDate && CLOSED_JOURNAL_STATUSES.has(result.status)) result.exitDate = incoming.exitDate;
+  return result;
 }
 
 const identity = (e: JournalEntry) =>
@@ -283,6 +303,8 @@ export function buildImportPlan(
   const written = read(text, options);
   const parsed = choices.status.size > 0 ? read(text, options, choices.status) : written;
   const { columns } = parsed;
+  const statedBy = new Map<JournalEntry, ReadonlySet<string>>();
+  const stated = (entry: JournalEntry) => statedBy.get(entry) ?? parsed.stated.get(entry) ?? new Set<string>();
 
   const stored = new Map(journal.map((entry) => [idKey(entry.id), entry]));
   const resolved: JournalEntry[] = [];
@@ -292,6 +314,10 @@ export function buildImportPlan(
     const split = splitRows(c.id, c.rows, stored, columns, options);
     const taken =
       choice === "all" ? (split ?? []) : c.rows.filter((r) => r.row === choice).map((r) => r.entry);
+    // A split row is a copy under another ID; it states what its original does.
+    if (choice === "all") {
+      split?.forEach((entry, i) => statedBy.set(entry, stated(c.rows[i].entry)));
+    }
     resolved.push(...taken);
     takenRows += taken.length;
     return { ...c, choice: choice === "all" && !split ? ("none" as const) : choice, allAllowed: !!split };
@@ -317,21 +343,23 @@ export function buildImportPlan(
       continue;
     }
     touched.add(key);
-    const next = merged(old, incoming, columns, options);
+    const next = merged(old, incoming, stated(incoming), options);
     const differing = differingColumns(asImported(old, options) ?? old, next, columns);
     if (differing.length === 0) {
       unchanged++;
       continue;
     }
-    // Everything a replace could overwrite, also what a CSV does not carry.
-    const fingerprint = JSON.stringify(old);
+    // Both sides of the decision: everything stored, and what the row says.
+    const fingerprint = JSON.stringify([old, incoming]);
+    // Another instrument or direction under one ID is not preselected.
+    const another = symbolKey(old.symbol) !== symbolKey(incoming.symbol) || old.tradeType !== incoming.tradeType;
     const made = choices.changes.get(key);
     // A choice made for another state of the trade writes nothing.
     const choice = made
       ? made.seen === fingerprint
         ? made.choice
         : "keep"
-      : old.status === "Open"
+      : old.status === "Open" && !another
         ? "replace"
         : "keep";
     changes.push({ key, stored: old, incoming: next, columns: differing, choice, fingerprint });

@@ -42,7 +42,11 @@ trade is never rewritten.
 - [x] A trade deleted during the review is not booked again
 - [x] Two writes under one ID stop the import
 - [x] A file over 5 MB is refused
+- [x] An empty cell states nothing: the stored value stays
+- [x] Another instrument or direction under one ID is not preselected for replace
 
 ## Out of scope
 
-Keeping unresolved rows so that they hold the daily loss limit.
+Keeping unresolved rows so that they hold the daily loss limit. IDs of rows split
+from one shared ID depend on the date parsing setting; after a change of setting
+"all" may not be offered for the same file.

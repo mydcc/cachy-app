@@ -327,6 +327,8 @@ export interface CsvParseResult {
   unreadable: { row: number; column: string; value: string; duplicate?: true }[];
   /** The keys of the columns the file has. */
   columns: ReadonlySet<string>;
+  /** For every parsed entry, the keys whose cell in its row says something. */
+  stated: WeakMap<JournalEntry, ReadonlySet<string>>;
 }
 
 export const csvService = {
@@ -666,6 +668,7 @@ export const csvService = {
     const skippedIds: string[] = [];
     const unknownStatuses = new Map<string, { key: string; word: string; rows: number }>();
     const unreadable: CsvParseResult["unreadable"] = [];
+    const stated = new WeakMap<JournalEntry, ReadonlySet<string>>();
     // How often a trade without a usable id has occurred, so twins stay two trades.
     const seenIdentity = new Map<string, number>();
 
@@ -852,7 +855,13 @@ export const csvService = {
             seenIdentity.set(rowId, nth);
             if (nth > 1) importedTrade.id = `${rowId}-${nth}`;
           }
-          return normalizeJournalEntry(importedTrade);
+          const normalized = normalizeJournalEntry(importedTrade);
+          // An empty cell and a placeholder such as "n/a" state nothing.
+          stated.set(
+            normalized,
+            new Set(Object.keys(entry).filter((key) => entry[key].trim() && !PLACEHOLDER.test(entry[key].trim()))),
+          );
+          return normalized;
         } catch (err) {
           // Column and row number only: cells can hold notes and screenshot
           // URLs that should not be copied into a log (BUG-0727 review).
@@ -929,6 +938,7 @@ export const csvService = {
       conflicts,
       unreadable,
       columns: new Set(headers.map(columnKey).filter((key): key is string => !!key)),
+      stated,
     };
   },
 

@@ -123,7 +123,8 @@
                 <li class="flex items-center justify-between gap-3 rounded border border-[var(--border-color)] bg-[var(--bg-secondary)] px-2 py-1">
                   <div class="min-w-0">
                     <div class="font-mono">
-                      {day(change.stored)} · {journalSymbol(change.stored.symbol)} ·
+                      {day(change.stored)} · {journalSymbol(change.stored.symbol)}{#if journalSymbol(change.incoming.symbol) !== journalSymbol(change.stored.symbol)}
+                        → {journalSymbol(change.incoming.symbol)}{/if} ·
                       {statusLabel(change.stored.status)} {money(change.stored)}
                       → {statusLabel(change.incoming.status)} {money(change.incoming)}
                     </div>
