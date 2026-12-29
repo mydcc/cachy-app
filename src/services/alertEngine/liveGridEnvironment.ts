@@ -1271,7 +1271,7 @@ export function createLiveGridEnvironment(
     const id = `live:exit:${positionId}`;
     if (!deps.journal.has(id)) {
       const last = external.reduce((a, b) => (b.at >= a.at ? b : a));
-      deps.journal.addEntry(
+      const added = deps.journal.addEntry(
         liveGridJournalEntry({
           id,
           fill: {
@@ -1301,7 +1301,10 @@ export function createLiveGridEnvironment(
           },
         }),
       );
+      if (!added) return "pending" as const;
     }
+    // Settled only once stored: a restore or a failing device keeps it open.
+    if (!deps.journal.persist()) return "pending" as const;
     return "external" as const;
   };
 

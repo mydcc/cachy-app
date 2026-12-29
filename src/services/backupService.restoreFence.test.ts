@@ -134,10 +134,12 @@ describe("a full restore and journal writes made meanwhile (BUG-1083)", () => {
         journalState.patchEntries([{ id: "old", partial: { status: "Won" } }]),
         journalState.applySyncDiff({ upserts: [trade("synced")] }),
       ];
+      // A caller that settles on "stored" must not be told so.
+      results.push(journalState.persistNow(), journalState.updateEntry(trade("old")));
       // Nothing above may have changed memory.
       results.push(journalState.entries.map((e) => `${e.id}:${e.status}`).join());
     });
-    expect(results).toEqual([0, false, "old:Lost"]);
+    expect(results).toEqual([0, false, false, false, "old:Lost"]);
   });
 
   it("refuses changes until the restored journal is read again", async () => {
@@ -175,6 +177,7 @@ describe("a full restore and journal writes made meanwhile (BUG-1083)", () => {
     try {
       expect((await running).status).toBe("error");
       expect((await journalStorageService.loadAll()).status).toBe("error");
+      expect(await journalStorageService.commitChanges({ upserts: [trade("late")] })).toBe(false);
       await expect(journalStorageService.clearAll({ confirmed: true })).rejects.toThrow();
     } finally {
       await journalStorageService.endRestore();

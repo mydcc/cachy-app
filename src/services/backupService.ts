@@ -971,8 +971,8 @@ export async function restoreFromBackup(
       if (!addUnresolved(heldRows)) return heldRefused;
       if (typeof indexedDB !== "undefined") {
         try {
-          // Pending changes reach the device first, so a failed restore cannot lose
-          // them. A failing save must not stop the restore that may be its remedy.
+          // Pending changes are written first where the device accepts them, so a
+          // failed restore cannot lose them. A failing save must not stop the restore that may be its remedy.
           await journalStorageService.requestStoreFlush().catch((err) => {
             console.warn("Backup Logic: Could not save pending changes before restore:", err);
           });

@@ -518,7 +518,8 @@ class PaperJournalService {
                       (totals.lastCloseBy === "plan" ? "bot" : "manual"))
                 : undefined;
 
-        journalState.updateEntry({
+        // Refused during a restore: the link stays, so it is completed later.
+        const completed = journalState.updateEntry({
             ...existing,
             ...(exitOrigin !== undefined ? { exitOrigin } : {}),
             status: netProfit.gte(0) ? "Won" : "Lost",
@@ -534,7 +535,7 @@ class PaperJournalService {
             totalRR: risk.gt(0) ? netProfit.div(risk) : new Decimal(0),
             positionSize: totals.closeQty,
         });
-        paperState.clearJournalLink(positionId);
+        if (completed) paperState.clearJournalLink(positionId);
     }
 }
 

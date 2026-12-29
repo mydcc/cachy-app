@@ -412,6 +412,10 @@ export class JournalManager {
     return { readable: true };
   }
 
+  get isRestoring(): boolean {
+    return journalStorageService.isRestoreHeld;
+  }
+
   /** A change made during a restore would be lost with the reload, so it is refused. */
   private refusedByRestore(): boolean {
     if (!journalStorageService.isRestoreHeld) return false;
@@ -502,6 +506,8 @@ export class JournalManager {
    */
   persistNow(): boolean {
     if (!browser || !this.effectActive) return false;
+    // Nothing is taken during a restore: a caller must not settle on "stored".
+    if (journalStorageService.isRestoreHeld) return false;
     // While blocked, the WAL still takes single changes made since, so closing the
     // tab loses nothing new. The whole journal would overwrite what superseded it.
     const blocked = this.commitSkipped && !this.isResetting;
@@ -535,6 +541,11 @@ export class JournalManager {
       await this.ready;
     }
     if (!this.effectActive || !this.mayWrite()) return;
+    // What is still pending waits until the store has read the restored journal.
+    if (journalStorageService.isRestoreHeld) {
+      this.scheduleSave();
+      return;
+    }
 
     if (this.inFlightSave) {
       this.pendingSaveRequested = true;
@@ -691,8 +702,9 @@ export class JournalManager {
     return nextEntry;
   }
 
-  updateEntry(updatedEntry: JournalEntry) {
-    if (this.refusedByRestore()) return;
+  /** Returns false when the change was refused and has to be made again. */
+  updateEntry(updatedEntry: JournalEntry): boolean {
+    if (this.refusedByRestore()) return false;
     const idStr = String(updatedEntry.id);
     const index = this.indexById.get(idStr) ?? -1;
     if (index !== -1) {
@@ -704,6 +716,7 @@ export class JournalManager {
       this.dirtyUpserts.set(idStr, nextEntry);
       this.scheduleSave();
     }
+    return true;
   }
 
   /**

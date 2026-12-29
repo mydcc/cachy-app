@@ -39,6 +39,7 @@ import { paperExchange, setPaperPriceFeed } from "./paperExchange";
 import { paperJournalService } from "./paperJournalService";
 import { paperState } from "../stores/paperTrading.svelte";
 import { journalState } from "../stores/journal.svelte";
+import { journalStorageService } from "./journalStorageService";
 
 const PRICE = new Decimal(50000);
 let feed: Record<string, Decimal | null> = {};
@@ -190,6 +191,20 @@ describe("paper journal — opening", () => {
 });
 
 describe("paper journal — closing", () => {
+    it("completes a close that a restore refused once the restore is over (BUG-1083)", async () => {
+        await open("1", { slPrice: "49000" });
+        journalStorageService.beginRestore();
+        try {
+            feed.BTCUSDT = new Decimal(51000);
+            await close("1");
+            expect(journalState.entries[0].status).toBe("Open");
+        } finally {
+            await journalStorageService.endRestore();
+        }
+        paperJournalService.reconcile();
+        expect(journalState.entries[0].status).toBe("Won");
+    });
+
     it("completes the same entry rather than writing a second one", async () => {
         await open("1", { slPrice: "49000" });
         feed.BTCUSDT = new Decimal(51000);

@@ -1996,6 +1996,30 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         expect(exit?.totalNetProfit.toString()).toBe("-30.39");
     });
 
+    it("does not settle the venue's exit before the journal holds it (BUG-1083)", async () => {
+        let now = 1000;
+        let stores = false;
+        const base = { ...baseEnv(), now: () => now } as GridRuntimeEnvironment;
+        const { d, onExternalExit, readPositionTrades } = setup(async () => [opened, venueStop]);
+        const add = d.value.journal.addEntry;
+        d.value.journal.addEntry = (entry) => stores && add(entry);
+        d.value.journal.persist = () => stores;
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(base, d.value);
+        env.fills();
+        d.positions.splice(0);
+        env.fills();
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(onExternalExit).not.toHaveBeenCalled();
+
+        stores = true;
+        now += 60_000;
+        env.fills();
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+        expect(d.journalEntries.some((entry) => entry.id === "live:exit:pos-1")).toBe(true);
+    });
+
     it("opens nothing after the venue's exit until the run has stopped, and asks again", async () => {
         let now = 1000;
         let status = "active";

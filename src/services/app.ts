@@ -550,7 +550,8 @@ export const app = {
             [...journalState.entries, ...plan.writes].map((item) => [String(item.id), item]),
           );
           if (!journalState.set(Array.from(unique.values()))) {
-            uiState.showToast(t("journal.unreadableKept"), "error");
+            // A running restore has already said why.
+            if (!journalState.isRestoring) uiState.showToast(t("journal.unreadableKept"), "error");
             return;
           }
         }
