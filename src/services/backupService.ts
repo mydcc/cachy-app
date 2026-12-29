@@ -26,9 +26,7 @@ import { safeLocalStorage } from "../utils/storageWrapper";
 import {
   addUnresolved,
   exportUnresolved,
-  fitsUnresolved,
   parseRows,
-  readUnresolved,
 } from "../lib/importUnresolvedRows";
 
 // Version 4: PBKDF2 600k Iterations + Strict Data Validation
@@ -896,21 +894,21 @@ export async function restoreFromBackup(
 
     // FEAT-1079: rows hold the daily limit until the trader discards them, so a
     // restore only ever adds to them. That is also why this section is not a
-    // full-replace field and needs no BACKUP_VERSION bump. Unreadable stored
-    // text already holds. Checked here, written once the journal is restored.
-    const heldRows =
-      data.importUnresolved && !readUnresolved().damaged ? parseRows(data.importUnresolved).rows : [];
+    // full-replace field and needs no BACKUP_VERSION bump. They are written
+    // before the journal: a failure then leaves a hold too many, never one
+    // missing. Unreadable stored text refuses them, or they would be lost.
+    const heldRows = data.importUnresolved ? parseRows(data.importUnresolved).rows : [];
     const heldRefused = {
       success: false,
       message: "app.backupRejected",
       messageParams: { sections: "importUnresolved" },
       rejectedSections: ["importUnresolved"],
     };
-    if (!fitsUnresolved(heldRows)) return heldRefused;
 
     // Restore journal FIRST before mutating settings/presets or clearing WALs so
     // a validation or IDB failure never drops WAL entries or causes partial restore (H1, H4, H6).
     let journalRestored = false;
+    if (!data.journal && !addUnresolved(heldRows)) return heldRefused;
     if (data.journal) {
       let parsed: unknown;
       try {
@@ -957,6 +955,7 @@ export async function restoreFromBackup(
           };
         }
       }
+      if (!addUnresolved(heldRows)) return heldRefused;
       if (typeof indexedDB !== "undefined") {
         try {
           await journalStorageService.commitChanges({
@@ -993,11 +992,6 @@ export async function restoreFromBackup(
       journalStorageService.clearAllWalsSync();
       safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
       journalRestored = true;
-    }
-
-    if (!addUnresolved(heldRows)) {
-      if (journalRestored) await journalStorageService.requestStoreReload({ discardPending: true });
-      return heldRefused;
     }
 
     restoreField(settingsPayload, CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY);

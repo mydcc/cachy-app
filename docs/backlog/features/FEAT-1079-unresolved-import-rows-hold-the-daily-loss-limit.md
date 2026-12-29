@@ -52,3 +52,7 @@ keeps nothing and says so.
 Editing a row in place. A trade that arrives by exchange sync does not release a
 row, and neither does a corrected line of a row without an ID; the trader
 discards it. Another tab overwriting the journal is BUG-1081.
+
+An app version from before this feature restores a newer backup without the rows
+and reports success. It has no hold to begin with, so the backup version stays
+(decided by the owner).

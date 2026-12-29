@@ -1292,6 +1292,7 @@ export type TranslationKey =
   | "journal.csvTooLarge"
   | "journal.csvUnresolvedNotStored"
   | "journal.unresolvedImport.heading"
+  | "journal.unresolvedImport.notStored"
   | "journal.unresolvedImport.damaged"
   | "journal.unresolvedImport.blocks"
   | "journal.unresolvedImport.discard"

@@ -58,12 +58,14 @@ vi.mock("../stores/journal.svelte", () => ({
         },
         allStoredEntries: () => mockEntries,
         set: mockJournalSet,
+        clear: vi.fn(),
         updateEntry: mockUpdateEntry,
         flush: mockJournalFlush,
     },
 }));
 
 import { app } from "./app";
+import { modalState } from "../stores/modal.svelte";
 import { csvService } from "./csvService";
 import { buildImportPlan, emptyChoices } from "./csvImportReview";
 import { importUnresolved } from "../stores/importUnresolved.svelte";
@@ -79,7 +81,11 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         localStorage.clear();
         mockEntries.length = 0;
         mockAsk.mockImplementation(async () => emptyChoices());
-        mockJournalSet.mockReturnValue(true);
+        // As the store does: what is set is what it then holds.
+        mockJournalSet.mockImplementation((list: JournalEntry[]) => {
+            mockEntries.splice(0, mockEntries.length, ...list);
+            return true;
+        });
         mockJournalFlush.mockResolvedValue(true);
         originalFileReader = globalThis.FileReader;
         originalCreateObjectURL = URL.createObjectURL;
@@ -184,6 +190,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
             expect.stringContaining("journal.csvMissingColumns"),
             "error",
         );
+        expect(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY)).toBeNull();
     });
 
     it("importFromCSV shows skipped rows warning toast when invalid rows are skipped", async () => {
@@ -333,6 +340,33 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         expect(held()).toEqual([]);
     });
 
+    it("importFromCSV keeps a row whose trade left the journal while it was saved (FEAT-1079)", async () => {
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,WIN,3000"));
+        mockJournalFlush.mockImplementation(async () => {
+            mockEntries.length = 0;
+            return true;
+        });
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
+        expect(held()).toEqual([["2", "Status"]]);
+    });
+
+    it("importFromCSV says when held rows could not be released (FEAT-1079)", async () => {
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,WIN,3000"));
+        const remove = vi.spyOn(localStorage, "removeItem").mockImplementation(() => {
+            throw new Error("denied");
+        });
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
+        remove.mockRestore();
+        expect(mockShowToast).toHaveBeenCalledWith("journal.unresolvedImport.notStored", "error");
+    });
+
+    it("clearJournal keeps the unresolved rows (FEAT-1079)", async () => {
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,WIN,3000"));
+        vi.mocked(modalState.show).mockResolvedValueOnce(true);
+        await app.clearJournal();
+        expect(held()).toEqual([["2", "Status"]]);
+    });
+
     it("importFromCSV refuses a file no journal export reaches", () => {
         const big = new File(["x".repeat(5 * 1024 * 1024 + 1)], "big.csv", { type: "text/csv" });
 
@@ -350,7 +384,9 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         const split = buildImportPlan([header, ...rows].join("\n"), [], choices, { useUtcDateParsing: true }).writes[1].id;
         mockAsk.mockImplementation(async () => choices);
 
-        await importText([header, ...rows, `${split},2026-02-01,10:00:00,BTCUSDT,Long,Won,9`].join("\n"));
+        const broken = "9,2026-02-01,10:00:00,ETHUSDT,Short,WIN,1";
+        await importText([header, ...rows, `${split},2026-02-01,10:00:00,BTCUSDT,Long,Won,9`, broken].join("\n"));
+        expect(importUnresolved.list.rows.map((r) => r.id)).toContain("9");
 
         expect(mockJournalSet).not.toHaveBeenCalled();
         expect(mockShowToast).toHaveBeenCalledWith("journal.csvIdCollision", "error");

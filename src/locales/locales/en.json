@@ -1490,6 +1490,7 @@
     "csvUnresolvedNotStored": "The rows left out could not be stored. Nothing was imported.",
     "unresolvedImport": {
       "heading": "{count, plural, one {# unresolved import row} other {{shown} unresolved import rows}}",
+      "notStored": "The change could not be stored. The rows stay held.",
       "damaged": "The unresolved import rows cannot be read",
       "blocks": "Holds the daily loss limit",
       "discard": "Discard",

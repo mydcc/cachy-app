@@ -1490,6 +1490,7 @@
     "csvUnresolvedNotStored": "Die nicht importierten Zeilen ließen sich nicht speichern. Es wurde nichts importiert.",
     "unresolvedImport": {
       "heading": "{count, plural, one {{shown} ungeklärte Import-Zeile} other {{shown} ungeklärte Import-Zeilen}}",
+      "notStored": "Die Änderung konnte nicht gespeichert werden. Die Zeilen sperren weiter.",
       "damaged": "Die ungeklärten Import-Zeilen sind nicht lesbar",
       "blocks": "Sperrt das Tagesverlustlimit",
       "discard": "Verwerfen",

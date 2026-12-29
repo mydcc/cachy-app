@@ -2,7 +2,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 
-const { confirmed } = vi.hoisted(() => ({ confirmed: vi.fn(async () => true) }));
+const { confirmed, toast } = vi.hoisted(() => ({ confirmed: vi.fn(async () => true), toast: vi.fn() }));
+vi.mock("../../../stores/ui.svelte", () => ({ uiState: { showToast: toast } }));
 
 vi.mock("$app/env", () => ({ browser: true }));
 vi.mock("../../../stores/modal.svelte", () => ({ modalState: { show: confirmed } }));
@@ -79,5 +80,17 @@ describe("ImportUnresolvedList", () => {
     expect(all("unresolved-row")).toHaveLength(1);
     expect(all("unresolved-discard")).toHaveLength(0);
     expect(all("unresolved-discard-all")).toHaveLength(1);
+  });
+
+  it("says when a discard could not be stored", async () => {
+    importUnresolved.add([row("a")]);
+    render();
+    const remove = vi.spyOn(localStorage, "removeItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    all("unresolved-discard-all")[0].click();
+    await settle();
+    remove.mockRestore();
+    expect(toast).toHaveBeenCalledWith("journal.unresolvedImport.notStored", "error");
   });
 });

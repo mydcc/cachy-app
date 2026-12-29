@@ -150,8 +150,6 @@ function withAdded(rows: readonly CsvRowFacts[]): CsvRowFacts[] | null {
   return merged.size <= MAX_ROWS ? [...merged.values()] : null;
 }
 
-export const fitsUnresolved = (rows: readonly CsvRowFacts[]) => rows.length === 0 || withAdded(rows) !== null;
-
 export function addUnresolved(rows: readonly CsvRowFacts[]): boolean {
   if (rows.length === 0) return true;
   const merged = withAdded(rows);

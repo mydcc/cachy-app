@@ -827,7 +827,7 @@ describe("backupService", () => {
     });
   });
 
-  it("changes no unresolved row when the journal cannot be written (FEAT-1079)", async () => {
+  it("keeps the added rows held when the journal cannot be written (FEAT-1079)", async () => {
     vi.stubGlobal("indexedDB", {});
     const commit = vi.spyOn(journalStorageService, "commitChanges").mockRejectedValue(new Error("disk full"));
     const result = await backupService.restoreFromBackup(
@@ -846,8 +846,38 @@ describe("backupService", () => {
     );
     expect(result.success).toBe(false);
     expect(commit).toHaveBeenCalled();
-    expect(localStorage.getItem("cachy_import_unresolved_v1")).toBeNull();
+    expect(localStorage.getItem("cachy_import_unresolved_v1")).toContain('"key":"a"');
     commit.mockRestore();
     vi.unstubAllGlobals();
+  });
+
+  const withHeldRow = () =>
+    JSON.stringify({
+      appName: backupService.APP_NAME,
+      backupVersion: backupService.BACKUP_VERSION,
+      timestamp: new Date().toISOString(),
+      isEncrypted: false,
+      data: { journal: JSON.stringify([{ id: "x" }]), importUnresolved: JSON.stringify([{ key: "a", row: 2, id: "1", symbol: "BTCUSDT", status: "Lost", amount: "-80", paper: false, open: false }]) },
+    });
+
+  it("touches no journal when the rows cannot be stored (FEAT-1079)", async () => {
+    vi.stubGlobal("indexedDB", {});
+    const commit = vi.spyOn(journalStorageService, "commitChanges").mockResolvedValue(undefined as never);
+    const set = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    const result = await backupService.restoreFromBackup(withHeldRow());
+    set.mockRestore();
+    expect(result.rejectedSections).toEqual(["importUnresolved"]);
+    expect(commit).not.toHaveBeenCalled();
+    commit.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it("refuses to restore rows over stored text it cannot read (FEAT-1079)", async () => {
+    localStorage.setItem("cachy_import_unresolved_v1", "not json");
+    const result = await backupService.restoreFromBackup(withHeldRow());
+    expect(result.rejectedSections).toEqual(["importUnresolved"]);
+    expect(localStorage.getItem("cachy_import_unresolved_v1")).toBe("not json");
   });
 });

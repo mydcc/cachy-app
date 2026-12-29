@@ -23,6 +23,7 @@
   import { _ } from "../../../locales/i18n";
   import Button from "../Button.svelte";
   import { modalState } from "../../../stores/modal.svelte";
+  import { uiState } from "../../../stores/ui.svelte";
   import { importUnresolved, mayCloseOn, type UnresolvedRow } from "../../../stores/importUnresolved.svelte";
   import { utcDayStart } from "../../../utils/utcDay";
   import { journalSymbol } from "../../../lib/journalSymbol";
@@ -38,8 +39,8 @@
       "confirm",
     );
     if (!confirmed) return;
-    if (row) importUnresolved.remove((other) => other.key === row.key);
-    else importUnresolved.clear();
+    const stored = row ? importUnresolved.remove((other) => other.key === row.key) : importUnresolved.clear();
+    if (!stored) uiState.showToast($_("journal.unresolvedImport.notStored"), "error");
   }
 </script>
 

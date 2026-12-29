@@ -534,27 +534,27 @@ export const app = {
         }
         // Planned again from the journal as it is now.
         const plan = buildImportPlan(text, journalState.entries, choices, options);
+        if (!keepUnresolved(plan)) return;
+        warnSkipped(plan);
         if (plan.collision) {
-          warnSkipped(plan);
           uiState.showToast(t("journal.csvIdCollision"), "error");
           return;
         }
-        if (!keepUnresolved(plan)) return;
-        warnSkipped(plan);
-        let journal: readonly JournalEntry[] = journalState.entries;
         if (plan.writes.length > 0) {
           const unique = new Map(
             [...journalState.entries, ...plan.writes].map((item) => [String(item.id), item]),
           );
-          journal = Array.from(unique.values());
-          if (!journalState.set([...journal])) {
+          if (!journalState.set(Array.from(unique.values()))) {
             uiState.showToast(t("journal.unreadableKept"), "error");
             return;
           }
         }
         // Released only against what is saved: a failed save keeps the hold.
         if (!(await journalState.flush()) || unreadable()) return;
-        removeUnresolved(releasedBy(plan, journal));
+        // Read again: a trade may have changed or gone while it was saved.
+        if (!removeUnresolved(releasedBy(plan, journalState.allStoredEntries()))) {
+          uiState.showToast(t("journal.unresolvedImport.notStored"), "error");
+        }
       } catch (err) {
         const msg =
           err instanceof Error && err.message
