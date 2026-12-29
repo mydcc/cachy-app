@@ -750,12 +750,14 @@ describe("JournalManager — flush() only reports what is stored (BUG-1085)", ()
     const commit = onCommit((call) => {
       if (call < 20) journal.addEntry(createTestEntry(`more-${call}`));
     });
+    // No debounced save beside the flush, so the writes are its own.
+    vi.spyOn(journal, "scheduleSave").mockImplementation(() => {});
 
     journal.addEntry(createTestEntry("first"));
     expect(await journal.flush()).toBe(false);
 
     // Three rounds, then the caller is answered.
-    expect(commit.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(commit).toHaveBeenCalledTimes(3);
     journal.destroy();
   });
 

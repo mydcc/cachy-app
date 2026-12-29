@@ -442,7 +442,6 @@ export class JournalManager {
     return journalStorageService.isRestoreHeld;
   }
 
-  /** A change made during a restore would be lost with the reload, so it is refused. */
   /** Shows an error; `false` if the notice itself failed, which must not change an outcome. */
   private notify(key: string): boolean {
     try {
@@ -454,6 +453,7 @@ export class JournalManager {
     }
   }
 
+  /** A change made during a restore would be lost with the reload, so it is refused. */
   private refusedByRestore(): boolean {
     if (!journalStorageService.isRestoreHeld) return false;
     this.notify("journal.restoreInProgress");
