@@ -531,8 +531,15 @@ export const app = {
           uiState.showToast(t("journal.unreadableKept"), "error");
           return;
         }
+        // Another tab may have changed the journal since this one read it.
+        await journalState.reload();
+        if (unreadable()) {
+          uiState.showToast(t("journal.unreadableKept"), "error");
+          return;
+        }
         const choices = await review(text, options);
         if (!choices) return;
+        await journalState.reload();
         if (unreadable()) {
           uiState.showToast(t("journal.unreadableKept"), "error");
           return;
@@ -546,10 +553,7 @@ export const app = {
           return;
         }
         if (plan.writes.length > 0) {
-          const unique = new Map(
-            [...journalState.entries, ...plan.writes].map((item) => [String(item.id), item]),
-          );
-          if (!journalState.set(Array.from(unique.values()))) {
+          if (!journalState.importEntries(plan.writes)) {
             // A running restore has already said why.
             if (!journalState.isRestoring) uiState.showToast(t("journal.unreadableKept"), "error");
             return;

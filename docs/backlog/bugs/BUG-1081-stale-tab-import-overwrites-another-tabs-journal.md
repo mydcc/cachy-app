@@ -2,7 +2,8 @@
 id: BUG-1081
 title: An import in a stale tab can overwrite what another tab saved to the journal
 type: bug
-status: specced
+status: in-progress
+assignee: opencode
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -33,8 +34,10 @@ A whole-journal write from a snapshot that may be out of date.
 
 ## Fix
 
-Open. Options: write the import as upserts, or reload the journal before the
-write.
+CSV import (branch `fix/journal-cross-tab-fence`): the journal is read again
+before the review and before the plan, and the import is written as upserts.
+
+Open: the restore, see the note from BUG-1083 below.
 
 ## Acceptance criteria
 

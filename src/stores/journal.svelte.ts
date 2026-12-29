@@ -855,9 +855,19 @@ export class JournalManager {
     this.scheduleSave();
   }
 
-  importEntries(newEntries: JournalEntry[]) {
-    if (this.refusedByRestore()) return;
-    if (newEntries.length === 0) return;
+  /**
+   * Adds or updates the given entries and removes none, so what another tab
+   * saved stays on the device (BUG-1081). Fail-closed like `set()`.
+   */
+  importEntries(newEntries: JournalEntry[]): boolean {
+    if (this.refusedByRestore()) return false;
+    if (this.hydrationState !== "ready" || !this.hydratedOnce) {
+      console.warn(
+        `[Journal] Refused importEntries() while hydrationState is '${this.hydrationState}'`,
+      );
+      return false;
+    }
+    if (newEntries.length === 0) return true;
     const next = this._entries.slice();
     for (const entry of newEntries) {
       const idStr = String(entry.id);
@@ -873,6 +883,7 @@ export class JournalManager {
     }
     this.setEntries(next);
     this.scheduleSave();
+    return true;
   }
 
   /**
