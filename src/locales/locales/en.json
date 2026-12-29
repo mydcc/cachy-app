@@ -4723,7 +4723,7 @@
     },
     "import": {
       "title": "Import",
-      "message": "{count, plural, one {Import # trade?} other {Import # trades?}}"
+      "message": "{count, plural, one {Import {shown} trade?} other {Import {shown} trades?}}"
     },
     "adjustMargin": {
       "title": "Adjust position margin",

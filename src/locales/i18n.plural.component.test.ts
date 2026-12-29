@@ -53,13 +53,13 @@ describe("modals.import.message plural", () => {
     it("names a single imported trade in the singular (en)", () => {
         const t = get(_);
 
-        expect(t("modals.import.message", { values: { count: 1 } })).toBe(
+        expect(t("modals.import.message", { values: { count: 1, shown: "1" } })).toBe(
             "Import 1 trade?",
         );
-        expect(t("modals.import.message", { values: { count: 2 } })).toBe(
+        expect(t("modals.import.message", { values: { count: 2, shown: "2" } })).toBe(
             "Import 2 trades?",
         );
-        expect(t("modals.import.message", { values: { count: 1234 } })).toBe(
+        expect(t("modals.import.message", { values: { count: 1234, shown: "1,234" } })).toBe(
             "Import 1,234 trades?",
         );
     });

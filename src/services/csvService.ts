@@ -446,7 +446,7 @@ export const csvService = {
       const msg = translate("journal.csvTooManyLines", {
         values: {
           count: groupThousands(String(lines.length - 1)),
-          max: "1,000",
+          max: groupThousands(String(MAX_IMPORT_LINES - 1)),
         },
       });
       throw new Error(msg);
