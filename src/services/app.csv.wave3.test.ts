@@ -207,6 +207,91 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         expect(mockJournalSet).toHaveBeenCalledTimes(1);
     });
 
+    it("importFromCSV says how many stored trades the file replaces (BUG-1075)", async () => {
+        mockEntries.push({ id: "1" } as unknown as JournalEntry);
+        const csv = [
+            "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg",
+            "1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000",
+            "2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000",
+        ].join("\n");
+
+        class MockReader {
+            onerror: (() => void) | null = null;
+            onload: ((e: ProgressEvent<FileReader>) => void) | null = null;
+            readAsText() {
+                this.onload?.({ target: { result: csv } } as unknown as ProgressEvent<FileReader>);
+            }
+        }
+        globalThis.FileReader = MockReader as unknown as typeof FileReader;
+
+        app.importFromCSV(new File([csv], "replace.csv", { type: "text/csv" }));
+        await new Promise((r) => setTimeout(r, 10));
+
+        expect(mockModalShow).toHaveBeenCalledWith(
+            "modals.import.title",
+            'modals.import.message:{"values":{"count":2,"shown":"2"}} modals.import.replaceNote:{"values":{"count":1,"shown":"1"}}',
+            "confirm",
+        );
+    });
+
+    const importText = async (csv: string) => {
+        class MockReader {
+            onerror: (() => void) | null = null;
+            onload: ((e: ProgressEvent<FileReader>) => void) | null = null;
+            readAsText() {
+                this.onload?.({ target: { result: csv } } as unknown as ProgressEvent<FileReader>);
+            }
+        }
+        globalThis.FileReader = MockReader as unknown as typeof FileReader;
+        app.importFromCSV(new File([csv], "import.csv", { type: "text/csv" }));
+        await new Promise((r) => setTimeout(r, 10));
+    };
+
+    const twoRows = (second: string) =>
+        [
+            "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg",
+            "1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000",
+            second,
+        ].join("\n");
+
+    it("importFromCSV states skipped rows in the confirmation (BUG-1075)", async () => {
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Offen,3000"));
+
+        expect(mockModalShow.mock.calls[0][1]).toContain(
+            'modals.import.skippedNoteColumns:{"values":{"count":1,"shown":"1","columns":"Status"}}',
+        );
+    });
+
+    it("importFromCSV asks again when the replaced count changes (BUG-1075)", async () => {
+        mockModalShow.mockImplementationOnce(async () => {
+            mockEntries.push({ id: "1" } as unknown as JournalEntry);
+            return true;
+        });
+        mockModalShow.mockImplementationOnce(async () => false);
+
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
+
+        expect(mockModalShow).toHaveBeenCalledTimes(2);
+        expect(mockModalShow.mock.calls[1][1]).toContain("modals.import.replaceNote");
+        expect(mockJournalSet).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["in the confirmation", "2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"],
+        ["in the warning when no row is left", "2,2026-02-01,10:00:00,ETHUSDT,Short,Offen,3000"],
+    ])("importFromCSV says %s which stored trades stay unchanged (BUG-1075)", async (where, second) => {
+        mockEntries.push({ id: "1" } as unknown as JournalEntry);
+        mockModalShow.mockImplementation(async () => false);
+        const first = where === "in the confirmation" ? "1,,10:00:00,BTCUSDT,Long,Won,50000" : "1,2026-02-01,10:00:00,BTCUSDT,Long,Offen,50000";
+        await importText(["ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg", first, second].join("\n"));
+
+        const shown =
+            where === "in the confirmation"
+                ? String(mockModalShow.mock.calls[0][1])
+                : String(mockShowToast.mock.calls[0][0]);
+        expect(shown).toContain('modals.import.skippedKeptNote:{"values":{"count":1,"shown":"1"}}');
+    });
+
     it("exportToCSV exports allStoredEntries including beyondLimit from a real JournalManager", async () => {
         const actualJournal = await vi.importActual<typeof import("../stores/journal.svelte")>(
             "../stores/journal.svelte",

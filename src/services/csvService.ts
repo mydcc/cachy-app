@@ -26,7 +26,8 @@ import {
 import { normalizeJournalEntry, normalizeRepairTimeframe } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import {
-  coerceJournalStatus,
+  KNOWN_JOURNAL_STATUSES,
+  type JournalStatus,
   CLOSED_JOURNAL_STATUSES,
 } from "../lib/journalStatus";
 import { Decimal } from "decimal.js";
@@ -98,7 +99,18 @@ function isCalendarDay(text: string): boolean {
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-/** An empty date stays with `parseDateString` (BUG-1075). */
+/**
+ * The journal status a cell names, in any capitalisation. Anything else skips
+ * the row: `coerceJournalStatus` would book it as closed (BUG-1075).
+ */
+function readStatusCell(raw: string | undefined, column: string): JournalStatus {
+  const written = raw?.trim().toLowerCase();
+  const status = KNOWN_JOURNAL_STATUSES.find((s) => s.toLowerCase() === written);
+  if (!status) throw new CsvCellError(column);
+  return status;
+}
+
+/** A day, which must be written, and an optional time. */
 function readDate(
   date: string,
   time: string,
@@ -108,11 +120,26 @@ function readDate(
 ): Date {
   const day = date?.trim() ?? "";
   const clock = time?.trim() ?? "";
-  if (day && !isCalendarDay(day)) throw new CsvCellError(dateColumn);
+  // `parseDateString` answers an empty day with the current time.
+  if (!isCalendarDay(day)) throw new CsvCellError(dateColumn);
   if (clock && !IMPORT_TIME.test(clock)) throw new CsvCellError(timeColumn);
   const parsed = parseDateString(day, clock.replace(/^(\d):/, "0$1:"), useUtc);
   if (Number.isNaN(parsed.getTime())) throw new CsvCellError(dateColumn);
   return parsed;
+}
+
+// Cachy's export of a stored date nobody can read. It comes back as it was
+// stored, instead of costing the row (BUG-1075).
+const UNREADABLE = "unreadable:";
+
+/** Whether an exported date cell would be read again. */
+function isReadableDate(value: string): boolean {
+  try {
+    return readOptionalDate({ value }, "value", true) !== undefined;
+  } catch (err) {
+    if (err instanceof CsvCellError) return false;
+    throw err;
+  }
 }
 
 /** An ISO timestamp, or a day with optional time. */
@@ -123,6 +150,7 @@ function readOptionalDate(
 ): string | undefined {
   const raw = entry[column]?.trim();
   if (!raw) return undefined;
+  if (raw.startsWith(UNREADABLE)) return raw.slice(UNREADABLE.length);
   if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
     const parsed = new Date(raw);
     if (!isCalendarDay(raw.slice(0, 10)) || Number.isNaN(parsed.getTime())) {
@@ -157,7 +185,10 @@ function targetKey(header: string): string | undefined {
   return match ? `TP${match[1]} ${match[2] === "%" ? "%" : "Preis"}` : undefined;
 }
 
-/** Spellings of "no value" that have always been imported as zero. */
+/**
+ * Spellings of "no value" that have always been imported as zero. The entry
+ * price is the exception: such a row is skipped (BUG-1075).
+ */
 const PLACEHOLDER = /^(n\/a|na|null|-|–|—)$/i;
 
 /**
@@ -313,7 +344,14 @@ export const csvService = {
       // row never crashes the entire export.
       const validDate = Number.isFinite(date.getTime());
       const isoString = validDate ? date.toISOString() : "";
-      const dateStr = validDate ? isoString.split("T")[0] : "";
+      const dateStr = validDate
+        ? isoString.split("T")[0]
+        : this.quoteCSVField(`${UNREADABLE}${trade.date ?? ""}`);
+      // Stored rows can be corrupt; one odd value must not stop the export.
+      const dateCell = (value: string | undefined) => {
+        const text = String(value ?? "");
+        return !text || isReadableDate(text) ? text : this.quoteCSVField(`${UNREADABLE}${text}`);
+      };
       const timeStr = validDate ? isoString.split("T")[1].split(".")[0] : "";
 
       const escape = (val: string | undefined | null) =>
@@ -337,7 +375,8 @@ export const csvService = {
         this.quoteCSVField(String(trade.id)),
         dateStr,
         timeStr,
-        this.quoteCSVField(trade.symbol),
+        // An import refuses an empty symbol; "UNKNOWN" is the journal's own word for it.
+        this.quoteCSVField(String(trade.symbol ?? "").trim() ? trade.symbol : "UNKNOWN"),
         this.quoteCSVField(trade.tradeType),
         this.quoteCSVField(trade.status),
         this.formatCsvDecimal(trade.accountSize || new Decimal(0), 2),
@@ -366,8 +405,8 @@ export const csvService = {
         this.formatCsvDecimal(trade.tradingFee || new Decimal(0), 4),
         this.formatCsvDecimal(trade.realizedPnl || new Decimal(0), 4),
         trade.isManual !== false ? "true" : "false",
-        trade.entryDate || "",
-        trade.exitDate || "",
+        dateCell(trade.entryDate),
+        dateCell(trade.exitDate),
         trade.positionSize ? this.formatCsvDecimal(trade.positionSize, 4) : "",
         trade.atrValue ? this.formatCsvDecimal(trade.atrValue, 4) : "",
         trade.entryFee ? this.formatCsvDecimal(trade.entryFee, 4) : "",
@@ -436,7 +475,7 @@ export const csvService = {
   parseCSVContentDetailed(
     text: string,
     options: { useUtcDateParsing: boolean },
-  ): { entries: JournalEntry[]; skippedCount: number; skippedColumns: string[] } {
+  ): { entries: JournalEntry[]; skippedCount: number; skippedColumns: string[]; skippedIds: string[] } {
     const lines = this.splitCSVRecords(text);
 
     // Validation: Maximum 1000 trades per import
@@ -568,6 +607,9 @@ export const csvService = {
     // Column as the file names it, mapped to the lines it spoiled.
     const badCells = new Map<string, number[]>();
     const otherRows: number[] = [];
+    const skippedIds: string[] = [];
+    // The ID cell of each row as written; the entry may carry a new id instead.
+    const idCells: string[] = [];
 
     const parsedRows = lines
       .slice(1)
@@ -612,6 +654,7 @@ export const csvService = {
           }
 
           const originalIdAsString = entry.ID;
+          idCells[lineIndex] = originalIdAsString;
 
           // UUID v4 pattern: xxxxxxxx-xxxx-4xxx-[89ab]xxx-xxxxxxxxxxxx
           const uuidV4Regex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -623,15 +666,15 @@ export const csvService = {
               ? originalIdAsString
               : generateId();
 
-          const rowDate = readDate(
-            entry.Datum,
-            entry.Uhrzeit,
-            useUtcDateParsing,
-            "Datum",
-            "Uhrzeit",
-          ).toISOString();
+          const rowDate = entry.Datum?.startsWith(UNREADABLE)
+            ? entry.Datum.slice(UNREADABLE.length)
+            : readDate(entry.Datum, entry.Uhrzeit, useUtcDateParsing, "Datum", "Uhrzeit").toISOString();
 
-          const rowStatus = coerceJournalStatus(entry.Status);
+          const rowStatus = readStatusCell(entry.Status, "Status");
+          if (!entry.Symbol?.trim()) throw new CsvCellError("Symbol");
+          // "n/a" is no price. An empty cell stays unknown: Cachy exports
+          // synced trades without one.
+          if (PLACEHOLDER.test(entry.Einstieg?.trim() ?? "")) throw new CsvCellError("Einstieg");
 
           const parsedExitDate = readOptionalDate(entry, "Exit Date", useUtcDateParsing);
           // The entry day decides nothing, so an unreadable one is left out; the
@@ -733,6 +776,7 @@ export const csvService = {
           // Column and row number only: cells can hold notes and screenshot
           // URLs that should not be copied into a log (BUG-0727 review).
           const rowNumber = lineIndex + 2;
+          if (entry.ID) skippedIds.push(entry.ID);
           if (err instanceof CsvCellError) {
             const name =
               headers.find((h) => (headerMap[h] ?? targetKey(h)) === err.column) ?? err.column;
@@ -744,8 +788,30 @@ export const csvService = {
         }
       });
 
+    // Rows sharing an id would silently overwrite each other on merge. Identical
+    // ones count once; differing ones are all left out, as none is the right one.
+    const rowsById = new Map<string, number[]>();
+    parsedRows.forEach((entry, index) => {
+      const id = idCells[index];
+      // A spreadsheet's "1,23E+15" stands for many different long ids.
+      if (!entry || !id || /^\d+([.,]\d+)?e\+\d+$/i.test(id)) return;
+      rowsById.set(id, [...(rowsById.get(id) ?? []), index]);
+    });
+    const dropped = new Set<number>();
+    const idColumn = headers.find((h) => headerMap[h] === "ID") ?? "ID";
+    for (const [id, indexes] of rowsById) {
+      if (indexes.length < 2) continue;
+      const content = (i: number) => JSON.stringify({ ...parsedRows[i], id: undefined });
+      const identical = indexes.every((i) => content(i) === content(indexes[0]));
+      for (const index of identical ? indexes.slice(1) : indexes) {
+        dropped.add(index);
+        skippedIds.push(id);
+        badCells.set(idColumn, [...(badCells.get(idColumn) ?? []), index + 2]);
+      }
+    }
+
     const entries = parsedRows.filter(
-      (entry): entry is JournalEntry => entry !== null,
+      (entry, index): entry is JournalEntry => entry !== null && !dropped.has(index),
     );
     const skippedCount = parsedRows.length - entries.length;
 
@@ -755,7 +821,7 @@ export const csvService = {
       console.warn(`Skipped ${skippedCount} CSV rows: ${reasons.join("; ")}`);
     }
 
-    return { entries, skippedCount, skippedColumns: [...badCells.keys()] };
+    return { entries, skippedCount, skippedColumns: [...badCells.keys()], skippedIds };
   },
 
   /**

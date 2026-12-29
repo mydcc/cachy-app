@@ -4723,7 +4723,11 @@
     },
     "import": {
       "title": "Import",
-      "message": "{count, plural, one {Import {shown} trade?} other {Import {shown} trades?}}"
+      "message": "{count, plural, one {Import {shown} trade?} other {Import {shown} trades?}}",
+      "replaceNote": "{count, plural, one {{shown} of them replaces a stored trade.} other {{shown} of them replace stored trades.}}",
+      "skippedNote": "{count, plural, one {{shown} row will not be imported.} other {{shown} rows will not be imported.}}",
+      "skippedNoteColumns": "{count, plural, one {{shown} row will not be imported ({columns}).} other {{shown} rows will not be imported ({columns}).}}",
+      "skippedKeptNote": "{count, plural, one {{shown} stored trade with the same ID stays unchanged.} other {{shown} stored trades with the same ID stay unchanged.}}"
     },
     "adjustMargin": {
       "title": "Adjust position margin",

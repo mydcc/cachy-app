@@ -2,7 +2,7 @@
 id: BUG-1075
 title: "CSV import fills in an unknown status and an empty date"
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -43,8 +43,29 @@ Skip and name such rows, or ask the trader. Decide before implementing.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces each defect and fails without the fix
-- [ ] No status or date is invented for an imported row
+- [x] A test reproduces each defect and fails without the fix
+- [x] No status or date is invented for an imported row
+
+## State
+
+Done: a row with an empty or unknown status, an empty date, an empty symbol or a
+placeholder entry price is skipped and its column named. The confirmation says
+how many stored trades the file replaces and how many rows are left out, and
+asks again when the replaced count changes while it is open.
+
+Rows sharing an id: identical ones are booked once, differing ones not at all.
+A stored trade whose row is skipped stays unchanged, and the dialog or warning
+says how many. Cachy's export writes an unreadable stored date as
+`unreadable:<value>` and an empty symbol as `UNKNOWN`, so its own file comes back
+whole. An empty entry price stays unknown (decided).
+
+Accepted consequences: a skipped row does not reach the daily loss limit. Foreign
+files with other status words are skipped, and so is every row of a foreign file
+that reuses one id for differing rows. The `unreadable:` marker is read from any
+file.
+
+Open: a percent cell written as a fraction, a row with an empty id, `065.000` in
+`;` files, the quadratic splitter and the missing size check.
 
 ## Out of scope
 
