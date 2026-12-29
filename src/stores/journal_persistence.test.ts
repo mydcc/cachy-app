@@ -576,6 +576,26 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
     }
   });
 
+  it("saves again after a flush that had nothing to save (BUG-1084)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    await manager.flush();
+    const internals = manager as unknown as { save: () => Promise<void> };
+    const original = internals.save.bind(manager);
+    let calls = 0;
+    // Bounded, so the defect fails the test instead of exhausting the worker.
+    vi.spyOn(internals, "save").mockImplementation(() => {
+      calls += 1;
+      return calls > 20 ? Promise.reject(new Error("save() keeps calling itself")) : original();
+    });
+    manager.addEntry(createTestEntry("after-empty-flush"));
+    await manager.flush();
+    expect(
+      (await journalStorageService.exportAllRecords()).map((r) => r.id),
+    ).toContain("after-empty-flush");
+    manager.destroy();
+  });
+
   it("does not report a save that never ran (FEAT-1079)", async () => {
     const manager = new JournalManager();
     await manager.ready;

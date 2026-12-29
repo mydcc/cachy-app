@@ -531,7 +531,7 @@ export class JournalManager {
       return;
     }
 
-    this.inFlightSave = (async () => {
+    const run = (async () => {
       try {
         do {
           this.pendingSaveRequested = false;
@@ -598,11 +598,17 @@ export class JournalManager {
         }
       } finally {
         this.inFlightCommitChanges = null;
-        this.inFlightSave = null;
       }
     })();
 
-    await this.inFlightSave;
+    // Cleared here, not inside `run`: with nothing to write it ends before it is
+    // assigned, and the stale promise made every later save call itself forever.
+    this.inFlightSave = run;
+    try {
+      await run;
+    } finally {
+      if (this.inFlightSave === run) this.inFlightSave = null;
+    }
   }
 
   // -- Actions --
