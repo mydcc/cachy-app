@@ -25,6 +25,7 @@ Related, from the review of BUG-1070:
 - An empty symbol or entry price is imported; `n/a` becomes zero.
 - A percent cell exported as a fraction (`0,05` for 5 %) is read as 0.05 %.
 - A row with an empty id is imported again on every import.
+- In a `;` file, `065.000` or `1234.000` is read with a decimal point.
 - The line splitter is quadratic and no file size is checked.
 
 ## Evidence
