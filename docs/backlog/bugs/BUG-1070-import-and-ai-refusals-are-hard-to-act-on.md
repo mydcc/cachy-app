@@ -43,12 +43,14 @@ The code paths named above.
 The warning names the unreadable columns and the console gets one line with
 column and row numbers. A semicolon header selects semicolon parsing; there a
 lone point before three digits skips the row, because `65.000` may mean
-sixty-five thousand. `1,23E-05` is read.
+sixty-five thousand. `1,23E-05` is read. Rows are also skipped for a date or
+time that could be read two ways, a wrong cell count or an unknown true/false
+cell; an id that is not a plain number or UUID gets a new one.
 
 Not taken on:
 
 - No cap on actions: every trade-changing action needs a confirmation.
-- `setRisk` keeps refusing a grouped account size instead of guessing it.
+- `setRisk` keeps refusing an ambiguously grouped account size instead of guessing it.
 - Ignored `false` result: only notes and tags apply unconfirmed, and both
   succeed after validation.
 

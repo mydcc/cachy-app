@@ -84,4 +84,58 @@ describe("CSV import refusals (BUG-1070)", () => {
     expect(message).toContain("Entry Price (rows 2, 3)");
     expect(message).not.toContain("secret");
   });
+
+  it.each(["05.03.26", "05/03/2026", "46038", "31.02.2026", "2026-13-01"])(
+    "refuses the date %s instead of guessing",
+    (date) => {
+      const result = parse(file(";", row("1", "1,5", { date })));
+      expect(result.entries).toEqual([]);
+      expect(result.skippedColumns).toEqual(["Datum"]);
+    },
+  );
+
+  it("refuses a time it cannot read", () => {
+    const cells = row("1", "1,5");
+    cells[2] = "2:30 PM";
+    expect(parse(file(";", cells)).skippedColumns).toEqual(["Uhrzeit"]);
+  });
+
+  it("refuses an exit date that would be read the US way", () => {
+    const text = [
+      [...HEADER, "Exit Date"].join(";"),
+      [...row("1", "1,5"), "05/03/2026"].join(";"),
+    ].join("\n");
+    expect(parse(text).skippedColumns).toEqual(["Exit Date"]);
+  });
+
+  it.each(["1,23E+15", "123abc", "42.5"])("never shortens the id %s to a number", (id) => {
+    const [entry] = parse(file(";", row(id, "1,5"))).entries;
+    expect(entry.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(entry.tradeId).toBe(id);
+  });
+
+  it("skips a row with more or fewer cells than the header", () => {
+    const short = row("1", "1,5").slice(0, -2);
+    const shifted = [...row("2", "1,5"), "left over"];
+    expect(parse(file(";", short, shifted)).skippedCount).toBe(2);
+    expect(parse(file(";", [...row("3", "1,5"), ""])).skippedCount).toBe(0);
+  });
+
+  it("reads the flags a German spreadsheet writes and refuses unknown ones", () => {
+    const flagged = (value: string) =>
+      parse(
+        [[...HEADER, "Is Paper"].join(";"), [...row("1", "1,5"), value].join(";")].join("\n"),
+      );
+    expect(flagged("WAHR").entries[0].isPaper).toBe(true);
+    expect(flagged("FALSCH").entries[0].isPaper).toBe(false);
+    expect(flagged("vielleicht").skippedColumns).toEqual(["Is Paper"]);
+  });
+
+  it("names a take-profit column as the file writes it", () => {
+    const text = [
+      [...HEADER, "TP1 Price", "TP1 %"].join(","),
+      [...row("1", "1"), "abc", "100"].join(","),
+    ].join("\n");
+    expect(parse(text).skippedColumns).toEqual(["TP1 Price"]);
+  });
 });

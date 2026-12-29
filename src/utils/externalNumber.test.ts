@@ -106,7 +106,7 @@ describe("comma decimal with exponent (BUG-1070)", () => {
     ["6,5E+04", "65000"],
   ])("reads %s", (text, value) => expect(parseExternalNumber(text)?.toFixed()).toBe(value));
 
-  it.each(["65,000E3", "1,2,3E4", "1.000,5E2"])("refuses %s", (text) =>
+  it.each(["65,000E3", "1,000E3", "1,234E5", "1,2,3E4", "1.000,5E2"])("refuses %s", (text) =>
     expect(parseExternalNumber(text)).toBeNull(),
   );
 });

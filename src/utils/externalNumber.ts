@@ -23,7 +23,7 @@
  * - A single comma before exactly three digits is refused ("65,000"), except
  *   after a lone zero ("0,125"), which cannot be a thousands group.
  * - Any other single comma is the decimal sign: "1,5", also before an exponent
- *   after a single digit: "1,23E-05".
+ *   after a single digit and not before three digits: "1,23E-05".
  * - Both separators, or a repeated one, must form proper groups of three.
  *
  * Venue responses and stored values are machine-written with a point and stay
@@ -34,8 +34,9 @@ import { Decimal } from "decimal.js";
 
 const PLAIN = /^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/;
 const SINGLE_COMMA = /^[+-]?(\d+),(\d+)$/;
-// A normalized scientific mantissa: a thousands group never carries an exponent.
-const COMMA_MANTISSA = /^[+-]?\d,\d+[eE][+-]?\d+$/;
+// A scientific mantissa. Three digits after the comma may still be a thousands
+// group ("1,000E3"), so those are refused.
+const COMMA_MANTISSA = /^[+-]?\d,(?!\d{3}[eE])\d+[eE][+-]?\d+$/;
 const POINT_GROUPS_COMMA_DECIMAL = /^[+-]?[1-9]\d{0,2}(\.\d{3})+,\d+$/;
 const COMMA_GROUPS_POINT_DECIMAL = /^[+-]?[1-9]\d{0,2}(,\d{3})+\.\d+$/;
 const COMMA_GROUPS = /^[+-]?[1-9]\d{0,2}(,\d{3}){2,}$/;

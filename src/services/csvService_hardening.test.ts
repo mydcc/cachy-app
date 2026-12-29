@@ -122,7 +122,7 @@ t1,2023-01-01,12:00,BTCUSDT,Sideways,CLOSED,50000,49000`;
     it('drops non-http(s) screenshot URLs but keeps https (BUG-0727)', () => {
         const header = `ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Stop Loss,Screenshot`;
         const rows = `t1,2023-01-01,12:00,BTCUSDT,Long,CLOSED,50000,49000,javascript:alert(1)
-t2,2023-01-02,12:00,BTCUSDT,Long,CLOSED,50000,49000,data:image/png;base64,AAAA
+t2,2023-01-02,12:00,BTCUSDT,Long,CLOSED,50000,49000,"data:image/png;base64,AAAA"
 t3,2023-01-03,12:00,BTCUSDT,Long,CLOSED,50000,49000,https://example.com/chart.png`;
 
         const result = csvService.parseCSVContent(`${header}\n${rows}`, {
