@@ -21,7 +21,6 @@ import { _ } from "../locales/i18n";
 import { parseExternalNumber } from "../utils/externalNumber";
 import {
   parseDateString,
-  generateId,
 } from "../utils/utils";
 import { normalizeJournalEntry, normalizeRepairTimeframe } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
@@ -140,6 +139,23 @@ function isReadableDate(value: string): boolean {
     if (err instanceof CsvCellError) return false;
     throw err;
   }
+}
+
+// Ids the journal takes as written: UUID v4, up to 15 digits, or one an earlier
+// import derived (Cachy's export hands it back).
+const KEPT_ID =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|0|[1-9]\d{0,14}|csv-[0-9a-f]{16}(-\d+)?)$/i;
+
+// A spreadsheet's "1,23E+15" stands for many different long ids.
+const SHORTENED_ID = /^\d+([.,]\d+)?e\+\d+$/i;
+
+/** FNV-1a, 64 bit. Not cryptographic: it only has to repeat itself (BUG-1076). */
+function derivedId(parts: string[]): string {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(JSON.stringify(parts))) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  }
+  return `csv-${hash.toString(16).padStart(16, "0")}`;
 }
 
 /** An ISO timestamp, or a day with optional time. */
@@ -608,8 +624,8 @@ export const csvService = {
     const badCells = new Map<string, number[]>();
     const otherRows: number[] = [];
     const skippedIds: string[] = [];
-    // The ID cell of each row as written; the entry may carry a new id instead.
-    const idCells: string[] = [];
+    // How often a row without a usable id has occurred, so twins stay two trades.
+    const seenContent = new Map<string, number>();
 
     const parsedRows = lines
       .slice(1)
@@ -626,6 +642,9 @@ export const csvService = {
           const key = mappedKey ?? targetKey(header);
           if (key) entry[key] = cleanVal;
         });
+
+        // The cell until the row's id is known; a skipped row reports either.
+        let rowId = entry.ID;
 
         try {
           // A shifted row puts every later value under the wrong column.
@@ -654,21 +673,27 @@ export const csvService = {
           }
 
           const originalIdAsString = entry.ID;
-          idCells[lineIndex] = originalIdAsString;
-
-          // UUID v4 pattern: xxxxxxxx-xxxx-4xxx-[89ab]xxx-xxxxxxxxxxxx
-          const uuidV4Regex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-          // Anything else gets a new id: reading "1,23E+15" as 1 would overwrite
-          // the stored trade 1 on merge. The cell stays in `tradeId`.
-          const internalId =
-            uuidV4Regex.test(originalIdAsString) || /^(0|[1-9]\d{0,14})$/.test(originalIdAsString)
-              ? originalIdAsString
-              : generateId();
 
           const rowDate = entry.Datum?.startsWith(UNREADABLE)
             ? entry.Datum.slice(UNREADABLE.length)
             : readDate(entry.Datum, entry.Uhrzeit, useUtcDateParsing, "Datum", "Uhrzeit").toISOString();
+
+          // The same file must give the same ids, or a second import books every
+          // trade twice. A new random id did that (BUG-1076).
+          const written = originalIdAsString?.trim() ?? "";
+          if (KEPT_ID.test(written)) {
+            rowId = written;
+          } else if (written && !SHORTENED_ID.test(written)) {
+            // Status and result are left out: they change when a trade closes.
+            rowId = derivedId([written, (entry.Symbol ?? "").trim().toUpperCase(), rowDate]);
+          } else {
+            const content = derivedId(
+              Object.keys(entry).sort().flatMap((key) => [key, entry[key].trim()]),
+            );
+            const nth = (seenContent.get(content) ?? 0) + 1;
+            seenContent.set(content, nth);
+            rowId = nth === 1 ? content : `${content}-${nth}`;
+          }
 
           const rowStatus = readStatusCell(entry.Status, "Status");
           if (!entry.Symbol?.trim()) throw new CsvCellError("Symbol");
@@ -690,7 +715,7 @@ export const csvService = {
           const numOr = (column: string, fallback: string) => num(column) ?? new Decimal(fallback);
 
           const importedTrade: JournalEntry = {
-            id: internalId,
+            id: rowId,
             date: rowDate,
             // BUG-0499: an import row without Exit Date falls back to its close day
             // for closed statuses; Open rows get none.
@@ -776,7 +801,7 @@ export const csvService = {
           // Column and row number only: cells can hold notes and screenshot
           // URLs that should not be copied into a log (BUG-0727 review).
           const rowNumber = lineIndex + 2;
-          if (entry.ID) skippedIds.push(entry.ID);
+          if (rowId) skippedIds.push(rowId);
           if (err instanceof CsvCellError) {
             const name =
               headers.find((h) => (headerMap[h] ?? targetKey(h)) === err.column) ?? err.column;
@@ -792,17 +817,16 @@ export const csvService = {
     // ones count once; differing ones are all left out, as none is the right one.
     const rowsById = new Map<string, number[]>();
     parsedRows.forEach((entry, index) => {
-      const id = idCells[index];
-      // A spreadsheet's "1,23E+15" stands for many different long ids.
-      if (!entry || !id || /^\d+([.,]\d+)?e\+\d+$/i.test(id)) return;
+      if (!entry) return;
+      const id = String(entry.id);
       rowsById.set(id, [...(rowsById.get(id) ?? []), index]);
     });
     const dropped = new Set<number>();
     const idColumn = headers.find((h) => headerMap[h] === "ID") ?? "ID";
     for (const [id, indexes] of rowsById) {
       if (indexes.length < 2) continue;
-      const content = (i: number) => JSON.stringify({ ...parsedRows[i], id: undefined });
-      const identical = indexes.every((i) => content(i) === content(indexes[0]));
+      const first = JSON.stringify(parsedRows[indexes[0]]);
+      const identical = indexes.every((i) => JSON.stringify(parsedRows[i]) === first);
       for (const index of identical ? indexes.slice(1) : indexes) {
         dropped.add(index);
         skippedIds.push(id);
