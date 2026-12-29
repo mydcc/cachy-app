@@ -123,4 +123,12 @@ describe("ImportReviewModal", () => {
     expect(host.querySelectorAll('[data-testid="import-unreadable"]')).toHaveLength(50);
     expect(host.textContent).toContain('modals.import.more:{"values":{"count":10,"shown":"10"}}');
   });
+
+  it("keeps a money warning out of the line that is cut off", () => {
+    entries.push(...csvService.parseCSVContent(file(row("1", "Open")), options));
+    open(file(row("1", "Lost")));
+    const warnings = [...host.querySelectorAll('[data-testid="import-warning"]')];
+    expect(warnings.map((w) => w.textContent!.trim())).toEqual(["modals.import.noCloseDay", "modals.import.noResult"]);
+    expect(warnings.every((w) => w.closest(".truncate") === null)).toBe(true);
+  });
 });

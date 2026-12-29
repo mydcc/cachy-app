@@ -133,13 +133,13 @@
                     </div>
                     <div class="truncate text-[var(--text-secondary)]">
                       {$_("modals.import.changedColumns", { values: { columns: change.columns.join(", ") } })}
-                      {#each change.missing as gap (gap)}
-                        · <span class="text-[var(--warning-ink)]">{$_(`modals.import.${gap}`)}</span>
-                      {/each}
-                      {#if change.incoming.unresolvedSince && !change.stored.unresolvedSince}
-                        · {$_("modals.import.resultAsked")}
-                      {/if}
                     </div>
+                    {#each change.missing as gap (gap)}
+                      <div class="text-[var(--warning-ink)]" data-testid="import-warning">{$_(`modals.import.${gap}`)}</div>
+                    {/each}
+                    {#if change.incoming.unresolvedSince && !change.stored.unresolvedSince}
+                      <div class="text-[var(--text-secondary)]">{$_("modals.import.resultAsked")}</div>
+                    {/if}
                   </div>
                   <select
                     class={selectClass}
