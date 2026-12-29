@@ -1502,6 +1502,8 @@
       "discardMessage": "Discarded rows no longer count for the daily loss limit. Discard only what holds no loss of today."
     },
     "csvIdCollision": "Import stopped: two rows of the file would become trades with the same ID.",
+    "csvJournalReloaded": "The journal was reloaded in the meantime. Nothing was imported; please start the import again.",
+    "csvNotSaved": "The imported trades are not saved yet. Check the journal before you close this tab.",
     "csvReviewOpen": "An import is already being reviewed.",
     "csvSkippedRows": "Skipped {count} invalid row(s) during import.",
     "csvSkippedRowsColumns": "Skipped {count} invalid row(s) during import. Unreadable: {columns}.",

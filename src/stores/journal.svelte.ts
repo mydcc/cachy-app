@@ -259,7 +259,7 @@ export class JournalManager {
    * ADR-0032 unreadable lock, H5); pass `{ discardPending: true }` after a full
    * backup restore so pre-restore deltas never overwrite restored data.
    */
-  async reload(options?: { discardPending?: boolean }): Promise<void> {
+  async reload(options?: { discardPending?: boolean }): Promise<boolean> {
     if (!this.isResetting) {
       this.effectActive = true;
       if (browser && typeof window !== "undefined" && !this.unloadHandler) {
@@ -274,7 +274,7 @@ export class JournalManager {
         window.addEventListener("beforeunload", this.unloadHandler);
       }
     }
-    this.reloadCount += 1;
+    const reloadNumber = ++this.reloadCount;
     if (options?.discardPending) this.discardPendingChanges();
     // A commit still in flight must not latch the store again after this reload.
     if (this.inFlightSave) {
@@ -302,6 +302,8 @@ export class JournalManager {
     this.hydrationState = "loading";
     this.ready = this.load();
     await this.ready;
+    // False: a later reload began, so what is held now may be replaced again.
+    return reloadNumber === this.reloadCount;
   }
 
   private discardPendingChanges(): void {
@@ -865,6 +867,12 @@ export class JournalManager {
       console.warn(
         `[Journal] Refused importEntries() while hydrationState is '${this.hydrationState}'`,
       );
+      return false;
+    }
+    // A pending replacement would carry these out as a whole-journal write,
+    // from a copy that a reload does not refresh.
+    if (this.dirtyReplaceAll) {
+      console.warn("[Journal] Refused importEntries() while a replaceAll is pending");
       return false;
     }
     if (newEntries.length === 0) return true;

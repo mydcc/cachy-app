@@ -70,25 +70,33 @@ function entry(id: string): JournalEntry {
 
 /** What the device holds, read the way a freshly opened tab reads it. */
 async function storedIds(): Promise<string[]> {
-  const result = await new JournalStorageService().loadAll();
+  const result = await openOtherTab().loadAll();
   if (result.status !== "ready") throw new Error(result.status);
   return result.entries.map((e) => String(e.id)).sort();
 }
 
+/** Closed after each test, so a failed one does not block the next. */
+const otherTabs: JournalStorageService[] = [];
+function openOtherTab(): JournalStorageService {
+  const tab = new JournalStorageService();
+  otherTabs.push(tab);
+  return tab;
+}
+
 async function importCsv(duringReview: () => Promise<unknown>): Promise<void> {
-  const done = new Promise<void>((resolve) => {
-    const flush = journalState.flush.bind(journalState);
-    vi.spyOn(journalState, "flush").mockImplementation(async () => {
-      const stored = await flush();
-      resolve();
-      return stored;
-    });
+  let flushed = false;
+  const flush = journalState.flush.bind(journalState);
+  const spy = vi.spyOn(journalState, "flush").mockImplementation(async () => {
+    const stored = await flush();
+    flushed = true;
+    return stored;
   });
   app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => {
     await duringReview();
     return emptyChoices();
   });
-  await done;
+  await vi.waitFor(() => expect(flushed).toBe(true), { timeout: 5000 });
+  spy.mockRestore();
 }
 
 describe("BUG-1081 — CSV import beside another tab", () => {
@@ -103,12 +111,31 @@ describe("BUG-1081 — CSV import beside another tab", () => {
     await journalState.reload({ discardPending: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
+    if (journalStorageService.isRestoreHeld) await journalStorageService.endRestore();
+    for (const tab of otherTabs.splice(0)) await tab.close();
+  });
+
+  it("asks for no decision when the journal cannot be read", async () => {
+    const review = vi.fn(async () => emptyChoices());
+    const commit = vi.spyOn(journalStorageService, "commitChanges");
+    vi.spyOn(journalStorageService, "loadAll").mockResolvedValue({
+      status: "error",
+      error: new Error("IDB gone"),
+    });
+
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), review);
+
+    await vi.waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith("journal.unreadableKept", "error"),
+    );
+    expect(review).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
   });
 
   it("keeps a trade another tab booked while the import was open", async () => {
-    const otherTab = new JournalStorageService();
+    const otherTab = openOtherTab();
 
     await importCsv(() => otherTab.commitChanges({ upserts: [entry("loss-other-tab")] }));
 
@@ -116,11 +143,10 @@ describe("BUG-1081 — CSV import beside another tab", () => {
     expect(await storedIds()).toEqual(both);
     // The daily loss limit reads the store, so this tab has to see it too.
     expect(journalState.entries.map((e) => String(e.id)).sort()).toEqual(both);
-    await otherTab.close();
   });
 
   it("plans the import from what the device holds, not from the tab's old copy", async () => {
-    const otherTab = new JournalStorageService();
+    const otherTab = openOtherTab();
     // Imported once here, then edited in the other tab.
     await importCsv(async () => {});
     const [imported] = journalState.entries;
@@ -134,7 +160,6 @@ describe("BUG-1081 — CSV import beside another tab", () => {
     });
 
     await vi.waitFor(() => expect(seenByReview).toBe("other tab"));
-    await otherTab.close();
   });
 
   it("takes no import into a journal it could not load", () => {
@@ -144,6 +169,62 @@ describe("BUG-1081 — CSV import beside another tab", () => {
     expect(journalState.importEntries([entry("late")])).toBe(false);
     expect(journalState.entries).toEqual([]);
     journalState.hydrationState = hydrationState;
+  });
+
+  it("takes no import while a restore is running", () => {
+    journalStorageService.beginRestore();
+
+    expect(journalState.importEntries([entry("late")])).toBe(false);
+    expect(journalState.entries).toEqual([]);
+  });
+
+  it("takes no import while the whole journal is still to be written", async () => {
+    journalState.set([entry("kept")]);
+
+    expect(journalState.importEntries([entry("late")])).toBe(false);
+    expect(journalState.entries.map((e) => String(e.id))).toEqual(["kept"]);
+    expect(await journalState.flush()).toBe(true);
+  });
+
+  it("says that a restore is running when it starts during the import", async () => {
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => {
+      journalStorageService.beginRestore();
+      return emptyChoices();
+    });
+
+    await vi.waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith("journal.restoreInProgress", "error"),
+    );
+    expect(mockShowToast).not.toHaveBeenCalledWith("journal.unreadableKept", "error");
+  });
+
+  it("imports nothing when the journal is reloaded again while it is being read", async () => {
+    const commit = vi.spyOn(journalStorageService, "commitChanges");
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => {
+      const loadAll = journalStorageService.loadAll.bind(journalStorageService);
+      vi.spyOn(journalStorageService, "loadAll").mockImplementationOnce(() => {
+        void journalState.reload();
+        return loadAll();
+      });
+      return emptyChoices();
+    });
+
+    await vi.waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith("journal.csvJournalReloaded", "error"),
+    );
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("says so when the imported trades could not be saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => {
+      vi.spyOn(journalStorageService, "commitChanges").mockRejectedValue(new Error("IDB full"));
+      return emptyChoices();
+    });
+
+    await vi.waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith("journal.csvNotSaved", "error"),
+    );
   });
 
   it("imports nothing when the journal cannot be read again", async () => {

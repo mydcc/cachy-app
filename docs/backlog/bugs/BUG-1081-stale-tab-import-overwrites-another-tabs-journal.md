@@ -4,6 +4,7 @@ title: An import in a stale tab can overwrite what another tab saved to the jour
 type: bug
 status: in-progress
 assignee: opencode
+branch: fix/journal-restore-tab-fence
 priority: P1
 milestone: none
 editions: [community, pro, private]

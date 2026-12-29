@@ -963,7 +963,7 @@ describe("JournalManager — flush() only reports what is stored (BUG-1085)", ()
     const reloading = journal.reload();
     fail(new Error("IDB failed"));
 
-    await expect(reloading).resolves.toBeUndefined();
+    await expect(reloading).resolves.toBe(true);
     expect(console.error).toHaveBeenCalledWith(
       "[Journal] Reload: the running save failed:",
       expect.any(Error),

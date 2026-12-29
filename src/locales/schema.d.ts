@@ -1303,6 +1303,8 @@ export type TranslationKey =
   | "journal.unresolvedImport.discardTitle"
   | "journal.unresolvedImport.discardMessage"
   | "journal.csvIdCollision"
+  | "journal.csvJournalReloaded"
+  | "journal.csvNotSaved"
   | "journal.csvReviewOpen"
   | "journal.csvSkippedRows"
   | "journal.csvSkippedRowsColumns"

@@ -60,7 +60,7 @@ vi.mock("../stores/journal.svelte", () => ({
         },
         allStoredEntries: () => mockEntries,
         importEntries: mockJournalImport,
-        reload: vi.fn(async () => {}),
+        reload: vi.fn(async () => true),
         get isRestoring() {
             return restore.running;
         },
@@ -266,8 +266,11 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
     });
 
     it("adds no second message when a running restore refused the import (BUG-1083)", async () => {
-        mockJournalImport.mockReturnValueOnce(false);
-        restore.running = true;
+        // The restore starts after the journal was read, before the write.
+        mockJournalImport.mockImplementationOnce(() => {
+            restore.running = true;
+            return false;
+        });
         try {
             await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
         } finally {
