@@ -1487,6 +1487,16 @@
     "csvMissingColumns": "CSV-Datei fehlen benötigte Spalten (oder unbekannte Sprache): {columns}",
     "csvReadError": "CSV-Datei konnte nicht gelesen werden.",
     "csvTooLarge": "Die CSV-Datei ist größer als 5 MB.",
+    "csvUnresolvedNotStored": "Die nicht importierten Zeilen ließen sich nicht speichern. Es wurde nichts importiert.",
+    "unresolvedImport": {
+      "heading": "{count, plural, one {{shown} ungeklärte Import-Zeile} other {{shown} ungeklärte Import-Zeilen}}",
+      "damaged": "Die ungeklärten Import-Zeilen sind nicht lesbar",
+      "blocks": "Sperrt das Tagesverlustlimit",
+      "discard": "Verwerfen",
+      "discardAll": "Alle verwerfen",
+      "discardTitle": "Import-Zeilen verwerfen?",
+      "discardMessage": "Verworfene Zeilen zählen nicht mehr für das Tagesverlustlimit. Verwirf nur, was keinen Verlust von heute enthält."
+    },
     "csvIdCollision": "Import abgebrochen: Zwei Zeilen der Datei ergäben Trades mit derselben ID.",
     "csvReviewOpen": "Es wird bereits ein Import geprüft.",
     "csvSkippedRows": "{count} ungültige Zeile(n) beim Import übersprungen.",
@@ -3155,6 +3165,7 @@
             "stale-sync": "der heutige Positionsverlauf-Sync ist nicht gelaufen",
             "journal-loading": "das Trading-Journal wird noch geladen",
             "journal-unreadable": "das Trading-Journal konnte nicht gelesen werden",
+            "unresolved-import": "eine CSV-Zeile aus dem Import ist ungeklärt",
             "unresolved-position": "eine geschlossene Position hat noch kein Ergebnis"
           },
           "engaged": "Aktiv — der Switch wurde automatisch oder manuell aktiviert.",
@@ -4715,6 +4726,9 @@
       "oldTargets": "Neuer Einstieg, aber die gespeicherten Ziele blieben",
       "noResult": "Kein Betrag in der Datei: der gespeicherte Betrag bliebe",
       "resultAsked": "Ergebnis fehlt, der Trade bleibt offen und wird nachgefragt",
+      "unresolvedNote": "{count, plural, one {{shown} Zeile wird} other {{shown} Zeilen werden}} als ungeklärt gespeichert. Solange eine heute geschlossen worden sein könnte, werden neue Orders abgelehnt, falls ein Tagesverlustlimit oder die Auto-Auslösung des Kill-Switch gesetzt ist.",
+      "releaseRows": "Geklärte Zeilen freigeben",
+      "keepRows": "Zeilen als ungeklärt speichern",
       "vanished": "{count, plural, one {{shown} Zeile ausgelassen: Ihr Trade wurde während der Prüfung gelöscht.} other {{shown} Zeilen ausgelassen: Ihre Trades wurden während der Prüfung gelöscht.}}",
       "confirm": "{count, plural, one {{shown} Trade importieren} other {{shown} Trades importieren}}"
     },
@@ -5288,6 +5302,7 @@
     "dailyLossUnmeasurableNoExitDate": "Order abgelehnt: {field} ist gesetzt, aber ein geschlossener Trade hat kein Schlussdatum und kann daher heute nicht zugeordnet werden. Setze sein Exit-Datum und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableUnknownStatus": "Order abgelehnt: {field} ist gesetzt, aber ein Trade hat einen Status, den die Zählung nicht zuordnen kann. Korrigiere seinen Status und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableStaleSync": "Order abgelehnt: {field} ist gesetzt, aber synchronisierte Trades des Kontos „{account}“ brauchen den heutigen Positions-History-Sync als Nachweis, dass seitdem nichts geschlossen wurde. Wechsle zu diesem Konto, führe den Bitunix-History-Sync aus und versuche es erneut. Die Order wurde nicht gesendet.",
+    "dailyLossUnmeasurableUnresolvedImport": "Order abgelehnt: {field} ist gesetzt, aber aus einem CSV-Import ist eine Zeile ungeklärt, die heute geschlossen worden sein könnte. Importiere sie korrigiert oder verwirf sie im Journal. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableUnresolvedPosition": "Order abgelehnt: {field} ist gesetzt, aber eine synchronisierte Position ist geschlossen und ihr Ergebnis ist im Journal noch nicht geklärt. Synchronisiere erneut oder kläre es im Journal in den Details des markierten Trades. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableJournalLoading": "Order abgelehnt: {field} ist gesetzt, und das Trading-Journal wird noch aus dem Speicher geladen. Warte einen Moment und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableJournalUnreadable": "Order abgelehnt: {field} ist gesetzt, aber das Trading-Journal konnte nicht gelesen werden. Behebe oder setze das unlesbare Journal zurück, bevor du Orders platzierst. Die Order wurde nicht gesendet.",

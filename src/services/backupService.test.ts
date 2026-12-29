@@ -650,6 +650,10 @@ describe("backupService", () => {
     });
   });
 
+  const HELD_ROW = {
+    key: "a", row: 2, id: "1", symbol: "BTCUSDT", status: "Lost", amount: "-80", paper: false, open: false,
+  };
+
   describe("BUG-0866 — bots, rules and grids survive a backup round trip", () => {
     const stores = {
       rules: ["cachy_rules_v1", JSON.stringify([{ id: "rule-1", kind: "rule" }])],
@@ -657,6 +661,8 @@ describe("backupService", () => {
       ruleOrigin: ["cachy_rule_origin_v1", JSON.stringify({ entries: {} })],
       grids: ["cachy_grids_v1", JSON.stringify([{ id: "grid-1", kind: "grid" }])],
       gridState: ["cachy_grid_state_v1", JSON.stringify({ "grid-1": { status: "active" } })],
+      // FEAT-1079 rides the same mechanism.
+      importUnresolved: ["cachy_import_unresolved_v1", JSON.stringify([HELD_ROW])],
     } as const;
 
     it("uses the keys the alert engine stores write", async () => {
@@ -672,6 +678,7 @@ describe("backupService", () => {
         ruleOrigin: RULE_ORIGIN_STORAGE_KEY,
         grids: GRIDS_STORAGE_KEY,
         gridState: GRID_STATE_STORAGE_KEY,
+        importUnresolved: CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY,
       });
     });
 
@@ -686,6 +693,40 @@ describe("backupService", () => {
       for (const [key, value] of Object.values(stores)) {
         expect(localStorage.getItem(key)).toBe(value);
       }
+    });
+
+    const UNRESOLVED = "cachy_import_unresolved_v1";
+    const restore = (data: Record<string, string>) =>
+      backupService.restoreFromBackup(
+        JSON.stringify({
+          appName: backupService.APP_NAME,
+          backupVersion: backupService.BACKUP_VERSION,
+          timestamp: new Date().toISOString(),
+          isEncrypted: false,
+          data,
+        }),
+      );
+    const keys = () => JSON.parse(localStorage.getItem(UNRESOLVED) ?? "[]").map((r: { key: string }) => r.key);
+
+    it("never drops an unresolved row on restore (FEAT-1079)", async () => {
+      localStorage.setItem(UNRESOLVED, JSON.stringify([HELD_ROW]));
+      expect((await restore({})).success).toBe(true);
+      expect(keys()).toEqual(["a"]);
+      await restore({ importUnresolved: JSON.stringify([{ ...HELD_ROW, key: "b" }]) });
+      expect(keys()).toEqual(["a", "b"]);
+    });
+
+    it("carries a hold over when the stored rows cannot be read (FEAT-1079)", async () => {
+      localStorage.setItem(UNRESOLVED, "not json");
+      const backup = await backupService.getBackupPayload();
+      localStorageMock.clear();
+      await backupService.restoreFromBackup(JSON.stringify(backup));
+      expect(keys()).toEqual(["damaged"]);
+    });
+
+    it("rejects a backup whose unresolved rows are not rows (FEAT-1079)", async () => {
+      const result = await restore({ importUnresolved: JSON.stringify([{ key: "a", open: true }]) });
+      expect(result.rejectedSections).toEqual(["importUnresolved"]);
     });
 
     it("rejects a backup whose grid list is not an array", async () => {

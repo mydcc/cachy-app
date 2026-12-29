@@ -61,6 +61,7 @@
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
     import JournalSyncButton from "./journal/JournalSyncButton.svelte";
     import ModalFrame from "./ModalFrame.svelte";
+    import ImportUnresolvedList from "./journal/ImportUnresolvedList.svelte";
     import ImportReviewModal from "./journal/ImportReviewModal.svelte";
     import { importReview } from "../../stores/importReview.svelte";
     import { Decimal } from "decimal.js";
@@ -1641,6 +1642,8 @@
                     onClearSelection={() => (selectedIds = new Set())}
                 />
             {/if}
+
+            <ImportUnresolvedList />
 
             <div class="glass-panel border border-[var(--border-color)] rounded-xl bg-[var(--bg-primary)] overflow-hidden shadow-sm">
                 <JournalTable

@@ -69,7 +69,7 @@ describe("ImportReviewModal", () => {
     const answer = open(file(row("1", "Lost"), row("2", "WIN")));
 
     expect(host.querySelector<HTMLSelectElement>('[data-testid="import-change-1"]')!.value).toBe("keep");
-    expect(confirm().disabled).toBe(true);
+    expect(confirm().textContent).toContain("modals.import.keepRows");
 
     pick("import-change-1", "replace");
     pick("import-status-win", "Won");
@@ -84,7 +84,7 @@ describe("ImportReviewModal", () => {
 
   it("offers each row of a shared ID", async () => {
     const answer = open(file(row("7", "Won"), row("7", "Lost")));
-    expect(confirm().disabled).toBe(true);
+    expect(host.textContent).toContain('modals.import.unresolvedNote:{"values":{"count":2,"shown":"2"}}');
     pick("import-conflict-7", "3");
     confirm().click();
     expect((await answer)!.conflicts.get("7")).toBe(3);
@@ -130,5 +130,12 @@ describe("ImportReviewModal", () => {
     const warnings = [...host.querySelectorAll('[data-testid="import-warning"]')];
     expect(warnings.map((w) => w.textContent!.trim())).toEqual(["modals.import.noCloseDay", "modals.import.noResult"]);
     expect(warnings.every((w) => w.closest(".truncate") === null)).toBe(true);
+  });
+
+  it("lets rows be kept when nothing can be imported (FEAT-1079)", async () => {
+    const answer = open(file(row("1", "WIN")));
+    expect(confirm().disabled).toBe(false);
+    confirm().click();
+    expect(await answer).not.toBeNull();
   });
 });

@@ -34,6 +34,7 @@ import { tradeState } from "../stores/trade.svelte";
 import { accountState } from "../stores/account.svelte";
 import { paperState } from "../stores/paperTrading.svelte";
 import { journalState } from "../stores/journal.svelte";
+import { unresolvedBlocksDay } from "../lib/importUnresolvedRows";
 import { riskState } from "../stores/riskLimits.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { logger } from "./logger";
@@ -113,6 +114,7 @@ export type DailyLossCause =
     | "unknown-status"
     | "stale-sync"
     | "unresolved-position"
+    | "unresolved-import"
     | "journal-loading"
     | "journal-unreadable";
 
@@ -128,6 +130,7 @@ const DAILY_LOSS_CAUSE_KEYS: Record<DailyLossCause, TranslationKey> = {
     "unknown-status": "orderGate.dailyLossUnmeasurableUnknownStatus",
     "stale-sync": "orderGate.dailyLossUnmeasurableStaleSync",
     "unresolved-position": "orderGate.dailyLossUnmeasurableUnresolvedPosition",
+    "unresolved-import": "orderGate.dailyLossUnmeasurableUnresolvedImport",
     "journal-loading": "orderGate.dailyLossUnmeasurableJournalLoading",
     "journal-unreadable": "orderGate.dailyLossUnmeasurableJournalUnreadable",
 };
@@ -546,6 +549,7 @@ class RiskManagementService {
      *   attribute — the `JournalStatus` union guards the type, this guards
      *   runtime data),
      * - a synced position that closed without a known result (BUG-1047),
+     * - a CSV row that never became an entry (FEAT-1079),
      * - synced trades in the journal without a same-day position-history
      *   sync (anything the venue closed since is invisible).
      *
@@ -603,6 +607,9 @@ class RiskManagementService {
             const id = entry.accountId || executing || "";
             if (!isRemoved(id)) toSync.add(id);
         };
+
+        // FEAT-1079: a CSV row that never became an entry may be today's loss.
+        if (unresolvedBlocksDay(dayStart)) markIncomplete("unresolved-import");
 
         for (const entry of journalState.allStoredEntries()) {
             if (entry.isPaper === true) continue;
@@ -834,7 +841,8 @@ class RiskManagementService {
             const holdsWithoutLimit =
                 assessment.cause === "journal-loading" ||
                 assessment.cause === "journal-unreadable" ||
-                assessment.cause === "unresolved-position";
+                assessment.cause === "unresolved-position" ||
+                assessment.cause === "unresolved-import";
             if (max === null && !holdsWithoutLimit) {
                 return null;
             }

@@ -9,6 +9,7 @@
 
 // Stores
 import { withResultAsked } from "../lib/journalEntry";
+import { addUnresolved, releasedBy, removeUnresolved } from "../lib/importUnresolvedRows";
 import { groupThousands } from "../lib/i18n/formatDecimal";
 import { get } from "svelte/store";
 
@@ -503,6 +504,13 @@ export const app = {
           return hydration === "loading" || hydration === "unreadable" || hydration === "error";
         };
 
+        // Before anything is booked: a row left out has to hold the daily limit.
+        const keepUnresolved = (plan: ImportPlan) => {
+          if (addUnresolved(plan.unresolved)) return true;
+          uiState.showToast(t("journal.csvUnresolvedNotStored"), "error");
+          return false;
+        };
+
         // Stored trades must be loaded to say what the file changes.
         await journalState.ready;
         if (
@@ -510,7 +518,8 @@ export const app = {
           found.unknownStatuses.length === 0 &&
           found.conflicts.length === 0
         ) {
-          warnSkipped(buildImportPlan(text, journalState.entries, emptyChoices(), options));
+          const nothing = buildImportPlan(text, journalState.entries, emptyChoices(), options);
+          if (keepUnresolved(nothing)) warnSkipped(nothing);
           return;
         }
         if (unreadable()) {
@@ -530,15 +539,21 @@ export const app = {
           uiState.showToast(t("journal.csvIdCollision"), "error");
           return;
         }
-        if (plan.writes.length === 0) return;
-        const unique = new Map(
-          [...journalState.entries, ...plan.writes].map((item) => [String(item.id), item]),
-        );
-        if (!journalState.set(Array.from(unique.values()))) {
-          uiState.showToast(t("journal.unreadableKept"), "error");
-          return;
+        if (!keepUnresolved(plan)) return;
+        let journal: readonly JournalEntry[] = journalState.entries;
+        if (plan.writes.length > 0) {
+          const unique = new Map(
+            [...journalState.entries, ...plan.writes].map((item) => [String(item.id), item]),
+          );
+          journal = Array.from(unique.values());
+          if (!journalState.set([...journal])) {
+            uiState.showToast(t("journal.unreadableKept"), "error");
+            return;
+          }
         }
-        await journalState.flush();
+        // Released only against what is saved: a failed save keeps the hold.
+        if (!(await journalState.flush()) || unreadable()) return;
+        removeUnresolved(releasedBy(plan, journal));
       } catch (err) {
         const msg =
           err instanceof Error && err.message

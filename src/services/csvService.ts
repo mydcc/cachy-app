@@ -29,6 +29,7 @@ import {
   type JournalStatus,
   CLOSED_JOURNAL_STATUSES,
 } from "../lib/journalStatus";
+import { MAX_ID, MAX_TEXT, type CsvRowFacts } from "../lib/importUnresolvedRows";
 import { Decimal } from "decimal.js";
 import { symbolKey } from "../lib/symbolInputs";
 import { UNKNOWN_DIRECTION } from "../lib/tradeDirection";
@@ -164,6 +165,36 @@ export function derivedId(parts: string[]): string {
     hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
   }
   return `csv-${hash.toString(16).padStart(16, "0")}`;
+}
+
+/** What a row says about itself, for keeping it when it is not imported. */
+function rowFacts(
+  row: number,
+  entry: Record<string, string>,
+  values: readonly string[],
+  shifted: boolean,
+  useUtc: boolean,
+): CsvRowFacts {
+  const text = (column: string) => (entry[column]?.trim() ?? "").slice(0, MAX_TEXT);
+  // An exported unreadable value is repeated as it is: here it states no date.
+  const stated = !shifted && !entry["Exit Date"]?.trim().startsWith(UNREADABLE);
+  let exitAt: string | undefined;
+  try {
+    exitAt = stated ? readOptionalDate(entry, "Exit Date", useUtc) : undefined;
+  } catch (err) {
+    if (!(err instanceof CsvCellError)) throw err;
+  }
+  return {
+    key: derivedId(["row", ...values]),
+    row,
+    id: (entry.ID?.trim().toLowerCase() ?? "").slice(0, MAX_ID),
+    symbol: text("Symbol"),
+    status: text("Status"),
+    amount: text("Gesamt Netto-Gewinn"),
+    paper: !shifted && FLAGS.get(text("Is Paper").toLowerCase()) === true,
+    open: !shifted && text("Status").toLowerCase() === "open",
+    ...(exitAt ? { exitAt } : {}),
+  };
 }
 
 /** An ISO timestamp, or a day with optional time. */
@@ -325,10 +356,16 @@ export interface CsvParseResult {
   conflicts: { id: string; rows: CsvConflictRow[] }[];
   /** Rows left out for another reason. An empty column names the row's shape. */
   unreadable: { row: number; column: string; value: string; duplicate?: true }[];
+  /** Every data row, in file order. */
+  rows: CsvRowFacts[];
+  /** Rows that could not be read. */
+  skipped: (CsvRowFacts & { column: string })[];
   /** The keys of the columns the file has. */
   columns: ReadonlySet<string>;
   /** For every parsed entry, the keys whose cell in its row says something. */
   stated: WeakMap<JournalEntry, ReadonlySet<string>>;
+  /** The line every parsed entry was read from. */
+  rowOf: WeakMap<JournalEntry, CsvRowFacts>;
 }
 
 export const csvService = {
@@ -668,7 +705,10 @@ export const csvService = {
     const skippedIds: string[] = [];
     const unknownStatuses = new Map<string, { key: string; word: string; rows: number }>();
     const unreadable: CsvParseResult["unreadable"] = [];
+    const rows: CsvRowFacts[] = [];
+    const skipped: CsvParseResult["skipped"] = [];
     const stated = new WeakMap<JournalEntry, ReadonlySet<string>>();
+    const rowOf = new WeakMap<JournalEntry, CsvRowFacts>();
     // How often a trade without a usable id has occurred, so twins stay two trades.
     const seenIdentity = new Map<string, number>();
 
@@ -691,12 +731,15 @@ export const csvService = {
         // The cell until the row's id is known; a skipped row reports either.
         let rowId = entry.ID;
 
+        // A shifted row puts every later value under the wrong column.
+        const shifted =
+          values.length < headers.length ||
+          values.slice(headers.length).some((v) => this.cleanCSVValue(v) !== "");
+        const facts = rowFacts(lineIndex + 2, entry, values, shifted, useUtcDateParsing);
+        rows.push(facts);
+
         try {
-          // A shifted row puts every later value under the wrong column.
-          if (
-            values.length < headers.length ||
-            values.slice(headers.length).some((v) => this.cleanCSVValue(v) !== "")
-          ) {
+          if (shifted) {
             throw new Error("Cell count differs from the header");
           }
 
@@ -861,16 +904,19 @@ export const csvService = {
             normalized,
             new Set(Object.keys(entry).filter((key) => entry[key].trim() && !PLACEHOLDER.test(entry[key].trim()))),
           );
+          rowOf.set(normalized, facts);
           return normalized;
         } catch (err) {
           // Column and row number only: cells can hold notes and screenshot
           // URLs that should not be copied into a log (BUG-0727 review).
           const rowNumber = lineIndex + 2;
           if (rowId) skippedIds.push(rowId);
+          skipped.push({ ...facts, column: "" });
           if (err instanceof CsvCellError) {
             const name =
               headers.find((h) => (headerMap[h] ?? targetKey(h)) === err.column) ?? err.column;
             badCells.set(name, [...(badCells.get(name) ?? []), rowNumber]);
+            skipped[skipped.length - 1].column = name.slice(0, MAX_TEXT);
             const value = entry[err.column] ?? "";
             const word = value.trim();
             if (err.column === "Status" && word && word.length <= 32) {
@@ -937,8 +983,11 @@ export const csvService = {
       unknownStatuses: [...unknownStatuses.values()],
       conflicts,
       unreadable,
+      rows,
+      skipped,
       columns: new Set(headers.map(columnKey).filter((key): key is string => !!key)),
       stated,
+      rowOf,
     };
   },
 

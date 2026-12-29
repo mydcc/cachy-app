@@ -409,3 +409,74 @@ describe("CSV import review: closing a trade without guessing", () => {
     expect(change).toMatchObject({ choice: "keep", missing: ["oldTargets"] });
   });
 });
+
+describe("CSV import review: rows that did not reach the journal (FEAT-1079)", () => {
+  const head = `${HEADER},Exit Date,Is Paper`;
+  const sheet = (...rows: string[]) => [head, ...rows].join("\n");
+
+  it("lists an unreadable row and an unassigned status with what they say", () => {
+    const { unresolved } = plan(
+      sheet(`${row("1", "Lost", "abc")},2026-02-02T00:00:00.000Z,`, `${row("2", "WIN")},,`, `${row("3", "Open", "abc")},,`),
+      [],
+    );
+    expect(unresolved.map((r) => [r.row, r.column, r.open, r.exitAt])).toEqual([
+      [2, "Einstieg", false, "2026-02-02T00:00:00.000Z"],
+      [3, "Status", false, undefined],
+      [4, "Einstieg", true, undefined],
+    ]);
+  });
+
+  it("leaves out paper rows, repeated rows and rows the trader decided on", () => {
+    const text = sheet(
+      `${row("1", "Lost", "abc")},,true`,
+      `${row("2", "Won")},,`,
+      `${row("2", "Won")},,`,
+      `${row("3", "Won")},,`,
+      `${row("3", "Lost")},,`,
+    );
+    expect(plan(text, []).unresolved.map((r) => r.row)).toEqual([5, 6]);
+
+    const choices = emptyChoices();
+    choices.conflicts.set("3", 6);
+    expect(plan(text, [], choices).unresolved).toEqual([]);
+  });
+
+  it("settles the lines of the trades it books", () => {
+    const result = plan(sheet(`${row("1", "Won")},,`, `${row("2", "Won", "abc")},,`), []);
+    expect(result.settles.map((r) => r.id)).toEqual(["1"]);
+    expect(result.settles[0].key).not.toBe(result.unresolved[0].key);
+  });
+
+  it("takes no close date from a cell that says it is unreadable", () => {
+    const { unresolved } = plan(sheet(`${row("1", "Lost", "abc")},unreadable:1970-01-01T00:00:00.000Z,`), []);
+    expect(unresolved[0].exitAt).toBeUndefined();
+  });
+
+  it("holds a close that was neither chosen nor preselected", () => {
+    const journal = stored(sheet(`${row("1", "Open")},,`));
+    const text = sheet(`${row("1", "Lost")},,`);
+    const result = plan(text, journal);
+    expect(result.unresolved.map((r) => r.id)).toEqual(["1"]);
+    expect(result.settles).toEqual([]);
+
+    const choices = emptyChoices();
+    choices.changes.set("1", { choice: "keep", seen: result.changes[0].fingerprint });
+    expect(plan(text, journal, choices).unresolved).toEqual([]);
+    expect(plan(text, journal, choices).settles).toEqual([]);
+  });
+
+  it("settles no row whose trade was deleted during the review", () => {
+    const choices = emptyChoices();
+    choices.known.add("1");
+    expect(plan(sheet(`${row("1", "Won")},,`), [], choices).settles).toEqual([]);
+  });
+
+  it("holds every row of a shared ID whose picked row is not booked", () => {
+    const journal = stored(sheet(`${row("7", "Open")},,`));
+    const choices = emptyChoices();
+    choices.conflicts.set("7", 2);
+    const result = plan(sheet(`${row("7", "Won")},,`, `${row("7", "Lost")},,`), journal, choices);
+    expect(result.writes).toEqual([]);
+    expect(result.unresolved.map((r) => r.row)).toEqual([2, 3]);
+  });
+});
