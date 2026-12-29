@@ -350,6 +350,17 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         expect(held()).toEqual([["2", "Status"]]);
     });
 
+    it("importFromCSV keeps a row whose trade is not the one that was saved (BUG-1082)", async () => {
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,WIN,3000"));
+        mockJournalFlush.mockImplementation(async () => {
+            // Every trade is replaced while the save runs, so none is known to be saved.
+            mockEntries.splice(0, mockEntries.length, ...mockEntries.map((e) => ({ ...e })));
+            return true;
+        });
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
+        expect(held()).toEqual([["2", "Status"]]);
+    });
+
     it("importFromCSV says when held rows could not be released (FEAT-1079)", async () => {
         await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,WIN,3000"));
         const remove = vi.spyOn(localStorage, "removeItem").mockImplementation(() => {

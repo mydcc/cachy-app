@@ -550,9 +550,11 @@ export const app = {
           }
         }
         // Released only against what is saved: a failed save keeps the hold.
+        const beforeSave = new Set(journalState.allStoredEntries());
         if (!(await journalState.flush()) || unreadable()) return;
-        // Read again: a trade may have changed or gone while it was saved.
-        if (!removeUnresolved(releasedBy(plan, journalState.allStoredEntries()))) {
+        // A trade added or replaced while saving may not be on the device yet.
+        const saved = journalState.allStoredEntries().filter((entry) => beforeSave.has(entry));
+        if (!removeUnresolved(releasedBy(plan, saved))) {
           uiState.showToast(t("journal.unresolvedImport.notStored"), "error");
         }
       } catch (err) {
