@@ -768,17 +768,21 @@ export class JournalStorageService {
   /**
    * Commits incremental changes (or a full replacement) to `CachyJournalDB`
    * serially, updating `lastFlushedSeqByTab` atomically in the same transaction.
+   * Resolves `false` when a clear or reset superseded it and nothing was written.
    */
   commitChanges(
     changes: JournalCommitChanges,
     committedOpIds?: Iterable<string>,
     committedMaxSeqForTab?: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const capturedGen = this.mutationGeneration;
     const task = this.commitQueue.then(() =>
       this.executeCommitChanges(changes, capturedGen, committedOpIds, committedMaxSeqForTab),
     );
-    this.commitQueue = task.catch(() => {});
+    this.commitQueue = task.then(
+      () => {},
+      () => {},
+    );
     return task;
   }
 
@@ -787,9 +791,9 @@ export class JournalStorageService {
     capturedGen: number,
     committedOpIds?: Iterable<string>,
     committedMaxSeqForTab?: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (this.resetInProgress || capturedGen !== this.mutationGeneration) {
-      return;
+      return false;
     }
     if (hasMixedCommitShapes(changes)) {
       throw new Error("Cannot combine replaceAll with incremental upserts/deletes");
@@ -878,6 +882,7 @@ export class JournalStorageService {
       this.wal.pruneWalOpsSync(new Set(committedOpIds));
     }
     this.notifyCommit();
+    return true;
   }
 
   async exportAllRecords(): Promise<StoredJournalRecord[]> {

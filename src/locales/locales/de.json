@@ -1491,6 +1491,7 @@
     "unresolvedImport": {
       "heading": "{count, plural, one {{shown} ungeklärte Import-Zeile} other {{shown} ungeklärte Import-Zeilen}}",
       "notStored": "Die Änderung konnte nicht gespeichert werden. Die Zeilen sperren weiter.",
+      "notReleased": "Die Zeilen konnten noch nicht freigegeben werden und sperren weiter.",
       "damaged": "Die ungeklärten Import-Zeilen sind nicht lesbar",
       "blocks": "Sperrt das Tagesverlustlimit",
       "discard": "Verwerfen",
@@ -1878,6 +1879,7 @@
     "accountUnknown": "Entferntes Konto",
     "saveFailed": "Journal konnte nicht gespeichert werden. Speicher voll?",
     "saveError": "Fehler beim Speichern des Journals.",
+    "saveBlockedReload": "Nicht gespeichert. Bitte die Seite neu laden; ungespeicherte Änderungen können verloren gehen.",
     "unreadableKept": "Das gespeicherte Journal ist nicht lesbar, deshalb schreibt Cachy nichts darüber. Neue Einträge bleiben in dieser Sitzung. Öffne Bots, wähle bei einem Grid „Löschen“, speichere den Journaltext und setze das Journal dort zurück.",
     "filterClosed": "Geschlossen",
     "riskAmount": "Risikobetrag",
