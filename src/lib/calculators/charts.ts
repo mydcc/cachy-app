@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { journalSymbol } from "../journalSymbol";
 import { Decimal } from "decimal.js";
 import { CONSTANTS } from "../constants";
 import type { JournalEntry } from "../../stores/types";
@@ -252,7 +253,8 @@ export function getDirectionData(journal: JournalEntry[], context?: JournalConte
   const symbolMap: { [key: string]: Decimal } = {};
   closedTrades.forEach((t) => {
     const pnl = getTradePnL(t);
-    symbolMap[t.symbol] = (symbolMap[t.symbol] || new Decimal(0)).plus(pnl);
+    const symbol = journalSymbol(t.symbol);
+    symbolMap[symbol] = (symbolMap[symbol] || new Decimal(0)).plus(pnl);
   });
 
   const sortedSymbols = Object.entries(symbolMap).sort((a, b) =>

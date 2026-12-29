@@ -315,15 +315,15 @@ describe("Calculator - Core Functions", () => {
         journalData as unknown as JournalEntry[],
       );
 
-      expect(stats["BTCUSDT"]).toBeDefined();
-      expect(stats["BTCUSDT"].totalTrades).toBe(2);
-      expect(stats["BTCUSDT"].wonTrades).toBe(2);
-      expect(stats["BTCUSDT"].totalProfitLoss.toNumber()).toBe(80);
+      expect(stats["BTCUSDT.P"]).toBeDefined();
+      expect(stats["BTCUSDT.P"].totalTrades).toBe(2);
+      expect(stats["BTCUSDT.P"].wonTrades).toBe(2);
+      expect(stats["BTCUSDT.P"].totalProfitLoss.toNumber()).toBe(80);
 
-      expect(stats["ETHUSDT"]).toBeDefined();
-      expect(stats["ETHUSDT"].totalTrades).toBe(1);
-      expect(stats["ETHUSDT"].wonTrades).toBe(0);
-      expect(stats["ETHUSDT"].totalProfitLoss.toNumber()).toBe(-10); // Lost 1 risk amount (10)
+      expect(stats["ETHUSDT.P"]).toBeDefined();
+      expect(stats["ETHUSDT.P"].totalTrades).toBe(1);
+      expect(stats["ETHUSDT.P"].wonTrades).toBe(0);
+      expect(stats["ETHUSDT.P"].totalProfitLoss.toNumber()).toBe(-10); // Lost 1 risk amount (10)
     });
   });
 });

@@ -275,7 +275,7 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
             flushSync();
             host.querySelector<HTMLInputElement>('.pivot-toggle input[type="checkbox"]')!.click();
             flushSync();
-            host.querySelector('[data-testid="journal-select-group-BTCUSDT"]')!.closest("tr")!.querySelector("button")!.click();
+            host.querySelector('[data-testid="journal-select-group-BTCUSDT.P"]')!.closest("tr")!.querySelector("button")!.click();
             flushSync();
             const nested = [...host.querySelectorAll("tr.nested-trade-row")].find((tr) => tr.textContent?.includes("#e-wave1"))!;
             expect(nested.textContent).toContain("Geschlossen");

@@ -16,6 +16,7 @@
 -->
 
 <script lang="ts">
+  import { journalSymbol } from "../../../lib/journalSymbol";
   import { _ } from "../../../locales/i18n";
   import { formatDecimalDynamic, formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
   import { Decimal } from "decimal.js";
@@ -336,7 +337,7 @@
       <div class="flex items-center gap-3">
         <div class="flex items-center gap-2">
           <h3 id="trade-drawer-title" class="text-lg font-bold">
-            {trade.symbol}
+            {journalSymbol(trade.symbol)}
           </h3>
           <span
             class="text-xs px-2 py-0.5 rounded font-bold uppercase"

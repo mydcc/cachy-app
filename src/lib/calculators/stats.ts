@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { journalSymbol } from "../journalSymbol";
 import { Decimal } from "decimal.js";
 import { directionOfSide } from "../tradeDirection";
 import { parseTimestamp, isUnsafeObjectKey } from "../../utils/utils";
@@ -359,22 +360,24 @@ export function calculateSymbolPerformance(
   } = {};
   closedTrades.forEach((trade) => {
     if (!trade.symbol) return;
-    if (!symbolPerformance[trade.symbol]) {
-      symbolPerformance[trade.symbol] = {
+    // One row per contract, however it was written (FEAT-1077).
+    const symbol = journalSymbol(trade.symbol);
+    if (!symbolPerformance[symbol]) {
+      symbolPerformance[symbol] = {
         totalTrades: 0,
         wonTrades: 0,
         totalProfitLoss: new Decimal(0),
       };
     }
-    symbolPerformance[trade.symbol].totalTrades++;
+    symbolPerformance[symbol].totalTrades++;
 
     const pnl = getTradePnL(trade);
 
     if (trade.status === "Won") {
-      symbolPerformance[trade.symbol].wonTrades++;
+      symbolPerformance[symbol].wonTrades++;
     }
-    symbolPerformance[trade.symbol].totalProfitLoss =
-      symbolPerformance[trade.symbol].totalProfitLoss.plus(pnl);
+    symbolPerformance[symbol].totalProfitLoss =
+      symbolPerformance[symbol].totalProfitLoss.plus(pnl);
   });
   return symbolPerformance;
 }
@@ -489,9 +492,10 @@ export function getCalendarData(trades: JournalEntry[], context?: JournalContext
 
     // Track symbol performance for the day
     if (t.symbol) {
-      if (!daySymbolMap[key][t.symbol])
-        daySymbolMap[key][t.symbol] = new Decimal(0);
-      daySymbolMap[key][t.symbol] = daySymbolMap[key][t.symbol].plus(pnl);
+      const symbol = journalSymbol(t.symbol);
+      if (!daySymbolMap[key][symbol])
+        daySymbolMap[key][symbol] = new Decimal(0);
+      daySymbolMap[key][symbol] = daySymbolMap[key][symbol].plus(pnl);
     }
   });
 
