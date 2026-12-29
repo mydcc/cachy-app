@@ -22,6 +22,12 @@ const row = (id: string, status = "Won", entry = "50000", symbol = "BTCUSDT") =>
 const stored = (text: string): JournalEntry[] => csvService.parseCSVContent(text, options);
 const plan = (text: string, journal: JournalEntry[], choices = emptyChoices()) =>
   buildImportPlan(text, journal, choices, options);
+/** The plan after the trader chose to replace every listed trade. */
+const forced = (text: string, journal: JournalEntry[]) => {
+  const choices = emptyChoices();
+  for (const c of plan(text, journal).changes) choices.changes.set(c.key, { choice: "replace", seen: c.fingerprint });
+  return plan(text, journal, choices);
+};
 
 describe("CSV import review plan", () => {
   it("leaves an unchanged trade alone", () => {
@@ -41,9 +47,9 @@ describe("CSV import review plan", () => {
   });
 
   it("replaces a stored open trade by default", () => {
-    const result = plan(file(row("1", "Lost")), stored(file(row("1", "Open"))));
-    expect(result.changes.map((c) => [c.choice, c.columns.includes("Status")])).toEqual([["replace", true]]);
-    expect(result.writes.map((e) => e.status)).toEqual(["Lost"]);
+    const result = plan(file(row("1", "Open", "51000")), stored(file(row("1", "Open"))));
+    expect(result.changes.map((c) => [c.choice, c.columns.includes("Einstieg")])).toEqual([["replace", true]]);
+    expect(result.writes.map((e) => e.entryPrice?.toString())).toEqual(["51000"]);
   });
 
   it("keeps a stored finished trade by default and replaces it on request", () => {
@@ -72,7 +78,7 @@ describe("CSV import review plan", () => {
   it("keeps the stored time to the millisecond when replacing", () => {
     const journal = stored(file(row("1", "Open")));
     journal[0].date = "2026-02-01T10:00:00.789Z";
-    const result = plan(file(row("1", "Lost")), journal);
+    const result = forced(file(row("1", "Lost")), journal);
     expect(result.writes[0].date).toBe("2026-02-01T10:00:00.789Z");
   });
 
@@ -80,7 +86,7 @@ describe("CSV import review plan", () => {
     const uuid = "3F2504E0-4F89-41D3-9A0C-0305E82C3301";
     const journal = stored(file(row(uuid, "Open")));
     journal[0].id = uuid;
-    const result = plan(file(row(uuid.toLowerCase(), "Lost")), journal);
+    const result = forced(file(row(uuid.toLowerCase(), "Lost")), journal);
     expect(result.added).toEqual([]);
     expect(result.writes.map((e) => e.id)).toEqual([uuid]);
   });
@@ -154,7 +160,7 @@ describe("CSV import review plan", () => {
 
   it("keeps money exact through a replace", () => {
     const journal = stored(file(row("1", "Open")));
-    const result = plan(file(row("1", "Lost", "0.123456789012345678")), journal);
+    const result = forced(file(row("1", "Lost", "0.123456789012345678")), journal);
     expect(result.writes[0].entryPrice).toEqual(new Decimal("0.123456789012345678"));
   });
 });
@@ -215,7 +221,7 @@ describe("CSV import review: what a replace may not destroy", () => {
   it("keeps what a CSV cannot hold", () => {
     const journal = stored(file(`1,2026-02-01,10:00:00,BTCUSDT,Long,Open,50000`));
     Object.assign(journal[0], { feeMode: "taker_maker", calculatedTpDetails: [{ kept: true }] });
-    const [written] = plan(openRow("Lost"), journal).writes;
+    const [written] = forced(openRow("Lost"), journal).writes;
     expect(written).toMatchObject({ status: "Lost", feeMode: "taker_maker", calculatedTpDetails: [{ kept: true }] });
   });
 
@@ -228,7 +234,7 @@ describe("CSV import review: what a replace may not destroy", () => {
       isPaper: true,
       accountId: "acc",
     });
-    const [written] = plan(openRow("Lost"), journal).writes;
+    const [written] = forced(openRow("Lost"), journal).writes;
     expect(written).toMatchObject({ notes: "mine", tags: ["a"], isPaper: true, accountId: "acc" });
     expect(written.leverage?.toString()).toBe("10");
   });
@@ -354,5 +360,52 @@ describe("CSV import review: an empty cell states nothing", () => {
     const choices = emptyChoices();
     choices.changes.set("1", { choice: "replace", seen: plan(file(row("1", "Lost")), journal).changes[0].fingerprint });
     expect(plan(file(row("1", "Won")), journal, choices).changes[0].choice).toBe("keep");
+  });
+});
+
+describe("CSV import review: closing a trade without guessing", () => {
+  const head = `${HEADER},Exit Date,Gesamt Netto-Gewinn,Result In Close Row,Result Is Net,TP1 Preis,TP1 %,TP2 Preis,TP2 %`;
+  const sheet = (status: string, cells = ",,,,,,,") => [head, `${row("1", status)},${cells}`].join("\n");
+  const full = "2026-02-02T00:00:00.000Z,-80,,,,,,";
+
+  it.each([
+    ["no close day", ",-80,,,,,,", "noCloseDay"],
+    ["no amount", "2026-02-02T00:00:00.000Z,,,,,,,", "noResult"],
+  ])("does not preselect a close with %s", (_, cells, note) => {
+    const result = plan(sheet("Lost", cells), stored(sheet("Open")));
+    expect(result.changes[0]).toMatchObject({ choice: "keep", missing: [note] });
+  });
+
+  it("preselects a close the file states in full", () => {
+    const result = plan(sheet("Lost", full), stored(sheet("Open")));
+    expect(result.changes[0]).toMatchObject({ choice: "replace", missing: [] });
+  });
+
+  it("adds no close day to a finished trade that has none", () => {
+    const journal = stored(sheet("Won"));
+    delete journal[0].exitDate;
+    const text = [`${head},Notizen`, `${row("1", "Won")},,,,,,,,,edited`].join("\n");
+    expect(plan(text, journal).changes[0].incoming.exitDate).toBeUndefined();
+  });
+
+  it("clears a result flag the file states as false", () => {
+    const journal = stored(sheet("Closed", "2026-02-02T00:00:00.000Z,0,true,true,,,,"));
+    const written = plan(sheet("Closed", "2026-02-02T00:00:00.000Z,250,false,false,,,,"), journal).changes[0].incoming;
+    expect([written.resultInCloseRow, written.resultIsNet]).toEqual([undefined, undefined]);
+  });
+
+  it.each([
+    ["only the second target", ",,,,,,66000,50"],
+    ["only the first of two", ",,,,61000,50,,"],
+  ])("keeps both targets when the file states %s", (_, cells) => {
+    const journal = stored(sheet("Open", ",,,,60000,50,65000,50"));
+    const [change] = plan(sheet("Lost", cells), journal).changes;
+    expect(change.incoming.targets.map((t) => String(t.price))).toEqual(["60000", "65000"]);
+  });
+
+  it("does not preselect a new entry price that would keep the old targets", () => {
+    const journal = stored(sheet("Open", ",,,,60000,50,65000,50"));
+    const [change] = plan(file(row("1", "Open", "62000")), journal).changes;
+    expect(change).toMatchObject({ choice: "keep", missing: ["oldTargets"] });
   });
 });

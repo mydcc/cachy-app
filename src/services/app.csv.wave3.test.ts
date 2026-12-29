@@ -233,11 +233,15 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
     it("importFromCSV writes what was decided in the review (BUG-1075)", async () => {
         mockEntries.push({ id: "1", date: "2026-02-01T10:00:00.000Z", symbol: "BTCUSDT", tradeType: "long", status: "Open" } as JournalEntry);
 
-        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
+        const rows = twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000");
+        await importText(rows.replace("Long,Won,50000", "Long,Open,50000"));
 
         expect(mockAsk).toHaveBeenCalledTimes(1);
         const written = mockJournalSet.mock.calls[0][0] as JournalEntry[];
-        expect(written.map((e) => [e.id, e.status])).toEqual([["1", "Won"], ["2", "Lost"]]);
+        expect(written.map((e) => [e.id, e.status, e.entryPrice?.toString()])).toEqual([
+            ["1", "Open", "50000"],
+            ["2", "Lost", "3000"],
+        ]);
     });
 
     it("importFromCSV writes nothing when the review is cancelled", async () => {

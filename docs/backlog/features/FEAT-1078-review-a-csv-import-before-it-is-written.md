@@ -43,6 +43,8 @@ trade is never rewritten.
 - [x] Two writes under one ID stop the import
 - [x] A file over 5 MB is refused
 - [x] An empty cell states nothing: the stored value stays
+- [x] A close without a close date or amount in the file is not preselected
+- [x] A new entry price that would keep the stored targets is not preselected
 - [x] Another instrument or direction under one ID is not preselected for replace
 
 ## Out of scope

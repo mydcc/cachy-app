@@ -125,11 +125,17 @@
                     <div class="font-mono">
                       {day(change.stored)} · {journalSymbol(change.stored.symbol)}{#if journalSymbol(change.incoming.symbol) !== journalSymbol(change.stored.symbol)}
                         → {journalSymbol(change.incoming.symbol)}{/if} ·
+                      {#if change.incoming.entryPrice && !change.incoming.entryPrice.equals(change.stored.entryPrice ?? 0)}
+                        {formatDecimalDynamic(change.stored.entryPrice, 8)} → {formatDecimalDynamic(change.incoming.entryPrice, 8)} ·
+                      {/if}
                       {statusLabel(change.stored.status)} {money(change.stored)}
                       → {statusLabel(change.incoming.status)} {money(change.incoming)}
                     </div>
                     <div class="truncate text-[var(--text-secondary)]">
                       {$_("modals.import.changedColumns", { values: { columns: change.columns.join(", ") } })}
+                      {#each change.missing as gap (gap)}
+                        · <span class="text-[var(--warning-ink)]">{$_(`modals.import.${gap}`)}</span>
+                      {/each}
                       {#if change.incoming.unresolvedSince && !change.stored.unresolvedSince}
                         · {$_("modals.import.resultAsked")}
                       {/if}

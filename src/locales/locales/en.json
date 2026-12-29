@@ -4748,6 +4748,9 @@
       "nothing": "Nothing to import.",
       "more": "{count, plural, one {… and {shown} more entry} other {… and {shown} more entries}}",
       "rowDuplicate": "repeated row (read once)",
+      "noCloseDay": "No close date in the file: the entry day would count",
+      "oldTargets": "New entry price, but the stored targets would stay",
+      "noResult": "No amount in the file: the stored amount would stay",
       "resultAsked": "No result yet: the trade stays open and the result is asked for",
       "vanished": "{count, plural, one {{shown} row left out: its trade was deleted during the review.} other {{shown} rows left out: their trades were deleted during the review.}}",
       "confirm": "{count, plural, one {Import {shown} trade} other {Import {shown} trades}}"

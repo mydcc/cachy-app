@@ -4711,6 +4711,9 @@
       "nothing": "Nichts zu importieren.",
       "more": "{count, plural, one {… und {shown} weiterer Eintrag} other {… und {shown} weitere Einträge}}",
       "rowDuplicate": "doppelte Zeile (wird einmal gelesen)",
+      "noCloseDay": "Kein Schließdatum in der Datei: es gälte der Einstiegstag",
+      "oldTargets": "Neuer Einstieg, aber die gespeicherten Ziele blieben",
+      "noResult": "Kein Betrag in der Datei: der gespeicherte Betrag bliebe",
       "resultAsked": "Ergebnis fehlt, der Trade bleibt offen und wird nachgefragt",
       "vanished": "{count, plural, one {{shown} Zeile ausgelassen: Ihr Trade wurde während der Prüfung gelöscht.} other {{shown} Zeilen ausgelassen: Ihre Trades wurden während der Prüfung gelöscht.}}",
       "confirm": "{count, plural, one {{shown} Trade importieren} other {{shown} Trades importieren}}"

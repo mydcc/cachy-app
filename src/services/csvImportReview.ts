@@ -61,6 +61,8 @@ export interface ImportChange {
   columns: string[];
   choice: StoredChoice;
   fingerprint: string;
+  /** What the file leaves to be guessed; any of it blocks preselecting a replace. */
+  missing: ("noCloseDay" | "noResult" | "oldTargets")[];
 }
 
 export interface ImportPlan {
@@ -192,6 +194,9 @@ function read(text: string, options: ParseOptions, statusMap?: ImportChoices["st
   return result;
 }
 
+const closes = (from: JournalEntry, to: JournalEntry) =>
+  !CLOSED_JOURNAL_STATUSES.has(from.status) && CLOSED_JOURNAL_STATUSES.has(to.status);
+
 // Figures worked out from these no longer apply once one of them changes.
 const DETAIL_INPUTS = [
   "symbol",
@@ -219,8 +224,17 @@ function merged(
 
   for (const [field, needed] of Object.entries(FIELD_COLUMNS)) {
     // An empty cell, or one the parser cannot use, never removes a stored value.
-    if (!needed.some((column) => stated.has(column)) || next[field] === undefined) continue;
-    if (field === "targets" && incoming.targets.length === 0) continue;
+    if (!needed.some((column) => stated.has(column))) continue;
+    // A stated flag reads as undefined when it is false.
+    if (next[field] === undefined && field !== "resultInCloseRow" && field !== "resultIsNet") continue;
+    // Targets are a list: a new one has to state every place of the stored one.
+    if (
+      field === "targets" &&
+      Array.from({ length: Math.max(old.targets?.length ?? 0, 1) }, (_, i) => i + 1).some(
+        (n) => !stated.has(`TP${n} Preis`) || !stated.has(`TP${n} %`),
+      )
+    )
+      continue;
     if (JSON.stringify(next[field]) !== JSON.stringify(was[field])) updates[field] = next[field];
   }
 
@@ -242,8 +256,8 @@ function merged(
     asked.unresolvedSince = updates.unresolvedSince as string;
   }
   const result: JournalEntry = { ...old, ...asked, id: old.id };
-  // A closed trade needs a close day; the parser takes the entry day for none.
-  if (!result.exitDate && CLOSED_JOURNAL_STATUSES.has(result.status)) result.exitDate = incoming.exitDate;
+  // A trade closed here needs a close day; the parser takes the entry day for none.
+  if (!result.exitDate && closes(old, result)) result.exitDate = incoming.exitDate;
   return result;
 }
 
@@ -353,16 +367,23 @@ export function buildImportPlan(
     const fingerprint = JSON.stringify([old, incoming]);
     // Another instrument or direction under one ID is not preselected.
     const another = symbolKey(old.symbol) !== symbolKey(incoming.symbol) || old.tradeType !== incoming.tradeType;
+    const missing: ImportChange["missing"] = [];
+    if (closes(old, next)) {
+      if (!stated(incoming).has("Exit Date")) missing.push("noCloseDay");
+      if (!stated(incoming).has("Gesamt Netto-Gewinn")) missing.push("noResult");
+    }
+    const moved = !!next.entryPrice && !next.entryPrice.equals(old.entryPrice ?? 0);
+    if (moved && old.targets?.length && JSON.stringify(next.targets) === JSON.stringify(old.targets)) missing.push("oldTargets");
     const made = choices.changes.get(key);
     // A choice made for another state of the trade writes nothing.
     const choice = made
       ? made.seen === fingerprint
         ? made.choice
         : "keep"
-      : old.status === "Open" && !another
+      : old.status === "Open" && !another && missing.length === 0
         ? "replace"
         : "keep";
-    changes.push({ key, stored: old, incoming: next, columns: differing, choice, fingerprint });
+    changes.push({ key, stored: old, incoming: next, columns: differing, choice, fingerprint, missing });
     if (choice === "replace") writes.push(next);
   }
 
