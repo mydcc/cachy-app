@@ -2379,6 +2379,24 @@ describe("FEAT-0879 review 2 N7 — an opening's journal row closes with its slo
         expect(d.complete).toHaveBeenCalledWith(openId);
     });
 
+    it("keeps the row ids of a stop-out until the journal holds the close (BUG-1083)", async () => {
+        const d = deps();
+        d.value.journal.persist = () => false;
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(fill());
+        env.fills();
+        const openId = String(d.journalEntries[0].id);
+        const stopOut = (clientId: string) =>
+            env.closePosition({ symbol: "BTCUSDT", positionId: "pos-1", clientId } as never);
+
+        await stopOut("grid:g-1:s-1:close");
+        d.complete.mockClear();
+        await stopOut("grid:g-1:s-1:close");
+
+        expect(d.complete).toHaveBeenCalledWith(openId);
+    });
+
     it("closes a row opened before a reload", () => {
         const d = deps({
             openings: {
