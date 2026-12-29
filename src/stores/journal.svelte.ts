@@ -62,6 +62,7 @@ export class JournalManager {
   private saveRetryCount = 0;
   /** A commit was skipped: memory may hold what the device does not, until a reload. */
   private commitSkipped = false;
+  private skippedNotedAt = 0;
   private reloadCount = 0;
   /**
    * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
@@ -149,7 +150,6 @@ export class JournalManager {
       this.effectActive &&
       this.mayWrite() &&
       this.saveRetryCount === 0 &&
-      !this.commitSkipped &&
       reloadsBefore === this.reloadCount
     );
   }
@@ -374,6 +374,15 @@ export class JournalManager {
 
   private mayWrite(): boolean {
     if (this.isResetting) return false;
+    if (this.commitSkipped) {
+      // What superseded that commit must not be written over before a reload.
+      const now = Date.now();
+      if (now - this.skippedNotedAt >= 30_000) {
+        this.skippedNotedAt = now;
+        uiState.showError("journal.saveError");
+      }
+      return false;
+    }
     if (this.hydrationState === "unreadable" || this.unreadableText !== null) {
       // Unlatch only via explicit load()/reload() so an empty store never
       // transitions directly to "ready" (H2).
@@ -509,7 +518,7 @@ export class JournalManager {
             );
             this.inFlightCommitChanges = null;
             this.saveRetryCount = 0;
-            // Not retried: what superseded it must not be overwritten.
+            // Not retried, and mayWrite() refuses from here on.
             if (committed === false) this.commitSkipped = true;
           } catch (commitErr) {
             this.inFlightCommitChanges = null;

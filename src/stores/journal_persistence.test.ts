@@ -581,6 +581,13 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
     const spy = vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
     manager.addEntry(createTestEntry("skipped"));
     expect(await manager.flush()).toBe(false);
+    // Nothing more is written either: it would land on what superseded the commit.
+    const calls = spy.mock.calls.length;
+    manager.addEntry(createTestEntry("after-skip"));
+    await manager.flush();
+    expect(manager.persistNow()).toBe(false);
+    expect(spy.mock.calls.length).toBe(calls);
+    expect(mockUiState.showError).toHaveBeenCalledWith("journal.saveError");
     spy.mockRestore();
     // A reload reads the stored journal again, so the store can be trusted again.
     await manager.reload();
