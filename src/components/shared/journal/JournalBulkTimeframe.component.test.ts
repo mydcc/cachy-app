@@ -472,7 +472,7 @@ describe("FEAT-0958 — Bulk timeframe assignment for legacy journal trades", ()
         expect(host.querySelector('[data-testid="journal-bulk-timeframe-bar"]')).toBeNull();
 
         // Explicit group checkbox still toggles all children of that group cleanly
-        const btcGroupCb = toggleCheckbox('[data-testid="journal-select-group-BTCUSDT"]');
+        const btcGroupCb = toggleCheckbox('[data-testid="journal-select-group-BTCUSDT.P"]');
         expect(btcGroupCb.checked).toBe(true);
         expect(host.querySelector('[data-testid="bulk-selected-count"]')?.textContent).toContain("2");
 

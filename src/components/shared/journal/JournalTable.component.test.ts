@@ -196,6 +196,18 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         expect(text).toContain("+98.45 USDT");
     });
 
+    it("writes the perpetual with .P and hands on the stored symbol (FEAT-1077)", () => {
+        const onOpenDetail = vi.fn();
+        component = mount(JournalTable, {
+            target,
+            props: { trades: [mockTrade], currency: "USDT", onOpenTradeDetail: onOpenDetail },
+        });
+        flushSync();
+        expect(target.querySelector("tbody .col-symbol")!.textContent).toContain("BTCUSDT.P");
+        target.querySelector("button[title=\"Trade Details\"]")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        expect(onOpenDetail).toHaveBeenCalledWith(mockTrade);
+    });
+
     it("triggers onOpenTradeDetail when details button is clicked", () => {
         const onOpenDetail = vi.fn();
         component = mount(JournalTable, {

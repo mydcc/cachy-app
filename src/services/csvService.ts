@@ -706,7 +706,8 @@ export const csvService = {
           }
 
           const rowStatus = readStatusCell(entry.Status, "Status");
-          if (!entry.Symbol?.trim()) throw new CsvCellError("Symbol");
+          // No instrument name is this long; a longer cell is damaged or hostile.
+          if (!entry.Symbol?.trim() || entry.Symbol.trim().length > 64) throw new CsvCellError("Symbol");
 
           const parsedExitDate = readOptionalDate(entry, "Exit Date", useUtcDateParsing);
           // The entry day decides nothing, so an unreadable one is left out; the

@@ -275,7 +275,7 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
             flushSync();
             host.querySelector<HTMLInputElement>('.pivot-toggle input[type="checkbox"]')!.click();
             flushSync();
-            host.querySelector('[data-testid="journal-select-group-BTCUSDT"]')!.closest("tr")!.querySelector("button")!.click();
+            host.querySelector('[data-testid="journal-select-group-BTCUSDT.P"]')!.closest("tr")!.querySelector("button")!.click();
             flushSync();
             const nested = [...host.querySelectorAll("tr.nested-trade-row")].find((tr) => tr.textContent?.includes("#e-wave1"))!;
             expect(nested.textContent).toContain("Geschlossen");
@@ -284,6 +284,19 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
             setLocale("en");
             await updateEffectiveLocale(false);
         }
+    });
+
+    it("finds a trade stored without .P under the written name (FEAT-1077)", async () => {
+        journalState.entries = [makeEntry(), makeEntry({ id: "e-eth", symbol: "ETHUSDT" })];
+        render();
+        const search = host.querySelector<HTMLInputElement>(".journal-filters input")!;
+        search.value = "btcusdt.p";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        await vi.waitFor(() => {
+            flushSync();
+            const rows = [...host.querySelectorAll("tbody td.col-symbol")].map((td) => td.textContent!.trim());
+            expect(rows).toEqual([expect.stringContaining("BTCUSDT.P")]);
+        });
     });
 
     it("does not clutter Tab I with a manual Data Maintenance modal button", () => {

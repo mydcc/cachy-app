@@ -138,3 +138,11 @@ describe("CSV import identity of a trade (BUG-1076)", () => {
     expect(result.skippedIds).toEqual(read(base("t1")));
   });
 });
+
+describe("CSV import symbol length (FEAT-1077)", () => {
+  it("skips a row whose symbol is no instrument name", () => {
+    const result = parse(row({ symbol: "A".repeat(65) }), row({ symbol: "A".repeat(64) }));
+    expect(result.entries.map((e) => e.symbol)).toEqual(["A".repeat(64)]);
+    expect(result.skippedCount).toBe(1);
+  });
+});

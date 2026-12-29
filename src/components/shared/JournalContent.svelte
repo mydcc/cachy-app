@@ -16,6 +16,7 @@
 -->
 
 <script lang="ts">
+    import { journalSymbol } from "../../lib/journalSymbol";
     import { tradeState } from "../../stores/trade.svelte";
     import { settingsState } from "../../stores/settings.svelte";
     import { journalState } from "../../stores/journal.svelte";
@@ -616,7 +617,7 @@
         for (const entry of journalState.entries) {
             if (tradeMode === "live" && entry.isPaper) continue;
             if (tradeMode === "paper" && !entry.isPaper) continue;
-            const symbol = entry.symbol?.trim();
+            const symbol = journalSymbol(entry.symbol?.trim());
             if (symbol) set.add(symbol);
         }
         return Array.from(set).sort();
@@ -801,11 +802,13 @@
             if (!matchesAllStatus && trade.status !== journalFilterStatus) return false;
             // FEAT-0812 — who made the trade, and optionally which bot.
             if (!matchesOriginFilter(trade, originFilter, selectedBotId)) return false;
-            if (selectedSymbol && trade.symbol?.trim() !== selectedSymbol) return false;
+            if (selectedSymbol && journalSymbol(trade.symbol?.trim()) !== selectedSymbol) return false;
             if (!noTagSelected && (!trade.tags || !trade.tags.includes(selectedTag))) return false;
             if (hasDateFilter && !isJournalDateInRange(trade.date, dateRange)) return false;
             if (query) {
+                // Both spellings find the trade: as stored and as shown.
                 if ((trade.symbol?.toLowerCase() ?? "").includes(query)) return true;
+                if (journalSymbol(trade.symbol).toLowerCase().includes(query)) return true;
                 if (trade.notes && trade.notes.toLowerCase().includes(query)) return true;
                 if (trade.tags && trade.tags.some((t) => t.toLowerCase().includes(query))) return true;
                 return false;
@@ -818,10 +821,11 @@
         if (activeMainTab !== "table" || !groupBySymbol) return [];
         const tradesBySymbol = new Map<string, JournalEntry[]>();
         for (const t of processedTrades) {
-            let bucket = tradesBySymbol.get(t.symbol);
+            const symbol = journalSymbol(t.symbol);
+            let bucket = tradesBySymbol.get(symbol);
             if (!bucket) {
                 bucket = [];
-                tradesBySymbol.set(t.symbol, bucket);
+                tradesBySymbol.set(symbol, bucket);
             }
             bucket.push(t);
         }
@@ -830,8 +834,8 @@
         // nothing, also where it is the only one of its symbol.
         const none = { totalTrades: 0, wonTrades: 0, totalProfitLoss: new Decimal(0) };
         const missing = processedTrades
-            .filter((t) => t.unresolvedSince !== undefined && !(t.symbol in performance))
-            .map((t) => [t.symbol, none] as const);
+            .filter((t) => t.unresolvedSince !== undefined && !(journalSymbol(t.symbol) in performance))
+            .map((t) => [journalSymbol(t.symbol), none] as const);
         return [...Object.entries(performance), ...new Map(missing)].map(([symbol, data]) => {
             const symbolTrades = tradesBySymbol.get(symbol) ?? [];
             let totalFees = new Decimal(0);
@@ -1748,7 +1752,7 @@
 
     {#if pendingDeleteTrade}
         {@const deleteFacts = [
-            { label: $_("journal.symbol"), value: pendingDeleteTrade.symbol, tone: "neutral" as const },
+            { label: $_("journal.symbol"), value: journalSymbol(pendingDeleteTrade.symbol), tone: "neutral" as const },
             {
                 label: $_("journal.table.type"),
                 value: (directionOfSide(pendingDeleteTrade.tradeType) ?? $_("journal.labels.directionUnknown")).toUpperCase(),

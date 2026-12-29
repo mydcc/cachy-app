@@ -16,6 +16,7 @@
 -->
 
 <script lang="ts">
+    import { journalSymbol } from "../../../lib/journalSymbol";
     import { _ } from "../../../locales/i18n";
     import { formatDecimalDynamic, formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
     import { settingsState } from "../../../stores/settings.svelte";
@@ -367,7 +368,7 @@
             y = 16;
         }
 
-        activeHoverScreenshot = { url, symbol, x, y };
+        activeHoverScreenshot = { url, symbol: journalSymbol(symbol), x, y };
     }
 
     function handleThumbnailMouseLeave() {
@@ -377,7 +378,7 @@
     function openLightbox(url: string, symbol: string, e: MouseEvent) {
         e.stopPropagation();
         activeHoverScreenshot = null;
-        activeLightboxScreenshot = { url, symbol };
+        activeLightboxScreenshot = { url, symbol: journalSymbol(symbol) };
     }
 
     function closeLightbox() {
@@ -593,7 +594,7 @@
                                             type="checkbox"
                                             checked={selectedIds.has(String(entryItem.id))}
                                             aria-label={$_("journal.bulkTimeframe.selectTrade", {
-                                                values: { symbol: entryItem.symbol },
+                                                values: { symbol: journalSymbol(entryItem.symbol) },
                                             })}
                                             data-testid={`journal-select-row-${entryItem.id}`}
                                             onclick={(e) => e.stopPropagation()}
@@ -606,9 +607,9 @@
                                             indeterminate={groupSel.indeterminate}
                                             disabled={groupSel.ids.length === 0}
                                             aria-label={$_("journal.bulkTimeframe.selectGroup", {
-                                                values: { symbol: item.symbol },
+                                                values: { symbol: journalSymbol(item.symbol) },
                                             })}
-                                            data-testid={`journal-select-group-${item.symbol}`}
+                                            data-testid={`journal-select-group-${journalSymbol(item.symbol)}`}
                                             onclick={(e) => e.stopPropagation()}
                                             onchange={() => onToggleSelectMany?.(groupSel.ids, !groupSel.allSelected)}
                                         />
@@ -634,7 +635,7 @@
                                                 {expandedGroups.has(item.symbol) ? "▼" : "▶"}
                                             </Button>
                                         {/if}
-                                        <span>{item.symbol}</span>
+                                        <span>{journalSymbol(item.symbol)}</span>
                                         {#if entryItem?.isPaper}
                                             <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
                                                 SIM
@@ -814,7 +815,7 @@
                                         >
                                             <img
                                                 src={entryItem.screenshot}
-                                                alt={$_("journal.chartAlt", { values: { symbol: entryItem.symbol } })}
+                                                alt={$_("journal.chartAlt", { values: { symbol: journalSymbol(entryItem.symbol) } })}
                                                 class="w-12 h-7 object-cover transition-transform duration-200 group-hover:scale-110"
                                                 loading="lazy"
                                             />
@@ -906,7 +907,7 @@
                                                 type="checkbox"
                                                 checked={selectedIds.has(String(subTrade.id))}
                                                 aria-label={$_("journal.bulkTimeframe.selectTrade", {
-                                                    values: { symbol: subTrade.symbol },
+                                                    values: { symbol: journalSymbol(subTrade.symbol) },
                                                 })}
                                                 data-testid={`journal-select-row-${subTrade.id}`}
                                                 onclick={(e) => e.stopPropagation()}
@@ -1080,7 +1081,7 @@
                                                 >
                                                     <img
                                                         src={subTrade.screenshot}
-                                                        alt={$_("journal.chartAlt", { values: { symbol: subTrade.symbol } })}
+                                                        alt={$_("journal.chartAlt", { values: { symbol: journalSymbol(subTrade.symbol) } })}
                                                         class="w-12 h-7 object-cover transition-transform duration-200 group-hover:scale-110"
                                                         loading="lazy"
                                                     />
