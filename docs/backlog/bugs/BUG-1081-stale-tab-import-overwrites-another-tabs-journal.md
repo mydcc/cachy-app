@@ -44,3 +44,10 @@ write.
 ## Out of scope
 
 The store of unresolved import rows, which is read from storage on every check.
+
+## Note from BUG-1083
+
+The restore fence is per tab. Another open tab is not fenced: it can commit, or
+append to its own WAL, while this tab restores a backup, and those writes then
+sit on top of the restored journal. The fix for this item has to cover restore
+as well as CSV import.

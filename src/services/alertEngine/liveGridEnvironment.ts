@@ -780,7 +780,8 @@ export function createLiveGridEnvironment(
   /** N7 — the slot has closed: so have the rows its opening wrote. */
   const completeOpeningRows = (slot: string): void => {
     markRowsComplete(slot);
-    openingRows.delete(slot);
+    // Forgotten once stored: a refused or failed write can then be repeated.
+    if (deps.journal.persist()) openingRows.delete(slot);
   };
 
   const markRowsComplete = (slot: string): void => {
@@ -945,6 +946,8 @@ export function createLiveGridEnvironment(
    */
   const lastSeenQty = new Map<string, Decimal>();
   const closedSinceSeen = new Map<string, Decimal>();
+  /** A replayed close (BUG-0885) is counted once, not once per try to store it. */
+  const countedCloses = new Set<string>();
   /**
    * Grids the venue closed out, with when their stop is asked for again: they
    * open nothing until the run has left the running states, so a stop that
@@ -1271,7 +1274,7 @@ export function createLiveGridEnvironment(
     const id = `live:exit:${positionId}`;
     if (!deps.journal.has(id)) {
       const last = external.reduce((a, b) => (b.at >= a.at ? b : a));
-      deps.journal.addEntry(
+      const added = deps.journal.addEntry(
         liveGridJournalEntry({
           id,
           fill: {
@@ -1301,7 +1304,10 @@ export function createLiveGridEnvironment(
           },
         }),
       );
+      if (!added) return "pending" as const;
     }
+    // Settled only once stored: a restore or a failing device keeps it open.
+    if (!deps.journal.persist()) return "pending" as const;
     return "external" as const;
   };
 
@@ -1865,7 +1871,8 @@ export function createLiveGridEnvironment(
       }
       persistOpenings();
       const held = knownPositionIds.get(`${grid.id}:${direction}`);
-      if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held)) {
+      if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held) && !countedCloses.has(String(id))) {
+        countedCloses.add(String(id));
         closedSinceSeen.set(held, (closedSinceSeen.get(held) ?? new Decimal(0)).plus(fill.qty));
       }
     }

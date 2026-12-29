@@ -1930,6 +1930,35 @@ describe("BUG-0900 — a position the venue reduced without a fill of the grid's
         expect(onPositionReduced).not.toHaveBeenCalled();
     });
 
+    it("counts a replayed close of its own once (BUG-1083)", async () => {
+        const { d, env, onPositionReduced, advance } = setup();
+        const close = {
+            gridId: "g-1",
+            slotIndex: 0,
+            leg: "close" as const,
+            side: "SELL" as const,
+            orderId: "o-2",
+            qty: new Decimal("0.01"),
+            price: new Decimal("42000"),
+            at: 3000,
+        };
+        // The journal takes neither try, so the venue hands the fill out again.
+        d.value.journal.addEntry = () => false;
+        d.value.journal.persist = () => false;
+        d.fills.push(close);
+        env.fills();
+        d.fills.push(close);
+        env.fills();
+
+        // 0.01 is the grid's own close, the other 0.01 the venue took.
+        d.positions.splice(0, 1, pos("0.03"));
+        env.fills();
+        advance(20_000);
+        env.fills();
+
+        expect(onPositionReduced).toHaveBeenCalledWith("g-1");
+    });
+
     it("lets a lagging read recover: the position shown whole again clears the suspicion", () => {
         const { d, env, onPositionReduced, advance } = setup();
 
@@ -1994,6 +2023,39 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         expect(exit?.exitPrice?.toString()).toBe("38000");
         // 0.01 × (38000 − 41000) less the stop's fee and the opening's.
         expect(exit?.totalNetProfit.toString()).toBe("-30.39");
+    });
+
+    it("does not settle the venue's exit before the journal holds it (BUG-1083)", async () => {
+        let now = 1000;
+        let stores = false;
+        const base = { ...baseEnv(), now: () => now } as GridRuntimeEnvironment;
+        const { d, onExternalExit, readPositionTrades } = setup(async () => [opened, venueStop]);
+        const add = d.value.journal.addEntry;
+        let takes = false;
+        d.value.journal.addEntry = (entry) => takes && add(entry);
+        d.value.journal.persist = () => stores;
+        d.positions.push(pos());
+        const env = createLiveGridEnvironment(base, d.value);
+        env.fills();
+        d.positions.splice(0);
+        env.fills();
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(onExternalExit).not.toHaveBeenCalled();
+
+        // Taken into memory, not yet on the device: still not settled.
+        takes = true;
+        now += 60_000;
+        env.fills();
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledTimes(2));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(onExternalExit).not.toHaveBeenCalled();
+
+        stores = true;
+        now += 60_000;
+        env.fills();
+        await vi.waitFor(() => expect(onExternalExit).toHaveBeenCalledWith("g-1"));
+        expect(d.journalEntries.some((entry) => entry.id === "live:exit:pos-1")).toBe(true);
     });
 
     it("opens nothing after the venue's exit until the run has stopped, and asks again", async () => {
@@ -2351,6 +2413,24 @@ describe("FEAT-0879 review 2 N7 — an opening's journal row closes with its slo
             positionId: "pos-1",
             clientId: "grid:g-1:s-1:close",
         } as never);
+
+        expect(d.complete).toHaveBeenCalledWith(openId);
+    });
+
+    it("keeps the row ids of a stop-out until the journal holds the close (BUG-1083)", async () => {
+        const d = deps();
+        d.value.journal.persist = () => false;
+        d.positions.push({ symbol: "BTCUSDT", side: "long", qty: "0.01", positionId: "pos-1", entryPrice: "41000" });
+        const env = createLiveGridEnvironment(baseEnv(), d.value);
+        d.fills.push(fill());
+        env.fills();
+        const openId = String(d.journalEntries[0].id);
+        const stopOut = (clientId: string) =>
+            env.closePosition({ symbol: "BTCUSDT", positionId: "pos-1", clientId } as never);
+
+        await stopOut("grid:g-1:s-1:close");
+        d.complete.mockClear();
+        await stopOut("grid:g-1:s-1:close");
 
         expect(d.complete).toHaveBeenCalledWith(openId);
     });

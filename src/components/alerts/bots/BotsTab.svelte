@@ -655,6 +655,10 @@
     async function resetJournal(): Promise<void> {
         const pending = pendingDelete;
         if (!pending || !journalSaved || !journalResetAsked) return;
+        if (journalState.isRestoring) {
+            uiState.showToast($_("journal.restoreInProgress"), "error");
+            return;
+        }
         if (!resetUnreadableJournal(journalText, gridsIdle())) {
             journalText = unreadableJournal() ?? "";
             journalResetAsked = false;
@@ -667,7 +671,7 @@
         // was unreadable waits for the trader's answer like its stored copy: its
         // entry must not reach the new journal first.
         const held = heldFillIds();
-        journalState.deleteEntries(held);
+        journalState.deleteEntriesWhenAllowed(held);
         if (pendingDelete !== pending) return;
         journalText = "";
         journalSaved = false;

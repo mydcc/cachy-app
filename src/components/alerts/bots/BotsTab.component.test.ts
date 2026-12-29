@@ -121,6 +121,7 @@ vi.mock("../../../locales/i18n", async () => {
 import BotsTabTestHost, { botsTabHost } from "./BotsTabTestHost.svelte";
 import { setGridJournalPort } from "../../../services/alertEngine/gridBookBus";
 import { journalState } from "../../../stores/journal.svelte";
+import { journalStorageService } from "../../../services/journalStorageService";
 import { CONSTANTS } from "../../../lib/constants";
 import { deleteBot, readBots, setBotEnabled } from "../../../services/alertEngine/botStore";
 import { recordBotGuard } from "../../../services/alertEngine/botGuardStore";
@@ -1408,6 +1409,34 @@ describe("FEAT-0841 — compact automation desk", () => {
       } finally {
         await journalState.reload({ discardPending: true });
         journalState.entries = before;
+        click.mockRestore();
+      }
+    });
+
+    it("does not reset the journal while a restore runs (BUG-1083)", async () => {
+      const journal = CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY;
+      saveGrid(grid("grid-a"));
+      storeWaitingFill();
+      localStorage.setItem(journal, "{broken");
+      Object.assign(URL, { createObjectURL: () => "blob:journal", revokeObjectURL: vi.fn() });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+      await journalState.reload({ discardPending: true });
+      const press = (id: string) => {
+        host.querySelector<HTMLButtonElement>(`[data-testid="${id}"] button`)!.click();
+        flushSync();
+      };
+
+      try {
+        askToDelete();
+        press("grid-delete-journal-save-grid-a");
+        press("grid-delete-journal-ask-grid-a");
+        journalStorageService.beginRestore();
+        press("grid-delete-journal-reset-grid-a");
+        expect(localStorage.getItem(journal)).toBe("{broken");
+      } finally {
+        await journalStorageService.endRestore();
+        localStorage.removeItem(journal);
+        await journalState.reload({ discardPending: true });
         click.mockRestore();
       }
     });

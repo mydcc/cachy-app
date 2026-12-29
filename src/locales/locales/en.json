@@ -49,6 +49,8 @@
     "backupPasswordRequired": "A password is required for encryption.",
     "backupPasswordEntryPrompt": "This backup is encrypted. Please enter the password:",
     "backupWrongPassword": "Wrong password. Restore failed.",
+    "restorePartialReadbackFailed": "The journal was restored, but the rest of the backup could not be applied, and the journal could not be read back yet. Reload the application and check your journal before trading.",
+    "restoreReadbackFailed": "The backup was restored, but the journal could not be read back yet. The application will now reload; please check your journal before trading.",
     "backupRejected": "Backup restore rejected: Invalid section(s): {sections}. No changes were applied.",
     "marketDashboard": {
       "buttonTitle": "Open Market Overview",
@@ -1880,6 +1882,7 @@
     "saveFailed": "Failed to save journal. Storage might be full.",
     "saveError": "Error occurred while saving journal.",
     "saveBlockedReload": "Not saved. Reload the page; unsaved changes may be lost.",
+    "restoreInProgress": "A restore is running. The change was not applied.",
     "unreadableKept": "The stored journal cannot be read, so Cachy writes nothing over it. New entries stay in this session. Open Bots, choose Delete on a grid, save the journal text and reset the journal there.",
     "filterClosed": "Closed",
     "riskAmount": "Risk Amount",

@@ -893,7 +893,7 @@ describe("backupService", () => {
         message: "Failed to restore journal to storage.",
       });
       // The journal reads the device again, keeping what was not saved yet.
-      expect(reload).toHaveBeenCalledWith();
+      expect(reload).toHaveBeenCalledWith(undefined);
     } finally {
       reload.mockRestore();
       commit.mockRestore();

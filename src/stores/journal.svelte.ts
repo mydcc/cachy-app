@@ -44,6 +44,11 @@ export class JournalManager {
   }
 
   set entries(value: JournalEntry[]) {
+    if (this.refusedByRestore()) return;
+    this.setEntries(value);
+  }
+
+  private setEntries(value: JournalEntry[]) {
     this._entries = value;
     this.rebuildIndex();
   }
@@ -157,6 +162,7 @@ export class JournalManager {
       browser &&
       this.effectActive &&
       this.mayWrite() &&
+      !journalStorageService.isRestoreHeld &&
       this.saveRetryCount === 0 &&
       reloadsBefore === this.reloadCount
     );
@@ -215,7 +221,7 @@ export class JournalManager {
             merged.push(entry);
           }
         }
-        this.entries = merged;
+        this.setEntries(merged);
         this.rebuildIndex();
         this.hydrationState = "ready";
         if (result.gridReceiptCorrupt) {
@@ -225,7 +231,7 @@ export class JournalManager {
         return;
       }
 
-      this.entries = result.entries;
+      this.setEntries(result.entries);
       this.rebuildIndex();
       this.hydrationState = "ready";
       if (result.gridReceiptCorrupt) {
@@ -262,6 +268,12 @@ export class JournalManager {
     if (options?.discardPending) this.discardPendingChanges();
     // A commit still in flight must not latch the store again after this reload.
     if (this.inFlightSave) await this.inFlightSave;
+    // A load still running would overwrite what this one reads with older data.
+    let running: Promise<void>;
+    do {
+      running = this.ready;
+      await running;
+    } while (running !== this.ready);
     this.hydrationRetryCount = 0;
     this.saveRetryCount = 0;
     this.commitSkipped = false;
@@ -330,6 +342,12 @@ export class JournalManager {
       console.warn("[Journal] ATR auto-calculation failed:", err);
     });
     return this.autoRepairPromise;
+  }
+
+  /** A repair whose writes a restore refused may run again. */
+  allowBackgroundRepairAgain() {
+    this.autoRepairStarted = false;
+    this.autoRepairPromise = null;
   }
 
   private async runBackgroundRepair() {
@@ -403,6 +421,17 @@ export class JournalManager {
       return { readable: false, rawText: walRes.rawText };
     }
     return { readable: true };
+  }
+
+  get isRestoring(): boolean {
+    return journalStorageService.isRestoreHeld;
+  }
+
+  /** A change made during a restore would be lost with the reload, so it is refused. */
+  private refusedByRestore(): boolean {
+    if (!journalStorageService.isRestoreHeld) return false;
+    uiState.showError("journal.restoreInProgress");
+    return true;
   }
 
   private mayWrite(): boolean {
@@ -488,6 +517,8 @@ export class JournalManager {
    */
   persistNow(): boolean {
     if (!browser || !this.effectActive) return false;
+    // Nothing is taken during a restore: a caller must not settle on "stored".
+    if (journalStorageService.isRestoreHeld) return false;
     // While blocked, the WAL still takes single changes made since, so closing the
     // tab loses nothing new. The whole journal would overwrite what superseded it.
     const blocked = this.commitSkipped && !this.isResetting;
@@ -521,6 +552,11 @@ export class JournalManager {
       await this.ready;
     }
     if (!this.effectActive || !this.mayWrite()) return;
+    // What is still pending waits until the store has read the restored journal.
+    if (journalStorageService.isRestoreHeld) {
+      this.scheduleSave();
+      return;
+    }
 
     if (this.inFlightSave) {
       this.pendingSaveRequested = true;
@@ -625,6 +661,7 @@ export class JournalManager {
    * Returns false when the entry was deliberately not recorded.
    */
   addEntry(entry: JournalEntry): boolean {
+    if (this.refusedByRestore()) return false;
     if (entry.isPaper === true && !settingsState.journalPaperTrades) {
       return false;
     }
@@ -633,9 +670,9 @@ export class JournalManager {
     if (existingIdx !== undefined) {
       const next = this.entries.slice();
       next[existingIdx] = entry;
-      this.entries = next;
+      this.setEntries(next);
     } else {
-      this.entries = [...this.entries, entry];
+      this.setEntries([...this.entries, entry]);
       this.indexById.set(idStr, this.entries.length - 1);
     }
     this.dirtyDeletes.delete(idStr);
@@ -676,18 +713,21 @@ export class JournalManager {
     return nextEntry;
   }
 
-  updateEntry(updatedEntry: JournalEntry) {
+  /** Returns false when the change was refused and has to be made again. */
+  updateEntry(updatedEntry: JournalEntry): boolean {
+    if (this.refusedByRestore()) return false;
     const idStr = String(updatedEntry.id);
     const index = this.indexById.get(idStr) ?? -1;
     if (index !== -1) {
       const nextEntry = this.applyEntryUpdate(this.entries[index], updatedEntry);
       const next = this.entries.slice();
       next[index] = nextEntry;
-      this.entries = next;
+      this.setEntries(next);
       this.dirtyDeletes.delete(idStr);
       this.dirtyUpserts.set(idStr, nextEntry);
       this.scheduleSave();
     }
+    return true;
   }
 
   /**
@@ -709,6 +749,7 @@ export class JournalManager {
   patchEntries(
     patches: ReadonlyArray<{ id: string | number; partial: Partial<JournalEntry> }>,
   ): number {
+    if (this.refusedByRestore()) return 0;
     if (patches.length === 0) return 0;
 
     const patchById = new Map<string, Partial<JournalEntry>>();
@@ -733,23 +774,38 @@ export class JournalManager {
     );
 
     if (applied === 0) return 0;
-    this.entries = nextEntries;
+    this.setEntries(nextEntries);
     this.scheduleSave();
     return applied;
   }
 
   deleteEntry(id: string | number) {
+    if (this.refusedByRestore()) return;
     const idStr = String(id);
     clearRepairCooldownForTrade(id);
     if (!this.indexById.has(idStr)) return;
-    this.entries = this.entries.filter((e) => String(e.id) !== idStr);
+    this.setEntries(this.entries.filter((e) => String(e.id) !== idStr));
     this.rebuildIndex();
     this.dirtyUpserts.delete(idStr);
     this.dirtyDeletes.add(idStr);
     this.scheduleSave();
   }
 
+  /** Deletes now, or once a running restore has failed; a restored journal is left alone. */
+  deleteEntriesWhenAllowed(waiting: Iterable<string | number>) {
+    const ids = Array.from(waiting);
+    if (!journalStorageService.isRestoreHeld) {
+      this.deleteEntries(ids);
+      return;
+    }
+    const stop = journalStorageService.onRestoreEnded((replaced) => {
+      stop();
+      if (!replaced) this.deleteEntries(ids);
+    });
+  }
+
   deleteEntries(ids: Iterable<string | number>) {
+    if (this.refusedByRestore()) return;
     const idSet = new Set(Array.from(ids, (id) => String(id)));
     if (idSet.size === 0) return;
     for (const idStr of idSet) {
@@ -757,7 +813,7 @@ export class JournalManager {
     }
     const next = this.entries.filter((e) => !idSet.has(String(e.id)));
     if (next.length === this.entries.length) return;
-    this.entries = next;
+    this.setEntries(next);
     this.rebuildIndex();
     for (const idStr of idSet) {
       this.dirtyUpserts.delete(idStr);
@@ -767,6 +823,7 @@ export class JournalManager {
   }
 
   importEntries(newEntries: JournalEntry[]) {
+    if (this.refusedByRestore()) return;
     if (newEntries.length === 0) return;
     const next = this._entries.slice();
     for (const entry of newEntries) {
@@ -781,7 +838,7 @@ export class JournalManager {
       this.dirtyDeletes.delete(idStr);
       this.dirtyUpserts.set(idStr, entry);
     }
-    this._entries = next;
+    this.setEntries(next);
     this.scheduleSave();
   }
 
@@ -797,6 +854,7 @@ export class JournalManager {
     deleteIds?: ReadonlyArray<string | number>;
     sortByDateDesc?: boolean;
   }): boolean {
+    if (this.refusedByRestore()) return false;
     if (this.hydrationState !== "ready" || !this.hydratedOnce || !this.mayWrite()) {
       console.warn(
         `[Journal] Refused applySyncDiff() while hydrationState is '${this.hydrationState}'`,
@@ -854,7 +912,7 @@ export class JournalManager {
       next.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }
 
-    this.entries = next;
+    this.setEntries(next);
     this.scheduleSave();
     return true;
   }
@@ -864,13 +922,14 @@ export class JournalManager {
    * pre-hydration `set()` can never wipe IndexedDB with a partial list (H2).
    */
   set(entries: JournalEntry[]): boolean {
+    if (this.refusedByRestore()) return false;
     if (this.hydrationState !== "ready" || !this.hydratedOnce) {
       console.warn(
         `[Journal] Refused set() while hydrationState is '${this.hydrationState}'`,
       );
       return false;
     }
-    this.entries = [...entries];
+    this.setEntries([...entries]);
     this.dirtyReplaceAll = true;
     this.dirtyUpserts.clear();
     this.dirtyDeletes.clear();
@@ -1039,7 +1098,18 @@ registerJournalRepairPort({
   patchEntries: (patches) => journalState.patchEntries(patches),
 });
 
-journalStorageService.registerReloadHandler((options) => journalState.reload(options));
+journalStorageService.registerReloadHandler(async (options) => {
+  await journalState.reload(options);
+  return journalState.hydrationState === "ready";
+});
+// What the device refuses is kept in the WAL, unless that would write a whole
+// journal over newer data; that stays in memory and is saved after a failure.
+journalStorageService.registerFlushHandler(async () => {
+  if (!(await journalState.flush())) journalState.persistNow();
+});
+journalStorageService.onRestoreEnded((replaced) => {
+  if (!replaced) journalState.allowBackgroundRepairAgain();
+});
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
 if (import.meta.hot) {

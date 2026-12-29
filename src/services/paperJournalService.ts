@@ -37,6 +37,7 @@
 import { Decimal } from "decimal.js";
 import { gridEntryPrice, gridOwnedAmount } from "../lib/gridPositionShare";
 import { paperState, type PaperFill, type PaperPosition } from "../stores/paperTrading.svelte";
+import { journalStorageService } from "./journalStorageService";
 import { journalState } from "../stores/journal.svelte";
 import { logger } from "./logger";
 import type { JournalEntry } from "../stores/types";
@@ -214,9 +215,36 @@ class PaperJournalService {
      * tick would serialise the whole journal to `localStorage` once a second
      * for an unrealised number the panel already shows live.
      */
+    /** Bot exit verdicts a running restore refused. */
+    private owedBotExits = new Set<string>();
+    /** Positions whose entry a running restore refused, as last seen. */
+    private owedOpenings = new Map<string, PaperPosition>();
+
+    constructor() {
+        // A successful restore reloads the page; only a failed one leaves work.
+        journalStorageService.onRestoreEnded((replaced) => {
+            if (replaced) {
+                this.owedBotExits.clear();
+                this.owedOpenings.clear();
+            } else {
+                this.reconcile();
+            }
+        });
+    }
+
     public reconcile(): void {
         if (!paperState.enabled) return;
         try {
+            // A position closed meanwhile would otherwise never be journaled.
+            for (const [positionId, position] of [...this.owedOpenings]) {
+                // A book reset meanwhile leaves nothing to report.
+                const inBook =
+                    paperState.positions.some((p) => p.positionId === positionId) ||
+                    paperState.fills.some((f) => f.positionId === positionId);
+                if (inBook && paperState.journalLink(positionId) === undefined) this.createEntry(position);
+                else this.owedOpenings.delete(positionId);
+            }
+            for (const positionId of [...this.owedBotExits]) this.recordBotExit(positionId);
             this.completeBotShareEntries();
             this.openEntries();
             this.completeClosedEntries();
@@ -256,8 +284,20 @@ class PaperJournalService {
                 break;
             }
         }
-        if (entry === undefined || entry.exitOrigin === "bot") return;
-        journalState.updateEntry({ ...entry, exitOrigin: "bot" });
+        if (entry === undefined && journalState.isRestoring) {
+            this.owedBotExits.add(positionId);
+            return;
+        }
+        if (entry === undefined || entry.exitOrigin === "bot") {
+            this.owedBotExits.delete(positionId);
+            return;
+        }
+        // Refused during a restore: owed until it is taken.
+        if (journalState.updateEntry({ ...entry, exitOrigin: "bot" })) {
+            this.owedBotExits.delete(positionId);
+        } else {
+            this.owedBotExits.add(positionId);
+        }
     }
 
     /** Creates or refreshes the entry following each open position. */
@@ -349,6 +389,11 @@ class PaperJournalService {
         // record behind.
         if (journalState.addEntry(entry)) {
             paperState.setJournalLink(position.positionId, String(entry.id));
+            this.owedOpenings.delete(position.positionId);
+        } else if (journalState.isRestoring) {
+            this.owedOpenings.set(position.positionId, position);
+        } else {
+            this.owedOpenings.delete(position.positionId);
         }
     }
 
@@ -518,7 +563,8 @@ class PaperJournalService {
                       (totals.lastCloseBy === "plan" ? "bot" : "manual"))
                 : undefined;
 
-        journalState.updateEntry({
+        // Refused during a restore: the link stays, so it is completed later.
+        const completed = journalState.updateEntry({
             ...existing,
             ...(exitOrigin !== undefined ? { exitOrigin } : {}),
             status: netProfit.gte(0) ? "Won" : "Lost",
@@ -534,7 +580,10 @@ class PaperJournalService {
             totalRR: risk.gt(0) ? netProfit.div(risk) : new Decimal(0),
             positionSize: totals.closeQty,
         });
-        paperState.clearJournalLink(positionId);
+        if (completed) {
+            paperState.clearJournalLink(positionId);
+            this.owedBotExits.delete(positionId);
+        }
     }
 }
 

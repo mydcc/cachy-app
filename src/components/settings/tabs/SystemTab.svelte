@@ -145,7 +145,9 @@
                 if (result.success) {
                     await modalState.show(
                         $_("settings.system.dataMaintenance"),
-                        result.message,
+                        result.message.startsWith("app.")
+                            ? $_(result.message as TranslationKey)
+                            : result.message,
                         "alert",
                     );
                     window.location.reload();
