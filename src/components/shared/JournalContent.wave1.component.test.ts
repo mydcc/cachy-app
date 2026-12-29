@@ -36,6 +36,8 @@ vi.mock("../../services/app", () => ({
 }));
 
 import JournalContent from "./JournalContent.svelte";
+import { app } from "../../services/app";
+import { importReview } from "../../stores/importReview.svelte";
 import WindowContainer from "./windows/WindowContainer.svelte";
 import { journalState } from "../../stores/journal.svelte";
 import { i18nReady, setLocale, updateEffectiveLocale } from "../../locales/i18n";
@@ -297,6 +299,24 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
             const rows = [...host.querySelectorAll("tbody td.col-symbol")].map((td) => td.textContent!.trim());
             expect(rows).toEqual([expect.stringContaining("BTCUSDT.P")]);
         });
+    });
+
+    it("cancels an import whose journal window is already gone (FEAT-1078)", async () => {
+        vi.mocked(app.importFromCSV).mockClear();
+        render();
+        const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+        Object.defineProperty(input, "files", { value: [new File(["a"], "a.csv")] });
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        const review = vi.mocked(app.importFromCSV).mock.calls[0][1];
+
+        unmount(component!);
+        component = null;
+        const answer = await Promise.race([
+            review("", { useUtcDateParsing: true }),
+            new Promise((resolve) => setTimeout(resolve, 20, "waiting")),
+        ]);
+        importReview.finish(null);
+        expect(answer).toBeNull();
     });
 
     it("does not clutter Tab I with a manual Data Maintenance modal button", () => {

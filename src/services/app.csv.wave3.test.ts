@@ -5,14 +5,14 @@ import { CONSTANTS } from "../lib/constants";
 
 const {
     mockShowToast,
-    mockModalShow,
+    mockAsk,
     mockJournalSet,
     mockJournalFlush,
     mockEntries,
     mockUpdateEntry,
 } = vi.hoisted(() => ({
     mockShowToast: vi.fn(),
-    mockModalShow: vi.fn(async () => true),
+    mockAsk: vi.fn(),
     mockJournalSet: vi.fn(),
     mockJournalFlush: vi.fn(async () => {}),
     mockEntries: [] as JournalEntry[],
@@ -42,7 +42,7 @@ vi.mock("../stores/ui.svelte", () => ({
     uiState: { showToast: mockShowToast },
 }));
 vi.mock("../stores/modal.svelte", () => ({
-    modalState: { show: mockModalShow },
+    modalState: { show: vi.fn() },
 }));
 vi.mock("../stores/settings.svelte", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../stores/settings.svelte")>();
@@ -64,6 +64,7 @@ vi.mock("../stores/journal.svelte", () => ({
 }));
 
 import { app } from "./app";
+import { buildImportPlan, emptyChoices } from "./csvImportReview";
 
 describe("BUG-0951 — app CSV export/import error handling and Blob download", () => {
     let originalFileReader: typeof FileReader;
@@ -74,6 +75,8 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
     beforeEach(() => {
         vi.clearAllMocks();
         mockEntries.length = 0;
+        mockAsk.mockImplementation(async () => emptyChoices());
+        mockJournalSet.mockReturnValue(true);
         originalFileReader = globalThis.FileReader;
         originalCreateObjectURL = URL.createObjectURL;
         originalRevokeObjectURL = URL.revokeObjectURL;
@@ -153,7 +156,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         }
         globalThis.FileReader = MockErrorFileReader as unknown as typeof FileReader;
 
-        app.importFromCSV(new File(["bad"], "bad.csv", { type: "text/csv" }));
+        app.importFromCSV(new File(["bad"], "bad.csv", { type: "text/csv" }), mockAsk);
 
         expect(mockShowToast).toHaveBeenCalledWith("journal.csvReadError", "error");
     });
@@ -170,7 +173,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         }
         globalThis.FileReader = MockInvalidCsvFileReader as unknown as typeof FileReader;
 
-        app.importFromCSV(new File(["ColA,ColB\n1,2"], "invalid.csv", { type: "text/csv" }));
+        app.importFromCSV(new File(["ColA,ColB\n1,2"], "invalid.csv", { type: "text/csv" }), mockAsk);
         await Promise.resolve();
 
         expect(mockShowToast).toHaveBeenCalledWith(
@@ -197,7 +200,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         }
         globalThis.FileReader = MockSkippedCsvFileReader as unknown as typeof FileReader;
 
-        app.importFromCSV(new File([csvWithSkipped], "partial.csv", { type: "text/csv" }));
+        app.importFromCSV(new File([csvWithSkipped], "partial.csv", { type: "text/csv" }), mockAsk);
         await new Promise((r) => setTimeout(r, 10));
 
         expect(mockShowToast).toHaveBeenCalledWith(
@@ -205,33 +208,6 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
             "warning",
         );
         expect(mockJournalSet).toHaveBeenCalledTimes(1);
-    });
-
-    it("importFromCSV says how many stored trades the file replaces (BUG-1075)", async () => {
-        mockEntries.push({ id: "1" } as unknown as JournalEntry);
-        const csv = [
-            "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg",
-            "1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000",
-            "2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000",
-        ].join("\n");
-
-        class MockReader {
-            onerror: (() => void) | null = null;
-            onload: ((e: ProgressEvent<FileReader>) => void) | null = null;
-            readAsText() {
-                this.onload?.({ target: { result: csv } } as unknown as ProgressEvent<FileReader>);
-            }
-        }
-        globalThis.FileReader = MockReader as unknown as typeof FileReader;
-
-        app.importFromCSV(new File([csv], "replace.csv", { type: "text/csv" }));
-        await new Promise((r) => setTimeout(r, 10));
-
-        expect(mockModalShow).toHaveBeenCalledWith(
-            "modals.import.title",
-            'modals.import.message:{"values":{"count":2,"shown":"2"}} modals.import.replaceNote:{"values":{"count":1,"shown":"1"}}',
-            "confirm",
-        );
     });
 
     const importText = async (csv: string) => {
@@ -243,7 +219,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
             }
         }
         globalThis.FileReader = MockReader as unknown as typeof FileReader;
-        app.importFromCSV(new File([csv], "import.csv", { type: "text/csv" }));
+        app.importFromCSV(new File([csv], "import.csv", { type: "text/csv" }), mockAsk);
         await new Promise((r) => setTimeout(r, 10));
     };
 
@@ -254,42 +230,62 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
             second,
         ].join("\n");
 
-    it("importFromCSV states skipped rows in the confirmation (BUG-1075)", async () => {
-        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Offen,3000"));
+    it("importFromCSV writes what was decided in the review (BUG-1075)", async () => {
+        mockEntries.push({ id: "1", date: "2026-02-01T10:00:00.000Z", symbol: "BTCUSDT", tradeType: "long", status: "Open" } as JournalEntry);
 
-        expect(mockModalShow.mock.calls[0][1]).toContain(
-            'modals.import.skippedNoteColumns:{"values":{"count":1,"shown":"1","columns":"Status"}}',
-        );
+        const rows = twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000");
+        await importText(rows.replace("Long,Won,50000", "Long,Open,50000"));
+
+        expect(mockAsk).toHaveBeenCalledTimes(1);
+        const written = mockJournalSet.mock.calls[0][0] as JournalEntry[];
+        expect(written.map((e) => [e.id, e.status, e.entryPrice?.toString()])).toEqual([
+            ["1", "Open", "50000"],
+            ["2", "Lost", "3000"],
+        ]);
     });
 
-    it("importFromCSV asks again when the replaced count changes (BUG-1075)", async () => {
-        mockModalShow.mockImplementationOnce(async () => {
-            mockEntries.push({ id: "1" } as unknown as JournalEntry);
-            return true;
-        });
-        mockModalShow.mockImplementationOnce(async () => false);
+    it("importFromCSV writes nothing when the review is cancelled", async () => {
+        mockAsk.mockImplementation(async () => null);
 
         await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
 
-        expect(mockModalShow).toHaveBeenCalledTimes(2);
-        expect(mockModalShow.mock.calls[1][1]).toContain("modals.import.replaceNote");
         expect(mockJournalSet).not.toHaveBeenCalled();
     });
 
-    it.each([
-        ["in the confirmation", "2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"],
-        ["in the warning when no row is left", "2,2026-02-01,10:00:00,ETHUSDT,Short,Offen,3000"],
-    ])("importFromCSV says %s which stored trades stay unchanged (BUG-1075)", async (where, second) => {
+    it("importFromCSV says which stored trades stay unchanged when no row is left (BUG-1075)", async () => {
         mockEntries.push({ id: "1" } as unknown as JournalEntry);
-        mockModalShow.mockImplementation(async () => false);
-        const first = where === "in the confirmation" ? "1,,10:00:00,BTCUSDT,Long,Won,50000" : "1,2026-02-01,10:00:00,BTCUSDT,Long,Offen,50000";
-        await importText(["ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg", first, second].join("\n"));
 
-        const shown =
-            where === "in the confirmation"
-                ? String(mockModalShow.mock.calls[0][1])
-                : String(mockShowToast.mock.calls[0][0]);
-        expect(shown).toContain('modals.import.skippedKeptNote:{"values":{"count":1,"shown":"1"}}');
+        await importText(
+            ["ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg", "1,,10:00:00,BTCUSDT,Long,Won,50000"].join("\n"),
+        );
+
+        expect(mockAsk).not.toHaveBeenCalled();
+        expect(String(mockShowToast.mock.calls[0][0])).toContain(
+            'modals.import.skippedKeptNote:{"values":{"count":1,"shown":"1"}}',
+        );
+    });
+
+    it("importFromCSV refuses a file no journal export reaches", () => {
+        const big = new File(["x".repeat(5 * 1024 * 1024 + 1)], "big.csv", { type: "text/csv" });
+
+        app.importFromCSV(big, mockAsk);
+
+        expect(mockAsk).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining("journal.csvTooLarge"), "error");
+    });
+
+    it("importFromCSV writes nothing when two writes share an ID", async () => {
+        const choices = emptyChoices();
+        choices.conflicts.set("1", "all");
+        const rows = ["1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000", "1,2026-02-01,10:00:00,BTCUSDT,Long,Lost,50000"];
+        const header = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg";
+        const split = buildImportPlan([header, ...rows].join("\n"), [], choices, { useUtcDateParsing: true }).writes[1].id;
+        mockAsk.mockImplementation(async () => choices);
+
+        await importText([header, ...rows, `${split},2026-02-01,10:00:00,BTCUSDT,Long,Won,9`].join("\n"));
+
+        expect(mockJournalSet).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith("journal.csvIdCollision", "error");
     });
 
     it("exportToCSV exports allStoredEntries including beyondLimit from a real JournalManager", async () => {

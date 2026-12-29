@@ -61,8 +61,10 @@
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
     import JournalSyncButton from "./journal/JournalSyncButton.svelte";
     import ModalFrame from "./ModalFrame.svelte";
+    import ImportReviewModal from "./journal/ImportReviewModal.svelte";
+    import { importReview } from "../../stores/importReview.svelte";
     import { Decimal } from "decimal.js";
-    import { onMount, untrack } from "svelte";
+    import { onMount, untrack, onDestroy } from "svelte";
 
     // Journal Sub-Components
     import JournalFilters from "./journal/JournalFilters.svelte";
@@ -1150,12 +1152,24 @@
         }
     }
 
+    let closed = false;
+    onDestroy(() => {
+        closed = true;
+    });
+
     function handleImportCsv(event: Event) {
         if (browser) {
             const input = event.target as HTMLInputElement;
             const file = input.files?.[0];
             if (file) {
-                app.importFromCSV(file);
+                app.importFromCSV(file, (text, options) => {
+                    // No window left to ask in: a cancel, not a dialog later.
+                    if (closed) return Promise.resolve(null);
+                    if (importReview.session) {
+                        uiState.showToast($_("journal.csvReviewOpen"), "warning");
+                    }
+                    return importReview.ask(text, options);
+                });
             }
             input.value = "";
         }
@@ -1829,6 +1843,12 @@
         </ModalFrame>
     {/if}
 </div>
+
+{#if importReview.session}
+    {#key importReview.session}
+        <ImportReviewModal />
+    {/key}
+{/if}
 
 <style>
     .journal-content-wrapper {
