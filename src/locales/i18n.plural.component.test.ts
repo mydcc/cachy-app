@@ -53,11 +53,14 @@ describe("modals.import.message plural", () => {
     it("names a single imported trade in the singular (en)", () => {
         const t = get(_);
 
-        expect(t("modals.import.message", { values: { count: 1 } })).toBe(
+        expect(t("modals.import.message", { values: { count: 1, shown: "1" } })).toBe(
             "Import 1 trade?",
         );
-        expect(t("modals.import.message", { values: { count: 2 } })).toBe(
+        expect(t("modals.import.message", { values: { count: 2, shown: "2" } })).toBe(
             "Import 2 trades?",
+        );
+        expect(t("modals.import.message", { values: { count: 1234, shown: "1,234" } })).toBe(
+            "Import 1,234 trades?",
         );
     });
 
@@ -65,11 +68,14 @@ describe("modals.import.message plural", () => {
         await useLocale("de");
         const t = get(_);
 
-        expect(t("modals.import.message", { values: { count: 1 } })).toBe(
+        expect(t("modals.import.message", { values: { count: 1, shown: "1" } })).toBe(
             "1 Trade importieren?",
         );
-        expect(t("modals.import.message", { values: { count: 2 } })).toBe(
+        expect(t("modals.import.message", { values: { count: 2, shown: "2" } })).toBe(
             "2 Trades importieren?",
+        );
+        expect(t("modals.import.message", { values: { count: 1234, shown: "1,234" } })).toBe(
+            "1,234 Trades importieren?",
         );
     });
 });

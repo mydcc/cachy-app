@@ -1326,8 +1326,8 @@
             data-testid="grid-step-rounding-notice"
         >
             {t("settings.automation.grid.stepRoundingNotice", {
-                lower: preview.effectiveLower.toFixed(),
-                upper: preview.effectiveUpper.toFixed(),
+                lower: formatDecimalFixed(preview.effectiveLower, preview.effectiveLower.decimalPlaces()),
+                upper: formatDecimalFixed(preview.effectiveUpper, preview.effectiveUpper.decimalPlaces()),
             })}
         </p>
     {/if}
@@ -1757,7 +1757,7 @@
                 {#if liq.beforeStopOut && stopPrice}
                     <li>
                         {t("settings.automation.grid.liquidationBeforeStop", {
-                            stopPrice: stopPrice.toFixed(),
+                            stopPrice: formatDecimalFixed(stopPrice, stopPrice.decimalPlaces()),
                         })}
                     </li>
                 {/if}

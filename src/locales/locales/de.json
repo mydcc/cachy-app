@@ -4686,7 +4686,7 @@
     },
     "import": {
       "title": "Import",
-      "message": "{count, plural, one {{count} Trade importieren?} other {{count} Trades importieren?}}"
+      "message": "{count, plural, one {{shown} Trade importieren?} other {{shown} Trades importieren?}}"
     },
     "adjustMargin": {
       "title": "Positions-Margin anpassen",

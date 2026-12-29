@@ -17,7 +17,7 @@
 
 <script lang="ts">
   import { _ } from "../../locales/i18n";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import type { NormalizedOrder } from "../../types/exchange";
   import OrderDetailsDisclosure from "./OrderDetailsDisclosure.svelte";
   import { activeAccountLabel } from "../../stores/settings/activeAccount";
@@ -227,7 +227,7 @@
                     <div class="flex flex-col gap-0.5 min-w-0">
                       <span class="font-mono font-semibold text-[var(--text-primary)]">
                         {$_("dashboard.openOrders.gridGroup.level", {
-                          values: { price: formatDynamicDecimal(order.price) },
+                          values: { price: formatDecimalDynamic(order.price, 4) },
                         })}
                       </span>
                       <span class="text-[10px] text-[var(--text-secondary)] truncate">
@@ -250,7 +250,7 @@
                           : $_("dashboard.openOrders.gridGroup.legOpen")}
                       </span>
                       <span class="font-mono text-[11px] text-[var(--text-primary)]">
-                        {formatDynamicDecimal(order.amount)}
+                        {formatDecimalDynamic(order.amount, 4)}
                       </span>
                     </div>
                   </div>
@@ -305,11 +305,11 @@
                 <span
                   class="text-[11px] text-[var(--text-primary)] font-mono font-medium"
                 >
-                  {formatDynamicDecimal(order.amount)}
+                  {formatDecimalDynamic(order.amount, 4)}
                 </span>
                 {#if Number(order.filled) /* audit: safe — zero test to decide whether the filled row is shown; the value is rendered as Decimal */ > 0}
                   <span class="text-[9px] text-[var(--text-secondary)]">
-                    ({formatDynamicDecimal(order.filled)})
+                    ({formatDecimalDynamic(order.filled, 4)})
                   </span>
                 {/if}
               </div>
@@ -318,7 +318,7 @@
             <!-- Col 3: Price & Status & Action -->
             <div class="flex flex-col items-end justify-center pl-1 relative">
               <span class="text-xs font-mono text-[var(--text-primary)] mb-0.5">
-                {formatDynamicDecimal(order.price)}
+                {formatDecimalDynamic(order.price, 4)}
               </span>
 
               <div class="flex items-center gap-2">

@@ -20,7 +20,7 @@
     import LineChart from "../charts/LineChart.svelte";
     import BarChart from "../charts/BarChart.svelte";
     import DoughnutChart from "../charts/DoughnutChart.svelte";
-    import { formatDynamicDecimal } from "../../../utils/utils";
+    import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
     import { hexToRgba } from "../../../utils/colors";
     import { readCssColor } from "../../../lib/themeColors";
     import { journalState } from "../../../stores/journal.svelte";
@@ -476,7 +476,7 @@
                             : 'text-[var(--danger-ink)]'}"
                     >
                         {qualData?.stats?.winRate
-                            ? formatDynamicDecimal(qualData.stats.winRate, 2)
+                            ? formatDecimalDynamic(qualData.stats.winRate, 2)
                             : "0"}%
                     </span>
                 </div>
@@ -496,7 +496,7 @@
                               : 'text-[var(--danger-ink)]'}"
                     >
                         {qualData?.detailedStats?.profitFactor
-                            ? formatDynamicDecimal(
+                            ? formatDecimalDynamic(
                                   qualData.detailedStats.profitFactor,
                                   2,
                               )
@@ -515,7 +515,7 @@
                             : 'text-[var(--danger-ink)]'}"
                     >
                         ${qualData?.detailedStats?.expectancy
-                            ? formatDynamicDecimal(
+                            ? formatDecimalDynamic(
                                   qualData.detailedStats.expectancy,
                                   2,
                               )
@@ -529,7 +529,7 @@
                     <div class="flex gap-1">
                         <span class="text-[var(--success-ink)]"
                             >${qualData?.detailedStats?.avgWin
-                                ? formatDynamicDecimal(
+                                ? formatDecimalDynamic(
                                       qualData.detailedStats.avgWin,
                                       2,
                                   )
@@ -538,7 +538,7 @@
                         <span class="text-[var(--text-secondary)]">/</span>
                         <span class="text-[var(--danger-ink)]"
                             >${qualData?.detailedStats?.avgLoss
-                                ? formatDynamicDecimal(
+                                ? formatDecimalDynamic(
                                       qualData.detailedStats.avgLoss,
                                       2,
                                   )
@@ -557,7 +557,7 @@
                                 : readCssColor("--success-color", "#10b981")}"
                             >{$_("journal.labels.long")}: {qualData
                                 ?.detailedStats?.winRateLong
-                                ? formatDynamicDecimal(
+                                ? formatDecimalDynamic(
                                       qualData.detailedStats.winRateLong,
                                       1,
                                   )
@@ -569,7 +569,7 @@
                                 : readCssColor("--success-color", "#10b981")}"
                             >{$_("journal.labels.short")}: {qualData
                                 ?.detailedStats?.winRateShort
-                                ? formatDynamicDecimal(
+                                ? formatDecimalDynamic(
                                       qualData.detailedStats.winRateShort,
                                       1,
                                   )

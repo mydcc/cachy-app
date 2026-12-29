@@ -23,7 +23,7 @@
 <script lang="ts">
     import { _ } from "../../../locales/i18n";
     import type { TranslationKey } from "../../../locales/schema";
-    import { formatDynamicDecimal } from "../../../utils/utils";
+    import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
     import { hexToRgba } from "../../../utils/colors";
     import { journalState } from "../../../stores/journal.svelte";
     import { calculator } from "../../../lib/calculator";
@@ -892,7 +892,7 @@
                                         >
                                             {$_(
                                                 "journal.deepDive.charts.labels.pnl",
-                                            )}: {formatDynamicDecimal(
+                                            )}: {formatDecimalDynamic(
                                                 cell.pnl,
                                                 2,
                                             )}
@@ -956,7 +956,7 @@
                                 <div
                                     class="text-[var(--text-primary)] font-mono"
                                 >
-                                    ${formatDynamicDecimal(
+                                    ${formatDecimalDynamic(
                                         tagData.pnlData[bestIdx],
                                         2,
                                     )}

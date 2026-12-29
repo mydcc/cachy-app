@@ -16,6 +16,7 @@
  */
 
 import { get } from "svelte/store";
+import { groupThousands } from "../lib/i18n/formatDecimal";
 import { _ } from "../locales/i18n";
 import { parseExternalNumber } from "../utils/externalNumber";
 import {
@@ -444,8 +445,8 @@ export const csvService = {
       const translate = get(_);
       const msg = translate("journal.csvTooManyLines", {
         values: {
-          count: lines.length - 1,
-          max: 1000,
+          count: groupThousands(String(lines.length - 1)),
+          max: groupThousands(String(MAX_IMPORT_LINES - 1)),
         },
       });
       throw new Error(msg);

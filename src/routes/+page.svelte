@@ -49,7 +49,7 @@
   import { favoritesState } from "../stores/favorites.svelte";
   import { onMount } from "svelte";
   import { _, locale } from "../locales/i18n"; // Import locale
-  import { formatDynamicDecimal } from "../utils/utils";
+  import { formatDecimalDynamic, groupThousands } from "../lib/i18n/formatDecimal";
   import { trackClick } from "../actions/tracking";
 
   import SummaryResults from "../components/results/SummaryResults.svelte";
@@ -576,7 +576,7 @@
                 id="riskAmountCurrency"
                 class="result-value"
                 style:color="var(--danger-ink)"
-                >{resultsState.riskAmountCurrency}</span
+                >{groupThousands(resultsState.riskAmountCurrency)}</span
               >
             </div>
             <div class="result-item">
@@ -586,7 +586,7 @@
                 </Tooltip>
               </span>
               <span id="totalFees" class="result-value"
-                >{resultsState.totalFees}</span
+                >{groupThousands(resultsState.totalFees)}</span
               >
             </div>
             <div class="result-item">
@@ -599,7 +599,7 @@
                 id="maxPotentialProfit"
                 class="result-value"
                 style:color="var(--success-ink)"
-                >{resultsState.maxPotentialProfit}</span
+                >{groupThousands(resultsState.maxPotentialProfit)}</span
               >
             </div>
             <div class="result-item">
@@ -609,7 +609,7 @@
                 </Tooltip>
               </span>
               <span id="totalRR" class="result-value"
-                >{resultsState.totalRR}</span
+                >{groupThousands(resultsState.totalRR)}</span
               >
             </div>
             <div class="result-item">
@@ -622,7 +622,7 @@
                 id="totalNetProfit"
                 class="result-value"
                 style:color="var(--success-ink)"
-                >{resultsState.totalNetProfit}</span
+                >{groupThousands(resultsState.totalNetProfit)}</span
               >
             </div>
             <div class="result-item">
@@ -658,7 +658,7 @@
                   : tpDetail.riskRewardRatio.gte(1.5)
                     ? "var(--warning-ink)"
                     : "var(--danger-ink)"}
-                >{formatDynamicDecimal(tpDetail.riskRewardRatio, 2)}</span
+                >{formatDecimalDynamic(tpDetail.riskRewardRatio, 2)}</span
               >
             </div>
             <div class="result-item">
@@ -668,7 +668,7 @@
                 </Tooltip>
               </span>
               <span class="result-value" style:color="var(--success-ink)"
-                >+{formatDynamicDecimal(tpDetail.netProfit, 2)}</span
+                >+{formatDecimalDynamic(tpDetail.netProfit, 2)}</span
               >
             </div>
             <div class="result-item">
@@ -682,7 +682,7 @@
                 style:color={tpDetail.priceChangePercent.gt(0)
                   ? "var(--success-ink)"
                   : "var(--danger-ink)"}
-                >{formatDynamicDecimal(tpDetail.priceChangePercent, 2)}%</span
+                >{formatDecimalDynamic(tpDetail.priceChangePercent, 2)}%</span
               >
             </div>
             <div class="result-item">
@@ -696,7 +696,7 @@
                 style:color={tpDetail.returnOnCapital.gt(0)
                   ? "var(--success-ink)"
                   : "var(--danger-ink)"}
-                >{formatDynamicDecimal(tpDetail.returnOnCapital, 2)}%</span
+                >{formatDecimalDynamic(tpDetail.returnOnCapital, 2)}%</span
               >
             </div>
             <div class="result-item">
@@ -706,7 +706,7 @@
                 </Tooltip>
               </span>
               <span class="result-value"
-                >{formatDynamicDecimal(tpDetail.partialVolume, 4)}</span
+                >{formatDecimalDynamic(tpDetail.partialVolume, 4)}</span
               >
             </div>
             <div class="result-item">
@@ -716,7 +716,7 @@
                 </Tooltip>
               </span>
               <span class="result-value"
-                >{formatDynamicDecimal(tpDetail.exitFee, 4)}</span
+                >{formatDecimalDynamic(tpDetail.exitFee, 4)}</span
               >
             </div>
           </div>

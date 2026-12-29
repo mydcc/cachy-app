@@ -44,7 +44,7 @@
   import { activeExchange } from "../../services/exchange";
   import { projectLiquidation } from "../../lib/calculators/liquidation";
   import { getDisplayMessage } from "../../utils/errorUtils";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import type { OMSPosition } from "../../services/omsTypes";
   import type { TranslationKey } from "../../locales/schema";
   import ModalFrame from "./ModalFrame.svelte";
@@ -262,7 +262,7 @@
           >{$_("modals.adjustMargin.currentMargin")}</span
         >
         <span class="font-mono text-[var(--text-primary)]"
-          >{formatDynamicDecimal(position?.margin)}</span
+          >{formatDecimalDynamic(position?.margin, 4)}</span
         >
       </div>
 
@@ -272,7 +272,7 @@
             >{$_("modals.adjustMargin.liquidation")}</span
           >
           <span class="font-mono text-[var(--warning-ink)]"
-            >{formatDynamicDecimal(position.liquidationPrice)}</span
+            >{formatDecimalDynamic(position.liquidationPrice, 4)}</span
           >
         </div>
       {/if}
@@ -319,7 +319,7 @@
             >{$_("modals.adjustMargin.projectedLiquidation")}</span
           >
           <span class="font-mono text-[var(--text-primary)]"
-            >{formatDynamicDecimal(projection.to)}</span
+            >{formatDecimalDynamic(projection.to, 4)}</span
           >
         </div>
         <p
@@ -344,10 +344,10 @@
             <span
               >{$_("modals.adjustMargin.confirmReduce", {
                 values: {
-                  currentMargin: formatDynamicDecimal(position?.margin),
-                  newMargin: formatDynamicDecimal(projection.newMargin),
-                  from: formatDynamicDecimal(position?.liquidationPrice),
-                  to: formatDynamicDecimal(projection.to),
+                  currentMargin: formatDecimalDynamic(position?.margin, 4),
+                  newMargin: formatDecimalDynamic(projection.newMargin, 4),
+                  from: formatDecimalDynamic(position?.liquidationPrice, 4),
+                  to: formatDecimalDynamic(projection.to, 4),
                 },
               })}</span
             >
@@ -369,8 +369,8 @@
           <span
             >{$_("modals.adjustMargin.confirmClosing", {
               values: {
-                currentMargin: formatDynamicDecimal(position?.margin),
-                newMargin: formatDynamicDecimal(projection.newMargin),
+                currentMargin: formatDecimalDynamic(position?.margin, 4),
+                newMargin: formatDecimalDynamic(projection.newMargin, 4),
               },
             })}</span
           >

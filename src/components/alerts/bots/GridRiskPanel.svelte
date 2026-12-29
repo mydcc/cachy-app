@@ -58,7 +58,8 @@
     }
 
     function priceText(value: Decimal): string {
-        return value.toSignificantDigits(8).toFixed();
+        const shown = value.toSignificantDigits(8);
+        return formatDecimalFixed(shown, shown.decimalPlaces());
     }
 
     type MarkerKind = "price" | "stop" | "liquidation" | "liquidation-danger" | "buffer";
@@ -76,7 +77,7 @@
     /** Only the buffer line explains itself; the other markers are labelled. */
     function markerTitle(marker: Marker): string | undefined {
         return marker.kind === "buffer"
-            ? t("settings.automation.grid.bufferLine", { price: marker.price.toFixed() })
+            ? t("settings.automation.grid.bufferLine", { price: priceText(marker.price) })
             : undefined;
     }
 
@@ -167,7 +168,7 @@
         if (dir.worstCase && dir.stopOutPrice) {
             return t(long ? "settings.automation.grid.worstCaseLong" : "settings.automation.grid.worstCaseShort", {
                 count: dir.levels,
-                stopPrice: dir.stopOutPrice.toFixed(),
+                stopPrice: formatDecimalFixed(dir.stopOutPrice, dir.stopOutPrice.decimalPlaces()),
                 loss: money(dir.worstCase.loss),
             });
         }
@@ -180,12 +181,12 @@
             text =
                 sharePct !== null
                     ? t("settings.automation.grid.worstCaseWithShare", {
-                          stopPrice: preview.stopOutPrice.toFixed(),
+                          stopPrice: formatDecimalFixed(preview.stopOutPrice, preview.stopOutPrice.decimalPlaces()),
                           loss: money(preview.worstCase.loss),
                           share: money(sharePct),
                       })
                     : t("settings.automation.grid.worstCaseNoShare", {
-                          stopPrice: preview.stopOutPrice.toFixed(),
+                          stopPrice: formatDecimalFixed(preview.stopOutPrice, preview.stopOutPrice.decimalPlaces()),
                           loss: money(preview.worstCase.loss),
                       });
         } else {

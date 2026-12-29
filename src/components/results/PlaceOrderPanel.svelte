@@ -75,7 +75,8 @@
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { isSameSymbol } from "../../lib/symbolInputs";
   import { normalizeMarginMode } from "../../utils/marginMode";
-  import { formatDynamicDecimal, parseDecimal } from "../../utils/utils";
+  import { parseDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { describeStaleness } from "../../lib/tradeStaleness";
   import { tradeCalculator } from "../../services/tradeCalculator.svelte";
   import type { TranslationKey } from "../../locales/schema";
@@ -616,7 +617,7 @@
                   $_("orderEntry.confirm.takeProfitLeg", {
                     values: {
                       index: String(i + 1),
-                      price: formatDynamicDecimal(t.price, quotePrecision),
+                      price: formatDecimalDynamic(t.price, quotePrecision),
                       percent: formatLegPercent(t.percent),
                     },
                   }),
@@ -624,7 +625,7 @@
                 .join(", ")
             : $_("orderEntry.confirm.noTakeProfit"),
         stopText: stopPresent
-          ? formatDynamicDecimal(stopLossPrice, quotePrecision)
+          ? formatDecimalDynamic(stopLossPrice, quotePrecision)
           : $_("orderEntry.confirm.noStopLoss"),
         leverageText: leveragePresent
           ? marginMode
@@ -854,12 +855,12 @@
     <!-- nothing -->
   {:else if data && data.positionSize instanceof Decimal && data.positionSize.gt(0) && tradeDirectionKnown}
     <dl class="summary">
-      <div><dt>{$_("orderEntry.summary.size")}</dt><dd>{formatDynamicDecimal(data.positionSize, meta?.basePrecision ?? 4)}</dd></div>
+      <div><dt>{$_("orderEntry.summary.size")}</dt><dd>{formatDecimalDynamic(data.positionSize, meta?.basePrecision ?? 4)}</dd></div>
       {#if marginCost}
-        <div><dt>{$_("dashboard.margin")}</dt><dd>{formatDynamicDecimal(marginCost, 2)}</dd></div>
+        <div><dt>{$_("dashboard.margin")}</dt><dd>{formatDecimalDynamic(marginCost, 2)}</dd></div>
       {/if}
-      <div><dt>{$_("orderEntry.summary.entry")}</dt><dd>{formatDynamicDecimal(data.entryPrice, meta?.quotePrecision ?? 2)}</dd></div>
-      <div><dt>{$_("orderEntry.summary.stop")}</dt><dd>{formatDynamicDecimal(data.stopLossPrice, meta?.quotePrecision ?? 2)}</dd></div>
+      <div><dt>{$_("orderEntry.summary.entry")}</dt><dd>{formatDecimalDynamic(data.entryPrice, meta?.quotePrecision ?? 2)}</dd></div>
+      <div><dt>{$_("orderEntry.summary.stop")}</dt><dd>{formatDecimalDynamic(data.stopLossPrice, meta?.quotePrecision ?? 2)}</dd></div>
     </dl>
 
     <!--

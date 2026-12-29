@@ -23,7 +23,7 @@
   } from "../../services/exchange";
   import { _ } from "../../locales/i18n";
   import type { TranslationKey } from "../../locales/schema";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import TpSlEditModal from "./TpSlEditModal.svelte";
   import { toastService } from "../../services/toastService.svelte";
   import { OrderRefusedError } from "../../services/orderGate";
@@ -312,12 +312,12 @@
                 >
                 <span>
                   {$_("dashboard.tpslManager.trigger")} <span class="text-[var(--text-primary)]"
-                    >{formatDynamicDecimal(leg.triggerPrice)}</span
+                    >{formatDecimalDynamic(leg.triggerPrice, 4)}</span
                   >
                 </span>
                 <span>
                   {$_("dashboard.tpslManager.amount")} <span class="text-[var(--text-primary)]"
-                    >{formatDynamicDecimal(leg.qty || (leg.amount as string | number | undefined))}</span
+                    >{formatDecimalDynamic(leg.qty || (leg.amount as string | number | undefined), 4)}</span
                   >
                 </span>
               </div>
@@ -357,12 +357,12 @@
             >
               <div>
                 {$_("dashboard.tpslManager.trigger")} <span class="text-[var(--text-primary)]"
-                  >{formatDynamicDecimal(order.triggerPrice)}</span
+                  >{formatDecimalDynamic(order.triggerPrice, 4)}</span
                 >
               </div>
               <div class="text-right">
                 {$_("dashboard.tpslManager.amount")} <span class="text-[var(--text-primary)]"
-                  >{formatDynamicDecimal(order.qty || (order.amount as string | number | undefined))}</span
+                  >{formatDecimalDynamic(order.qty || (order.amount as string | number | undefined), 4)}</span
                 >
               </div>
             </div>

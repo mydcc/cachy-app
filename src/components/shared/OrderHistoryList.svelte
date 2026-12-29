@@ -18,7 +18,7 @@
 <script lang="ts">
   import { _, locale } from "../../locales/i18n";
   import type { TranslationKey } from "../../locales/schema";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import OrderDetailsDisclosure from "./OrderDetailsDisclosure.svelte";
   import { OrderType } from "../../types/orderTypes";
   import type { NormalizedOrder } from "../../types/exchange";
@@ -170,7 +170,7 @@
         TAKER: ` (${$_("dashboard.orderHistory.taker")})`
     };
     const role = roleMap[order.role || ""] || "";
-    return `${formatDynamicDecimal(order.fee)}${role}`;
+    return `${formatDecimalDynamic(order.fee, 4)}${role}`;
   }
 
   function getTypeLabel(type: string) {
@@ -355,11 +355,11 @@
                 data-testid="order-quantity"
               >
                 {#if differs}
-                  {outcome.filled === null ? "—" : formatDynamicDecimal(order.filled)} / {outcome.amount === null
+                  {outcome.filled === null ? "—" : formatDecimalDynamic(order.filled, 4)} / {outcome.amount === null
                     ? "—"
-                    : formatDynamicDecimal(order.amount)}
+                    : formatDecimalDynamic(order.amount, 4)}
                 {:else}
-                  {formatDynamicDecimal(order.filled)}
+                  {formatDecimalDynamic(order.filled, 4)}
                 {/if}
               </span>
               {#if !outcome.complete}
@@ -376,10 +376,10 @@
             <div class="flex flex-col items-end justify-center pl-1">
               <!-- Entry/Exit Price: Prefer AvgPrice (Execution) over Price (Limit) if available -->
               <span class="text-xs font-mono text-[var(--text-primary)] mb-0.5">
-                {formatDynamicDecimal(
+                {formatDecimalDynamic(
                   (new Decimal(order.avgPrice || 0)).gt(0)
                     ? order.avgPrice
-                    : order.price,
+                    : order.price, 4
                 )}
               </span>
 
@@ -392,7 +392,7 @@
                 >
                   {new Decimal(order.realizedPNL || 0).gt(0)
                     ? "+"
-                    : ""}{formatDynamicDecimal(order.realizedPNL)}
+                    : ""}{formatDecimalDynamic(order.realizedPNL, 4)}
                 </span>
               {/if}
 

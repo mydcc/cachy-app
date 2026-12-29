@@ -563,8 +563,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
         const stepNotice = host.querySelector<HTMLElement>('[data-testid="grid-step-rounding-notice"]');
         expect(stepNotice).not.toBeNull();
-        expect(stepNotice!.textContent).toContain("100010");
-        expect(stepNotice!.textContent).toContain("100190");
+        expect(stepNotice!.textContent).toContain("100,010");
+        expect(stepNotice!.textContent).toContain("100,190");
 
         const feeWarning = host.querySelector<HTMLElement>('[data-testid="grid-fee-warning"]');
         expect(feeWarning).not.toBeNull();
@@ -929,15 +929,15 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             const onsave = mountNeutral();
 
             expect(spoken(host.querySelector('[data-testid="grid-buffer-line"]'))).toContain(
-                "Buffer line at 42000",
+                "Buffer line at 42,000",
             );
             const long = spoken(host.querySelector('[data-testid="grid-worst-case-long"]'));
             const short = spoken(host.querySelector('[data-testid="grid-worst-case-short"]'));
             // The test translator leaves ICU plurals unresolved; the app resolves them.
             expect(long).toContain("Long side");
-            expect(long).toContain("38000");
+            expect(long).toContain("38,000");
             expect(short).toContain("Short side");
-            expect(short).toContain("46000");
+            expect(short).toContain("46,000");
             // Nothing lies on the losing side of the price a neutral grid splits at.
             expect(host.querySelector("#grid-create-open-on-start")).toBeNull();
             // Nor a profitable direction to trail in (FEAT-0872).
@@ -1353,7 +1353,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(warning?.textContent).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"),
             );
-            expect(warning?.textContent).toContain("stop-out at 38000");
+            expect(warning?.textContent).toContain("stop-out at 38,000");
             // No tiers were supplied, so the estimate says it assumes no maintenance.
             expect(estimate).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationMaintenanceUnknown"),

@@ -16,7 +16,7 @@
 -->
 
 <script lang="ts">
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { _ } from "../../locales/i18n";
   import { icons } from "../../lib/constants";
   import { OrderType } from "../../types/orderTypes";
@@ -102,25 +102,25 @@
     <!-- Trade Stats -->
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.price")}:</span>
-      <span>{formatDynamicDecimal(order.price)}</span>
+      <span>{formatDecimalDynamic(order.price, 4)}</span>
     </div>
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.avgPrice")}:</span>
-      <span>{formatDynamicDecimal(order.avgPrice || order.averagePrice)}</span>
+      <span>{formatDecimalDynamic(order.avgPrice || order.averagePrice, 4)}</span>
     </div>
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.qty")}:</span>
-      <span>{formatDynamicDecimal(order.amount ?? order.qty)}</span>
+      <span>{formatDecimalDynamic(order.amount ?? order.qty, 4)}</span>
     </div>
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.filled")}:</span>
-      <span>{formatDynamicDecimal(order.tradeQty || order.filled)}</span>
+      <span>{formatDecimalDynamic(order.tradeQty || order.filled, 4)}</span>
     </div>
 
     <!-- Financials -->
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.fee")}:</span>
-      <span>{formatDynamicDecimal(order.fee)}</span>
+      <span>{formatDecimalDynamic(order.fee, 4)}</span>
     </div>
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.pnl")}:</span>
@@ -128,7 +128,7 @@
         class:text-[var(--success-ink)]={Number(order.realizedPNL) /* audit: safe — sign test to pick a colour class; the PnL itself is rendered as Decimal */ > 0}
         class:text-[var(--danger-ink)]={Number(order.realizedPNL) /* audit: safe — sign test to pick a colour class; the PnL itself is rendered as Decimal */ < 0}
       >
-        {formatDynamicDecimal(order.realizedPNL)}
+        {formatDecimalDynamic(order.realizedPNL, 4)}
       </span>
     </div>
 
@@ -143,7 +143,7 @@
         <div class="col-span-2 flex justify-between">
           <span class="text-[var(--success-ink)]">{$_("common.tp")}:</span>
           <span
-            >{formatDynamicDecimal(order.tpPrice)} ({order.tpStopType}) -> {order.tpOrderType}</span
+            >{formatDecimalDynamic(order.tpPrice, 4)} ({order.tpStopType}) -> {order.tpOrderType}</span
           >
         </div>
       {/if}
@@ -151,7 +151,7 @@
         <div class="col-span-2 flex justify-between">
           <span class="text-[var(--danger-ink)]">{$_("common.sl")}:</span>
           <span
-            >{formatDynamicDecimal(order.slPrice)} ({order.slStopType}) -> {order.slOrderType}</span
+            >{formatDecimalDynamic(order.slPrice, 4)} ({order.slStopType}) -> {order.slOrderType}</span
           >
         </div>
       {/if}

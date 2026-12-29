@@ -17,6 +17,7 @@
 
 <script lang="ts">
     import { _ } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import { normalizeRepairTimeframe } from "../../../lib/journalEntry";
     import { isClosedTradeStatus } from "../../../lib/calculators/stats";
     import type { JournalEntry } from "../../../stores/types";
@@ -110,7 +111,7 @@
     <div class="flex flex-wrap items-center gap-2 min-w-0">
         <span class="font-bold text-[var(--text-primary)] whitespace-nowrap" data-testid="bulk-selected-count">
             {$_("journal.bulkTimeframe.selectedCount", {
-                values: { count: counts.selected },
+                values: { count: groupThousands(String(counts.selected)) },
             })}
         </span>
         <span class="text-[var(--text-secondary)]" data-testid="bulk-breakdown">
@@ -125,7 +126,7 @@
         {#if counts.labelOnly > 0}
             <span class="text-[11px] text-[var(--text-secondary)]" data-testid="bulk-label-only-hint">
                 {$_("journal.bulkTimeframe.labelOnlyHint", {
-                    values: { count: counts.labelOnly },
+                    values: { count: groupThousands(String(counts.labelOnly)) },
                 })}
             </span>
         {/if}
@@ -136,7 +137,7 @@
                 onClick={onSelectAllFiltered}
             >
                 {$_("journal.bulkTimeframe.selectAllFiltered", {
-                    values: { count: filteredTotalCount },
+                    values: { count: groupThousands(String(filteredTotalCount)) },
                 })}
             </Button>
         {/if}
@@ -178,14 +179,14 @@
                 {$_("journal.bulkTimeframe.retryAtr", {
                     values: {
                         timeframe: targetTimeframe,
-                        count: counts.retryAtrCount,
+                        count: groupThousands(String(counts.retryAtrCount)),
                     },
                 })}
             {:else}
                 {$_("journal.bulkTimeframe.apply", {
                     values: {
                         timeframe: targetTimeframe,
-                        count: counts.patchCount,
+                        count: groupThousands(String(counts.patchCount)),
                     },
                 })}
             {/if}

@@ -99,12 +99,12 @@ afterEach(() => {
 describe("TpSlList — the pending list follows the venue (BUG-1060)", () => {
     it("shows a change the socket writes to the store, without a click", async () => {
         await render();
-        expect(text()).toContain("41000");
+        expect(text()).toContain("41,000");
 
         tpSlState.updateFromWs({ orderId: "1", symbol: "BTCUSDT", status: "NEW", slPrice: "39000" });
         flushSync();
 
-        expect(text()).toContain("39000");
+        expect(text()).toContain("39,000");
     });
 
     it("shows a change the socket never reports within 2 s", async () => {
@@ -113,7 +113,7 @@ describe("TpSlList — the pending list follows the venue (BUG-1060)", () => {
 
         await after(2_000);
 
-        expect(text()).toContain("38000");
+        expect(text()).toContain("38,000");
     });
 
     it("reads at most once a second", async () => {
@@ -176,7 +176,7 @@ describe("TpSlList — the pending list follows the venue (BUG-1060)", () => {
         expect(status()).toContain(bundle.dashboard.tpslManager.notUpdated.replace("{time}", asOf));
         expect(status()).toContain(bundle.apiErrors.failedToLoadOrders);
         // The rows that were read stay listed.
-        expect(text()).toContain("41000");
+        expect(text()).toContain("41,000");
 
         fetchOrders.mockResolvedValue([plan("41000")]);
         await after(2_000);

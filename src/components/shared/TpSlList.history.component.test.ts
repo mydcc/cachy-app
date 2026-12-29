@@ -129,7 +129,7 @@ describe("TP/SL history rows (BUG-1017)", () => {
             { ...leg("2", "LOSS", "CANCELED"), createTime: new Date(2026, 6, 8, 9, 10).getTime() },
         ]);
 
-        for (const shown of ["ETHUSDT", "70000", "60000", "11", "22", "4.3"]) {
+        for (const shown of ["ETHUSDT", "70,000", "60,000", "11", "22", "4.3"]) {
             expect(rows[0].replace(/\s+/g, " ")).toContain(shown);
         }
         expect(rows[1]).toContain("8.7");

@@ -39,7 +39,6 @@
   import DOMPurify from "dompurify";
   import { _ } from "../../locales/i18n";
   import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
-  import { formatDynamicDecimal } from "../../utils/utils";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { getCoinglassUrl, getCoinankUrl } from "../../utils/heatmapUtils";
   import { Decimal } from "decimal.js";
@@ -337,7 +336,7 @@
     decimals: number = 2,
   ) {
     if (val === undefined || val === null) return "-";
-    return formatDynamicDecimal(val, decimals);
+    return formatDecimalDynamic(val, decimals);
   }
 
   function getDisplaySymbol(rawSymbol: string | undefined): string {
