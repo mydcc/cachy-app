@@ -4722,12 +4722,26 @@
       "message": "Delete journal?"
     },
     "import": {
-      "title": "Import",
-      "message": "{count, plural, one {Import {shown} trade?} other {Import {shown} trades?}}",
-      "replaceNote": "{count, plural, one {{shown} of them replaces a stored trade.} other {{shown} of them replace stored trades.}}",
-      "skippedNote": "{count, plural, one {{shown} row will not be imported.} other {{shown} rows will not be imported.}}",
-      "skippedNoteColumns": "{count, plural, one {{shown} row will not be imported ({columns}).} other {{shown} rows will not be imported ({columns}).}}",
-      "skippedKeptNote": "{count, plural, one {{shown} stored trade with the same ID stays unchanged.} other {{shown} stored trades with the same ID stay unchanged.}}"
+      "skippedKeptNote": "{count, plural, one {{shown} stored trade with the same ID stays unchanged.} other {{shown} stored trades with the same ID stay unchanged.}}",
+      "reviewTitle": "Review import",
+      "summaryNew": "{shown} new",
+      "summaryChanged": "{shown} changed",
+      "summaryUnchanged": "{shown} unchanged",
+      "changesHeading": "Stored trades the file changes",
+      "changedColumns": "Changed: {columns}",
+      "keep": "Keep",
+      "replace": "Replace",
+      "statusHeading": "Unknown status (applies to every row with this word)",
+      "rowCount": "{count, plural, one {{shown} row} other {{shown} rows}}",
+      "leaveOut": "Leave out",
+      "conflictHeading": "Same ID, different content",
+      "conflictWarning": "If it is the same trade, “All” books it twice.",
+      "conflictNone": "None",
+      "conflictAll": "All as separate trades",
+      "rowNumber": "Row {row}",
+      "unreadableHeading": "Not readable (will be skipped)",
+      "rowShape": "Cell count differs from the header",
+      "confirm": "{count, plural, one {Import {shown} trade} other {Import {shown} trades}}"
     },
     "adjustMargin": {
       "title": "Adjust position margin",

@@ -61,6 +61,8 @@
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
     import JournalSyncButton from "./journal/JournalSyncButton.svelte";
     import ModalFrame from "./ModalFrame.svelte";
+    import ImportReviewModal from "./journal/ImportReviewModal.svelte";
+    import { importReview } from "../../stores/importReview.svelte";
     import { Decimal } from "decimal.js";
     import { onMount, untrack } from "svelte";
 
@@ -1155,7 +1157,7 @@
             const input = event.target as HTMLInputElement;
             const file = input.files?.[0];
             if (file) {
-                app.importFromCSV(file);
+                app.importFromCSV(file, (text, options) => importReview.ask(text, options));
             }
             input.value = "";
         }
@@ -1829,6 +1831,12 @@
         </ModalFrame>
     {/if}
 </div>
+
+{#if importReview.session}
+    {#key importReview.session}
+        <ImportReviewModal />
+    {/key}
+{/if}
 
 <style>
     .journal-content-wrapper {

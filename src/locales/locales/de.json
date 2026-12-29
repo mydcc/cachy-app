@@ -4685,12 +4685,26 @@
       "message": "Journal löschen?"
     },
     "import": {
-      "title": "Import",
-      "message": "{count, plural, one {{shown} Trade importieren?} other {{shown} Trades importieren?}}",
-      "replaceNote": "{count, plural, one {{shown} davon ersetzt einen vorhandenen Trade.} other {{shown} davon ersetzen vorhandene Trades.}}",
-      "skippedNote": "{count, plural, one {{shown} Zeile wird nicht importiert.} other {{shown} Zeilen werden nicht importiert.}}",
-      "skippedNoteColumns": "{count, plural, one {{shown} Zeile wird nicht importiert ({columns}).} other {{shown} Zeilen werden nicht importiert ({columns}).}}",
-      "skippedKeptNote": "{count, plural, one {{shown} vorhandener Trade mit gleicher ID bleibt unverändert.} other {{shown} vorhandene Trades mit gleicher ID bleiben unverändert.}}"
+      "skippedKeptNote": "{count, plural, one {{shown} vorhandener Trade mit gleicher ID bleibt unverändert.} other {{shown} vorhandene Trades mit gleicher ID bleiben unverändert.}}",
+      "reviewTitle": "Import prüfen",
+      "summaryNew": "{shown} neu",
+      "summaryChanged": "{shown} geändert",
+      "summaryUnchanged": "{shown} unverändert",
+      "changesHeading": "Vorhandene Trades, die die Datei ändert",
+      "changedColumns": "Geändert: {columns}",
+      "keep": "Behalten",
+      "replace": "Ersetzen",
+      "statusHeading": "Unbekannter Status (gilt für alle Zeilen mit diesem Wort)",
+      "rowCount": "{count, plural, one {{shown} Zeile} other {{shown} Zeilen}}",
+      "leaveOut": "Auslassen",
+      "conflictHeading": "Gleiche ID, unterschiedlicher Inhalt",
+      "conflictWarning": "Ist es derselbe Trade, bucht „Alle“ ihn doppelt.",
+      "conflictNone": "Keine",
+      "conflictAll": "Alle als eigene Trades",
+      "rowNumber": "Zeile {row}",
+      "unreadableHeading": "Nicht lesbar (wird übersprungen)",
+      "rowShape": "Zellenzahl passt nicht zur Kopfzeile",
+      "confirm": "{count, plural, one {{shown} Trade importieren} other {{shown} Trades importieren}}"
     },
     "adjustMargin": {
       "title": "Positions-Margin anpassen",

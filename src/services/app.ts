@@ -27,6 +27,12 @@ import { isSameSymbol } from "../lib/symbolInputs";
 import { _ } from "../locales/i18n";
 import { syncService } from "./syncService";
 import { csvService } from "./csvService";
+import {
+  buildImportPlan,
+  emptyChoices,
+  type ImportPlan,
+  type ReviewImport,
+} from "./csvImportReview";
 import { apiService } from "./apiService";
 import { tradeService } from "./tradeService";
 import { calculator } from "../lib/calculator";
@@ -455,7 +461,7 @@ export const app = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
-  importFromCSV: (file: File) => {
+  importFromCSV: (file: File, review: ReviewImport) => {
     const reader = new FileReader();
     reader.onerror = () => {
       const t = get(_);
@@ -465,99 +471,60 @@ export const app = {
       const t = get(_);
       try {
         const text = typeof e.target?.result === "string" ? e.target.result : "";
-        const { entries, skippedCount, skippedColumns, skippedIds } =
-          csvService.parseCSVContentDetailed(text, {
-            useUtcDateParsing: settingsState.useUtcDateParsing,
-          });
-        // Stored trades whose row is left out keep what they had; say how many.
-        const keptNote = () => {
-          const stored = new Set(journalState.entries.map((entry) => String(entry.id)));
-          const imported = new Set(entries.map((entry) => String(entry.id)));
-          const kept = new Set(skippedIds.filter((id) => stored.has(id) && !imported.has(id))).size;
-          return kept > 0
-            ? t("modals.import.skippedKeptNote", {
-                values: { count: kept, shown: groupThousands(String(kept)) },
-              })
-            : "";
-        };
-        if (skippedCount > 0) {
-          const columns = skippedColumns?.join(", ");
+        const options = { useUtcDateParsing: settingsState.useUtcDateParsing };
+        // Read once without the journal: is there anything to decide on?
+        const found = buildImportPlan(text, [], emptyChoices(), options);
+        const warnSkipped = (plan: ImportPlan) => {
+          if (plan.skippedCount === 0) return;
+          const count = groupThousands(String(plan.skippedCount));
+          const columns = plan.skippedColumns.join(", ");
           let warning = columns
-            ? t("journal.csvSkippedRowsColumns", { values: { count: groupThousands(String(skippedCount)), columns } })
-            : t("journal.csvSkippedRows", { values: { count: groupThousands(String(skippedCount)) } });
-          // Without a row left there is no dialog to carry the note.
-          if (entries.length === 0) {
-            await journalState.ready;
-            const note = keptNote();
-            if (note) warning += ` ${note}`;
+            ? t("journal.csvSkippedRowsColumns", { values: { count, columns } })
+            : t("journal.csvSkippedRows", { values: { count } });
+          if (plan.keptStored > 0) {
+            warning += ` ${t("modals.import.skippedKeptNote", {
+              values: { count: plan.keptStored, shown: groupThousands(String(plan.keptStored)) },
+            })}`;
           }
           uiState.showToast(warning, "warning");
-        }
-        if (entries.length > 0) {
-          // Stored trades must be loaded to say how many the file replaces.
-          await journalState.ready;
-          const unreadable = () => {
-            const hydration = (journalState as { hydrationState?: string }).hydrationState;
-            return hydration === "loading" || hydration === "unreadable" || hydration === "error";
-          };
-          const countReplaced = () => {
-            const stored = new Set(journalState.entries.map((entry) => String(entry.id)));
-            return new Set(entries.map((entry) => String(entry.id)).filter((id) => stored.has(id)))
-              .size;
-          };
-          const buildMessage = (replaced: number) => {
-            const parts = [
-              t("modals.import.message", {
-                values: { count: entries.length, shown: groupThousands(String(entries.length)) },
-              }),
-            ];
-            if (replaced > 0) {
-              parts.push(
-                t("modals.import.replaceNote", {
-                  values: { count: replaced, shown: groupThousands(String(replaced)) },
-                }),
-              );
-            }
-            // The toast fades; what is left out belongs next to the consent.
-            if (skippedCount > 0) {
-              const values = { count: skippedCount, shown: groupThousands(String(skippedCount)) };
-              const columns = skippedColumns?.join(", ");
-              parts.push(
-                columns
-                  ? t("modals.import.skippedNoteColumns", { values: { ...values, columns } })
-                  : t("modals.import.skippedNote", { values }),
-              );
-            }
-            const kept = keptNote();
-            if (kept) parts.push(kept);
-            return parts.join(" ");
-          };
+        };
+        const unreadable = () => {
+          const hydration = (journalState as { hydrationState?: string }).hydrationState;
+          return hydration === "loading" || hydration === "unreadable" || hydration === "error";
+        };
 
-          let asked: string | null = null;
-          // Ask again while the journal changed under the open dialog.
-          for (;;) {
-            if (unreadable()) {
-              uiState.showToast(t("journal.unreadableKept"), "error");
-              return;
-            }
-            const message = buildMessage(countReplaced());
-            if (message === asked) break;
-            asked = message;
-            const confirmed = await modalState.show(t("modals.import.title"), message, "confirm");
-            if (!confirmed) return;
-          }
-          {
-            const combined = [...journalState.entries, ...entries];
-            const unique = Array.from(
-              new Map(combined.map((item) => [String(item.id), item])).values(),
-            );
-            if (!journalState.set(unique)) {
-              uiState.showToast(t("journal.unreadableKept"), "error");
-              return;
-            }
-            await journalState.flush();
-          }
+        // Stored trades must be loaded to say what the file changes.
+        await journalState.ready;
+        if (
+          found.writes.length === 0 &&
+          found.unknownStatuses.length === 0 &&
+          found.conflicts.length === 0
+        ) {
+          warnSkipped(buildImportPlan(text, journalState.entries, emptyChoices(), options));
+          return;
         }
+        if (unreadable()) {
+          uiState.showToast(t("journal.unreadableKept"), "error");
+          return;
+        }
+        const choices = await review(text, options);
+        if (!choices) return;
+        if (unreadable()) {
+          uiState.showToast(t("journal.unreadableKept"), "error");
+          return;
+        }
+        // Planned again from the journal as it is now.
+        const plan = buildImportPlan(text, journalState.entries, choices, options);
+        warnSkipped(plan);
+        if (plan.writes.length === 0) return;
+        const unique = new Map(
+          [...journalState.entries, ...plan.writes].map((item) => [String(item.id), item]),
+        );
+        if (!journalState.set(Array.from(unique.values()))) {
+          uiState.showToast(t("journal.unreadableKept"), "error");
+          return;
+        }
+        await journalState.flush();
       } catch (err) {
         const msg =
           err instanceof Error && err.message

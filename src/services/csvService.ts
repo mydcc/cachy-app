@@ -103,9 +103,16 @@ function isCalendarDay(text: string): boolean {
  * The journal status a cell names, in any capitalisation. Anything else skips
  * the row: `coerceJournalStatus` would book it as closed (BUG-1075).
  */
-function readStatusCell(raw: string | undefined, column: string): JournalStatus {
+function readStatusCell(
+  raw: string | undefined,
+  column: string,
+  mapped?: ReadonlyMap<string, JournalStatus>,
+): JournalStatus {
   const written = raw?.trim().toLowerCase();
-  const status = KNOWN_JOURNAL_STATUSES.find((s) => s.toLowerCase() === written);
+  const status =
+    KNOWN_JOURNAL_STATUSES.find((s) => s.toLowerCase() === written) ??
+    // The trader's own word for a status, assigned for this import.
+    (written ? mapped?.get(written) : undefined);
   if (!status) throw new CsvCellError(column);
   return status;
 }
@@ -151,7 +158,7 @@ const KEPT_ID =
 const SHORTENED_ID = /^\d+([.,]\d+)?e\+?\d+$/i;
 
 /** FNV-1a, 64 bit. Not cryptographic: it only has to repeat itself (BUG-1076). */
-function derivedId(parts: string[]): string {
+export function derivedId(parts: string[]): string {
   let hash = 0xcbf29ce484222325n;
   for (const byte of new TextEncoder().encode(JSON.stringify(parts))) {
     hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
@@ -224,6 +231,24 @@ function readNumberCell(
     separator === ";" && LONE_POINT_GROUP.test(raw) ? null : parseExternalNumber(raw);
   if (value === null) throw new CsvCellError(column);
   return value;
+}
+
+export interface CsvConflictRow {
+  row: number;
+  entry: JournalEntry;
+}
+
+export interface CsvParseResult {
+  entries: JournalEntry[];
+  skippedCount: number;
+  skippedColumns: string[];
+  skippedIds: string[];
+  /** Status words the journal does not know, with how many rows use each. */
+  unknownStatuses: { key: string; word: string; rows: number }[];
+  /** Differing rows that share an ID; none of them is in `entries`. */
+  conflicts: { id: string; rows: CsvConflictRow[] }[];
+  /** Rows left out for another reason. An empty column names the row's shape. */
+  unreadable: { row: number; column: string; value: string }[];
 }
 
 export const csvService = {
@@ -491,8 +516,13 @@ export const csvService = {
    */
   parseCSVContentDetailed(
     text: string,
-    options: { useUtcDateParsing: boolean },
-  ): { entries: JournalEntry[]; skippedCount: number; skippedColumns: string[]; skippedIds: string[] } {
+    options: {
+      useUtcDateParsing: boolean;
+      statusMap?: ReadonlyMap<string, JournalStatus>;
+      /** No console summary, for the repeated reads of the review dialog. */
+      quiet?: boolean;
+    },
+  ): CsvParseResult {
     const lines = this.splitCSVRecords(text);
 
     // Validation: Maximum 1000 trades per import
@@ -625,6 +655,8 @@ export const csvService = {
     const badCells = new Map<string, number[]>();
     const otherRows: number[] = [];
     const skippedIds: string[] = [];
+    const unknownStatuses = new Map<string, { key: string; word: string; rows: number }>();
+    const unreadable: CsvParseResult["unreadable"] = [];
     // How often a trade without a usable id has occurred, so twins stay two trades.
     const seenIdentity = new Map<string, number>();
 
@@ -691,7 +723,8 @@ export const csvService = {
           const usable = written !== "" && !SHORTENED_ID.test(written);
           let numbered = false;
           if (usable && KEPT_ID.test(written)) {
-            rowId = /^csv-/i.test(written) ? written.toLowerCase() : written;
+            // A UUID copied through another program may come back in capitals.
+            rowId = written.toLowerCase();
           } else {
             rowId = derivedId([
               usable ? written : "",
@@ -705,7 +738,7 @@ export const csvService = {
             numbered = !usable;
           }
 
-          const rowStatus = readStatusCell(entry.Status, "Status");
+          const rowStatus = readStatusCell(entry.Status, "Status", options.statusMap);
           // No instrument name is this long; a longer cell is damaged or hostile.
           if (!entry.Symbol?.trim() || entry.Symbol.trim().length > 64) throw new CsvCellError("Symbol");
 
@@ -820,8 +853,19 @@ export const csvService = {
             const name =
               headers.find((h) => (headerMap[h] ?? targetKey(h)) === err.column) ?? err.column;
             badCells.set(name, [...(badCells.get(name) ?? []), rowNumber]);
+            const value = entry[err.column] ?? "";
+            const word = value.trim();
+            if (err.column === "Status" && word && word.length <= 32) {
+              const key = word.toLowerCase();
+              const known = unknownStatuses.get(key);
+              if (known) known.rows++;
+              else unknownStatuses.set(key, { key, word, rows: 1 });
+            } else {
+              unreadable.push({ row: rowNumber, column: name, value: value.slice(0, 40) });
+            }
           } else {
             otherRows.push(rowNumber);
+            unreadable.push({ row: rowNumber, column: "", value: "" });
           }
           return null;
         }
@@ -837,11 +881,19 @@ export const csvService = {
     });
     const dropped = new Set<number>();
     const idColumn = headers.find((h) => headerMap[h] === "ID") ?? "ID";
+    const conflicts: CsvParseResult["conflicts"] = [];
     for (const [id, indexes] of rowsById) {
       if (indexes.length < 2) continue;
       const first = JSON.stringify(parsedRows[indexes[0]]);
       const identical = indexes.every((i) => JSON.stringify(parsedRows[i]) === first);
+      if (!identical) {
+        conflicts.push({
+          id,
+          rows: indexes.map((i) => ({ row: i + 2, entry: parsedRows[i] as JournalEntry })),
+        });
+      }
       for (const index of identical ? indexes.slice(1) : indexes) {
+        if (identical) unreadable.push({ row: index + 2, column: idColumn, value: id });
         dropped.add(index);
         skippedIds.push(id);
         badCells.set(idColumn, [...(badCells.get(idColumn) ?? []), index + 2]);
@@ -853,13 +905,21 @@ export const csvService = {
     );
     const skippedCount = parsedRows.length - entries.length;
 
-    if (skippedCount > 0) {
+    if (skippedCount > 0 && !options.quiet) {
       const reasons = [...badCells].map(([name, rows]) => `${name} (rows ${rows.join(", ")})`);
       if (otherRows.length > 0) reasons.push(`other (rows ${otherRows.join(", ")})`);
       console.warn(`Skipped ${skippedCount} CSV rows: ${reasons.join("; ")}`);
     }
 
-    return { entries, skippedCount, skippedColumns: [...badCells.keys()], skippedIds };
+    return {
+      entries,
+      skippedCount,
+      skippedColumns: [...badCells.keys()],
+      skippedIds,
+      unknownStatuses: [...unknownStatuses.values()],
+      conflicts,
+      unreadable,
+    };
   },
 
   /**

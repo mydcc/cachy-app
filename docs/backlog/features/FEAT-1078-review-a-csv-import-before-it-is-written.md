@@ -1,0 +1,42 @@
+---
+id: FEAT-1078
+title: Review a CSV import before it is written
+type: feature
+status: done
+priority: P2
+milestone: none
+editions: [community, pro, private]
+area: ui
+data_class: A
+adr: none
+depends_on: []
+---
+
+# FEAT-1078 — Review a CSV import before it is written
+
+## Goal
+
+The trader sees which trades an import adds, changes and leaves out, and decides
+every case the file cannot settle. Decided by the owner.
+
+## Design
+
+`buildImportPlan` is a pure function of the file, the journal and the choices; the
+dialog shows its result and the import writes it. "Changed" is judged on the CSV
+form of both trades, so fields a CSV cannot hold do not count and an unchanged
+trade is never rewritten.
+
+## Acceptance criteria
+
+- [x] Unchanged trades are not rewritten
+- [x] A changed stored trade defaults to replace while it is open, otherwise to keep
+- [x] An unknown status word can be assigned for this import; it is not saved
+- [x] Differing rows with one ID are left out unless the trader picks one or all
+- [x] Unreadable rows are listed with row and column
+- [x] A choice is dropped when its stored trade changes under the open dialog
+- [x] A replaced trade keeps stored times the file does not change
+- [x] A UUID matches in either case
+
+## Out of scope
+
+Keeping unresolved rows so that they hold the daily loss limit.
