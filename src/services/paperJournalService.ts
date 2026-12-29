@@ -237,7 +237,12 @@ class PaperJournalService {
         try {
             // A position closed meanwhile would otherwise never be journaled.
             for (const [positionId, position] of [...this.owedOpenings]) {
-                if (paperState.journalLink(positionId) === undefined) this.createEntry(position);
+                // A book reset meanwhile leaves nothing to report.
+                const inBook =
+                    paperState.positions.some((p) => p.positionId === positionId) ||
+                    paperState.fills.some((f) => f.positionId === positionId);
+                if (!inBook) this.owedOpenings.delete(positionId);
+                else if (paperState.journalLink(positionId) === undefined) this.createEntry(position);
             }
             for (const positionId of [...this.owedBotExits]) this.recordBotExit(positionId);
             this.completeBotShareEntries();
@@ -387,6 +392,8 @@ class PaperJournalService {
             this.owedOpenings.delete(position.positionId);
         } else if (journalState.isRestoring) {
             this.owedOpenings.set(position.positionId, position);
+        } else {
+            this.owedOpenings.delete(position.positionId);
         }
     }
 

@@ -191,6 +191,36 @@ describe("paper journal — opening", () => {
 });
 
 describe("paper journal — closing", () => {
+    it("drops a waiting trade once simulated trades are no longer journaled (BUG-1083)", async () => {
+        journalStorageService.beginRestore();
+        try {
+            await open("1", { slPrice: "49000" });
+            feed.BTCUSDT = new Decimal(51000);
+            await close("1");
+            settings.journalPaperTrades = false;
+        } finally {
+            await journalStorageService.endRestore();
+        }
+        settings.journalPaperTrades = true;
+        paperJournalService.reconcile();
+        expect(journalState.entries).toEqual([]);
+    });
+
+    it("writes no entry for a book reset while the trade was waiting (BUG-1083)", async () => {
+        journalStorageService.beginRestore();
+        try {
+            await open("1", { slPrice: "49000" });
+            feed.BTCUSDT = new Decimal(51000);
+            await close("1");
+            paperState.resetBook();
+        } finally {
+            await journalStorageService.endRestore();
+        }
+        settings.journalPaperTrades = true;
+        paperJournalService.reconcile();
+        expect(journalState.entries).toEqual([]);
+    });
+
     it("journals a trade opened and closed while a restore failed (BUG-1083)", async () => {
         journalStorageService.beginRestore();
         try {
