@@ -425,7 +425,8 @@ describe("JournalStorageService (FEAT-0959, ADR-0036)", () => {
       upserts: [makeLiveGridEntry("g-1")],
     });
     await service.clearAll({ confirmed: true });
-    await commitBeforeClear;
+    expect(await commitBeforeClear).toBe(false);
+    expect(await service.commitChanges({ deletes: ["none"] })).toBe(true);
 
     expect(await service.exportAllRecords()).toHaveLength(0);
 

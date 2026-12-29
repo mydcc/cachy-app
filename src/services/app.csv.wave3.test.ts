@@ -359,6 +359,15 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         });
         await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
         expect(held()).toEqual([["2", "Status"]]);
+        expect(mockShowToast).toHaveBeenCalledWith("journal.unresolvedImport.notStored", "error");
+    });
+
+    it("importFromCSV says the rows stay held when the journal could not be saved (BUG-1082)", async () => {
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,WIN,3000"));
+        mockJournalFlush.mockImplementation(async () => false);
+        await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
+        expect(held()).toEqual([["2", "Status"]]);
+        expect(mockShowToast).toHaveBeenCalledWith("journal.unresolvedImport.notStored", "error");
     });
 
     it("importFromCSV says when held rows could not be released (FEAT-1079)", async () => {

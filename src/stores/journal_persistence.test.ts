@@ -574,4 +574,32 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
     manager.destroy();
     expect(await manager.flush()).toBe(false);
   });
+
+  it("does not report a skipped commit as saved (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    const spy = vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    manager.addEntry(createTestEntry("skipped"));
+    expect(await manager.flush()).toBe(false);
+    spy.mockRestore();
+    // A reload reads the stored journal again, so the store can be trusted again.
+    await manager.reload();
+    expect(await manager.flush()).toBe(true);
+    manager.destroy();
+  });
+
+  it("does not report a save that a reload overtook (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    let reloaded: Promise<void> = Promise.resolve();
+    const spy = vi.spyOn(journalStorageService, "commitChanges").mockImplementationOnce(async () => {
+      reloaded = manager.reload();
+      return true;
+    });
+    manager.addEntry(createTestEntry("overtaken"));
+    expect(await manager.flush()).toBe(false);
+    await reloaded;
+    spy.mockRestore();
+    manager.destroy();
+  });
 });

@@ -9,7 +9,12 @@
 
 // Stores
 import { withResultAsked } from "../lib/journalEntry";
-import { addUnresolved, releasedBy, removeUnresolved } from "../lib/importUnresolvedRows";
+import {
+  addUnresolved,
+  releasedBy,
+  removeUnresolved,
+  readUnresolved,
+} from "../lib/importUnresolvedRows";
 import { groupThousands } from "../lib/i18n/formatDecimal";
 import { get } from "svelte/store";
 
@@ -551,10 +556,13 @@ export const app = {
         }
         // Released only against what is saved: a failed save keeps the hold.
         const beforeSave = new Set(journalState.allStoredEntries());
-        if (!(await journalState.flush()) || unreadable()) return;
+        const durable = (await journalState.flush()) && !unreadable();
         // A trade added or replaced while saving may not be on the device yet.
         const saved = journalState.allStoredEntries().filter((entry) => beforeSave.has(entry));
-        if (!removeUnresolved(releasedBy(plan, saved))) {
+        const stored = !durable || removeUnresolved(releasedBy(plan, saved));
+        // Say so when a row that should be free by now stays held.
+        const due = releasedBy(plan, journalState.allStoredEntries());
+        if (!stored || readUnresolved().rows.some(due)) {
           uiState.showToast(t("journal.unresolvedImport.notStored"), "error");
         }
       } catch (err) {

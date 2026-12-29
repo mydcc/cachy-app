@@ -880,4 +880,14 @@ describe("backupService", () => {
     expect(result.rejectedSections).toEqual(["importUnresolved"]);
     expect(localStorage.getItem("cachy_import_unresolved_v1")).toBe("not json");
   });
+
+  it("does not report a restore whose journal write was skipped (BUG-1082)", async () => {
+    localStorage.removeItem("cachy_import_unresolved_v1");
+    vi.stubGlobal("indexedDB", {});
+    const commit = vi.spyOn(journalStorageService, "commitChanges").mockResolvedValue(false);
+    const result = await backupService.restoreFromBackup(withHeldRow());
+    expect(result).toMatchObject({ success: false, message: "Failed to restore journal to storage." });
+    commit.mockRestore();
+    vi.unstubAllGlobals();
+  });
 });

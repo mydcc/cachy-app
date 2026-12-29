@@ -34,6 +34,10 @@ Entries read after the save were treated as saved.
 Release only against entries that were in the journal before the save and are
 unchanged after it. An entry replaced meanwhile keeps its row held.
 
+The save itself no longer reports success when its commit was skipped by a clear
+or reset, or when a reload overtook it; a restore whose journal write is skipped
+fails. When a row that should be free stays held, the import says so.
+
 ## Acceptance criteria
 
 - [x] A test reproduces the defect and fails without the fix

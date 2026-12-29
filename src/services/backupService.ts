@@ -958,9 +958,10 @@ export async function restoreFromBackup(
       if (!addUnresolved(heldRows)) return heldRefused;
       if (typeof indexedDB !== "undefined") {
         try {
-          await journalStorageService.commitChanges({
+          const committed = await journalStorageService.commitChanges({
             replaceAll: entriesArray,
           });
+          if (committed === false) throw new Error("Journal restore was superseded");
           journalStorageService.clearAllWalsSync();
           safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
           journalRestored = true;

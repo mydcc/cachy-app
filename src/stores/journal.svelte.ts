@@ -60,6 +60,9 @@ export class JournalManager {
   private hydratedOnce = false;
   private hydrationRetryCount = 0;
   private saveRetryCount = 0;
+  /** A commit was skipped: memory may hold what the device does not, until a reload. */
+  private commitSkipped = false;
+  private reloadCount = 0;
   /**
    * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
    * Nothing is written over it until the trader has saved and replaced it:
@@ -137,9 +140,18 @@ export class JournalManager {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
+    const reloadsBefore = this.reloadCount;
     await this.save();
-    // save() returns quietly when the store is torn down or must not write.
-    return browser && this.effectActive && this.mayWrite() && this.saveRetryCount === 0;
+    // save() returns quietly when the store is torn down or must not write,
+    // and a reload meanwhile resets what the failure count says.
+    return (
+      browser &&
+      this.effectActive &&
+      this.mayWrite() &&
+      this.saveRetryCount === 0 &&
+      !this.commitSkipped &&
+      reloadsBefore === this.reloadCount
+    );
   }
 
   private rebuildIndex(): void {
@@ -240,6 +252,8 @@ export class JournalManager {
     }
     this.hydrationRetryCount = 0;
     this.saveRetryCount = 0;
+    this.commitSkipped = false;
+    this.reloadCount += 1;
     if (options?.discardPending) {
       this.dirtyReplaceAll = false;
       this.dirtyUpserts.clear();
@@ -488,13 +502,15 @@ export class JournalManager {
           this.inFlightCommitChanges = changes;
 
           try {
-            await journalStorageService.commitChanges(
+            const committed = await journalStorageService.commitChanges(
               changes,
               opIdsToPrune.length > 0 ? opIdsToPrune : undefined,
               maxSeqToPrune > 0 ? maxSeqToPrune : undefined,
             );
             this.inFlightCommitChanges = null;
             this.saveRetryCount = 0;
+            // Not retried: what superseded it must not be overwritten.
+            if (committed === false) this.commitSkipped = true;
           } catch (commitErr) {
             this.inFlightCommitChanges = null;
             // Restore failed batch so persistNow() and retries never drop uncommitted mutations (H1).
