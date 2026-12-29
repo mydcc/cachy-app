@@ -88,7 +88,7 @@ describe("FEAT-0998 — JournalStatistics writes figures in the app's language",
         expect(text).toContain("-2,000.75 USDT");
     });
 
-    it("writes the German decimal comma and thousands point", async () => {
+    it("writes English-format numbers in the German UI", async () => {
         await i18nReady;
         setLocale("de");
         await updateEffectiveLocale(false);
@@ -96,11 +96,11 @@ describe("FEAT-0998 — JournalStatistics writes figures in the app's language",
         try {
             const text = renderFull();
 
-            expect(text).toContain("+1.234,50 USDT");
-            expect(text).toContain("59,5%");
-            expect(text).toContain("1,25");
-            expect(text).toContain("0,50R");
-            expect(text).toContain("-2.000,75 USDT");
+            expect(text).toContain("+1,234.50 USDT");
+            expect(text).toContain("59.5%");
+            expect(text).toContain("1.25");
+            expect(text).toContain("0.50R");
+            expect(text).toContain("-2,000.75 USDT");
             expect(text).not.toContain("1234.50");
         } finally {
             setLocale("en");

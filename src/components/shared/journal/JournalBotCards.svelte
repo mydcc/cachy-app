@@ -30,9 +30,8 @@
 
 <script lang="ts">
     import { Decimal } from "decimal.js";
-    import { _, locale } from "../../../locales/i18n";
+    import { _ } from "../../../locales/i18n";
     import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
     import type { BotTrackRecord } from "../../../lib/botTrackRecord";
     import Button from "../Button.svelte";
 
@@ -83,18 +82,17 @@
 
     // FEAT-0998 — figures are written in the app's language; SVG coordinates
     // and durations below stay plain `toFixed`, a comma would break them.
-    let intlTag = $derived(intlTagFor($locale));
 
     function money(value: Decimal): string {
-        return formatDecimalFixed(value, 2, intlTag);
+        return formatDecimalFixed(value, 2);
     }
 
     function percent(value: Decimal): string {
-        return `${formatDecimalFixed(value, 1, intlTag)}%`;
+        return `${formatDecimalFixed(value, 1)}%`;
     }
 
     function rMultiple(value: Decimal): string {
-        return `${formatDecimalFixed(value, 2, intlTag)}R`;
+        return `${formatDecimalFixed(value, 2)}R`;
     }
 
     /**

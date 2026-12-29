@@ -474,7 +474,7 @@ describe("GridBacktestPanel — funding estimate (FEAT-0904)", () => {
   it("counts one settlement in the singular, in both languages", () => {
     for (const [bundle, plural] of [
       [en, "{count, plural, one {# settlement} other {# settlements}}"],
-      [de, "{count, plural, one {# Abrechnung} other {# Abrechnungen}}"],
+      [de, "{count, plural, one {{count} Abrechnung} other {{count} Abrechnungen}}"],
     ] as const) {
       const g = bundle.settings.automation.grid;
       for (const key of ["backtestFundingPaid", "backtestFundingReceived", "backtestFundingNoCost"] as const) {

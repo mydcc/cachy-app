@@ -98,7 +98,7 @@ Cachy operiert als **Monolithisches Frontend mit einem dünnen Proxy-Backend**.
 | **Mathe**     | **Decimal.js**          | IEEE 754 Gleitkomma-Arithmetik (Standard-JS-Zahlen) ist für Finanzen unsicher (z. B. `0.1 + 0.2 !== 0.3`). Decimal.js gewährleistet beliebige Genauigkeit. |
 | **Charts**    | **Chart.js**            | Canvas-basiertes Rendering für hochperformante Visualisierungen (Equity-Kurven, Streudiagramme), die Tausende von Datenpunkten verarbeiten können.           |
 | **UI/UX**     | **VisualBar Component** | `src/components/shared/VisualBar.svelte` — grafische Risk/Reward-Visualisierung im Calculator, per CSS positioniert, mit Echtzeit-Updates. |
-| **Indikatoren** | **Rust / WebAssembly** | `technicals-wasm/` kompiliert nach WASM für die Indikator-Mathematik; `src/utils/indicators.ts` (~1.500 Zeilen) und `src/utils/technicalsCalculator.ts` bilden die TS-Seite. |
+| **Indikatoren** | **Rust / WebAssembly** | `technicals-wasm/` kompiliert nach WASM für die Indikator-Mathematik; `src/utils/indicators.ts` (~1,500 Zeilen) und `src/utils/technicalsCalculator.ts` bilden die TS-Seite. |
 | **Threading** | **Web Workers**         | `src/workers/technicals.worker.ts` für die Indikatorberechnung, dazu `galaxy.worker.ts` und `tradeFlow.worker.ts` unter `src/components/shared/backgrounds/`, die schwere Arbeit vom UI-Thread fernhalten.                                           |
 | **Realtime-DB** | **SpacetimeDB**       | `server/spacetimedb/` samt generierter Client-Bindings in `src/lib/spacetimedb/`. Trägt ausschließlich den optionalen Global Chat — siehe Kapitel 6.       |
 | **KI**        | **OpenAI · Gemini · Anthropic · OpenRouter · Ollama** | SDKs/Proxys sind vorhanden; Assistent und Market Analyst sprechen die KI-Anbieter standardmäßig direkt vom Browser aus an — der Server-Relay ist nur ein Opt-in-Fallback für Anbieter ohne CORS-Freigabe (ADR-0019).                     |
@@ -166,21 +166,21 @@ Cachy arbeitet rückwärts: _Ich möchte 100 \$ riskieren -> Wie viel BTC sollte
 
 **Szenario**:
 
-- **Kontogröße**: 10.000 \$
+- **Kontogröße**: 10,000 \$
 - **Risiko pro Trade**: 1% (100 \$)
-- **Einstiegspreis**: 50.000 \$
-- **Stop Loss**: 49.000 \$ (2% Abstand)
+- **Einstiegspreis**: 50,000 \$
+- **Stop Loss**: 49,000 \$ (2% Abstand)
 
 **Berechnungsschritte**:
 
 1. **Abstand Bestimmen**:
-   $$ \Delta = | 50.000 - 49.000 | = 1.000 $$
+   $$ \Delta = | 50,000 - 49,000 | = 1,000 $$
 2. **Menge Berechnen (Größe)**:
-   $$ Qty = \frac{Risiko}{\Delta} = \frac{100}{1.000} = 0,1 \text{ BTC} $$
+   $$ Qty = \frac{Risiko}{\Delta} = \frac{100}{1,000} = 0.1 \text{ BTC} $$
 3. **Validierung**:
-   Wenn der Preis 49.000 \$ erreicht, beträgt der Verlust 0,1 x 1.000 = 100 \$. **Die Mathematik stimmt.**
+   Wenn der Preis 49,000 \$ erreicht, beträgt der Verlust 0.1 x 1,000 = 100 \$. **Die Mathematik stimmt.**
 4. **Hebel-Check**:
-   Wert der Position ist 0,1 x 50.000 = 5.000 \$.
+   Wert der Position ist 0.1 x 50,000 = 5,000 \$.
    Wenn der Benutzer 10x Hebel hat, Erforderliche Margin = 500 \$.
    _Das System validiert, dass 500 \$ < Verfügbares Guthaben._
 
@@ -410,7 +410,7 @@ _Komponente: `TradeSetupInputs.svelte`_
    - **REST API (Preis)**: Ruft den neuesten Preis-Snapshot ab.
     - **REST API (ATR)**: Ruft jüngste Kerzenhistorie für den _primären_ Zeitrahmen ab (Limit je Aufrufer konfiguriert) für RSI/ATR-Berechnung.
    - **Multi-ATR Scan**: Ruft gleichzeitig Kerzen für _sekundäre_ Zeitrahmen (1h, 4h) im Hintergrund ab.
-4. **Auto-Fill**: Das System verwendet den primären ATR, um einen "sicheren" Stop-Loss-Preis vorzuschlagen (z. B. $Einstieg - 1,5 \times ATR$).
+4. **Auto-Fill**: Das System verwendet den primären ATR, um einen "sicheren" Stop-Loss-Preis vorzuschlagen (z. B. $Einstieg - 1.5 \times ATR$).
 
 ### Phase 2: Ausführung (Die Proxy-Schicht)
 
@@ -543,7 +543,7 @@ Die verbindliche Fassung dieser Grenze — einschließlich der Bedingungen, unte
 
 ### Backup-Verschlüsselung
 
-Backups lassen sich optional mit einem Passwort verschlüsseln (AES-256-GCM über `CryptoService`, WebCrypto `SubtleCrypto` mit PBKDF2-SHA-512 und 600.000 Iterationen; alte `crypto-js`-AES-CBC-Blobs mit 10.000 Iterationen werden nur noch entschlüsselt). Ver- und Entschlüsselung passieren vollständig im Browser; ein verlorenes Passwort ist by design nicht wiederherstellbar. Unverschlüsselte Backups enthalten keine API-Schlüssel oder Zugangsdaten.
+Backups lassen sich optional mit einem Passwort verschlüsseln (AES-256-GCM über `CryptoService`, WebCrypto `SubtleCrypto` mit PBKDF2-SHA-512 und 600,000 Iterationen; alte `crypto-js`-AES-CBC-Blobs mit 10,000 Iterationen werden nur noch entschlüsselt). Ver- und Entschlüsselung passieren vollständig im Browser; ein verlorenes Passwort ist by design nicht wiederherstellbar. Unverschlüsselte Backups enthalten keine API-Schlüssel oder Zugangsdaten.
 
 ---
 

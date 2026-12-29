@@ -98,31 +98,31 @@ describe("TakeProfitRow figures", () => {
         expect(header()).toContain("R/R: 2.50");
     });
 
-    it("writes the same figures with German separators", () => {
+    it("writes English-format numbers in the German UI", () => {
         holder.locale.set("de");
         render("1234.5", "2.5");
 
-        expect(header()).toContain("+$1.235");
-        expect(header()).toContain("R/R: 2,50");
+        expect(header()).toContain("+$1,235");
+        expect(header()).toContain("R/R: 2.50");
     });
 
     it("does not stack a plus on a negative profit", () => {
         holder.locale.set("de");
         render("-12.345", "1");
 
-        expect(header()).toContain("$-12,35");
+        expect(header()).toContain("$-12.35");
         expect(header()).not.toContain("+$");
     });
 
     it("keeps four places for a profit below 0.1 and two below 1000", () => {
         holder.locale.set("de");
         render("0.05", "1");
-        expect(header()).toContain("+$0,0500");
+        expect(header()).toContain("+$0.0500");
         unmount(component as Record<string, unknown>);
         component = null;
 
         render("12.345", "1");
-        expect(header()).toContain("+$12,35");
+        expect(header()).toContain("+$12.35");
     });
 });
 

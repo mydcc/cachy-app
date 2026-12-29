@@ -251,8 +251,7 @@ describe("BUG-0211 — Position details rendered inline without hover delay", ()
         expect(text).toContain("+25"); // realized pnl
     });
 
-    // FEAT-0998 slice 4 - a German trader must not read 64.000 as 64.
-    it("writes the card's figures with German separators", async () => {
+    it("writes English-format numbers in the German UI", async () => {
         uiLocale.store.set("de");
         component = mount(PositionsList, {
             target: host,
@@ -261,11 +260,11 @@ describe("BUG-0211 — Position details rendered inline without hover delay", ()
         await settle();
 
         const text = host.textContent || "";
-        expect(text).toContain("64.000"); // entry
-        expect(text).toContain("65.000,5"); // mark
-        expect(text).toContain("3.200"); // margin
-        expect(text).toContain("58.000"); // liquidation price
-        expect(text).toContain("2,5%"); // margin rate
+        expect(text).toContain("64,000"); // entry
+        expect(text).toContain("65,000.5"); // mark
+        expect(text).toContain("3,200"); // margin
+        expect(text).toContain("58,000"); // liquidation price
+        expect(text).toContain("2.5%"); // margin rate
     });
 
     it("displays '-' when liquidation price is missing or zero", async () => {

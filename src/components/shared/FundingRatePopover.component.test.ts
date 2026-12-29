@@ -85,12 +85,12 @@ describe("FundingRatePopover (BUG-1042)", () => {
     expect(text).toContain("2.5d ago");
   });
 
-  it("writes numbers the German way", async () => {
+  it("writes English-format numbers in the German UI", async () => {
     await useLocale("de");
     const text = open(history({ coveredDays: 2.5 }));
-    expect(text.match(/0,0\d+%/g)).toEqual(["0,0077%", "0,0123%"]);
-    expect(text).toContain("2,5T-Durchschnitt");
-    expect(text).toContain("vor 2,5T");
+    expect(text.match(/0\.0\d+%/g)).toEqual(["0.0077%", "0.0123%"]);
+    expect(text).toContain("2.5T-Durchschnitt");
+    expect(text).toContain("vor 2.5T");
   });
 
   it("tells assistive technology that it is open and what it says", () => {
@@ -115,8 +115,8 @@ describe("FundingRatePopover (BUG-1042)", () => {
     ["en", 0.1, "the last 0.1 days)", "(from only 0.1 days of rates)"],
     ["en", 7, "the last 7 days)", "(from only 7 days of rates)"],
     ["de", 1, "des letzten Tages)", "(aus nur 1 Tag)"],
-    ["de", 0.1, "der letzten 0,1 Tage)", "(aus nur 0,1 Tagen)"],
-    ["de", 2.5, "der letzten 2,5 Tage)", "(aus nur 2,5 Tagen)"],
+    ["de", 0.1, "der letzten 0.1 Tage)", "(aus nur 0.1 Tagen)"],
+    ["de", 2.5, "der letzten 2.5 Tage)", "(aus nur 2.5 Tagen)"],
   ] as const)("the texts of the estimate name the days: %s, %d", async (language, days, tooltip, hint) => {
     await useLocale(language);
     const t = get(_);

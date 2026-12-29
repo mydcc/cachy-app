@@ -23,9 +23,8 @@
     offset,
     arrow,
   } from "@floating-ui/dom";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { fundingRateService } from "../../services/fundingRateService.svelte";
   import type { FundingRateHistoryItem } from "../../services/exchange";
   import { Decimal } from "decimal.js";
@@ -47,7 +46,6 @@
   }: Props = $props();
 
   const popoverId = $props.id();
-  const intlTag = $derived(intlTagFor($locale));
 
   let visible = $state(false);
   let popoverEl: HTMLElement | undefined = $state();
@@ -245,7 +243,7 @@
               class:text-[var(--success-ink)]={currentFundingRate && currentFundingRate.gt(0)}
               class:text-[var(--danger-ink)]={currentFundingRate && currentFundingRate.lt(0)}
             >
-              {currentFundingRate ? `${formatDecimalDynamic(currentFundingRate.times(100), 4, intlTag)}%` : "-"}
+              {currentFundingRate ? `${formatDecimalDynamic(currentFundingRate.times(100), 4)}%` : "-"}
             </span>
           </div>
 
@@ -257,7 +255,7 @@
                 class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
                 class:text-[var(--danger-ink)]={historyData?.avg7d && historyData.avg7d.lt(0)}
               >
-                {historyData?.avg7d ? `${formatDecimalDynamic(historyData.avg7d.times(100), 4, intlTag)}%` : "-"}
+                {historyData?.avg7d ? `${formatDecimalDynamic(historyData.avg7d.times(100), 4)}%` : "-"}
               </span>
             </div>
           {/if}

@@ -24,9 +24,8 @@
 -->
 
 <script lang="ts">
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { Decimal } from "decimal.js";
   import { riskState, type RiskLimitInputs } from "../../stores/riskLimits.svelte";
   import { rmsService, utcDayStart } from "../../services/rmsService";
@@ -140,10 +139,9 @@
   );
 
   // FEAT-0998 — the loss and the threshold are written in the app's language.
-  const intlTag = $derived(intlTagFor($locale));
 
   function fmt(value: Decimal): string {
-    return formatDecimalFixed(value, 2, intlTag);
+    return formatDecimalFixed(value, 2);
   }
 
   type DecimalLimitKey = Exclude<keyof RiskLimitInputs, "maxOpenPositions">;

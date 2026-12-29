@@ -870,7 +870,7 @@
                     <!-- Min Volume -->
                     <div class="field-group">
                         <div class="flex items-center gap-1.5">
-                            <label for="tf-minvol">{$_("settings.visuals.tradeFlow.minVolumeLabel")}: {settingsState.tradeFlowSettings.minVolume.toLocaleString()}</label>
+                            <label for="tf-minvol">{$_("settings.visuals.tradeFlow.minVolumeLabel")}: {settingsState.tradeFlowSettings.minVolume.toLocaleString("en-US")}</label>
                             <InfoTip text={$_("settings.visuals.tradeFlow.tooltipMinVolume")} />
                         </div>
                         <input id="tf-minvol" type="range" min="0" max="250000" step="100"

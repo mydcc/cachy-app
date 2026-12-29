@@ -25,8 +25,6 @@
 <script lang="ts">
     import { Decimal } from "decimal.js";
     import InfoTip from "../../shared/InfoTip.svelte";
-    import { locale } from "../../../locales/i18n";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
     import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
     import { settingsState } from "../../../stores/settings.svelte";
     import type {
@@ -54,10 +52,9 @@
     let { preview, side, price, openOnStart, relative, live, t }: Props = $props();
 
     let sharePct = $derived(live ? null : preview.worstCaseSharePct);
-    let intlTag = $derived(intlTagFor($locale));
 
     function money(value: Decimal): string {
-        return formatDecimalFixed(value, 2, intlTag, { rounding: Decimal.ROUND_HALF_UP });
+        return formatDecimalFixed(value, 2, { rounding: Decimal.ROUND_HALF_UP });
     }
 
     function priceText(value: Decimal): string {
@@ -147,7 +144,7 @@
         const pct = liquidationDistancePct(liq, direction);
         return pct === null
             ? priceText(liq.price)
-            : t("settings.automation.grid.tileBeyondRange", { pct: formatDecimalFixed(pct, 1, intlTag, { rounding: Decimal.ROUND_DOWN }) });
+            : t("settings.automation.grid.tileBeyondRange", { pct: formatDecimalFixed(pct, 1, { rounding: Decimal.ROUND_DOWN }) });
     }
 
     function liquidationTip(liq: GridLiquidationPreview): string {

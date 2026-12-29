@@ -18,32 +18,12 @@
 import { Decimal } from "decimal.js";
 import { formatDynamicDecimal } from "../../utils/utils";
 
-const separatorCache = new Map<string, { group: string; decimal: string }>();
-
 /**
- * The group and decimal separators of a locale tag, looked up once per tag:
- * grid rows format several figures on every price tick, and building an
- * `Intl.NumberFormat` for each costs far more than the digits do.
- */
-function separatorsFor(tag: string): { group: string; decimal: string } {
-  const cached = separatorCache.get(tag);
-  if (cached) return cached;
-  const parts = new Intl.NumberFormat(tag).formatToParts(1234567.5);
-  const found = {
-    group: parts.find((part) => part.type === "group")?.value ?? ",",
-    decimal: parts.find((part) => part.type === "decimal")?.value ?? ".",
-  };
-  separatorCache.set(tag, found);
-  return found;
-}
-
-/**
- * A `Decimal` at a fixed number of places, written the way the app's language
- * writes numbers (`1.234,50` in German, `1,234.50` in English).
+ * A `Decimal` at a fixed number of places, written the way finance writes
+ * numbers: decimal point, comma thousands (`65,000.50`), in every app language.
  *
- * The digits come from `Decimal` itself and only the separators come from
- * `Intl`: handing the value to `Number` or `Intl.NumberFormat.format` would
- * round a money figure through a binary float. A value that rounds to zero is
+ * The digits come from `Decimal` itself: handing the value to `Number` or
+ * `Intl.NumberFormat` would round a money figure through a binary float. A value that rounds to zero is
  * written without a sign, so a loss of `-0.004` does not read as `-0.00`.
  *
  * Display only. Never parse the result back into a number.
@@ -51,7 +31,6 @@ function separatorsFor(tag: string): { group: string; decimal: string } {
 export function formatDecimalFixed(
   value: Decimal,
   places: number,
-  tag: string,
   options: { signed?: boolean; rounding?: Decimal.Rounding } = {},
 ): string {
   const rounded =
@@ -60,10 +39,8 @@ export function formatDecimalFixed(
       : value.toDecimalPlaces(places, options.rounding);
   const [integer, fraction] = rounded.abs().toFixed(places).split(".");
 
-  const { group, decimal } = separatorsFor(tag);
-
-  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, group);
-  const body = fraction === undefined ? grouped : `${grouped}${decimal}${fraction}`;
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const body = fraction === undefined ? grouped : `${grouped}.${fraction}`;
 
   if (rounded.isZero()) return body;
   if (rounded.isNegative()) return `-${body}`;
@@ -71,12 +48,11 @@ export function formatDecimalFixed(
 }
 
 /**
- * `formatDynamicDecimal` written the way the app's language writes numbers:
- * the same digits, rounded at `maxPlaces` with trailing zeros dropped, but
- * `1.234,5` in German and `1,234.5` in English.
+ * `formatDynamicDecimal` with thousands commas: the same digits, rounded at
+ * `maxPlaces` with trailing zeros dropped (`1,234.5`).
  *
- * The digits are taken from `formatDynamicDecimal` and only the separators
- * change, so the journal shows the same figures it always did. A value that
+ * The digits are taken from `formatDynamicDecimal`, so the journal shows the
+ * same figures it always did. A value that
  * cannot be read stays `"-"`, and a value that rounds to zero loses its sign
  * (`-0` becomes `0`), as in `formatDecimalFixed`.
  *
@@ -85,10 +61,9 @@ export function formatDecimalFixed(
 export function formatDecimalDynamic(
   value: Decimal | string | number | null | undefined,
   maxPlaces: number,
-  tag: string,
 ): string {
   const plain = formatDynamicDecimal(value, maxPlaces);
   if (plain === "-") return plain;
   const places = plain.includes(".") ? plain.split(".")[1].length : 0;
-  return formatDecimalFixed(new Decimal(plain), places, tag);
+  return formatDecimalFixed(new Decimal(plain), places);
 }

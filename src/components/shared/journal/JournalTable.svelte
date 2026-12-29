@@ -16,13 +16,11 @@
 -->
 
 <script lang="ts">
-    import { _, locale } from "../../../locales/i18n";
+    import { _ } from "../../../locales/i18n";
     import { formatDecimalDynamic, formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
     import { settingsState } from "../../../stores/settings.svelte";
 
     // FEAT-0998 — the journal figures are written in the app's language.
-    let intlTag = $derived(intlTagFor($locale));
 
     /*
      * FEAT-0026: which account a journal row came from.
@@ -286,7 +284,7 @@
     /** Funding is stored as a cost; shown like the drawer does, paid with a minus. */
     function formatFunding(cost: Decimal): string {
         if (cost.isZero()) return "0";
-        return `${cost.gt(0) ? "-" : "+"}${formatDecimalDynamic(cost.abs(), 4, intlTag)}`;
+        return `${cost.gt(0) ? "-" : "+"}${formatDecimalDynamic(cost.abs(), 4)}`;
     }
 
     const DIRECTION_LABEL = {
@@ -671,17 +669,17 @@
                             {/if}
                             {#if visibility.entry && !groupBySymbol}
                                 <td class="font-mono text-xs text-right whitespace-nowrap">
-                                    {entryItem?.entryPrice?.gt(0) ? formatDecimalDynamic(entryItem.entryPrice, 4, intlTag) : "—"}
+                                    {entryItem?.entryPrice?.gt(0) ? formatDecimalDynamic(entryItem.entryPrice, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.exit && !groupBySymbol}
                                 <td class="font-mono text-xs text-right whitespace-nowrap">
-                                    {entryItem?.exitPrice ? formatDecimalDynamic(entryItem.exitPrice, 4, intlTag) : "—"}
+                                    {entryItem?.exitPrice ? formatDecimalDynamic(entryItem.exitPrice, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.sl && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
-                                    {entryItem?.stopLossPrice ? formatDecimalDynamic(entryItem.stopLossPrice, 4, intlTag) : "—"}
+                                    {entryItem?.stopLossPrice ? formatDecimalDynamic(entryItem.stopLossPrice, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.slAtr && !groupBySymbol}
@@ -690,25 +688,25 @@
                                         if (!entryItem?.entryPrice || !entryItem?.stopLossPrice || !entryItem?.atrValue || entryItem.atrValue.isZero() || entryItem.stopLossPrice.isZero()) return "—";
                                         const dist = entryItem.entryPrice.minus(entryItem.stopLossPrice).abs();
                                         const mult = dist.div(entryItem.atrValue);
-                                        return formatDecimalFixed(mult, 2, intlTag) + "x";
+                                        return formatDecimalFixed(mult, 2) + "x";
                                     })()}
                                 </td>
                             {/if}
                             {#if visibility.atr && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--text-secondary)] whitespace-nowrap">
-                                    {entryItem?.atrValue ? formatDecimalDynamic(entryItem.atrValue, 4, intlTag) : "—"}
+                                    {entryItem?.atrValue ? formatDecimalDynamic(entryItem.atrValue, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.size && !groupBySymbol}
                                 <td class="font-mono text-xs text-right whitespace-nowrap">
-                                    {entryItem?.positionSize ? formatDecimalDynamic(entryItem.positionSize, 4, intlTag) : "—"}
+                                    {entryItem?.positionSize ? formatDecimalDynamic(entryItem.positionSize, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.entryFee && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--warning-ink)] whitespace-nowrap">
                                     {#if getEntryFee(item)}
                                         <span class="flex items-center justify-end gap-1">
-                                            <span>-{formatDecimalDynamic(getEntryFee(item)!, 2, intlTag)}</span>
+                                            <span>-{formatDecimalDynamic(getEntryFee(item)!, 2)}</span>
                                             <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                 {getEntryFeeType(item)}
                                             </span>
@@ -722,7 +720,7 @@
                                 <td class="font-mono text-xs text-right text-[var(--warning-ink)] whitespace-nowrap">
                                     {#if getExitFee(item)}
                                         <span class="flex items-center justify-end gap-1">
-                                            <span>-{formatDecimalDynamic(getExitFee(item)!, 2, intlTag)}</span>
+                                            <span>-{formatDecimalDynamic(getExitFee(item)!, 2)}</span>
                                             <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                 {getExitFeeType(item)}
                                             </span>
@@ -735,7 +733,7 @@
                             {#if visibility.totalFees}
                                 {@const feesVal = getTotalFees(item)}
                                 <td class="font-mono text-xs text-right text-[var(--warning-ink)] whitespace-nowrap">
-                                    {feesVal.isZero() ? "—" : `-${formatDecimalDynamic(feesVal, 2, intlTag)}`}
+                                    {feesVal.isZero() ? "—" : `-${formatDecimalDynamic(feesVal, 2)}`}
                                 </td>
                             {/if}
                             {#if visibility.funding && !groupBySymbol}
@@ -751,17 +749,17 @@
                                     class:text-[var(--warning-ink)]={rrVal && rrVal.gt(1) && rrVal.lte(2)}
                                     class:text-[var(--danger-ink)]={rrVal?.lt(0)}
                                 >
-                                    {rrVal ? `${formatDecimalDynamic(rrVal, 2, intlTag)}R` : "—"}
+                                    {rrVal ? `${formatDecimalDynamic(rrVal, 2)}R` : "—"}
                                 </td>
                             {/if}
                             {#if visibility.mae && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
-                                    {entryItem?.mae ? formatDecimalDynamic(entryItem.mae, 2, intlTag) : "—"}
+                                    {entryItem?.mae ? formatDecimalDynamic(entryItem.mae, 2) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.mfe && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--success-ink)] whitespace-nowrap">
-                                    {entryItem?.mfe ? formatDecimalDynamic(entryItem.mfe, 2, intlTag) : "—"}
+                                    {entryItem?.mfe ? formatDecimalDynamic(entryItem.mfe, 2) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.efficiency && !groupBySymbol}
@@ -858,7 +856,7 @@
                                     {#if unresolved}
                                         <span title={$_("journal.unresolved.badge")}>—</span>
                                     {:else}
-                                        {netPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnl, 2, intlTag)} {currency}
+                                        {netPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnl, 2)} {currency}
                                     {/if}
                                 </td>
                             {/if}
@@ -955,13 +953,13 @@
                                         </td>
                                     {/if}
                                     {#if visibility.entry && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right">{subTrade.entryPrice?.gt(0) ? formatDecimalDynamic(subTrade.entryPrice, 4, intlTag) : "—"}</td>
+                                        <td class="font-mono text-xs text-right">{subTrade.entryPrice?.gt(0) ? formatDecimalDynamic(subTrade.entryPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.exit && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right">{subTrade.exitPrice ? formatDecimalDynamic(subTrade.exitPrice, 4, intlTag) : "—"}</td>
+                                        <td class="font-mono text-xs text-right">{subTrade.exitPrice ? formatDecimalDynamic(subTrade.exitPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.sl && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right text-[var(--danger-ink)]">{subTrade.stopLossPrice ? formatDecimalDynamic(subTrade.stopLossPrice, 4, intlTag) : "—"}</td>
+                                        <td class="font-mono text-xs text-right text-[var(--danger-ink)]">{subTrade.stopLossPrice ? formatDecimalDynamic(subTrade.stopLossPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.slAtr && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--text-secondary)] whitespace-nowrap">
@@ -969,23 +967,23 @@
                                                 if (!subTrade?.entryPrice || !subTrade?.stopLossPrice || !subTrade?.atrValue || subTrade.atrValue.isZero() || subTrade.stopLossPrice.isZero()) return "—";
                                                 const dist = subTrade.entryPrice.minus(subTrade.stopLossPrice).abs();
                                                 const mult = dist.div(subTrade.atrValue);
-                                                return formatDecimalFixed(mult, 2, intlTag) + "x";
+                                                return formatDecimalFixed(mult, 2) + "x";
                                             })()}
                                         </td>
                                     {/if}
                                     {#if visibility.atr && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--text-secondary)] whitespace-nowrap">
-                                            {subTrade?.atrValue ? formatDecimalDynamic(subTrade.atrValue, 4, intlTag) : "—"}
+                                            {subTrade?.atrValue ? formatDecimalDynamic(subTrade.atrValue, 4) : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.size && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right">{subTrade.positionSize ? formatDecimalDynamic(subTrade.positionSize, 4, intlTag) : "—"}</td>
+                                        <td class="font-mono text-xs text-right">{subTrade.positionSize ? formatDecimalDynamic(subTrade.positionSize, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.entryFee && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--warning-ink)]">
                                             {#if getEntryFee(subTrade)}
                                                 <span class="flex items-center justify-end gap-1">
-                                                    <span>-{formatDecimalDynamic(getEntryFee(subTrade)!, 2, intlTag)}</span>
+                                                    <span>-{formatDecimalDynamic(getEntryFee(subTrade)!, 2)}</span>
                                                     <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                         {getEntryFeeType(subTrade)}
                                                     </span>
@@ -999,7 +997,7 @@
                                         <td class="font-mono text-xs text-right text-[var(--warning-ink)]">
                                             {#if getExitFee(subTrade)}
                                                 <span class="flex items-center justify-end gap-1">
-                                                    <span>-{formatDecimalDynamic(getExitFee(subTrade)!, 2, intlTag)}</span>
+                                                    <span>-{formatDecimalDynamic(getExitFee(subTrade)!, 2)}</span>
                                                     <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                         {getExitFeeType(subTrade)}
                                                     </span>
@@ -1011,7 +1009,7 @@
                                     {/if}
                                     {#if visibility.totalFees}
                                         <td class="font-mono text-xs text-right text-[var(--warning-ink)]">
-                                            -{formatDecimalDynamic(getTotalFees(subTrade), 2, intlTag)}
+                                            -{formatDecimalDynamic(getTotalFees(subTrade), 2)}
                                         </td>
                                     {/if}
                                     {#if visibility.funding && !groupBySymbol}
@@ -1025,17 +1023,17 @@
                                             class:text-[var(--warning-ink)]={subRrVal && subRrVal.gt(1) && subRrVal.lte(2)}
                                             class:text-[var(--danger-ink)]={subRrVal?.lt(0)}
                                         >
-                                            {subRrVal ? `${formatDecimalDynamic(subRrVal, 2, intlTag)}R` : "—"}
+                                            {subRrVal ? `${formatDecimalDynamic(subRrVal, 2)}R` : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.mae && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
-                                            {subTrade?.mae ? formatDecimalDynamic(subTrade.mae, 2, intlTag) : "—"}
+                                            {subTrade?.mae ? formatDecimalDynamic(subTrade.mae, 2) : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.mfe && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--success-ink)] whitespace-nowrap">
-                                            {subTrade?.mfe ? formatDecimalDynamic(subTrade.mfe, 2, intlTag) : "—"}
+                                            {subTrade?.mfe ? formatDecimalDynamic(subTrade.mfe, 2) : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.efficiency && !groupBySymbol}
@@ -1120,7 +1118,7 @@
                                             {#if subUnresolved}
                                                 <span title={$_("journal.unresolved.badge")}>—</span>
                                             {:else}
-                                                {subPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(subPnl, 2, intlTag)}
+                                                {subPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(subPnl, 2)}
                                             {/if}
                                         </td>
                                     {/if}

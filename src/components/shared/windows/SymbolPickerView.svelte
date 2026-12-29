@@ -19,12 +19,10 @@
     import { onDestroy, onMount } from "svelte";
     import { CONSTANTS, icons } from "../../../lib/constants";
     const majorsSet = new Set(CONSTANTS.MAJORS);
-    import { _, locale } from "../../../locales/i18n";
+    import { _ } from "../../../locales/i18n";
     import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
     import { Decimal } from "decimal.js";
     // FEAT-0998 - figures are written in the app's language.
-    const intlTag = $derived(intlTagFor($locale));
     import { tradeState } from "../../../stores/trade.svelte";
     import { activeExchange } from "../../../services/exchange";
     import { marketWatcher } from "../../../services/marketWatcher";
@@ -361,7 +359,7 @@
                                     ? 'text-green-400 bg-green-400/10'
                                     : 'text-red-400 bg-red-400/10'}"
                             >
-                                {change >= 0 ? "+" : ""}{formatDecimalFixed(new Decimal(change), 2, intlTag)}%
+                                {change >= 0 ? "+" : ""}{formatDecimalFixed(new Decimal(change), 2)}%
                             </span>
                         {:else}
                             <span class="text-[10px] mt-1 text-[var(--text-secondary)]">--%</span>

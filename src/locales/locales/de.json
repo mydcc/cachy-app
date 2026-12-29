@@ -169,7 +169,7 @@
       "inspectorClose": "Inspektor schließen",
       "newAlert": "Neuer Alarm",
       "logToggle": "Auslöse-Log",
-      "logUnreadCount": "{count, plural, one {# ungelesener Eintrag} other {# ungelesene Einträge}}",
+      "logUnreadCount": "{count, plural, one {{count} ungelesener Eintrag} other {{count} ungelesene Einträge}}",
       "logToggleUnread": "Auslöse-Log, {unread}",
       "summary": "{alerts} Alarme scharf · {bots} Bots aktiv",
       "summaryUnavailable": "Automation-Status nicht verfügbar"
@@ -452,7 +452,7 @@
           "draftTitle": "Entwurf",
           "notes": "Annahme des Modells: {notes}",
           "refusalsTitle": "Der Kern lehnt diesen Entwurf ab:",
-          "exitsStaged": "{count, plural, one {# Ausstieg vorgeschlagen} other {# Ausstiege vorgeschlagen}}",
+          "exitsStaged": "{count, plural, one {{count} Ausstieg vorgeschlagen} other {{count} Ausstiege vorgeschlagen}}",
           "exitsStagedHint": "Ausstiege gehören zu einem Bot, nicht zu einem Alarm — ein Alarm hält keine Position, die ein Ausstieg schließen könnte. Sie reisen mit, sobald du daraus einen Bot machst.",
           "adopt": "In den Baukasten übernehmen",
           "adoptRefused": "Erst die Beanstandungen beheben",
@@ -584,7 +584,7 @@
           "vegas_tunnel_continuation": "EMA 12 kreuzt EMA 144 nach oben, während EMA 144 über EMA 169 bleibt: ein Aufwärtstrend, der aus dem Tunnel weiterläuft.",
           "macd_golden_cross_rsi_oversold": "Die MACD-Linie kreuzt ihre Signallinie nach oben, während der RSI 14 unter 30 liegt.",
           "macd_death_cross_rsi_overbought": "Die MACD-Linie kreuzt ihre Signallinie nach unten, während der RSI 14 über 70 liegt.",
-          "rsi_range_reversion": "Der RSI 14 kreuzt wieder über 30, während die Choppiness 14 über 61,8 liegt, der Markt also seitwärts läuft.",
+          "rsi_range_reversion": "Der RSI 14 kreuzt wieder über 30, während die Choppiness 14 über 61.8 liegt, der Markt also seitwärts läuft.",
           "adx_trend_breakout": "Der ADX 14 kreuzt über 25, während +DI über −DI liegt: ein Trend, der nach oben an Stärke gewinnt."
         }
       },
@@ -825,7 +825,7 @@
         "groupLabel": "Gruppe {index}",
         "groupLogicLabel": "Innerhalb der Gruppe",
         "removeGroup": "Gruppe {index} entfernen",
-        "warmup": "Diese Regel braucht {count, plural, one {# geschlossene Kerze} other {# geschlossene Kerzen}} Vorlauf, bevor sie urteilen kann (höchstens {max}).",
+        "warmup": "Diese Regel braucht {count, plural, one {{count} geschlossene Kerze} other {{count} geschlossene Kerzen}} Vorlauf, bevor sie urteilen kann (höchstens {max}).",
         "incomplete": "Eine Bedingung ist noch nicht fertig ausgefüllt. Sie fehlt im Satz oben, und die Regel lässt sich erst scharf schalten, wenn sie vollständig ist.",
         "warmupTooDeep": "Diese Regel braucht mehr als {max} Kerzen Vorlauf. Das ist mehr, als der Core lädt; scharf geschaltet würde sie nie urteilen. Verkürze einen Zeitraum oder ein Fenster.",
         "regimePeriod": "ATR-Periode",
@@ -987,7 +987,7 @@
           "ready": "Bereit zum Scharfschalten."
         },
         "summary": {
-          "conditions": "{count, plural, one {# Bedingung} other {# Bedingungen}}",
+          "conditions": "{count, plural, one {{count} Bedingung} other {{count} Bedingungen}}",
           "noCondition": "Keine Bedingung",
           "veto": "mit Veto",
           "drawing": "An einer Chart-Zeichnung"
@@ -1089,11 +1089,11 @@
       "manualStopLossPlaceholder": "Manueller Stopp Loss",
       "atrValuePlaceholder": "ATR Wert",
       "multiplierPlaceholder": "Multiplikator",
-      "multiplierExample": "1,2",
+      "multiplierExample": "1.2",
       "holdingCost24hCost": "Geschätzte 24h Funding-Kosten",
       "holdingCost24hIncome": "Geschätzter 24h Funding-Ertrag",
-      "holdingCost24hShortHistory": "(aus nur {days, plural, one {# Tag} other {# Tagen}})",
-      "holdingCost24hTooltip": "Geschätzte Funding-Zahlung für 24h Haltedauer (Durchschnitt der Funding Rate {days, plural, one {des letzten Tages} other {der letzten # Tage}}); je nach Seite Kosten oder Ertrag.",
+      "holdingCost24hShortHistory": "(aus nur {days, plural, one {{days} Tag} other {{days} Tagen}})",
+      "holdingCost24hTooltip": "Geschätzte Funding-Zahlung für 24h Haltedauer (Durchschnitt der Funding Rate {days, plural, one {des letzten Tages} other {der letzten {days} Tage}}); je nach Seite Kosten oder Ertrag.",
       "tagsPlaceholder": "Tags hinzufügen... (z.B. #trend)",
       "tagsLabel": "Tags"
     },
@@ -1274,7 +1274,7 @@
       "stopTakeProfitLost": "{side}-Position in {symbol}: Das Grid musste den ersten Stop setzen, ohne TP und SL lesen zu können. Ein von dir gesetzter Take-Profit oder engerer Stop kann dabei verloren gegangen sein. Prüfe beide auf der Börse.",
       "stopChanged": "{side}-Stop in {symbol}: Das Grid hat den Stop auf der Börse von {from} auf {to} gesetzt. Hast du ihn gerade selbst verschoben, prüfe ihn dort.",
       "stopRestored": "{side}-Stop in {symbol}: Auf der Börse fehlte der Stop. Das Grid hat ihn auf {to} gesetzt.",
-      "gridProfit": "Grid-Gewinn ({cycles, plural, one {# Zyklus} other {# Zyklen}})",
+      "gridProfit": "Grid-Gewinn ({cycles, plural, one {{cycles} Zyklus} other {{cycles} Zyklen}})",
       "funding": "Funding",
       "fundingHint": "Funding, das die Börse auf die Positionen dieses Laufs gebucht hat, Stand der letzten Lesung; nicht im PnL enthalten. — heißt unbekannt: noch nicht gelesen oder geprüft, oder die Position enthält auch Menge, die das Grid nicht eröffnet hat.",
       "fundingIncomplete": "(unvollständig)",
@@ -1289,8 +1289,8 @@
       "allowManualAddsDesc": "An: Zukäufe bleiben erlaubt; Grid-PnL und Grid-Stop betreffen nur den Grid-Anteil. Aus: Zukäufe in dieselbe Richtung werden blockiert, solange das Grid den Slot hält.",
       "allowManualAddsStateOn": "Manuelle Zukäufe erlaubt; Grid-PnL und Grid-Stop betreffen nur den Grid-Anteil.",
       "allowManualAddsStateOff": "Zukäufe in dieselbe Richtung blockiert, solange das Grid den Slot hält; Grid-PnL und Grid-Stop betreffen nur den Grid-Anteil.",
-      "stopConfirmWithPosition": "{orders, plural, one {# ruhende Order} other {# ruhende Orders}} stornieren und den {side}-Anteil des Grids ({amount} {symbol}) schließen? Manuelle Zukäufe bleiben offen.",
-      "stopConfirmWithPositionLive": "{orders, plural, one {# ruhende Order} other {# ruhende Orders}} stornieren und die gesamte {side}-Position auf der Börse ({amount} {symbol}) schließen, auch manuell Zugekauftes?",
+      "stopConfirmWithPosition": "{orders, plural, one {{orders} ruhende Order} other {{orders} ruhende Orders}} stornieren und den {side}-Anteil des Grids ({amount} {symbol}) schließen? Manuelle Zukäufe bleiben offen.",
+      "stopConfirmWithPositionLive": "{orders, plural, one {{orders} ruhende Order} other {{orders} ruhende Orders}} stornieren und die gesamte {side}-Position auf der Börse ({amount} {symbol}) schließen, auch manuell Zugekauftes?",
       "liveUnavailable": "Dieses Live-Grid kann nicht gelesen werden: Sein Börsenkonto ist nicht das aktive, Orders und Positionen sind noch nicht gelesen, oder ein anderer Tab führt die Grids aus. Prüfe die Börse, bevor du dich auf dieses Grid verlässt.",
       "trendBlocked": "Trendfilter: keine neuen Einstiege, bis eine geschlossene Kerze ihn erfüllt.",
       "trendUnread": "Trendfilter noch nicht gelesen (Daten fehlen): keine neuen Einstiege.",
@@ -1301,7 +1301,7 @@
       "waitsNoPrice": "Es ruht keine Order: Für dieses Symbol gibt es keinen Live-Kurs, daher kann das Grid nicht bestimmen, welche Stufen ruhen dürfen.",
       "noOrdersUnexplained": "Es ruht keine Order dieses Grids, und Cachy hat keinen Grund dafür vermerkt. Prüfe das Grid und sein Symbol auf der Börse.",
       "noOrdersUnexplainedPaper": "Es ruht keine Order dieses Grids, und Cachy hat keinen Grund dafür vermerkt. Prüfe das Grid und sein Symbol.",
-      "stopConfirmOrdersOnly": "{orders, plural, one {# ruhende Order} other {# ruhende Orders}} auf {symbol} stornieren? Keine offene Position zu schließen.",
+      "stopConfirmOrdersOnly": "{orders, plural, one {{orders} ruhende Order} other {{orders} ruhende Orders}} auf {symbol} stornieren? Keine offene Position zu schließen.",
       "stopConfirmExecute": "Grid stoppen",
       "stopConfirmCancel": "Weiterlaufen lassen",
       "refusal": {
@@ -1435,7 +1435,7 @@
         "hedgeModeUnknown": "Der Positionsmodus des Kontos ist nicht bekannt. Ein Live-Grid braucht den Hedge-Modus."
       },
       "liveHidden": "Live-Grids unter einem anderen Konto: {count}",
-      "leaveCancelFailed": "{count, plural, one {# ruhende Live-Grid-Order konnte vor dem Wechsel nicht zurückgezogen werden und liegt womöglich noch bei der Börse} other {# ruhende Live-Grid-Orders konnten vor dem Wechsel nicht zurückgezogen werden und liegen womöglich noch bei der Börse}}. Prüfe das Konto.",
+      "leaveCancelFailed": "{count, plural, one {{count} ruhende Live-Grid-Order konnte vor dem Wechsel nicht zurückgezogen werden und liegt womöglich noch bei der Börse} other {{count} ruhende Live-Grid-Orders konnten vor dem Wechsel nicht zurückgezogen werden und liegen womöglich noch bei der Börse}}. Prüfe das Konto.",
       "liveHiddenPaper": "Ausgeblendete Live-Grids, solange Paper-Trading aktiv ist: {count}",
       "leaveElsewhere": "Nicht gewechselt: Das Live-Grid dieses Kontos läuft in einem anderen Tab. Wechsle dort, damit zuerst seine ruhenden Orders zurückgezogen werden.",
       "leaveFailed": "Nicht ausgeführt: Das Konto konnte nicht verlassen werden. Prüfe das Konto bei der Börse.",
@@ -1626,7 +1626,7 @@
       "amount": "Ergebnis nach Gebühren",
       "closedOn": "Geschlossen am (UTC)",
       "book": "Eintragen",
-      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50. 1.200 und 12,345 sind mehrdeutig, weil Punkt oder Komma dort auch Tausender trennen kann: Schreibe 1200 oder 12,3450. Möglich sind höchstens 20 Nachkommastellen.",
+      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12.50. 1,200 und 12.345 sind mehrdeutig, weil Punkt oder Komma dort auch Tausender trennen kann: Schreibe 1200 oder 12.3450. Möglich sind höchstens 20 Nachkommastellen.",
       "invalidDay": "Wähle einen Tag vom Öffnen bis zur Markierung, beide eingeschlossen.",
       "askTitle": "Position als geschlossen markieren?",
       "askMessage": "Der Eintrag wartet dann auf sein Ergebnis. Bis du es einträgst oder eine Synchronisierung es findet, sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch heute (UTC) Orders, die das Risiko erhöhen. Führt die Börse die Position noch als offen, öffnet die nächste Synchronisierung den Eintrag wieder."
@@ -1894,13 +1894,13 @@
     "signal": "Signal",
     "fundingRate": "Funding Rate",
     "fundingRateHistory": "Funding Rate Historie",
-    "fundingRateAvg": "{days, number}T-Durchschnitt",
+    "fundingRateAvg": "{days}T-Durchschnitt",
     "fundingRateNextSettlement": "Nächste Abrechnung",
     "fundingRateInterval": "Intervall",
     "fundingRateLoading": "Historie wird geladen...",
     "fundingRateError": "Historie konnte nicht geladen werden",
     "fundingRatePredictedHint": "Vorhergesagte Rate für die nächste Abrechnung",
-    "fundingRateSparklineStart": "vor {days, number}T",
+    "fundingRateSparklineStart": "vor {days}T",
     "fundingRateSparklineEnd": "Jetzt",
     "countdown": "Countdown",
     "bid": "Bid",
@@ -2120,9 +2120,9 @@
         "atrBands": "ATR-Referenzringe",
         "tooltipAtrBands": "Zeichnet drei Ringe auf die Preisachse: den zuletzt gehandelten Preis und ±1 ATR darum. So ist auf einen Blick erkennbar, ob die Schockwelle eines Trades innerhalb der normalen Marktspanne liegt oder daraus ausbricht. Benötigt die radiale Preisachse und einen verfügbaren ATR-Wert; mit der 2× ATR-Achsenspanne sitzen ±1 ATR-Ringe nahe den 1/4- und 3/4-Positionen, bewegen sich nur, wenn der Preis um 1+ ATR von der aktuellen Mitte abweicht — was selbst schon die Antwort ist.",
         "atrBandWidth": "Ringabstand (ATR)",
-        "tooltipAtrBandWidth": "Wie viele ATR die äußeren Ringe vom letzten Preis entfernt liegen. 1,00 = klassisches ±1-ATR-Band; kleiner zieht die Ringe zum Preis, größer spreizt sie. Jenseits von ±2 ATR (Achsenspanne) klemmen sie am Disc-Rand — liest sich als „Preis weit von seiner jüngsten Mitte entfernt“.",
+        "tooltipAtrBandWidth": "Wie viele ATR die äußeren Ringe vom letzten Preis entfernt liegen. 1.00 = klassisches ±1-ATR-Band; kleiner zieht die Ringe zum Preis, größer spreizt sie. Jenseits von ±2 ATR (Achsenspanne) klemmen sie am Disc-Rand — liest sich als „Preis weit von seiner jüngsten Mitte entfernt“.",
         "atrBandStrength": "Ringstärke",
-        "tooltipAtrBandStrength": "Deckkraft der Referenzringe. 1,0 = abgestimmter Standard; 0 blendet sie aus, ohne die Funktion abzuschalten; höher macht sie heller.",
+        "tooltipAtrBandStrength": "Deckkraft der Referenzringe. 1.0 = abgestimmter Standard; 0 blendet sie aus, ohne die Funktion abzuschalten; höher macht sie heller.",
         "modeEqualizer": "Equalizer",
         "modeRaindrops": "Regentropfen",
         "modeCity": "Digitale Stadt",
@@ -3242,7 +3242,7 @@
       "slippageHint": "Wird bei jeder Market-Ausführung zu deinen Ungunsten angewendet. Der Standard ist bewusst nicht null — ein Simulator, der zum Mittelkurs ausführt, schmeichelt jeder Strategie, die viel handelt.",
       "takerFee": "Taker-Gebühr",
       "makerFee": "Maker-Gebühr",
-      "feeHint": "Basispunkte. 6 bps = 0,06 %.",
+      "feeHint": "Basispunkte. 6 bps = 0.06 %.",
       "makerFeeHint": "Basispunkte. Fällt an, wenn eine Limit-Order im Orderbuch lag, bevor sie ausgeführt wurde. Ein Limit, das beim Platzieren den Markt kreuzt, zahlt die Taker-Gebühr.",
       "partialRatio": "Teilausführungs-Anteil",
       "partialRatioHint": "Anteil der angefragten Menge, den eine Teilausführung liefert, wenn dieser Fehlermodus gewählt ist.",
@@ -3446,7 +3446,7 @@
         "gridSettings": "Grid-Einstellungen"
       },
       "stopAll": "Signal-Bots pausieren",
-      "guardHistory": "Guard-Verlauf ({count, plural, one {# Eintrag} other {# Einträge}})",
+      "guardHistory": "Guard-Verlauf ({count, plural, one {{count} Eintrag} other {{count} Einträge}})",
       "noBots": "Noch keine Bots. Erstelle einen Bot oder mache einen Alarm zum Bot, um anzufangen.",
       "accountInactive": "Bots auf dem Paper-Konto: {count}. Solange ein Live-Konto aktiv ist, handeln sie nicht, und das Paper-Buch steht still: offene Paper-Positionen, Stops und Take-Profits werden nicht weiter simuliert. Schalte das Paper Trading ein (Einstellungen → Handel & Markt → Paper Trading), um sie zu sehen und zu bearbeiten. Neue Bots laufen immer auf dem Paper-Konto.",
       "noStop": "Kein Stop — wird nicht abgeschickt",
@@ -3519,7 +3519,7 @@
       "exitRefusedCloseRefused": "„{name}“ wollte aussteigen, aber die Schließung wurde abgelehnt — die Position bleibt offen.",
       "exitRefusedOther": "„{name}“ wollte aussteigen, hat aber nichts geschlossen.",
       "orderRefusedBookUnreadable": "Das Positions-Buch ließ sich nicht lesen, daher können die Limits von {name} nicht greifen — es wurde nichts eröffnet.",
-      "stopAllDone": "{count, plural, one {# Signal-Bot pausiert} other {# Signal-Bots pausiert}}: keine neuen Entries, bis du einen fortsetzt. Grids bleiben unverändert.",
+      "stopAllDone": "{count, plural, one {{count} Signal-Bot pausiert} other {{count} Signal-Bots pausiert}}: keine neuen Entries, bis du einen fortsetzt. Grids bleiben unverändert.",
       "editor": {
         "createButton": "Bot erstellen",
         "groupExits": "Exits",
@@ -3610,11 +3610,11 @@
         "backtestLiquidationConfirm": "Der Liquidationspfad lässt sich nicht vollständig prüfen: kein Preis-Stop oder die Stufen der Börse sind unbekannt.",
         "backtestReached": "Eine Kerze hat den {direction}-Liquidationspreis {price} erreicht (Kerze {index}).",
         "backtestUnmodelledTitle": "Nicht modelliert — das echte Ergebnis kann abweichen:",
-        "backtestFundingPaid": "Geschätztes Funding: {amount} gezahlt über {count, plural, one {# Abrechnung} other {# Abrechnungen}}. Nicht im Ergebnis enthalten.",
-        "backtestFundingReceived": "Geschätztes Funding: {amount} erhalten über {count, plural, one {# Abrechnung} other {# Abrechnungen}}. Nicht im Ergebnis enthalten.",
+        "backtestFundingPaid": "Geschätztes Funding: {amount} gezahlt über {count, plural, one {{count} Abrechnung} other {{count} Abrechnungen}}. Nicht im Ergebnis enthalten.",
+        "backtestFundingReceived": "Geschätztes Funding: {amount} erhalten über {count, plural, one {{count} Abrechnung} other {{count} Abrechnungen}}. Nicht im Ergebnis enthalten.",
         "backtestFundingUnknown": "Funding ließ sich nicht schätzen: Die Raten-Historie war nicht lesbar oder deckt den Zeitraum nicht lückenlos ab.",
         "backtestFundingCostsOnly": "Nur Funding-Kosten anzeigen",
-        "backtestFundingNoCost": "Keine Funding-Kosten geschätzt über {count, plural, one {# Abrechnung} other {# Abrechnungen}}. Nicht im Ergebnis enthalten.",
+        "backtestFundingNoCost": "Keine Funding-Kosten geschätzt über {count, plural, one {{count} Abrechnung} other {{count} Abrechnungen}}. Nicht im Ergebnis enthalten.",
         "backtestUnmodelledFunding": "Funding-Zahlungen",
         "backtestUnmodelledSlippage": "Slippage",
         "backtestUnmodelledPartialFills": "Teilausführungen",
@@ -3638,8 +3638,8 @@
         "directionLong": "Long-Seite",
         "directionShort": "Short-Seite",
         "bufferLine": "Pufferlinie bei {price}: Stufen darunter eröffnen Longs, Stufen darüber Shorts. Das Grid legt sie auf den Preis fest, zu dem es startet.",
-        "worstCaseLong": "Long-Seite, {count, plural, one {# Stufe} other {# Stufen}}: Maximalverlust {loss} USDT beim Stop {stopPrice}.",
-        "worstCaseShort": "Short-Seite, {count, plural, one {# Stufe} other {# Stufen}}: Maximalverlust {loss} USDT beim Stop {stopPrice}.",
+        "worstCaseLong": "Long-Seite, {count, plural, one {{count} Stufe} other {{count} Stufen}}: Maximalverlust {loss} USDT beim Stop {stopPrice}.",
+        "worstCaseShort": "Short-Seite, {count, plural, one {{count} Stufe} other {{count} Stufen}}: Maximalverlust {loss} USDT beim Stop {stopPrice}.",
         "worstCaseNoLevelsLong": "Long-Seite: keine Stufe unter der Pufferlinie.",
         "worstCaseNoLevelsShort": "Short-Seite: keine Stufe über der Pufferlinie.",
         "worstCaseNoStopLong": "Long-Seite: kein Preis-Stop unter dem Bereich, ihr Maximalverlust ist daher nicht bekannt.",
@@ -3713,14 +3713,14 @@
         "trailingMaxShiftsInvalid": "Die Schritte müssen eine ganze Zahl von 1 bis {max} sein.",
         "trailingLimitInvalidLong": "Die höchste obere Linie muss ein Preis über der Obergrenze der Spanne sein.",
         "trailingLimitInvalidShort": "Die tiefste untere Linie muss ein positiver Preis unter der Untergrenze der Spanne sein.",
-        "trailingReach": "Höchstens {shifts, plural, one {# Schritt} other {# Schritte}}; die Spanne reicht dann etwa von {lower} bis {upper}.",
+        "trailingReach": "Höchstens {shifts, plural, one {{shifts} Schritt} other {{shifts} Schritte}}; die Spanne reicht dann etwa von {lower} bis {upper}.",
         "trailingReachNone": "Mit dieser Grenze kann die Spanne keinen einzigen Schritt nachziehen.",
         "openOnStart": "Position beim Start eröffnen",
         "openOnStartTitle": "Position beim Start",
         "immediateEntryEstimate": "Geschätzt an der letzten geschlossenen Kerze; die genaue Zahl und die Preise stehen beim Start fest.",
         "openOnStartHintLong": "An: Beim Start kauft das Grid sofort jede Stufe auf oder über dem aktuellen Kurs, zur Taker-Gebühr. Aus: Diese Stufen warten, bis der Kurs unter ihre Linie fällt.",
         "openOnStartHintShort": "An: Beim Start verkauft das Grid sofort jede Stufe auf oder unter dem aktuellen Kurs, zur Taker-Gebühr. Aus: Diese Stufen warten, bis der Kurs über ihre Linie steigt.",
-        "immediateEntry": "Beim Start {count, plural, one {wird # Stufe} other {werden # Stufen}} sofort eröffnet: etwa {notional} USDT Nominalwert, Taker-Gebühr etwa {fee} USDT.",
+        "immediateEntry": "Beim Start {count, plural, one {wird {count} Stufe} other {werden {count} Stufen}} sofort eröffnet: etwa {notional} USDT Nominalwert, Taker-Gebühr etwa {fee} USDT.",
         "immediateEntryNone": "Beim aktuellen Kurs liegt keine Stufe auf der falschen Seite, es wird also nichts sofort eröffnet.",
         "immediateEntryUnpriced": "Noch kein aktueller Kurs: Wie viele Stufen sofort eröffnet werden, steht erst beim Start fest.",
         "liquidationEstimate": "An einer Börse mit isolierter Margin bei {leverage}x würde das Grid bei etwa {price} liquidiert, nachdem {filled} von {total} Eröffnungsstufen gefüllt sind. Das Paper-Konto selbst liquidiert nie. Gerechnet wird mit dem Hebel des Grids.",
@@ -4685,7 +4685,7 @@
     },
     "import": {
       "title": "Import",
-      "message": "{count, plural, one {# Trade importieren?} other {# Trades importieren?}}"
+      "message": "{count, plural, one {{count} Trade importieren?} other {{count} Trades importieren?}}"
     },
     "adjustMargin": {
       "title": "Positions-Margin anpassen",
@@ -5317,7 +5317,7 @@
       "s4a": {
         "title": "Trend oder Range",
         "takeaway": "Steigt der ADX, folge dem Trend; bleibt er flach oder Choppiness hoch, trade die Range — oder gar nicht.",
-        "body": "Trend oder Range entscheidet, welche Werkzeuge überhaupt lesbar sind: Steigt der ADX über etwa 25, lohnt Trendfolge in Richtung der oberen DI-Linie; fällt er, oder liegt Choppiness über 61,8, scheitern Ausbrüche und Oszillator-Extreme bekommen Sinn. Nichts davon klassifiziert den Markt für dich: Es sind Lesarten mit jeweils einer Kehrseite — stark im Trend, blind in der Range, und umgekehrt.",
+        "body": "Trend oder Range entscheidet, welche Werkzeuge überhaupt lesbar sind: Steigt der ADX über etwa 25, lohnt Trendfolge in Richtung der oberen DI-Linie; fällt er, oder liegt Choppiness über 61.8, scheitern Ausbrüche und Oszillator-Extreme bekommen Sinn. Nichts davon klassifiziert den Markt für dich: Es sind Lesarten mit jeweils einer Kehrseite — stark im Trend, blind in der Range, und umgekehrt.",
         "diagramAlt": "Zwei Panels nebeneinander: links eine Treppe aus höheren Tiefs, rechts eine Range, in der der Kurs über und unter die Grenzen stößt und wieder hineinfällt."
       },
       "s4b": {
@@ -5337,7 +5337,7 @@
       "bollinger": {
         "whatItMeasures": "Ein SMA(20) der Schlusskurse mit zwei Bändern je zwei Standardabweichungen darüber und darunter. Fünf Ausgaben: upper, middle und lower, %B (wo der Preis innerhalb der Bandspanne steht, 0 am unteren Band und 1 am oberen — darf darüber hinauslaufen) und Bandbreite (die Spanne als Prozent des mittleren Bands).",
         "howToRead": "Läuft der Preis in einem Trend am oberen Band entlang, ist das Fortsetzung, nicht Erschöpfung — die folgenreichste Lesart dieser Familie und die am häufigsten falsch gelehrte. Ein Schlusskurs jenseits des Bands bei flach werdendem Trend ist dagegen eine echte Warnung — derselbe Ort, anderer Trendzustand. Bandbreite auf ihrem Tiefsten ist eine Kompression: sie markiert, dass eine Bewegung kommt, nicht welche. %B beantwortet, wo der Preis innerhalb der Hülle steht — das trennt einen Schluss unter 0 mit steigendem unterem Band von einem im fallenden Markt.",
-        "failureModes": "bandwidth ist mit 100 skaliert und als Prozent dargestellt, und das ist der Punkt, der echte Verluste verursacht. Ein Wert von 2,41 bedeutet 2,41 Prozent, nicht das nackte Verhältnis 0,0241, das anderswo die übliche Konvention ist — eine als bandwidth < 2,41 notierte Bedingung ist auf jener Konvention an nahezu jeder Kerze wahr und feuert ständig. Ein Band berühren ist kein Signal: in einem Trend berührt der Preis die Bänder fortlaufend und bleibt dort, Bänder beschreiben also die Hülle der jüngsten Bewegung und keine Grenze. Zwei Standardabweichungen sind ein Parameter, kein Gesetz, und eine weitere Einstellung verbreitert die Hülle, ohne sie richtiger zu machen. %B ist undefiniert, wenn die Bandbreite null ist, was auf einer völlig flachen Strecke eine reale Bedingung ist. Kompression löst sich in eine Richtung auf, die dieser Indikator nicht kennen kann — bandwidth als Setup darzustellen heißt, die Hälfte eines Setups darzustellen.",
+        "failureModes": "bandwidth ist mit 100 skaliert und als Prozent dargestellt, und das ist der Punkt, der echte Verluste verursacht. Ein Wert von 2.41 bedeutet 2.41 Prozent, nicht das nackte Verhältnis 0.0241, das anderswo die übliche Konvention ist — eine als bandwidth < 2.41 notierte Bedingung ist auf jener Konvention an nahezu jeder Kerze wahr und feuert ständig. Ein Band berühren ist kein Signal: in einem Trend berührt der Preis die Bänder fortlaufend und bleibt dort, Bänder beschreiben also die Hülle der jüngsten Bewegung und keine Grenze. Zwei Standardabweichungen sind ein Parameter, kein Gesetz, und eine weitere Einstellung verbreitert die Hülle, ohne sie richtiger zu machen. %B ist undefiniert, wenn die Bandbreite null ist, was auf einer völlig flachen Strecke eine reale Bedingung ist. Kompression löst sich in eine Richtung auf, die dieser Indikator nicht kennen kann — bandwidth als Setup darzustellen heißt, die Hälfte eines Setups darzustellen.",
         "confirmation": "Eine Range zum Handeln, oder das Lesen der Expansion. Als Regime-Filter für die Trend-Familie: ein Squeeze sagt, dass Trendfolge-Signale noch nicht handelnswert sind."
       },
       "ema": {
@@ -5349,7 +5349,7 @@
       "sma": {
         "whatItMeasures": "Der Durchschnitt der Schlusskurse über die letzten N Perioden, jede Periode gleich gewichtet — der älteste Punkt fällt mit jedem neuen komplett raus. Wird als Linie über dem Kurs gezeichnet.",
         "howToRead": "Kurs über einem steigenden Durchschnitt heißt, dass Käufer zuletzt höher bezahlt haben; unter einem fallenden gilt das Gegenteil. Die Steigung sagt mehr als das Niveau — ein flacher Durchschnitt ist in keine Richtung eine Trendaussage. Der Abstand zum Durchschnitt misst, wie ausgedehnt der Kurs ist, nicht wie wahrscheinlich eine Rückkehr ist.",
-        "failureModes": "Der Lag ist der höchste der vier Durchschnitte und schrumpft nicht durch Tuning: die Periode zu verdoppeln verdoppelt auch, wie weit hinter der Bewegung die Linie liegt. Und er bellt zweimal: einmal, wenn ein neuer Kurs reinkommt — das soll er — und einmal, wenn ein alter rausfällt. Verlässt ein alter Extremwert das Fenster, knickt die Linie ein wie in einem Abwärtstrend, ohne dass der Markt sich bewegt hat. Bei N=10 wiegt jeder Tag 10 %, bei N=200 nur 0,5 %. Weil der Durchschnitt aus vergangenen Kursen gebaut ist, kommt ein Cross immer nach der Bewegung, die es bestätigt — der Einstieg kommt konstruktionsbedingt spät. In einer Range ist der SMA eine durch Rauschen gezogene Trendlinie — Crosses feuern wiederholt und sagen jeweils nichts aus. Auf kurzer Historie existiert ein langperiodiger SMA zwar und zeichnet, beschreibt das Regime aber fast nicht.",
+        "failureModes": "Der Lag ist der höchste der vier Durchschnitte und schrumpft nicht durch Tuning: die Periode zu verdoppeln verdoppelt auch, wie weit hinter der Bewegung die Linie liegt. Und er bellt zweimal: einmal, wenn ein neuer Kurs reinkommt — das soll er — und einmal, wenn ein alter rausfällt. Verlässt ein alter Extremwert das Fenster, knickt die Linie ein wie in einem Abwärtstrend, ohne dass der Markt sich bewegt hat. Bei N=10 wiegt jeder Tag 10 %, bei N=200 nur 0.5 %. Weil der Durchschnitt aus vergangenen Kursen gebaut ist, kommt ein Cross immer nach der Bewegung, die es bestätigt — der Einstieg kommt konstruktionsbedingt spät. In einer Range ist der SMA eine durch Rauschen gezogene Trendlinie — Crosses feuern wiederholt und sagen jeweils nichts aus. Auf kurzer Historie existiert ein langperiodiger SMA zwar und zeichnet, beschreibt das Regime aber fast nicht.",
         "confirmation": "Trenddefinition und dynamische Unterstützung: Ein steigender Durchschnitt stützt, ein fallender deckelt. Kläre vor jedem Cross die Regime-Frage — adx und choppiness entscheiden, ob die Crosses eines Durchschnitts überhaupt glaubwürdig sind."
       },
       "wma": {
@@ -5383,7 +5383,7 @@
         "confirmation": "Nachlaufende Trend-Exits und mechanische Trendmitgliedschaft, auf einem Timeframe, auf dem die Whipsaw-Rate akzeptabel ist."
       },
       "parabolic_sar": {
-        "whatItMeasures": "Wilders Punkt, der dem Preis auf der Trendseite nachläuft: Mit jedem neuen Extrem wächst der Beschleunigungsfaktor (Start 0,02, Schritt 0,02, Maximum 0,2), der Punkt holt zum Kurs auf. Bei Kreuzung wechselt er die Seite — zugleich der Stop-and-Reverse-Punkt.",
+        "whatItMeasures": "Wilders Punkt, der dem Preis auf der Trendseite nachläuft: Mit jedem neuen Extrem wächst der Beschleunigungsfaktor (Start 0.02, Schritt 0.02, Maximum 0.2), der Punkt holt zum Kurs auf. Bei Kreuzung wechselt er die Seite — zugleich der Stop-and-Reverse-Punkt.",
         "howToRead": "Die Wertlinie ist der SAR-Punkt. Die Richtungslinie ist kein Kurs — sie ist die Seite, auf der der SAR steht, +1 solange er unter dem Kurs nachläuft und −1 solange er darüber steht, „der SAR kippt“ ist also der Richtungswert durch null. Genau dort ist es nützlich: Der Flip ist das Signal, und ein Schlusskurs, der den SAR selbst kreuzt, kann eine Umkehr auf einer Kerze verpassen, die wieder zurück schließt.",
         "failureModes": "Die Beschleunigung ist die Falle. Der SAR nähert sich mit der Länge des Trends dem Preis — und legt den neuen SAR nach dem Flip ans alte Extrem: Je weiter der Trend lief, desto weiter der Rückweg beim Fehlsignal. In einer Range whipst er härter als ein volatilitätsgefiltertes nachlaufendes Band, weil sein Design keinen Volatilitätsfilter kennt — nur den beschleunigenden Schritt. Die Richtungslinie ist das Signal, sie als Größe zu lesen ist sinnlos: Sie hat zwei Zustände. Der erste Punkt ist ein Seed und keine Lesart, er erscheint erst, sobald eine zweite Kerze existiert.",
         "confirmation": "Mechanische Trailing-Stops in einem Trend, bei dem der akzeptierte Whipsaw der akzeptierte Preis ist. Nur mit Regime-Filter (adx) vertrauen — Trends decken nur einen Bruchteil der Zeit ab."
@@ -5402,7 +5402,7 @@
       },
       "choppiness": {
         "whatItMeasures": "Eine einzelne Zahl zwischen 0 und 100 (Default 14), die zusammenfasst, wie gerichtet die Bewegung ist. Nahe 100 hat sich der Markt in einem engen, richtungslosen Band bewegt; nahe 0 hat er sich entschieden in eine Richtung bewegt.",
-        "howToRead": "Als Regime-Filter und für nichts sonst. Über den üblichen Schwellen (Dreiss: 61,8): Range-Verhalten, in dem Ausbrüche scheitern und Oszillator-Extreme etwas bedeuten. Darunter (38,2): Trendverhalten, in dem die Oszillatoren unzuverlässig sind und die Overlays die lesenswerten sind.",
+        "howToRead": "Als Regime-Filter und für nichts sonst. Über den üblichen Schwellen (Dreiss: 61.8): Range-Verhalten, in dem Ausbrüche scheitern und Oszillator-Extreme etwas bedeuten. Darunter (38.2): Trendverhalten, in dem die Oszillatoren unzuverlässig sind und die Overlays die lesenswerten sind.",
         "failureModes": "Sie ist nicht direktional. Ein Wert bei 90 sagt, der Markt ist nicht im Trend, nicht dass er fallen wird — dieselbe grundlegende Falle wie beim ATR. Um die Mitte herum ist sie Rauschen: Die nützliche Information liegt an den Extremen, und eine Regel, die auf einem mittleren Wert feuert, handelt auf dem Teil der Skala, der nichts trägt. Sie wird über ein Fenster berechnet und laggt, das beschriebene Regime ist also oft schon verlassen, wenn sie bestätigt. Sie klassifiziert Bewegung, nicht die Chance des Händlers — ein hoher Wert bedeutet, dass Trendfolge nicht angezeigt ist, nicht dass Range-Trading es ist.",
         "confirmation": "Gate für die anderen Lektionen. Als Vorbedingung auf ein Signal genutzt, nicht als Signal selbst."
       },
@@ -5431,7 +5431,7 @@
         "confirmation": "Überall dort, wo der Stochastic passt. Sich für den einen statt den anderen zu entscheiden, ist eine Darstellungs-, keine Analyseentscheidung."
       },
       "cci": {
-        "whatItMeasures": "Wie weit der typische Preis von seinem eigenen gleitenden Durchschnitt entfernt ist, in statistischen Einheiten. Der Divisor 0,015 ist so gewählt, dass rund 70 bis 80 Prozent aller Werte zwischen −100 und +100 landen. Der typische Preis ist der Durchschnitt aus Hoch, Tief und Schluss. Gerechnet über die eingestellte Periode — Standard 20 — und standardmäßig aus dem typischen Preis, wo sinnvoll auch aus einer anderen Preisquelle. Kürzere Perioden reagieren schneller und nervöser, längere langsamer und ruhiger.",
+        "whatItMeasures": "Wie weit der typische Preis von seinem eigenen gleitenden Durchschnitt entfernt ist, in statistischen Einheiten. Der Divisor 0.015 ist so gewählt, dass rund 70 bis 80 Prozent aller Werte zwischen −100 und +100 landen. Der typische Preis ist der Durchschnitt aus Hoch, Tief und Schluss. Gerechnet über die eingestellte Periode — Standard 20 — und standardmäßig aus dem typischen Preis, wo sinnvoll auch aus einer anderen Preisquelle. Kürzere Perioden reagieren schneller und nervöser, längere langsamer und ruhiger.",
         "howToRead": "±100 ist die statistisch gewöhnliche Auslenkung. Jenseits von ungefähr ±200 ist die Bewegung gegenüber dem eigenen jüngeren Verhalten ungewöhnlich. Das sind Konventionen, keine Kauf- oder Verkaufssignale. Das Vorzeichen sagt, welche Seite aktiv ist. Divergenz liest sich wie beim RSI, an den ±200-Zonen, nicht in der Mitte. Die Linien bei ±100 und ±200 gehören auf den Chart, weil sie die Annahme der Skala sichtbar machen, statt sie zu verschweigen.",
         "failureModes": "Das ±100-Band setzt eine stabile Verteilung voraus. CCI unterstellt, dass das eigene jüngere Verhalten repräsentativ ist. In einem Trendmarkt verbringt der Kurs die meiste Zeit außerhalb von ±100. Nicht weil die Bewegung ungewöhnlich ist, sondern weil „jüngeres Verhalten“ den Markt nicht mehr beschreibt. Er ist unbegrenzt, anders als die Familie, neben der er meist steht. Ein Wert außerhalb von ±200 ist kein Umkehr- und kein Erschöpfungssignal. Er bedeutet, dass die Annahme der Skala verletzt ist. Der typische Preis mittelt den Docht weg. Auf einer Kerze, deren Ablehnung vollständig in Hoch oder Tief lag, kann CCI daher mild lesen. Hat sich der Kurs im Fenster gar nicht bewegt, gibt es keinen Wert. Die Lektion zeigt dann unbestimmt statt einer Zahl.",
         "confirmation": "Momentum-Einstiege nach einem echten Richtungsausbruch, wo die Frage lautet, wie stark dies ist, nicht wie weit es schon gelaufen ist."
@@ -5445,7 +5445,7 @@
       "ao": {
         "whatItMeasures": "Die Differenz zwischen einem schnellen und einem langsamen einfachen Durchschnitt des Medianpreises. Der Medianpreis ist die Mitte der Kerze aus Hoch und Tief. Steigt, wenn die kurzfristige Bewegung die langfristige übertrifft, und fällt, wenn nicht. Gerechnet über die eingestellten Perioden — Standard 5 und 34.",
         "howToRead": "Die Nulllinie ist das gesamte Signal. Darüber dominiert die kurzfristige Bewegung. Es gibt keine nützlichen festen Schwellen. Anders als beim RSI bedeutet keine 70 irgendetwas: Die Skala läuft in Preiseinheiten und wandert mit dem Instrument. Vergleiche stattdessen Steigung und Dauer über oder unter der Linie. Die klassischen Signale: Kreuz über die Nulllinie. Saucer: Die Balken drehen über der Linie von unten nach oben. Twin Peaks: Zwei Täler unter der Linie, das zweite flacher, bestätigt vom nächsten steigenden Balken. Gespiegelt gilt alles unten.",
-        "failureModes": "Er trägt keine Skala. Ein Wert von +40 auf dem einen Symbol und +4.000 auf dem anderen bedeuten proportional dasselbe und absolut Verschiedenes. Jede Schwelle ohne Angabe des Instruments ist daher sinnlos. Das ist der häufigste Fehler mit diesem Indikator: eine feste Schwelle unbesehen zu übernehmen. Er ist strukturell verzögert. Beide Eingaben sind geglättet. Wendungen der zugrunde liegenden Bewegung erscheinen also nachträglich im Wert. Der Medianpreis ist die Mitte der Kerze, nicht ihr Schluss: Eine Ablehnung im Docht verschiebt Hoch oder Tief und damit den Wert, auch wenn der Schlusskurs sich kaum bewegt. Vor einem vollen Fenster der langsameren Periode gibt es keinen Wert. Die Lektion zeigt dann unbestimmt statt einer Zahl.",
+        "failureModes": "Er trägt keine Skala. Ein Wert von +40 auf dem einen Symbol und +4,000 auf dem anderen bedeuten proportional dasselbe und absolut Verschiedenes. Jede Schwelle ohne Angabe des Instruments ist daher sinnlos. Das ist der häufigste Fehler mit diesem Indikator: eine feste Schwelle unbesehen zu übernehmen. Er ist strukturell verzögert. Beide Eingaben sind geglättet. Wendungen der zugrunde liegenden Bewegung erscheinen also nachträglich im Wert. Der Medianpreis ist die Mitte der Kerze, nicht ihr Schluss: Eine Ablehnung im Docht verschiebt Hoch oder Tief und damit den Wert, auch wenn der Schlusskurs sich kaum bewegt. Vor einem vollen Fenster der langsameren Periode gibt es keinen Wert. Die Lektion zeigt dann unbestimmt statt einer Zahl.",
         "confirmation": "Bestätigen von Richtung und relativer Stärke auf einem höheren Timeframe als der Einstieg, wo die Frage lautet, welche Seite die Kontrolle hat."
       },
       "momentum": {
@@ -6004,7 +6004,7 @@
         "fear_greed": "der Fear-&-Greed-Index"
       },
       "feedUnit": {
-        "funding_rate": "Anteil, nicht Prozent: 0,0005 sind 0,05 %",
+        "funding_rate": "Anteil, nicht Prozent: 0.0005 sind 0.05 %",
         "open_interest_change": "Prozent über mindestens 30 Minuten: 5 sind +5 %",
         "fear_greed": "Index von 0 bis 100"
       },
@@ -6181,8 +6181,8 @@
       "basis": "Basis",
       "formulaClassic": "P = (H+L+C)/3 · R1 = 2P-L · S1 = 2P-H · R2 = P+(H-L) · S2 = P-(H-L) · R3 = H+2(P-L) · S3 = L-2(H-P)",
       "formulaWoodie": "P = (H+L+2C)/4 · R1 = 2P-L · S1 = 2P-H · R2 = P+H-L · S2 = P-H+L · R3 = H+2(P-L) · S3 = L-2(H-P)",
-      "formulaCamarilla": "P = C · R1 = C+1,1(H-L)/12 · S1 = C-1,1(H-L)/12 · R2 = C+1,1(H-L)/6 · S2 = C-1,1(H-L)/6 · R3 = C+1,1(H-L)/4 · S3 = C-1,1(H-L)/4",
-      "formulaFibonacci": "P = (H+L+C)/3 · R1 = P+0,382(H-L) · S1 = P-0,382(H-L) · R2 = P+0,618(H-L) · S2 = P-0,618(H-L) · R3 = P+(H-L) · S3 = P-(H-L) — die Spanne H-L ist die der Basis-Kerze, kein Swing-Retracement.",
+      "formulaCamarilla": "P = C · R1 = C+1.1(H-L)/12 · S1 = C-1.1(H-L)/12 · R2 = C+1.1(H-L)/6 · S2 = C-1.1(H-L)/6 · R3 = C+1.1(H-L)/4 · S3 = C-1.1(H-L)/4",
+      "formulaFibonacci": "P = (H+L+C)/3 · R1 = P+0.382(H-L) · S1 = P-0.382(H-L) · R2 = P+0.618(H-L) · S2 = P-0.618(H-L) · R3 = P+(H-L) · S3 = P-(H-L) — die Spanne H-L ist die der Basis-Kerze, kein Swing-Retracement.",
       "projection": "H, L und C sind Hoch, Tief und Schluss der vorletzten Kerze — meist die letzte abgeschlossene. R2/R3 und S2/S3 liegen außerhalb ihrer Spanne: Projektionen, keine beobachteten Preise."
     }
   }

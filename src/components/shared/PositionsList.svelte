@@ -18,11 +18,9 @@
 <script lang="ts">
   import { settingsState } from "../../stores/settings.svelte";
   import { formatDecimalDynamic, formatDecimalFixed } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { Decimal } from "decimal.js";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   // FEAT-0998 - figures are written in the app's language.
-  const intlTag = $derived(intlTagFor($locale));
   import type { OMSPosition } from "../../services/omsTypes";
   import { tpSlState } from "../../stores/tpsl.svelte";
   import { marketState } from "../../stores/market.svelte";
@@ -129,9 +127,9 @@
     if (mode === "percent" || mode === "bar") {
       if (!pos.margin || pos.margin.isZero()) return "ROI: N/A";
       const roi = val.div(pos.margin).mul(100);
-      return `${formatDecimalFixed(roi, 2, intlTag)}%`;
+      return `${formatDecimalFixed(roi, 2)}%`;
     }
-    return `${val.gt(0) ? "+" : ""}${formatDecimalDynamic(val, 4, intlTag)}`;
+    return `${val.gt(0) ? "+" : ""}${formatDecimalDynamic(val, 4)}`;
   }
 
   function togglePnlMode() {
@@ -279,14 +277,14 @@
   function levelText(name: string, summary: LevelSummary): string {
     const trigger = summary.first && triggerOf(summary.first);
     if (!trigger) return `${name} ${$_("positionsList.tpslLevels", { values: { count: summary.count } })}`;
-    const price = formatDecimalDynamic(trigger, 4, intlTag);
+    const price = formatDecimalDynamic(trigger, 4);
     const more =
       summary.count > 1 ? ` ${$_("positionsList.tpslMore", { values: { count: summary.count - 1 } })}` : "";
     return `${name} ${price}${more}`;
   }
 
   function signed(value: Decimal): string {
-    return `${value.gt(0) ? "+" : ""}${formatDecimalDynamic(value, 4, intlTag)}`;
+    return `${value.gt(0) ? "+" : ""}${formatDecimalDynamic(value, 4)}`;
   }
 
   /** Accessible name of a row: what a screen reader needs before any control. */
@@ -380,13 +378,13 @@
           <div class="flex justify-between gap-2">
             <dt class="text-[var(--text-secondary)]">{$_("positionsList.fleetExposure")}</dt>
             <dd class="font-mono" data-testid="fleet-exposure">
-              {formatDecimalDynamic(aggregate.exposure, 4, intlTag)}
+              {formatDecimalDynamic(aggregate.exposure, 4)}
             </dd>
           </div>
           <div class="flex justify-between gap-2">
             <dt class="text-[var(--text-secondary)]">{$_("positionsList.fleetOpenRisk")}</dt>
             <dd class="font-mono" data-testid="fleet-open-risk">
-              {formatDecimalDynamic(aggregate.openRisk, 4, intlTag)}
+              {formatDecimalDynamic(aggregate.openRisk, 4)}
             </dd>
           </div>
           {#if aggregate.unprotectedCount > 0}
@@ -636,14 +634,14 @@
                     >{$_("positionsList.size")}</span
                   >
                   <span class="font-mono">
-                    {formatDecimalDynamic(pos.amount, 4, intlTag)}
+                    {formatDecimalDynamic(pos.amount, 4)}
                     <!-- Quote-equivalent size. Base quantity alone does not
                          answer "how much am I actually risking" at a glance,
                          which is the question this panel exists for. Mark
                          price when there is one; entry otherwise, matching
                          how the account summary derives its total. -->
                     <span class="text-[10px] text-[var(--text-tertiary)]"
-                      >≈ {formatDecimalDynamic(positionNotional(pos), 4, intlTag)}</span
+                      >≈ {formatDecimalDynamic(positionNotional(pos), 4)}</span
                     >
                   </span>
                 </div>
@@ -653,11 +651,11 @@
                   >
                   <div class="flex items-center gap-1 text-[10px] font-mono">
                     <span class="text-[var(--text-primary)]"
-                      >{formatDecimalDynamic(pos.entryPrice, 4, intlTag)}</span
+                      >{formatDecimalDynamic(pos.entryPrice, 4)}</span
                     >
                     <span class="text-[var(--text-tertiary)]">→</span>
                     <span class="text-[var(--text-primary)]"
-                      >{pos.markPrice ? formatDecimalDynamic(pos.markPrice, 4, intlTag) : "?"}</span
+                      >{pos.markPrice ? formatDecimalDynamic(pos.markPrice, 4) : "?"}</span
                     >
                   </div>
                 </div>
@@ -667,13 +665,13 @@
               <div class="grid grid-cols-2 gap-2 text-[10px] py-1 border-t border-[var(--border-color)] border-opacity-30">
                 <div class="flex justify-between items-center pr-2 border-r border-[var(--border-color)] border-opacity-30">
                   <span class="text-[var(--text-secondary)]">{$_("positionsList.margin")}:</span>
-                  <span class="font-mono text-[var(--text-primary)]">{formatDecimalDynamic(pos.margin, 4, intlTag)}</span>
+                  <span class="font-mono text-[var(--text-primary)]">{formatDecimalDynamic(pos.margin, 4)}</span>
                 </div>
                 <div class="flex justify-between items-center pl-1">
                   <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.liq")}:</span>
                   {#if pos.liquidationPrice && pos.liquidationPrice.gt(0)}
                     <span class="font-mono text-[var(--warning-ink)] font-medium">
-                      {formatDecimalDynamic(pos.liquidationPrice, 4, intlTag)}
+                      {formatDecimalDynamic(pos.liquidationPrice, 4)}
                     </span>
                   {:else}
                     <span class="font-mono text-[var(--text-tertiary)]">-</span>
@@ -687,7 +685,7 @@
                   {#if pos.marginRate}
                     <div class="flex justify-between items-center pr-2 border-r border-[var(--border-color)] border-opacity-30">
                       <span class="text-[var(--text-secondary)]">{$_("positionsList.marginRate")}:</span>
-                      <span class="font-mono text-[var(--text-secondary)]">{formatDecimalDynamic(pos.marginRate.mul(100), 4, intlTag)}%</span>
+                      <span class="font-mono text-[var(--text-secondary)]">{formatDecimalDynamic(pos.marginRate.mul(100), 4)}%</span>
                     </div>
                   {:else}
                     <div></div>
@@ -701,7 +699,7 @@
                         class:text-[var(--danger-ink)]={pos.realizedPnl.lt(0)}
                         class:text-[var(--text-secondary)]={pos.realizedPnl.isZero()}
                       >
-                        {pos.realizedPnl.gt(0) ? "+" : ""}{formatDecimalDynamic(pos.realizedPnl, 4, intlTag)}
+                        {pos.realizedPnl.gt(0) ? "+" : ""}{formatDecimalDynamic(pos.realizedPnl, 4)}
                       </span>
                     </div>
                   {:else}
@@ -724,7 +722,7 @@
                     class="font-mono text-[var(--text-secondary)]"
                     title={$_("positionsList.fundingHint")}
                   >
-                    {formatDecimalDynamic(pos.funding, 4, intlTag)}
+                    {formatDecimalDynamic(pos.funding, 4)}
                   </span>
                 </div>
               {/if}

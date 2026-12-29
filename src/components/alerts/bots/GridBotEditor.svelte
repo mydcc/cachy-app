@@ -33,8 +33,6 @@
     import GridBacktestPanel from "./GridBacktestPanel.svelte";
     import GridRiskPanel from "./GridRiskPanel.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
-    import { locale as appLocale } from "../../../locales/i18n";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
     import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import {
@@ -545,14 +543,13 @@
         }),
     );
 
-    let intlTag = $derived(intlTagFor($appLocale));
 
     function formatDec(value: Decimal, dp = 2): string {
-        return formatDecimalFixed(value, dp, intlTag, { rounding: Decimal.ROUND_HALF_UP });
+        return formatDecimalFixed(value, dp, { rounding: Decimal.ROUND_HALF_UP });
     }
 
     function formatPct(value: Decimal): string {
-        return formatDecimalFixed(value, 3, intlTag, { rounding: Decimal.ROUND_HALF_UP });
+        return formatDecimalFixed(value, 3, { rounding: Decimal.ROUND_HALF_UP });
     }
 
     function applyAtrSuggestion(): void {

@@ -18,6 +18,8 @@ Follow-up to the review of FEAT-0991 (finding on `formatDecimalFixed`).
 
 Shipped in four slices (PRs #5065, #5077, #5078 and this one for slice 4).
 
+> Number format superseded by ADR-0039 (BUG-1073): numbers are `65,000.50` in every language.
+
 ## Problem
 
 FEAT-0991 introduced `formatDecimalFixed` (`src/lib/i18n/formatDecimal.ts`):

@@ -19,9 +19,8 @@
   import Tooltip from "./Tooltip.svelte";
   import { numberInput, readNumberText } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { trackClick } from "../../actions/tracking";
   import { tradeState } from "../../stores/trade.svelte";
   import { bracketPricePrecision } from "../../services/calculatorService";
@@ -114,14 +113,13 @@
   // FEAT-0998 — figures are written in the app's language, not the browser's
   // (the old `toLocaleString(undefined)` followed the browser and went through
   // a binary float).
-  let intlTag = $derived(intlTagFor($locale));
 
   function formatProfit(val: Decimal): string {
     if (!val || val.isZero()) return "0";
     const abs = val.abs();
-    if (abs.lt(0.1)) return formatDecimalFixed(val, 4, intlTag);
-    if (abs.lt(1000)) return formatDecimalFixed(val, 2, intlTag);
-    return formatDecimalFixed(val, 0, intlTag);
+    if (abs.lt(0.1)) return formatDecimalFixed(val, 4);
+    if (abs.lt(1000)) return formatDecimalFixed(val, 2);
+    return formatDecimalFixed(val, 0);
   }
 </script>
 
@@ -165,7 +163,7 @@
               ? 'text-[var(--warning-ink)]'
               : 'text-[var(--danger-ink)]'}"
         >
-          R/R: {formatDecimalFixed(tpDetail.riskRewardRatio, 2, intlTag)}
+          R/R: {formatDecimalFixed(tpDetail.riskRewardRatio, 2)}
         </span>
       {/if}
 
