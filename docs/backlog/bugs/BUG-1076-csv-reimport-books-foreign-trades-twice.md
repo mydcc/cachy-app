@@ -31,10 +31,11 @@ different ids.
 
 ## Fix
 
-Derive the id: from the ID cell, symbol and open time for a foreign id, so a
-trade closed since the last import replaces its open version; from the whole row
-when the ID is missing or was shortened by a spreadsheet, numbering identical
-rows. Two rows sharing a foreign id but not a symbol or open time are two trades.
+Numbers, UUIDs and derived ids are kept as written. Any other row gets an id from
+five values that closing a trade leaves alone: the ID cell if usable, the symbol
+without separators, the direction, the entry price as a number and the open time,
+read independently of the time zone setting. Rows without a usable id that agree
+in all of them are numbered; with a foreign id they are skipped when they differ.
 
 ## Acceptance criteria
 
@@ -44,6 +45,10 @@ rows. Two rows sharing a foreign id but not a symbol or open time are two trades
 
 ## Out of scope
 
-Trades imported before this change keep their random id, so importing their file
-again adds them once more. Choosing between rows that share an id, symbol and
-open time comes with the import review step.
+- Trades imported before this change keep their random id, so importing their
+  file again adds them once more.
+- Two trades agreeing in all five values across two files: the second replaces
+  the first. The dialog names only how many are replaced.
+- A later change of the entry price or open time books the trade twice, as does a
+  long id that a spreadsheet shortens between two imports.
+- Choosing between rows that share an identity comes with the import review step.

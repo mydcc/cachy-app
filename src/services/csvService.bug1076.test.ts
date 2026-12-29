@@ -7,6 +7,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { csvService } from "./csvService";
 
+// Local parsing as on a machine an hour east of UTC: CI runs in UTC, where the
+// setting would change nothing.
+vi.mock("../utils/utils", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../utils/utils")>();
+  return {
+    ...actual,
+    parseDateString: (date: string, time: string, useUtc: boolean) => {
+      const read = actual.parseDateString(date, time, true);
+      return useUtc ? read : new Date(read.getTime() - 3_600_000);
+    },
+  };
+});
+
 const HEADER = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Entry Price,Exit Date";
 
 const row = (over: Partial<{ id: string; symbol: string; status: string; price: string }> = {}) =>
@@ -58,5 +71,66 @@ describe("CSV import ids are stable (BUG-1076)", () => {
       useUtcDateParsing: true,
     }).entries;
     expect(again.map((e) => String(e.id))).toEqual(first.map((e) => String(e.id)));
+  });
+});
+
+describe("CSV import identity of a trade (BUG-1076)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const HEAD = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Entry Price,Exit Date";
+  const read = (cells: string[], useUtcDateParsing = true) =>
+    csvService
+      .parseCSVContentDetailed([HEAD, cells.join(",")].join("\n"), { useUtcDateParsing })
+      .entries.map((entry) => String(entry.id));
+  const base = (id: string) => [id, "05.03.2026", "14:30:00", "BTCUSDT", "long", "Won", "65000", ""];
+  const change = (cells: string[], index: number, value: string) =>
+    cells.map((cell, i) => (i === index ? value : cell));
+
+  it.each(["t1", ""])("survives a resaved file, id %j", (id) => {
+    const resaved = [id, "2026-03-05", "14:30", "btc/usdt", "Long", "won", "65000.00", ""];
+    expect(read(resaved)).toEqual(read(base(id)));
+  });
+
+  it.each(["t1", ""])("does not depend on the time zone setting, id %j", (id) => {
+    expect(read(base(id), false)).toEqual(read(base(id), true));
+  });
+
+  it("keeps the id of a trade without one that was closed since", () => {
+    expect(read(change(base(""), 5, "Open"))).toEqual(read(base("")));
+  });
+
+  it.each([
+    ["direction", 4, "short"],
+    ["entry price", 6, "65001"],
+    ["open time", 2, "14:30:01"],
+  ])("tells two trades apart by their %s", (_name, index, value) => {
+    expect(read(change(base("t1"), index as number, value as string))).not.toEqual(read(base("t1")));
+  });
+
+  it("treats CSV- and csv- as one id", () => {
+    expect(read(base("CSV-0123456789ABCDEF"))).toEqual(["csv-0123456789abcdef"]);
+  });
+
+  it("treats an id shortened without a plus sign as no id", () => {
+    expect(read(base("1.23E15"))).toEqual(read(base("")));
+  });
+
+  it("numbers twins only among the rows it books", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = csvService.parseCSVContentDetailed(
+      [HEAD, change(base(""), 5, "Offen").join(","), base("").join(",")].join("\n"),
+      { useUtcDateParsing: true },
+    );
+    expect(result.entries.map((entry) => String(entry.id))).toEqual(read(base("")));
+    expect(result.skippedIds).toEqual(read(base("")));
+  });
+
+  it("reports the derived id of a skipped row", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = csvService.parseCSVContentDetailed(
+      [HEAD, change(base("t1"), 5, "Offen").join(",")].join("\n"),
+      { useUtcDateParsing: true },
+    );
+    expect(result.skippedIds).toEqual(read(base("t1")));
   });
 });

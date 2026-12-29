@@ -144,10 +144,10 @@ function isReadableDate(value: string): boolean {
 // Ids the journal takes as written: UUID v4, up to 15 digits, or one an earlier
 // import derived (Cachy's export hands it back).
 const KEPT_ID =
-  /^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|0|[1-9]\d{0,14}|csv-[0-9a-f]{16}(-\d+)?)$/i;
+  /^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|0|[1-9]\d{0,14}|csv-[0-9a-f]{16}(-\d{1,4})?)$/i;
 
 // A spreadsheet's "1,23E+15" stands for many different long ids.
-const SHORTENED_ID = /^\d+([.,]\d+)?e\+\d+$/i;
+const SHORTENED_ID = /^\d+([.,]\d+)?e\+?\d+$/i;
 
 /** FNV-1a, 64 bit. Not cryptographic: it only has to repeat itself (BUG-1076). */
 function derivedId(parts: string[]): string {
@@ -624,8 +624,8 @@ export const csvService = {
     const badCells = new Map<string, number[]>();
     const otherRows: number[] = [];
     const skippedIds: string[] = [];
-    // How often a row without a usable id has occurred, so twins stay two trades.
-    const seenContent = new Map<string, number>();
+    // How often a trade without a usable id has occurred, so twins stay two trades.
+    const seenIdentity = new Map<string, number>();
 
     const parsedRows = lines
       .slice(1)
@@ -678,28 +678,34 @@ export const csvService = {
             ? entry.Datum.slice(UNREADABLE.length)
             : readDate(entry.Datum, entry.Uhrzeit, useUtcDateParsing, "Datum", "Uhrzeit").toISOString();
 
-          // The same file must give the same ids, or a second import books every
-          // trade twice. A new random id did that (BUG-1076).
+          // "n/a" is no price. An empty cell stays unknown: Cachy exports
+          // synced trades without one.
+          if (PLACEHOLDER.test(entry.Einstieg?.trim() ?? "")) throw new CsvCellError("Einstieg");
+
+          // The same trade must get the same id from any copy of its file, or a
+          // second import books it twice (BUG-1076). Only what closing a trade
+          // leaves alone takes part, read so that neither the spelling nor the
+          // time zone setting changes it.
           const written = originalIdAsString?.trim() ?? "";
-          if (KEPT_ID.test(written)) {
-            rowId = written;
-          } else if (written && !SHORTENED_ID.test(written)) {
-            // Status and result are left out: they change when a trade closes.
-            rowId = derivedId([written, (entry.Symbol ?? "").trim().toUpperCase(), rowDate]);
+          const usable = written !== "" && !SHORTENED_ID.test(written);
+          let numbered = false;
+          if (usable && KEPT_ID.test(written)) {
+            rowId = /^csv-/i.test(written) ? written.toLowerCase() : written;
           } else {
-            const content = derivedId(
-              Object.keys(entry).sort().flatMap((key) => [key, entry[key].trim()]),
-            );
-            const nth = (seenContent.get(content) ?? 0) + 1;
-            seenContent.set(content, nth);
-            rowId = nth === 1 ? content : `${content}-${nth}`;
+            rowId = derivedId([
+              usable ? written : "",
+              (entry.Symbol ?? "").toUpperCase().replace(/[\s/-]/g, ""),
+              normalizeTradeType(entry.Typ),
+              readNumberCell(entry, "Einstieg", separator)?.toString() ?? "",
+              entry.Datum?.startsWith(UNREADABLE)
+                ? rowDate
+                : readDate(entry.Datum, entry.Uhrzeit, true, "Datum", "Uhrzeit").toISOString().slice(0, 19),
+            ]);
+            numbered = !usable;
           }
 
           const rowStatus = readStatusCell(entry.Status, "Status");
           if (!entry.Symbol?.trim()) throw new CsvCellError("Symbol");
-          // "n/a" is no price. An empty cell stays unknown: Cachy exports
-          // synced trades without one.
-          if (PLACEHOLDER.test(entry.Einstieg?.trim() ?? "")) throw new CsvCellError("Einstieg");
 
           const parsedExitDate = readOptionalDate(entry, "Exit Date", useUtcDateParsing);
           // The entry day decides nothing, so an unreadable one is left out; the
@@ -796,6 +802,12 @@ export const csvService = {
             resultIsNet: readFlagCell(entry, "Result Is Net") === true ? true : undefined,
             calculatedTpDetails: [],
           };
+          // Numbered only now: a row that is skipped takes no number.
+          if (numbered) {
+            const nth = (seenIdentity.get(rowId) ?? 0) + 1;
+            seenIdentity.set(rowId, nth);
+            if (nth > 1) importedTrade.id = `${rowId}-${nth}`;
+          }
           return normalizeJournalEntry(importedTrade);
         } catch (err) {
           // Column and row number only: cells can hold notes and screenshot
