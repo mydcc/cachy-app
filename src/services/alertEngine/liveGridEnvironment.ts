@@ -1891,7 +1891,10 @@ export function createLiveGridEnvironment(
         opening,
       }),
     );
-    return { id, fee, direction, stored: settleClose(fill, closedRows) };
+    const stored = settleClose(fill, closedRows);
+    // Held by the journal from here on, so a replay never reaches the count.
+    if (stored) countedCloses.delete(String(id));
+    return { id, fee, direction, stored };
   };
   /**
    * BUG-0887 — books the waiting fills of a grid whose account is gone. It

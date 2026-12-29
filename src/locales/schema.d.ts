@@ -60,6 +60,7 @@ export type TranslationKey =
   | "app.backupPasswordRequired"
   | "app.backupPasswordEntryPrompt"
   | "app.backupWrongPassword"
+  | "app.restorePartialReadbackFailed"
   | "app.restoreReadbackFailed"
   | "app.backupRejected"
   | "app.marketDashboard.buttonTitle"

@@ -217,18 +217,28 @@ class PaperJournalService {
      */
     /** Bot exit verdicts a running restore refused. */
     private owedBotExits = new Set<string>();
+    /** Positions whose entry a running restore refused, as last seen. */
+    private owedOpenings = new Map<string, PaperPosition>();
 
     constructor() {
         // A successful restore reloads the page; only a failed one leaves work.
         journalStorageService.onRestoreEnded((replaced) => {
-            if (replaced) this.owedBotExits.clear();
-            else this.reconcile();
+            if (replaced) {
+                this.owedBotExits.clear();
+                this.owedOpenings.clear();
+            } else {
+                this.reconcile();
+            }
         });
     }
 
     public reconcile(): void {
         if (!paperState.enabled) return;
         try {
+            // A position closed meanwhile would otherwise never be journaled.
+            for (const [positionId, position] of [...this.owedOpenings]) {
+                if (paperState.journalLink(positionId) === undefined) this.createEntry(position);
+            }
             for (const positionId of [...this.owedBotExits]) this.recordBotExit(positionId);
             this.completeBotShareEntries();
             this.openEntries();
@@ -268,6 +278,10 @@ class PaperJournalService {
                 entry = entries[i];
                 break;
             }
+        }
+        if (entry === undefined && journalState.isRestoring) {
+            this.owedBotExits.add(positionId);
+            return;
         }
         if (entry === undefined || entry.exitOrigin === "bot") {
             this.owedBotExits.delete(positionId);
@@ -370,6 +384,9 @@ class PaperJournalService {
         // record behind.
         if (journalState.addEntry(entry)) {
             paperState.setJournalLink(position.positionId, String(entry.id));
+            this.owedOpenings.delete(position.positionId);
+        } else if (journalState.isRestoring) {
+            this.owedOpenings.set(position.positionId, position);
         }
     }
 
@@ -536,9 +553,7 @@ class PaperJournalService {
         const exitOrigin: "bot" | "manual" | undefined =
             existing.origin === "bot"
                 ? (existing.exitOrigin ??
-                      (this.owedBotExits.has(positionId) || totals.lastCloseBy === "plan"
-                          ? "bot"
-                          : "manual"))
+                      (totals.lastCloseBy === "plan" ? "bot" : "manual"))
                 : undefined;
 
         // Refused during a restore: the link stays, so it is completed later.

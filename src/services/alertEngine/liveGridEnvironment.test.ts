@@ -2031,7 +2031,8 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         const base = { ...baseEnv(), now: () => now } as GridRuntimeEnvironment;
         const { d, onExternalExit, readPositionTrades } = setup(async () => [opened, venueStop]);
         const add = d.value.journal.addEntry;
-        d.value.journal.addEntry = (entry) => stores && add(entry);
+        let takes = false;
+        d.value.journal.addEntry = (entry) => takes && add(entry);
         d.value.journal.persist = () => stores;
         d.positions.push(pos());
         const env = createLiveGridEnvironment(base, d.value);
@@ -2039,6 +2040,14 @@ describe("FEAT-0879 review #5 — a position the venue closed on its own", () =>
         d.positions.splice(0);
         env.fills();
         await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(onExternalExit).not.toHaveBeenCalled();
+
+        // Taken into memory, not yet on the device: still not settled.
+        takes = true;
+        now += 60_000;
+        env.fills();
+        await vi.waitFor(() => expect(readPositionTrades).toHaveBeenCalledTimes(2));
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(onExternalExit).not.toHaveBeenCalled();
 

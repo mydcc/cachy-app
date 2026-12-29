@@ -22,6 +22,7 @@ import { journalState } from "../stores/journal.svelte";
 import { uiState } from "../stores/ui.svelte";
 import { safeLocalStorage } from "../utils/storageWrapper";
 import type { JournalEntry } from "../stores/types";
+import { CONSTANTS } from "../lib/constants";
 
 const trade = (id: string) =>
   ({
@@ -86,9 +87,7 @@ describe("a full restore and journal writes made meanwhile (BUG-1083)", () => {
   it("does not let closing the tab write the old journal into the WAL", async () => {
     let appended = true;
     await restoreWhile(() => {
-      appended = journalStorageService.appendWalOpsSync([
-        { op: "put", entry: trade("stale") },
-      ]).ok;
+      appended = journalStorageService.appendWalOpsSync({ upserts: [trade("stale")] }).ok;
     });
     expect(appended).toBe(false);
     const loaded = await journalStorageService.loadAll();
@@ -229,7 +228,9 @@ describe("a full restore and journal writes made meanwhile (BUG-1083)", () => {
   });
 
   it("does not replay old WAL entries over the restored journal when they cannot be removed", async () => {
-    expect(journalStorageService.appendWalOpsSync([{ op: "put", entry: trade("stale") }]).ok).toBe(true);
+    expect(journalStorageService.appendWalOpsSync({ upserts: [trade("stale")] }).ok).toBe(true);
+    const before = journalStorageService.readAllWals();
+    expect(before.ok && before.allOps.map((op) => op.op)).toEqual(["put"]);
     const walKeys = new Set(journalStorageService.readAllWals().ok ? Object.keys(localStorage) : []);
     const real = localStorage;
     const refuseWal = (key: string) => {
@@ -340,5 +341,63 @@ describe("a full restore and journal writes made meanwhile (BUG-1083)", () => {
       await journalStorageService.endRestore({ discardPending: true });
     }
     expect(journalState.entries.map((e) => e.id)).toEqual(["old"]);
+  });
+
+  it("restores over an unreadable WAL and removes it", async () => {
+    const key = `${CONSTANTS.LOCAL_STORAGE_JOURNAL_WAL_KEY}__broken`;
+    localStorage.setItem(key, "{broken");
+    const result = await backupService.restoreFromBackup(backupWith(JSON.stringify([trade("restored")])));
+    expect(result.success).toBe(true);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(await storedIds()).toEqual(["restored"]);
+  });
+
+  it("says that the journal was not read back when a later section failed too", async () => {
+    const setItem = safeLocalStorage.setItem.bind(safeLocalStorage);
+    vi.spyOn(safeLocalStorage, "setItem").mockImplementation((key, value) => {
+      if (key === CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY) throw new Error("quota");
+      return setItem(key, value);
+    });
+    vi.spyOn(journalStorageService, "loadAll").mockResolvedValue({ status: "error", error: new Error("blocked") });
+    const backup = JSON.parse(backupWith(JSON.stringify([trade("restored")])));
+    backup.data.settings = "{}";
+    const result = await backupService.restoreFromBackup(JSON.stringify(backup));
+    expect(result).toMatchObject({ success: false, message: "app.restorePartialReadbackFailed" });
+  });
+
+  it("does not report a read-back nobody did", async () => {
+    const service = journalStorageService as unknown as { reloadHandler: unknown };
+    const handler = service.reloadHandler;
+    service.reloadHandler = null;
+    try {
+      expect(await journalStorageService.requestStoreReload()).toBe(false);
+    } finally {
+      service.reloadHandler = handler;
+    }
+  });
+
+  it("refuses changes during a restore without IndexedDB too", async () => {
+    let restoring: boolean | undefined;
+    vi.spyOn(journalStorageService, "clearAllWalsSync").mockImplementationOnce(() => {
+      restoring = journalState.isRestoring;
+    });
+    vi.stubGlobal("indexedDB", undefined);
+    try {
+      await backupService.restoreFromBackup(backupWith(JSON.stringify([trade("restored")])));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(restoring).toBe(true);
+    expect(journalState.isRestoring).toBe(false);
+  });
+
+  it("lets the background repair run again only after a failed restore", async () => {
+    const again = vi.spyOn(journalState, "allowBackgroundRepairAgain");
+    journalStorageService.beginRestore();
+    await journalStorageService.endRestore({ discardPending: true });
+    expect(again).not.toHaveBeenCalled();
+    journalStorageService.beginRestore();
+    await journalStorageService.endRestore();
+    expect(again).toHaveBeenCalledTimes(1);
   });
 });

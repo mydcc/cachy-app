@@ -49,6 +49,7 @@
     "backupPasswordRequired": "A password is required for encryption.",
     "backupPasswordEntryPrompt": "This backup is encrypted. Please enter the password:",
     "backupWrongPassword": "Wrong password. Restore failed.",
+    "restorePartialReadbackFailed": "The journal was restored, but the rest of the backup could not be applied, and the journal could not be read back yet. Reload the application and check your journal before trading.",
     "restoreReadbackFailed": "The backup was restored, but the journal could not be read back yet. The application will now reload; please check your journal before trading.",
     "backupRejected": "Backup restore rejected: Invalid section(s): {sections}. No changes were applied.",
     "marketDashboard": {

@@ -10,6 +10,7 @@ const {
     mockJournalFlush,
     mockEntries,
     mockUpdateEntry,
+    restore,
 } = vi.hoisted(() => ({
     mockShowToast: vi.fn(),
     mockAsk: vi.fn(),
@@ -17,6 +18,7 @@ const {
     mockJournalFlush: vi.fn(async () => {}),
     mockEntries: [] as JournalEntry[],
     mockUpdateEntry: vi.fn(),
+    restore: { running: false },
 }));
 
 vi.mock("$app/env", () => ({ browser: true }));
@@ -58,6 +60,9 @@ vi.mock("../stores/journal.svelte", () => ({
         },
         allStoredEntries: () => mockEntries,
         set: mockJournalSet,
+        get isRestoring() {
+            return restore.running;
+        },
         clear: vi.fn(),
         updateEntry: mockUpdateEntry,
         flush: mockJournalFlush,
@@ -253,6 +258,18 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
             ["1", "Open", "50000"],
             ["2", "Lost", "3000"],
         ]);
+    });
+
+    it("adds no second message when a running restore refused the import (BUG-1083)", async () => {
+        mockJournalSet.mockReturnValueOnce(false);
+        restore.running = true;
+        try {
+            await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"));
+        } finally {
+            restore.running = false;
+        }
+        expect(mockJournalSet).toHaveBeenCalledTimes(1);
+        expect(mockShowToast).not.toHaveBeenCalledWith("journal.unreadableKept", "error");
     });
 
     it("importFromCSV writes nothing when the review is cancelled", async () => {

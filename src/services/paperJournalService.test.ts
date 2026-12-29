@@ -191,6 +191,19 @@ describe("paper journal — opening", () => {
 });
 
 describe("paper journal — closing", () => {
+    it("journals a trade opened and closed while a restore failed (BUG-1083)", async () => {
+        journalStorageService.beginRestore();
+        try {
+            await open("1", { slPrice: "49000" });
+            feed.BTCUSDT = new Decimal(51000);
+            await close("1");
+            expect(journalState.entries).toEqual([]);
+        } finally {
+            await journalStorageService.endRestore();
+        }
+        expect(journalState.entries.map((e) => e.status)).toEqual(["Won"]);
+    });
+
     it("completes a close that a restore refused once the restore is over (BUG-1083)", async () => {
         await open("1", { slPrice: "49000" });
         journalStorageService.beginRestore();

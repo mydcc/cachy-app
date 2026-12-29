@@ -838,7 +838,7 @@ export class JournalManager {
       this.dirtyDeletes.delete(idStr);
       this.dirtyUpserts.set(idStr, entry);
     }
-    this._entries = next;
+    this.setEntries(next);
     this.scheduleSave();
   }
 
@@ -1102,7 +1102,8 @@ journalStorageService.registerReloadHandler(async (options) => {
   await journalState.reload(options);
   return journalState.hydrationState === "ready";
 });
-// What the device refuses is at least kept in the WAL.
+// What the device refuses is kept in the WAL, unless that would write a whole
+// journal over newer data; that stays in memory and is saved after a failure.
 journalStorageService.registerFlushHandler(async () => {
   if (!(await journalState.flush())) journalState.persistNow();
 });

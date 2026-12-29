@@ -983,17 +983,18 @@ export async function restoreFromBackup(
         }
       }
       if (!addUnresolved(heldRows)) return heldRefused;
+      // Pending changes are written first where the device accepts them, so a
+      // failed restore cannot lose them. A failing save must not stop the restore
+      // that may be its remedy.
+      await journalStorageService.requestStoreFlush().catch((err) => {
+        console.warn("Backup Logic: Could not save pending changes before restore:", err);
+      });
+      if (!journalStorageService.beginRestore()) {
+        return { success: false, message: "A restore is already running." };
+      }
+      fenced = true;
       if (typeof indexedDB !== "undefined") {
         try {
-          // Pending changes are written first where the device accepts them, so a
-          // failed restore cannot lose them. A failing save must not stop the restore that may be its remedy.
-          await journalStorageService.requestStoreFlush().catch((err) => {
-            console.warn("Backup Logic: Could not save pending changes before restore:", err);
-          });
-          if (!journalStorageService.beginRestore()) {
-            return { success: false, message: "A restore is already running." };
-          }
-          fenced = true;
           const committed = await journalStorageService.commitChanges(
             { replaceAll: entriesArray },
             undefined,
@@ -1044,17 +1045,23 @@ export async function restoreFromBackup(
     return done;
   } catch (error) {
     console.error("Failed to parse or restore backup file.", error);
-    return {
+    done = {
       success: false,
       message: journalRestored
         ? "The journal was restored, but the rest of the backup could not be applied."
         : "The selected file is not a valid backup file.",
     };
+    return done;
   } finally {
     // Also when a later section failed: memory must not stay on the old journal.
     if (fenced || journalRestored) {
       const readBack = await resumeJournal(journalRestored);
-      if (!readBack && done) done.message = "app.restoreReadbackFailed";
+      // Only a restored journal can be reported as not read back.
+      if (!readBack && journalRestored && done) {
+        done.message = done.success
+          ? "app.restoreReadbackFailed"
+          : "app.restorePartialReadbackFailed";
+      }
     }
   }
 }

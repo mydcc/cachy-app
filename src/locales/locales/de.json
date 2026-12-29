@@ -49,6 +49,7 @@
     "backupPasswordRequired": "Ein Passwort ist für die Verschlüsselung erforderlich.",
     "backupPasswordEntryPrompt": "Dieses Backup ist verschlüsselt. Bitte gib das Passwort ein:",
     "backupWrongPassword": "Falsches Passwort. Wiederherstellung fehlgeschlagen.",
+    "restorePartialReadbackFailed": "Das Journal wurde wiederhergestellt, aber der Rest des Backups konnte nicht übernommen werden, und das Journal konnte noch nicht wieder gelesen werden. Lade die Anwendung neu und prüfe dein Journal, bevor du handelst.",
     "restoreReadbackFailed": "Das Backup wurde wiederhergestellt, aber das Journal konnte noch nicht wieder gelesen werden. Die Anwendung wird jetzt neu geladen; bitte prüfe dein Journal, bevor du handelst.",
     "backupRejected": "Wiederherstellung abgelehnt: Ungültige Abschnitt(e): {sections}. Es wurden keine Änderungen übernommen.",
     "marketDashboard": {

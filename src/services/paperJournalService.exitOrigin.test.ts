@@ -230,6 +230,18 @@ describe("FEAT-0812 — a book reset must not rewrite old attribution", () => {
 });
 
 describe("a restore and a bot's exit verdict", () => {
+    it("keeps the verdict of a trade the restore kept out of the journal", async () => {
+        journalStorageService.beginRestore();
+        try {
+            const positionId = await open(BOT_STAMP);
+            paperJournalService.recordBotExit(positionId);
+            await closeByHand();
+        } finally {
+            await journalStorageService.endRestore();
+        }
+        expect(journalState.entries.map((e) => [e.status !== "Open", e.exitOrigin])).toEqual([[true, "bot"]]);
+    });
+
     it("keeps the verdict a restore refused (BUG-1083)", async () => {
         const positionId = await open(BOT_STAMP);
         journalStorageService.beginRestore();

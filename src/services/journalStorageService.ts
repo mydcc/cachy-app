@@ -423,9 +423,10 @@ export class JournalStorageService {
     this.reloadHandler = handler;
   }
 
-  /** False if the handler says it could not read the device. */
+  /** False if nobody read the device again. */
   async requestStoreReload(options?: { discardPending?: boolean }): Promise<boolean> {
-    return (await this.reloadHandler?.(options)) !== false;
+    if (!this.reloadHandler) return false;
+    return (await this.reloadHandler(options)) !== false;
   }
 
   subscribeCommits(listener: () => void): () => void {
