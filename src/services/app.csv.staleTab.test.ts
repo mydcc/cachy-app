@@ -186,6 +186,22 @@ describe("BUG-1081 — CSV import beside another tab", () => {
     expect(await journalState.flush()).toBe(true);
   });
 
+  it("takes no import while the whole journal is being written", async () => {
+    let release!: (committed: boolean) => void;
+    const commit = vi
+      .spyOn(journalStorageService, "commitChanges")
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => (release = resolve)));
+    journalState.set([entry("kept")]);
+    const flushing = journalState.flush();
+    await vi.waitFor(() => expect(commit).toHaveBeenCalled());
+
+    const taken = journalState.importEntries([entry("late")]);
+    // Released first, so that a failure does not leave the write hanging.
+    release(true);
+    expect(taken).toBe(false);
+    expect(await flushing).toBe(true);
+  });
+
   it("says that a restore is running when it starts during the import", async () => {
     app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => {
       journalStorageService.beginRestore();

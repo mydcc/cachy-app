@@ -870,8 +870,9 @@ export class JournalManager {
       return false;
     }
     // A pending replacement would carry these out as a whole-journal write,
-    // from a copy that a reload does not refresh.
-    if (this.dirtyReplaceAll) {
+    // from a copy that a reload does not refresh. A running one may fail and
+    // be queued again.
+    if (this.dirtyReplaceAll || this.inFlightCommitChanges?.replaceAll !== undefined) {
       console.warn("[Journal] Refused importEntries() while a replaceAll is pending");
       return false;
     }
