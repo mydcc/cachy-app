@@ -4687,7 +4687,9 @@
     "import": {
       "title": "Import",
       "message": "{count, plural, one {{shown} Trade importieren?} other {{shown} Trades importieren?}}",
-      "replaceNote": "{count, plural, one {{shown} davon ersetzt einen vorhandenen Trade.} other {{shown} davon ersetzen vorhandene Trades.}}"
+      "replaceNote": "{count, plural, one {{shown} davon ersetzt einen vorhandenen Trade.} other {{shown} davon ersetzen vorhandene Trades.}}",
+      "skippedNote": "{count, plural, one {{shown} Zeile wird nicht importiert.} other {{shown} Zeilen werden nicht importiert.}}",
+      "skippedNoteColumns": "{count, plural, one {{shown} Zeile wird nicht importiert ({columns}).} other {{shown} Zeilen werden nicht importiert ({columns}).}}"
     },
     "adjustMargin": {
       "title": "Positions-Margin anpassen",

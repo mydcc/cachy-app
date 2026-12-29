@@ -170,7 +170,10 @@ function targetKey(header: string): string | undefined {
   return match ? `TP${match[1]} ${match[2] === "%" ? "%" : "Preis"}` : undefined;
 }
 
-/** Spellings of "no value" that have always been imported as zero. */
+/**
+ * Spellings of "no value" that have always been imported as zero. The entry
+ * price is the exception: such a row is skipped (BUG-1075).
+ */
 const PLACEHOLDER = /^(n\/a|na|null|-|–|—)$/i;
 
 /**

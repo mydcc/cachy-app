@@ -481,29 +481,61 @@ export const app = {
         if (entries.length > 0) {
           // Stored trades must be loaded to say how many the file replaces.
           await journalState.ready;
-          const stored = new Set(journalState.entries.map((entry) => String(entry.id)));
-          const replaced = new Set(
-            entries.map((entry) => String(entry.id)).filter((id) => stored.has(id)),
-          ).size;
-          let message = t("modals.import.message", {
-            values: { count: entries.length, shown: groupThousands(String(entries.length)) },
-          });
-          if (replaced > 0) {
-            message += ` ${t("modals.import.replaceNote", {
-              values: { count: replaced, shown: groupThousands(String(replaced)) },
-            })}`;
-          }
-          const confirmed = await modalState.show(t("modals.import.title"), message, "confirm");
-          if (confirmed) {
-            await journalState.ready;
+          const unreadable = () => {
             const hydration = (journalState as { hydrationState?: string }).hydrationState;
-            if (hydration === "loading" || hydration === "unreadable" || hydration === "error") {
+            return hydration === "loading" || hydration === "unreadable" || hydration === "error";
+          };
+          const countReplaced = () => {
+            const stored = new Set(journalState.entries.map((entry) => String(entry.id)));
+            return new Set(entries.map((entry) => String(entry.id)).filter((id) => stored.has(id)))
+              .size;
+          };
+          const buildMessage = (replaced: number) => {
+            const parts = [
+              t("modals.import.message", {
+                values: { count: entries.length, shown: groupThousands(String(entries.length)) },
+              }),
+            ];
+            if (replaced > 0) {
+              parts.push(
+                t("modals.import.replaceNote", {
+                  values: { count: replaced, shown: groupThousands(String(replaced)) },
+                }),
+              );
+            }
+            // The toast fades; what is left out belongs next to the consent.
+            if (skippedCount > 0) {
+              const values = { count: skippedCount, shown: groupThousands(String(skippedCount)) };
+              const columns = skippedColumns?.join(", ");
+              parts.push(
+                columns
+                  ? t("modals.import.skippedNoteColumns", { values: { ...values, columns } })
+                  : t("modals.import.skippedNote", { values }),
+              );
+            }
+            return parts.join(" ");
+          };
+
+          let replaced = 0;
+          let confirmed = false;
+          // Ask again while the journal changed under the open dialog.
+          for (;;) {
+            if (unreadable()) {
               uiState.showToast(t("journal.unreadableKept"), "error");
               return;
             }
+            const current = countReplaced();
+            if (confirmed && current === replaced) break;
+            replaced = current;
+            confirmed = Boolean(
+              await modalState.show(t("modals.import.title"), buildMessage(replaced), "confirm"),
+            );
+            if (!confirmed) return;
+          }
+          {
             const combined = [...journalState.entries, ...entries];
             const unique = Array.from(
-              new Map(combined.map((item) => [item.id, item])).values(),
+              new Map(combined.map((item) => [String(item.id), item])).values(),
             );
             if (!journalState.set(unique)) {
               uiState.showToast(t("journal.unreadableKept"), "error");

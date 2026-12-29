@@ -79,3 +79,31 @@ describe("modals.import.message plural", () => {
         );
     });
 });
+
+describe("import confirmation notes (BUG-1075)", () => {
+    const values = { count: 1, shown: "1", columns: "Status" };
+    const many = { count: 1234, shown: "1,234", columns: "Status" };
+
+    it("reads in English", () => {
+        const t = get(_);
+        expect(t("modals.import.replaceNote", { values })).toBe("1 of them replaces a stored trade.");
+        expect(t("modals.import.skippedNoteColumns", { values: many })).toBe(
+            "1,234 rows will not be imported (Status).",
+        );
+        expect(t("modals.import.skippedNote", { values })).toBe("1 row will not be imported.");
+    });
+
+    it("reads in German", async () => {
+        await useLocale("de");
+        const t = get(_);
+        expect(t("modals.import.replaceNote", { values: many })).toBe(
+            "1,234 davon ersetzen vorhandene Trades.",
+        );
+        expect(t("modals.import.skippedNoteColumns", { values })).toBe(
+            "1 Zeile wird nicht importiert (Status).",
+        );
+        expect(t("modals.import.skippedNote", { values: many })).toBe(
+            "1,234 Zeilen werden nicht importiert.",
+        );
+    });
+});

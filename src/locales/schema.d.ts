@@ -4026,6 +4026,8 @@ export type TranslationKey =
   | "modals.import.title"
   | "modals.import.message"
   | "modals.import.replaceNote"
+  | "modals.import.skippedNote"
+  | "modals.import.skippedNoteColumns"
   | "modals.adjustMargin.title"
   | "modals.adjustMargin.currentMargin"
   | "modals.adjustMargin.liquidation"

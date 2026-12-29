@@ -43,18 +43,25 @@ Skip and name such rows, or ask the trader. Decide before implementing.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces each defect and fails without the fix
+- [x] A test reproduces each defect and fails without the fix
 - [x] No status or date is invented for an imported row
 
 ## State
 
 Done: a row with an empty or unknown status, an empty date, an empty symbol or a
-placeholder entry price is skipped and its column named; the confirmation says
-how many stored trades the file replaces.
+placeholder entry price is skipped and its column named. The confirmation says
+how many stored trades the file replaces and how many rows are left out, and
+asks again when the replaced count changes while it is open.
+
+Accepted consequences: a skipped row does not reach the daily loss limit, and a
+stored trade with the same id stays as it was. A Cachy export of a stored entry
+with an unreadable date or an empty symbol loses that row on re-import. Foreign
+files with other status words are skipped.
 
 Open: whether an empty entry price should skip the row (Cachy exports synced
 trades without one), a percent cell written as a fraction, a row with an empty
-id, `065.000` in `;` files, the quadratic splitter and the missing size check.
+id, two rows with the same id (the last one wins, uncounted), `065.000` in `;`
+files, the quadratic splitter and the missing size check.
 
 ## Out of scope
 
