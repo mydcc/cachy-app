@@ -26,7 +26,8 @@ import {
 import { normalizeJournalEntry, normalizeRepairTimeframe } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import {
-  coerceJournalStatus,
+  KNOWN_JOURNAL_STATUSES,
+  type JournalStatus,
   CLOSED_JOURNAL_STATUSES,
 } from "../lib/journalStatus";
 import { Decimal } from "decimal.js";
@@ -98,7 +99,18 @@ function isCalendarDay(text: string): boolean {
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-/** An empty date stays with `parseDateString` (BUG-1075). */
+/**
+ * The journal status a cell names, in any capitalisation. Anything else skips
+ * the row: `coerceJournalStatus` would book it as closed (BUG-1075).
+ */
+function readStatusCell(raw: string | undefined, column: string): JournalStatus {
+  const written = raw?.trim().toLowerCase();
+  const status = KNOWN_JOURNAL_STATUSES.find((s) => s.toLowerCase() === written);
+  if (!status) throw new CsvCellError(column);
+  return status;
+}
+
+/** A day, which must be written, and an optional time. */
 function readDate(
   date: string,
   time: string,
@@ -108,7 +120,8 @@ function readDate(
 ): Date {
   const day = date?.trim() ?? "";
   const clock = time?.trim() ?? "";
-  if (day && !isCalendarDay(day)) throw new CsvCellError(dateColumn);
+  // `parseDateString` answers an empty day with the current time.
+  if (!isCalendarDay(day)) throw new CsvCellError(dateColumn);
   if (clock && !IMPORT_TIME.test(clock)) throw new CsvCellError(timeColumn);
   const parsed = parseDateString(day, clock.replace(/^(\d):/, "0$1:"), useUtc);
   if (Number.isNaN(parsed.getTime())) throw new CsvCellError(dateColumn);
@@ -631,7 +644,11 @@ export const csvService = {
             "Uhrzeit",
           ).toISOString();
 
-          const rowStatus = coerceJournalStatus(entry.Status);
+          const rowStatus = readStatusCell(entry.Status, "Status");
+          if (!entry.Symbol?.trim()) throw new CsvCellError("Symbol");
+          // "n/a" is no price. An empty cell stays unknown: Cachy exports
+          // synced trades without one.
+          if (PLACEHOLDER.test(entry.Einstieg?.trim() ?? "")) throw new CsvCellError("Einstieg");
 
           const parsedExitDate = readOptionalDate(entry, "Exit Date", useUtcDateParsing);
           // The entry day decides nothing, so an unreadable one is left out; the

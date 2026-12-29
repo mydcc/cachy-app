@@ -479,11 +479,21 @@ export const app = {
           );
         }
         if (entries.length > 0) {
-          const confirmed = await modalState.show(
-            t("modals.import.title"),
-            t("modals.import.message", { values: { count: entries.length, shown: groupThousands(String(entries.length)) } }),
-            "confirm",
-          );
+          // Stored trades must be loaded to say how many the file replaces.
+          await journalState.ready;
+          const stored = new Set(journalState.entries.map((entry) => String(entry.id)));
+          const replaced = new Set(
+            entries.map((entry) => String(entry.id)).filter((id) => stored.has(id)),
+          ).size;
+          let message = t("modals.import.message", {
+            values: { count: entries.length, shown: groupThousands(String(entries.length)) },
+          });
+          if (replaced > 0) {
+            message += ` ${t("modals.import.replaceNote", {
+              values: { count: replaced, shown: groupThousands(String(replaced)) },
+            })}`;
+          }
+          const confirmed = await modalState.show(t("modals.import.title"), message, "confirm");
           if (confirmed) {
             await journalState.ready;
             const hydration = (journalState as { hydrationState?: string }).hydrationState;

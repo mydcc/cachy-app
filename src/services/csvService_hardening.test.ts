@@ -86,14 +86,17 @@ ${safeId},2023-01-01,12:00,BTCUSDT,Long,CLOSED,50000,49000`;
 describe('CSV Service — BUG-0499 (status coercion and close-day backfill)', () => {
     const header = `ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Stop Loss`;
 
-    it('coerces a foreign status to the legacy terminal Closed', () => {
+    // BUG-1075: an import skips what it would otherwise have to guess. Stored
+    // entries are still coerced on load.
+    it('skips a row with a foreign status', () => {
         const csvContent = `${header}
 t1,2023-01-01,12:00,BTCUSDT,Long,Breakeven,50000,49000`;
 
-        const [trade] = csvService.parseCSVContent(csvContent, {
+        const result = csvService.parseCSVContentDetailed(csvContent, {
             useUtcDateParsing: true,
         });
-        expect(trade.status).toBe("Closed");
+        expect(result.entries).toEqual([]);
+        expect(result.skippedColumns).toEqual(["Status"]);
     });
 
     it('accepts buy/sell as aliases for long/short (BUG-0727 review)', () => {

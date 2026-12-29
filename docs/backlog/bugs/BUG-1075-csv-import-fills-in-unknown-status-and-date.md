@@ -2,7 +2,7 @@
 id: BUG-1075
 title: "CSV import fills in an unknown status and an empty date"
 type: bug
-status: specced
+status: ready
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -44,7 +44,17 @@ Skip and name such rows, or ask the trader. Decide before implementing.
 ## Acceptance criteria
 
 - [ ] A test reproduces each defect and fails without the fix
-- [ ] No status or date is invented for an imported row
+- [x] No status or date is invented for an imported row
+
+## State
+
+Done: a row with an empty or unknown status, an empty date, an empty symbol or a
+placeholder entry price is skipped and its column named; the confirmation says
+how many stored trades the file replaces.
+
+Open: whether an empty entry price should skip the row (Cachy exports synced
+trades without one), a percent cell written as a fraction, a row with an empty
+id, `065.000` in `;` files, the quadratic splitter and the missing size check.
 
 ## Out of scope
 

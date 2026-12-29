@@ -57,7 +57,7 @@ export const CLOSED_JOURNAL_STATUSES: ReadonlySet<JournalStatus> = new Set([
  * close day required, BUG-0499) instead of silently dropping it from every
  * filter that switches on the known members.
  *
- * This rewrites what the user sees on load/import: a stored `"Breakeven"`
+ * This rewrites what the user sees on load (a CSV import skips the row instead, BUG-1075): a stored `"Breakeven"`
  * comes back as `"Closed"`. That migration is deliberate — the alternative
  * is a status no counter, filter or gate understands — and it is pinned by
  * the coerce tests in `csvService_hardening.test.ts` and
