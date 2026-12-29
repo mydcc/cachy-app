@@ -946,6 +946,8 @@ export function createLiveGridEnvironment(
    */
   const lastSeenQty = new Map<string, Decimal>();
   const closedSinceSeen = new Map<string, Decimal>();
+  /** A replayed close (BUG-0885) is counted once, not once per try to store it. */
+  const countedCloses = new Set<string>();
   /**
    * Grids the venue closed out, with when their stop is asked for again: they
    * open nothing until the run has left the running states, so a stop that
@@ -1869,7 +1871,8 @@ export function createLiveGridEnvironment(
       }
       persistOpenings();
       const held = knownPositionIds.get(`${grid.id}:${direction}`);
-      if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held)) {
+      if (fill.slotIndex >= 0 && held !== undefined && lastSeenQty.has(held) && !countedCloses.has(String(id))) {
+        countedCloses.add(String(id));
         closedSinceSeen.set(held, (closedSinceSeen.get(held) ?? new Decimal(0)).plus(fill.qty));
       }
     }

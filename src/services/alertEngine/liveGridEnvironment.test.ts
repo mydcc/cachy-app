@@ -1930,6 +1930,35 @@ describe("BUG-0900 — a position the venue reduced without a fill of the grid's
         expect(onPositionReduced).not.toHaveBeenCalled();
     });
 
+    it("counts a replayed close of its own once (BUG-1083)", async () => {
+        const { d, env, onPositionReduced, advance } = setup();
+        const close = {
+            gridId: "g-1",
+            slotIndex: 0,
+            leg: "close" as const,
+            side: "SELL" as const,
+            orderId: "o-2",
+            qty: new Decimal("0.01"),
+            price: new Decimal("42000"),
+            at: 3000,
+        };
+        // The journal takes neither try, so the venue hands the fill out again.
+        d.value.journal.addEntry = () => false;
+        d.value.journal.persist = () => false;
+        d.fills.push(close);
+        env.fills();
+        d.fills.push(close);
+        env.fills();
+
+        // 0.01 is the grid's own close, the other 0.01 the venue took.
+        d.positions.splice(0, 1, pos("0.03"));
+        env.fills();
+        advance(20_000);
+        env.fills();
+
+        expect(onPositionReduced).toHaveBeenCalledWith("g-1");
+    });
+
     it("lets a lagging read recover: the position shown whole again clears the suspicion", () => {
         const { d, env, onPositionReduced, advance } = setup();
 

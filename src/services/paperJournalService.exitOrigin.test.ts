@@ -44,6 +44,7 @@ import { paperExchange, setPaperPriceFeed } from "./paperExchange";
 import { paperJournalService } from "./paperJournalService";
 import { paperState } from "../stores/paperTrading.svelte";
 import { journalState } from "../stores/journal.svelte";
+import { journalStorageService } from "./journalStorageService";
 
 const PRICE = new Decimal(50000);
 const HASH = "ab".repeat(32);
@@ -225,5 +226,19 @@ describe("FEAT-0812 — a book reset must not rewrite old attribution", () => {
         expect(journalState.entries.find((e) => e.id === "legacy-1")?.exitOrigin).toBe(
             "manual",
         );
+    });
+});
+
+describe("a restore and a bot's exit verdict", () => {
+    it("keeps the verdict a restore refused (BUG-1083)", async () => {
+        const positionId = await open(BOT_STAMP);
+        journalStorageService.beginRestore();
+        try {
+            paperJournalService.recordBotExit(positionId);
+        } finally {
+            await journalStorageService.endRestore();
+        }
+        await closeByHand();
+        expect(journalState.entries[0].exitOrigin).toBe("bot");
     });
 });

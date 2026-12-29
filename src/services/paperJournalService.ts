@@ -37,6 +37,7 @@
 import { Decimal } from "decimal.js";
 import { gridEntryPrice, gridOwnedAmount } from "../lib/gridPositionShare";
 import { paperState, type PaperFill, type PaperPosition } from "../stores/paperTrading.svelte";
+import { journalStorageService } from "./journalStorageService";
 import { journalState } from "../stores/journal.svelte";
 import { logger } from "./logger";
 import type { JournalEntry } from "../stores/types";
@@ -214,9 +215,21 @@ class PaperJournalService {
      * tick would serialise the whole journal to `localStorage` once a second
      * for an unrealised number the panel already shows live.
      */
+    /** Bot exit verdicts a running restore refused. */
+    private owedBotExits = new Set<string>();
+
+    constructor() {
+        // A successful restore reloads the page; only a failed one leaves work.
+        journalStorageService.onRestoreEnded((replaced) => {
+            if (replaced) this.owedBotExits.clear();
+            else this.reconcile();
+        });
+    }
+
     public reconcile(): void {
         if (!paperState.enabled) return;
         try {
+            for (const positionId of [...this.owedBotExits]) this.recordBotExit(positionId);
             this.completeBotShareEntries();
             this.openEntries();
             this.completeClosedEntries();
@@ -256,8 +269,16 @@ class PaperJournalService {
                 break;
             }
         }
-        if (entry === undefined || entry.exitOrigin === "bot") return;
-        journalState.updateEntry({ ...entry, exitOrigin: "bot" });
+        if (entry === undefined || entry.exitOrigin === "bot") {
+            this.owedBotExits.delete(positionId);
+            return;
+        }
+        // Refused during a restore: owed until it is taken.
+        if (journalState.updateEntry({ ...entry, exitOrigin: "bot" })) {
+            this.owedBotExits.delete(positionId);
+        } else {
+            this.owedBotExits.add(positionId);
+        }
     }
 
     /** Creates or refreshes the entry following each open position. */
@@ -515,7 +536,9 @@ class PaperJournalService {
         const exitOrigin: "bot" | "manual" | undefined =
             existing.origin === "bot"
                 ? (existing.exitOrigin ??
-                      (totals.lastCloseBy === "plan" ? "bot" : "manual"))
+                      (this.owedBotExits.has(positionId) || totals.lastCloseBy === "plan"
+                          ? "bot"
+                          : "manual"))
                 : undefined;
 
         // Refused during a restore: the link stays, so it is completed later.
@@ -535,7 +558,10 @@ class PaperJournalService {
             totalRR: risk.gt(0) ? netProfit.div(risk) : new Decimal(0),
             positionSize: totals.closeQty,
         });
-        if (completed) paperState.clearJournalLink(positionId);
+        if (completed) {
+            paperState.clearJournalLink(positionId);
+            this.owedBotExits.delete(positionId);
+        }
     }
 }
 

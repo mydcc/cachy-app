@@ -733,15 +733,28 @@ export async function createBackup(
   return { downloaded: true, journalIncluded: built.journalIncluded };
 }
 
+const READ_BACK_TIMEOUT_MS = 15_000;
+
 /**
  * Lifts the restore fence and has the store read the device again. A restored
  * journal replaces what is in memory; after a failure unsaved changes are kept.
+ * False if the journal was not read back; the store stays closed while it reads.
  */
-async function resumeJournal(restored: boolean): Promise<void> {
+async function resumeJournal(restored: boolean): Promise<boolean> {
+  const readBack = journalStorageService
+    .endRestore(restored ? { discardPending: true } : undefined)
+    .catch((err) => {
+      console.error("Backup Logic: Failed to reload the journal after a restore:", err);
+      return false;
+    });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), READ_BACK_TIMEOUT_MS);
+  });
   try {
-    await journalStorageService.endRestore(restored ? { discardPending: true } : undefined);
-  } catch (err) {
-    console.error("Backup Logic: Failed to reload the journal after a restore:", err);
+    return await Promise.race([readBack, timedOut]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -763,6 +776,7 @@ export async function restoreFromBackup(
     };
   }
 
+  let done: { success: boolean; message: string } | undefined;
   let journalRestored = false;
   let fenced = false;
   try {
@@ -989,7 +1003,6 @@ export async function restoreFromBackup(
           if (committed === false) throw new Error("Journal restore was superseded");
           // From here the device holds the restored journal.
           journalRestored = true;
-          journalStorageService.clearAllWalsSync();
           safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
         } catch (err) {
           console.error("Backup Logic: Failed to restore journal to IndexedDB:", err);
@@ -1003,22 +1016,6 @@ export async function restoreFromBackup(
         restoreField(JSON.stringify(entriesArray), CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
         journalRestored = true;
       }
-    } else if (fullReplace && data.journal === "" && !data.journalUnavailable) {
-      // Only treat explicit empty string (never `null`/unavailable, H4) as a clear request.
-      if (typeof indexedDB !== "undefined") {
-        try {
-          await journalStorageService.clearAll({ confirmed: true });
-        } catch (err) {
-          console.error("Backup Logic: Failed to clear journal during full restore:", err);
-          return {
-            success: false,
-            message: "Failed to clear existing journal during restore.",
-          };
-        }
-      }
-      journalStorageService.clearAllWalsSync();
-      safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-      journalRestored = true;
     }
 
     restoreField(settingsPayload, CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY);
@@ -1040,10 +1037,11 @@ export async function restoreFromBackup(
       if (section !== "importUnresolved") restoreField(data[section], BOT_STORAGE_KEYS[section]);
     }
 
-    return {
+    done = {
       success: true,
       message: "Restore successful! The application will now reload.",
     };
+    return done;
   } catch (error) {
     console.error("Failed to parse or restore backup file.", error);
     return {
@@ -1054,6 +1052,9 @@ export async function restoreFromBackup(
     };
   } finally {
     // Also when a later section failed: memory must not stay on the old journal.
-    if (fenced || journalRestored) await resumeJournal(journalRestored);
+    if (fenced || journalRestored) {
+      const readBack = await resumeJournal(journalRestored);
+      if (!readBack && done) done.message = "app.restoreReadbackFailed";
+    }
   }
 }

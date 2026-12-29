@@ -44,6 +44,11 @@ export class JournalManager {
   }
 
   set entries(value: JournalEntry[]) {
+    if (this.refusedByRestore()) return;
+    this.setEntries(value);
+  }
+
+  private setEntries(value: JournalEntry[]) {
     this._entries = value;
     this.rebuildIndex();
   }
@@ -216,7 +221,7 @@ export class JournalManager {
             merged.push(entry);
           }
         }
-        this.entries = merged;
+        this.setEntries(merged);
         this.rebuildIndex();
         this.hydrationState = "ready";
         if (result.gridReceiptCorrupt) {
@@ -226,7 +231,7 @@ export class JournalManager {
         return;
       }
 
-      this.entries = result.entries;
+      this.setEntries(result.entries);
       this.rebuildIndex();
       this.hydrationState = "ready";
       if (result.gridReceiptCorrupt) {
@@ -337,6 +342,12 @@ export class JournalManager {
       console.warn("[Journal] ATR auto-calculation failed:", err);
     });
     return this.autoRepairPromise;
+  }
+
+  /** A repair whose writes a restore refused may run again. */
+  allowBackgroundRepairAgain() {
+    this.autoRepairStarted = false;
+    this.autoRepairPromise = null;
   }
 
   private async runBackgroundRepair() {
@@ -659,9 +670,9 @@ export class JournalManager {
     if (existingIdx !== undefined) {
       const next = this.entries.slice();
       next[existingIdx] = entry;
-      this.entries = next;
+      this.setEntries(next);
     } else {
-      this.entries = [...this.entries, entry];
+      this.setEntries([...this.entries, entry]);
       this.indexById.set(idStr, this.entries.length - 1);
     }
     this.dirtyDeletes.delete(idStr);
@@ -711,7 +722,7 @@ export class JournalManager {
       const nextEntry = this.applyEntryUpdate(this.entries[index], updatedEntry);
       const next = this.entries.slice();
       next[index] = nextEntry;
-      this.entries = next;
+      this.setEntries(next);
       this.dirtyDeletes.delete(idStr);
       this.dirtyUpserts.set(idStr, nextEntry);
       this.scheduleSave();
@@ -763,7 +774,7 @@ export class JournalManager {
     );
 
     if (applied === 0) return 0;
-    this.entries = nextEntries;
+    this.setEntries(nextEntries);
     this.scheduleSave();
     return applied;
   }
@@ -773,11 +784,24 @@ export class JournalManager {
     const idStr = String(id);
     clearRepairCooldownForTrade(id);
     if (!this.indexById.has(idStr)) return;
-    this.entries = this.entries.filter((e) => String(e.id) !== idStr);
+    this.setEntries(this.entries.filter((e) => String(e.id) !== idStr));
     this.rebuildIndex();
     this.dirtyUpserts.delete(idStr);
     this.dirtyDeletes.add(idStr);
     this.scheduleSave();
+  }
+
+  /** Deletes now, or once a running restore has failed; a restored journal is left alone. */
+  deleteEntriesWhenAllowed(waiting: Iterable<string | number>) {
+    const ids = Array.from(waiting);
+    if (!journalStorageService.isRestoreHeld) {
+      this.deleteEntries(ids);
+      return;
+    }
+    const stop = journalStorageService.onRestoreEnded((replaced) => {
+      stop();
+      if (!replaced) this.deleteEntries(ids);
+    });
   }
 
   deleteEntries(ids: Iterable<string | number>) {
@@ -789,7 +813,7 @@ export class JournalManager {
     }
     const next = this.entries.filter((e) => !idSet.has(String(e.id)));
     if (next.length === this.entries.length) return;
-    this.entries = next;
+    this.setEntries(next);
     this.rebuildIndex();
     for (const idStr of idSet) {
       this.dirtyUpserts.delete(idStr);
@@ -888,7 +912,7 @@ export class JournalManager {
       next.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }
 
-    this.entries = next;
+    this.setEntries(next);
     this.scheduleSave();
     return true;
   }
@@ -905,7 +929,7 @@ export class JournalManager {
       );
       return false;
     }
-    this.entries = [...entries];
+    this.setEntries([...entries]);
     this.dirtyReplaceAll = true;
     this.dirtyUpserts.clear();
     this.dirtyDeletes.clear();
@@ -1074,8 +1098,17 @@ registerJournalRepairPort({
   patchEntries: (patches) => journalState.patchEntries(patches),
 });
 
-journalStorageService.registerReloadHandler((options) => journalState.reload(options));
-journalStorageService.registerFlushHandler(() => journalState.flush());
+journalStorageService.registerReloadHandler(async (options) => {
+  await journalState.reload(options);
+  return journalState.hydrationState === "ready";
+});
+// What the device refuses is at least kept in the WAL.
+journalStorageService.registerFlushHandler(async () => {
+  if (!(await journalState.flush())) journalState.persistNow();
+});
+journalStorageService.onRestoreEnded((replaced) => {
+  if (!replaced) journalState.allowBackgroundRepairAgain();
+});
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
 if (import.meta.hot) {

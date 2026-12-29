@@ -201,7 +201,6 @@ describe("paper journal — closing", () => {
         } finally {
             await journalStorageService.endRestore();
         }
-        paperJournalService.reconcile();
         expect(journalState.entries[0].status).toBe("Won");
     });
 

@@ -136,6 +136,7 @@ describe("a full restore and journal writes made meanwhile (BUG-1083)", () => {
       ];
       // A caller that settles on "stored" must not be told so.
       results.push(journalState.persistNow(), journalState.updateEntry(trade("old")));
+      journalState.entries = [];
       // Nothing above may have changed memory.
       results.push(journalState.entries.map((e) => `${e.id}:${e.status}`).join());
     });
@@ -225,5 +226,119 @@ describe("a full restore and journal writes made meanwhile (BUG-1083)", () => {
     release();
     await Promise.all([older, newer]);
     expect(journalState.entries.map((e) => e.id)).toEqual(["newer"]);
+  });
+
+  it("does not replay old WAL entries over the restored journal when they cannot be removed", async () => {
+    expect(journalStorageService.appendWalOpsSync([{ op: "put", entry: trade("stale") }]).ok).toBe(true);
+    const walKeys = new Set(journalStorageService.readAllWals().ok ? Object.keys(localStorage) : []);
+    const real = localStorage;
+    const refuseWal = (key: string) => {
+      if (walKeys.has(key) && key.toLowerCase().includes("wal")) throw new Error("storage blocked");
+    };
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return real.length;
+      },
+      key: (index: number) => real.key(index),
+      getItem: (key: string) => real.getItem(key),
+      clear: () => real.clear(),
+      removeItem: (key: string) => {
+        refuseWal(key);
+        real.removeItem(key);
+      },
+      setItem: (key: string, value: string) => {
+        refuseWal(key);
+        real.setItem(key, value);
+      },
+    });
+    try {
+      const result = await backupService.restoreFromBackup(backupWith(JSON.stringify([trade("restored")])));
+      expect(result.success).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    await journalState.reload();
+    expect(await storedIds()).toEqual(["restored"]);
+  });
+
+  it("keeps a change the device refused in the WAL while a restore runs", async () => {
+    journalState.addEntry(trade("pending"));
+    let inWal = false;
+    vi.spyOn(journalStorageService, "commitChanges").mockImplementation((...args) => {
+      if (args[3]?.restore) {
+        const wals = journalStorageService.readAllWals();
+        inWal = wals.ok && wals.allOps.some((op) => op.op === "put" && op.entry.id === "pending");
+      }
+      return Promise.reject(new Error("disk full"));
+    });
+    const result = await backupService.restoreFromBackup(backupWith(JSON.stringify([trade("restored")])));
+    expect(result.success).toBe(false);
+    expect(inWal).toBe(true);
+  });
+
+  it("says so when the restored journal cannot be read back", async () => {
+    const result = await restoreWhile(() => {
+      vi.spyOn(journalStorageService, "loadAll").mockResolvedValue({ status: "error", error: new Error("blocked") });
+    });
+    expect(result).toMatchObject({ success: true, message: "app.restoreReadbackFailed" });
+  });
+
+  it("does not wait forever for a read-back that hangs, and stays closed", async () => {
+    const original = journalStorageService.loadAll.bind(journalStorageService);
+    let release = () => {};
+    let outcome: unknown;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const done = restoreWhile(() => {
+        vi.spyOn(journalStorageService, "loadAll").mockImplementationOnce(
+          () => new Promise((resolve) => (release = () => resolve(original()))),
+        );
+      }).then((result) => (outcome = result));
+      await vi.waitFor(() => expect(journalStorageService.loadAll).toBeDefined());
+      for (let i = 0; i < 40 && outcome === undefined; i++) await vi.advanceTimersByTimeAsync(1000);
+      expect(outcome).toMatchObject({ success: true, message: "app.restoreReadbackFailed" });
+      expect(journalState.addEntry(trade("late"))).toBe(false);
+      release();
+      await done;
+    } finally {
+      release();
+      vi.useRealTimers();
+      await vi.waitFor(() => expect(journalState.isRestoring).toBe(false));
+    }
+  });
+
+  it("starts a second reload only after the first one has read", async () => {
+    const original = journalStorageService.loadAll.bind(journalStorageService);
+    let release = () => {};
+    const load = vi.spyOn(journalStorageService, "loadAll").mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(original()))),
+    );
+    const both = Promise.all([journalState.reload(), journalState.reload()]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(load).toHaveBeenCalledTimes(1);
+    release();
+    await both;
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes entries that wait for an answer once a failed restore is over", async () => {
+    journalStorageService.beginRestore();
+    try {
+      journalState.deleteEntriesWhenAllowed(["old"]);
+      expect(journalState.entries.map((e) => e.id)).toEqual(["old"]);
+    } finally {
+      await journalStorageService.endRestore();
+    }
+    expect(journalState.entries).toEqual([]);
+  });
+
+  it("does not remove them from a journal that was restored meanwhile", async () => {
+    journalStorageService.beginRestore();
+    try {
+      journalState.deleteEntriesWhenAllowed(["old"]);
+    } finally {
+      await journalStorageService.endRestore({ discardPending: true });
+    }
+    expect(journalState.entries.map((e) => e.id)).toEqual(["old"]);
   });
 });

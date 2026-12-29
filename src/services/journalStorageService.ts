@@ -336,13 +336,31 @@ export class JournalStorageService {
     return true;
   }
 
-  /** Lifts the fence; the store takes changes again once it has reloaded. */
-  async endRestore(options?: { discardPending?: boolean }): Promise<void> {
+  private restoreEndListeners = new Set<(replaced: boolean) => void>();
+
+  /** `replaced` says whether the journal was replaced by the backup. */
+  onRestoreEnded(listener: (replaced: boolean) => void): () => void {
+    this.restoreEndListeners.add(listener);
+    return () => this.restoreEndListeners.delete(listener);
+  }
+
+  /**
+   * Lifts the fence; the store takes changes again once it has reloaded.
+   * False if the store could not read the device again.
+   */
+  async endRestore(options?: { discardPending?: boolean }): Promise<boolean> {
     this.restoreInProgress = false;
     try {
-      await this.requestStoreReload(options);
+      return await this.requestStoreReload(options);
     } finally {
       this.restoreHeld = false;
+      for (const listener of [...this.restoreEndListeners]) {
+        try {
+          listener(options?.discardPending === true);
+        } catch (err) {
+          console.error("[JournalStorage] A restore listener failed.", err);
+        }
+      }
     }
   }
 
@@ -399,16 +417,15 @@ export class JournalStorageService {
     await this.flushHandler?.();
   }
 
-  private reloadHandler: ((options?: { discardPending?: boolean }) => Promise<void>) | null = null;
+  private reloadHandler: ((options?: { discardPending?: boolean }) => Promise<boolean | void>) | null = null;
 
-  registerReloadHandler(handler: (options?: { discardPending?: boolean }) => Promise<void>): void {
+  registerReloadHandler(handler: (options?: { discardPending?: boolean }) => Promise<boolean | void>): void {
     this.reloadHandler = handler;
   }
 
-  async requestStoreReload(options?: { discardPending?: boolean }): Promise<void> {
-    if (this.reloadHandler) {
-      await this.reloadHandler(options);
-    }
+  /** False if the handler says it could not read the device. */
+  async requestStoreReload(options?: { discardPending?: boolean }): Promise<boolean> {
+    return (await this.reloadHandler?.(options)) !== false;
   }
 
   subscribeCommits(listener: () => void): () => void {
@@ -636,7 +653,7 @@ export class JournalStorageService {
         hasLocalStorageSafe()
       ) {
         const currentFingerprint = computeLegacyFingerprint(legacyRaw, legacyParsed.length);
-        if (fingerprintMeta?.value === currentFingerprint) {
+        if (fingerprintMeta?.value === currentFingerprint && !superseded()) {
           const latestLegacyRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
           if (latestLegacyRaw === legacyRaw) {
             localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
@@ -835,7 +852,7 @@ export class JournalStorageService {
     if (this.restoreInProgress && !options?.restore) return Promise.resolve(false);
     const capturedGen = this.mutationGeneration;
     const task = this.commitQueue.then(() =>
-      this.executeCommitChanges(changes, capturedGen, committedOpIds, committedMaxSeqForTab),
+      this.executeCommitChanges(changes, capturedGen, committedOpIds, committedMaxSeqForTab, options?.restore),
     );
     this.commitQueue = task.then(
       () => {},
@@ -849,6 +866,7 @@ export class JournalStorageService {
     capturedGen: number,
     committedOpIds?: Iterable<string>,
     committedMaxSeqForTab?: number,
+    restore?: boolean,
   ): Promise<boolean> {
     if (this.resetInProgress || capturedGen !== this.mutationGeneration) {
       return false;
@@ -890,6 +908,10 @@ export class JournalStorageService {
     }
 
     const db = await this.getDB();
+    // A restore replaces every unsaved change too: what the WALs hold is marked
+    // as applied in the same transaction, so no crash or blocked storage can
+    // replay it over the restored journal (BUG-1083).
+    const replaced = restore ? this.wal.readAllWals() : null;
     const tx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
     const entryStore = tx.objectStore(STORE_ENTRIES);
     const metaStore = tx.objectStore(STORE_META);
@@ -909,7 +931,13 @@ export class JournalStorageService {
       }
 
       if (preparedReplace !== null) {
-        if (committedMaxSeqForTab === undefined) {
+        if (replaced?.ok) {
+          const applied: Record<string, number> = {};
+          for (const op of replaced.allOps) {
+            applied[op.tabId] = Math.max(applied[op.tabId] ?? 0, op.seq);
+          }
+          metaStore.put({ key: META_LAST_FLUSHED_SEQ_KEY, value: applied });
+        } else if (committedMaxSeqForTab === undefined) {
           metaStore.delete(META_LAST_FLUSHED_SEQ_KEY);
         }
         entryStore.clear();
@@ -938,6 +966,17 @@ export class JournalStorageService {
 
     if (committedOpIds) {
       this.wal.pruneWalOpsSync(new Set(committedOpIds));
+    }
+    if (replaced?.ok) {
+      // Keeps each WAL's sequence counting on, past what was marked above.
+      this.wal.pruneWalOpsSync(new Set(replaced.allOps.map((op) => op.opId)));
+    } else if (replaced) {
+      // An unreadable WAL has no operations to mark; it is removed.
+      try {
+        this.clearAllWalsSync();
+      } catch (err) {
+        console.warn("[JournalStorage] Could not remove an unreadable WAL after a restore.", err);
+      }
     }
     this.notifyCommit();
     return true;
