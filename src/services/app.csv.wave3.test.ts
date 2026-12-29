@@ -64,7 +64,7 @@ vi.mock("../stores/journal.svelte", () => ({
 }));
 
 import { app } from "./app";
-import { emptyChoices } from "./csvImportReview";
+import { buildImportPlan, emptyChoices } from "./csvImportReview";
 
 describe("BUG-0951 — app CSV export/import error handling and Blob download", () => {
     let originalFileReader: typeof FileReader;
@@ -259,6 +259,29 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         expect(String(mockShowToast.mock.calls[0][0])).toContain(
             'modals.import.skippedKeptNote:{"values":{"count":1,"shown":"1"}}',
         );
+    });
+
+    it("importFromCSV refuses a file no journal export reaches", () => {
+        const big = new File(["x".repeat(5 * 1024 * 1024 + 1)], "big.csv", { type: "text/csv" });
+
+        app.importFromCSV(big, mockAsk);
+
+        expect(mockAsk).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining("journal.csvTooLarge"), "error");
+    });
+
+    it("importFromCSV writes nothing when two writes share an ID", async () => {
+        const choices = emptyChoices();
+        choices.conflicts.set("1", "all");
+        const rows = ["1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000", "1,2026-02-01,10:00:00,BTCUSDT,Long,Lost,50000"];
+        const header = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg";
+        const split = buildImportPlan([header, ...rows].join("\n"), [], choices, { useUtcDateParsing: true }).writes[1].id;
+        mockAsk.mockImplementation(async () => choices);
+
+        await importText([header, ...rows, `${split},2026-02-01,10:00:00,BTCUSDT,Long,Won,9`].join("\n"));
+
+        expect(mockJournalSet).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith("journal.csvIdCollision", "error");
     });
 
     it("exportToCSV exports allStoredEntries including beyondLimit from a real JournalManager", async () => {

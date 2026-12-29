@@ -42,11 +42,23 @@
   // The session this dialog was opened for; a later one gets its own dialog.
   const session = untrack(() => importReview.session);
 
-  let choices = $state.raw(emptyChoices());
-
-  const plan = $derived(
-    session ? buildImportPlan(session.text, journalState.entries, choices, session.options) : null,
+  // The trades stored now: one that is gone later was deleted during the review.
+  let choices = $state.raw(
+    untrack(() => ({
+      ...emptyChoices(),
+      known: new Set(journalState.entries.map((entry) => String(entry.id).toLowerCase())),
+    })),
   );
+
+  const cache = new Map<string, unknown>();
+  const plan = $derived(
+    session
+      ? buildImportPlan(session.text, journalState.entries, choices, { ...session.options, cache })
+      : null,
+  );
+
+  // Only what needs no decision, or is left out without one, may be cut off.
+  const SHOWN = { statuses: 20, conflicts: 50, unreadable: 50 };
 
   const STATUS_KEYS: Partial<Record<JournalStatus, TranslationKey>> = {
     Won: "journal.filterWon",
@@ -117,6 +129,9 @@
                     </div>
                     <div class="truncate text-[var(--text-secondary)]">
                       {$_("modals.import.changedColumns", { values: { columns: change.columns.join(", ") } })}
+                      {#if change.incoming.unresolvedSince && !change.stored.unresolvedSince}
+                        · {$_("modals.import.resultAsked")}
+                      {/if}
                     </div>
                   </div>
                   <select
@@ -139,7 +154,7 @@
           <section>
             <h3 class="mb-1 font-bold">{$_("modals.import.statusHeading")}</h3>
             <ul class="space-y-1">
-              {#each plan.unknownStatuses as unknown (unknown.key)}
+              {#each plan.unknownStatuses.slice(0, SHOWN.statuses) as unknown (unknown.key)}
                 <li class="flex items-center justify-between gap-3">
                   <span>"{unknown.word}" ({$_("modals.import.rowCount", count(unknown.rows))})</span>
                   <select
@@ -157,6 +172,9 @@
                 </li>
               {/each}
             </ul>
+            {#if plan.unknownStatuses.length > SHOWN.statuses}
+              <p class="text-[var(--text-secondary)]">{$_("modals.import.more", count(plan.unknownStatuses.length - SHOWN.statuses))}</p>
+            {/if}
           </section>
         {/if}
 
@@ -165,12 +183,12 @@
             <h3 class="mb-1 font-bold">{$_("modals.import.conflictHeading")}</h3>
             <p class="mb-1 text-[var(--warning-ink)]">{$_("modals.import.conflictWarning")}</p>
             <ul class="space-y-1">
-              {#each plan.conflicts as conflict (conflict.id)}
+              {#each plan.conflicts.slice(0, SHOWN.conflicts) as conflict (conflict.id)}
                 <li class="flex items-center justify-between gap-3">
                   <div class="min-w-0 font-mono">
                     {#each conflict.rows as option (option.row)}
                       <div>
-                        {$_("modals.import.rowNumber", { values: { row: option.row } })}: {day(option.entry)} ·
+                        {$_("modals.import.rowNumber", { values: { row: groupThousands(String(option.row)) } })}: {day(option.entry)} ·
                         {journalSymbol(option.entry.symbol)} · {statusLabel(option.entry.status)}
                         {money(option.entry)} · {formatDecimalDynamic(option.entry.entryPrice, 8)}
                       </div>
@@ -186,14 +204,19 @@
                     <option value="none">{$_("modals.import.conflictNone")}</option>
                     {#each conflict.rows as option (option.row)}
                       <option value={String(option.row)}>
-                        {$_("modals.import.rowNumber", { values: { row: option.row } })}
+                        {$_("modals.import.rowNumber", { values: { row: groupThousands(String(option.row)) } })}
                       </option>
                     {/each}
-                    <option value="all">{$_("modals.import.conflictAll")}</option>
+                    {#if conflict.allAllowed}
+                      <option value="all">{$_("modals.import.conflictAll")}</option>
+                    {/if}
                   </select>
                 </li>
               {/each}
             </ul>
+            {#if plan.conflicts.length > SHOWN.conflicts}
+              <p class="text-[var(--text-secondary)]">{$_("modals.import.more", count(plan.conflicts.length - SHOWN.conflicts))}</p>
+            {/if}
           </section>
         {/if}
 
@@ -201,13 +224,16 @@
           <section>
             <h3 class="mb-1 font-bold">{$_("modals.import.unreadableHeading")}</h3>
             <ul class="text-[var(--text-secondary)]">
-              {#each plan.unreadable as bad (bad.row)}
-                <li>
-                  {$_("modals.import.rowNumber", { values: { row: bad.row } })}:
-                  {#if bad.column}{bad.column}: "{bad.value}"{:else}{$_("modals.import.rowShape")}{/if}
+              {#each plan.unreadable.slice(0, SHOWN.unreadable) as bad (bad.row)}
+                <li data-testid="import-unreadable">
+                  {$_("modals.import.rowNumber", { values: { row: groupThousands(String(bad.row)) } })}:
+                  {#if bad.duplicate}{$_("modals.import.rowDuplicate")}{:else if bad.column}{bad.column}: "{bad.value}"{:else}{$_("modals.import.rowShape")}{/if}
                 </li>
               {/each}
             </ul>
+            {#if plan.unreadable.length > SHOWN.unreadable}
+              <p class="text-[var(--text-secondary)]">{$_("modals.import.more", count(plan.unreadable.length - SHOWN.unreadable))}</p>
+            {/if}
           </section>
         {/if}
       </div>
@@ -216,14 +242,23 @@
         <p class="text-[var(--text-secondary)]">{$_("modals.import.skippedKeptNote", count(plan.keptStored))}</p>
       {/if}
 
+      {#if plan.vanished > 0}
+        <p class="text-[var(--warning-ink)]">{$_("modals.import.vanished", count(plan.vanished))}</p>
+      {/if}
+      {#if plan.collision}
+        <p class="text-[var(--danger-ink)]">{$_("journal.csvIdCollision")}</p>
+      {:else if plan.writes.length === 0}
+        <p class="text-[var(--text-secondary)]">{$_("modals.import.nothing")}</p>
+      {/if}
+
       <div class="flex justify-end gap-2">
         <Button variant="outline" testid="import-cancel" onClick={() => answer(null)}>
-          {$_("settings.confirmations.dialog.cancel")}
+          {plan.writes.length === 0 ? $_("modals.import.close") : $_("settings.confirmations.dialog.cancel")}
         </Button>
         <Button
           variant="accent"
           testid="import-confirm"
-          disabled={plan.writes.length === 0}
+          disabled={plan.writes.length === 0 || plan.collision}
           onClick={() => answer(choices)}
         >
           {$_("modals.import.confirm", count(plan.writes.length))}

@@ -233,6 +233,82 @@ function readNumberCell(
   return value;
 }
 
+// Every header an import understands, and the key it is read under.
+const HEADER_MAP: { [key: string]: string } = {
+    ID: "ID",
+    Datum: "Datum",
+    Date: "Datum",
+    Uhrzeit: "Uhrzeit",
+    Time: "Uhrzeit",
+    Symbol: "Symbol",
+    Typ: "Typ",
+    Type: "Typ",
+    Status: "Status",
+    "Konto Guthaben": "Konto Guthaben",
+    "Account Balance": "Konto Guthaben",
+    "Risiko %": "Risiko %",
+    "Risk %": "Risiko %",
+    Hebel: "Hebel",
+    Leverage: "Hebel",
+    "Gebuehren %": "Gebuehren %",
+    "Fees %": "Gebuehren %",
+    Einstieg: "Einstieg",
+    "Entry Price": "Einstieg",
+    Entry: "Einstieg",
+    Exit: "Exit",
+    "Exit Price": "Exit",
+    MAE: "MAE",
+    MFE: "MFE",
+    Efficiency: "Efficiency",
+    "Stop Loss": "Stop Loss",
+    "Gewichtetes R/R": "Gewichtetes R/R",
+    "Weighted R/R": "Gewichtetes R/R",
+    "Gesamt Netto-Gewinn": "Gesamt Netto-Gewinn",
+    "Total Net Profit": "Gesamt Netto-Gewinn",
+    "Risiko pro Trade (Waehrung)": "Risiko pro Trade (Waehrung)",
+    "Risk Amount": "Risiko pro Trade (Waehrung)",
+    "Gesamte Gebuehren": "Gesamte Gebuehren",
+    "Total Fees": "Gesamte Gebuehren",
+    "Max. potenzieller Gewinn": "Max. potenzieller Gewinn",
+    "Max Potential Profit": "Max. potenzieller Gewinn",
+    Notizen: "Notizen",
+    Notes: "Notizen",
+    Tags: "Tags",
+    Screenshot: "Screenshot",
+    Bild: "Screenshot",
+    Image: "Screenshot",
+    "Funding Fee": "Funding Fee",
+    "Trading Fee": "Trading Fee",
+    "Realized PnL": "Realized PnL",
+    "Is Manual": "Is Manual",
+    "Trade ID": "Trade ID",
+    "Order ID": "Order ID",
+    "Entry Date": "Einstiegsdatum",
+    Einstiegsdatum: "Einstiegsdatum",
+    "Exit Date": "Exit Date",
+    "Position Size": "Position Size",
+    ATR: "ATR",
+    "Entry Fee": "Entry Fee",
+    "Exit Fee": "Exit Fee",
+    "Is Paper": "Is Paper",
+    Origin: "Origin",
+    "Bot ID": "Bot ID",
+    "Strategy Hash": "Strategy Hash",
+    "Account ID": "Account ID",
+    Provider: "Provider",
+    Timeframe: "Timeframe",
+    "Unresolved Since": "Unresolved Since",
+    "Exit Origin": "Exit Origin",
+    "Venue Position ID": "Venue Position ID",
+    "Result In Close Row": "Result In Close Row",
+    "Result Is Net": "Result Is Net",
+  };
+
+/** The internal key a CSV header is read under, if it is one the import knows. */
+export function columnKey(header: string): string | undefined {
+  return Object.hasOwn(HEADER_MAP, header) ? HEADER_MAP[header] : targetKey(header);
+}
+
 export interface CsvConflictRow {
   row: number;
   entry: JournalEntry;
@@ -248,7 +324,9 @@ export interface CsvParseResult {
   /** Differing rows that share an ID; none of them is in `entries`. */
   conflicts: { id: string; rows: CsvConflictRow[] }[];
   /** Rows left out for another reason. An empty column names the row's shape. */
-  unreadable: { row: number; column: string; value: string }[];
+  unreadable: { row: number; column: string; value: string; duplicate?: true }[];
+  /** The keys of the columns the file has. */
+  columns: ReadonlySet<string>;
 }
 
 export const csvService = {
@@ -551,76 +629,7 @@ export const csvService = {
       this.cleanCSVValue(h.replace(/^\uFEFF/, "")),
     );
 
-    // Map possible headers to internal keys
-    const headerMap: { [key: string]: string } = {
-      ID: "ID",
-      Datum: "Datum",
-      Date: "Datum",
-      Uhrzeit: "Uhrzeit",
-      Time: "Uhrzeit",
-      Symbol: "Symbol",
-      Typ: "Typ",
-      Type: "Typ",
-      Status: "Status",
-      "Konto Guthaben": "Konto Guthaben",
-      "Account Balance": "Konto Guthaben",
-      "Risiko %": "Risiko %",
-      "Risk %": "Risiko %",
-      Hebel: "Hebel",
-      Leverage: "Hebel",
-      "Gebuehren %": "Gebuehren %",
-      "Fees %": "Gebuehren %",
-      Einstieg: "Einstieg",
-      "Entry Price": "Einstieg",
-      Entry: "Einstieg",
-      Exit: "Exit",
-      "Exit Price": "Exit",
-      MAE: "MAE",
-      MFE: "MFE",
-      Efficiency: "Efficiency",
-      "Stop Loss": "Stop Loss",
-      "Gewichtetes R/R": "Gewichtetes R/R",
-      "Weighted R/R": "Gewichtetes R/R",
-      "Gesamt Netto-Gewinn": "Gesamt Netto-Gewinn",
-      "Total Net Profit": "Gesamt Netto-Gewinn",
-      "Risiko pro Trade (Waehrung)": "Risiko pro Trade (Waehrung)",
-      "Risk Amount": "Risiko pro Trade (Waehrung)",
-      "Gesamte Gebuehren": "Gesamte Gebuehren",
-      "Total Fees": "Gesamte Gebuehren",
-      "Max. potenzieller Gewinn": "Max. potenzieller Gewinn",
-      "Max Potential Profit": "Max. potenzieller Gewinn",
-      Notizen: "Notizen",
-      Notes: "Notizen",
-      Tags: "Tags",
-      Screenshot: "Screenshot",
-      Bild: "Screenshot",
-      Image: "Screenshot",
-      "Funding Fee": "Funding Fee",
-      "Trading Fee": "Trading Fee",
-      "Realized PnL": "Realized PnL",
-      "Is Manual": "Is Manual",
-      "Trade ID": "Trade ID",
-      "Order ID": "Order ID",
-      "Entry Date": "Einstiegsdatum",
-      Einstiegsdatum: "Einstiegsdatum",
-      "Exit Date": "Exit Date",
-      "Position Size": "Position Size",
-      ATR: "ATR",
-      "Entry Fee": "Entry Fee",
-      "Exit Fee": "Exit Fee",
-      "Is Paper": "Is Paper",
-      Origin: "Origin",
-      "Bot ID": "Bot ID",
-      "Strategy Hash": "Strategy Hash",
-      "Account ID": "Account ID",
-      Provider: "Provider",
-      Timeframe: "Timeframe",
-      "Unresolved Since": "Unresolved Since",
-      "Exit Origin": "Exit Origin",
-      "Venue Position ID": "Venue Position ID",
-      "Result In Close Row": "Result In Close Row",
-      "Result Is Net": "Result Is Net",
-    };
+    const headerMap = HEADER_MAP;
 
     const requiredKeys = [
       "ID",
@@ -893,7 +902,7 @@ export const csvService = {
         });
       }
       for (const index of identical ? indexes.slice(1) : indexes) {
-        if (identical) unreadable.push({ row: index + 2, column: idColumn, value: id });
+        if (identical) unreadable.push({ row: index + 2, column: idColumn, value: id, duplicate: true });
         dropped.add(index);
         skippedIds.push(id);
         badCells.set(idColumn, [...(badCells.get(idColumn) ?? []), index + 2]);
@@ -919,6 +928,7 @@ export const csvService = {
       unknownStatuses: [...unknownStatuses.values()],
       conflicts,
       unreadable,
+      columns: new Set(headers.map(columnKey).filter((key): key is string => !!key)),
     };
   },
 

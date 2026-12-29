@@ -20,8 +20,15 @@
  * the review dialog. Pure: the dialog shows this plan and the import writes it.
  */
 
-import { csvService, derivedId, type CsvConflictRow, type CsvParseResult } from "./csvService";
-import type { JournalStatus } from "../lib/journalStatus";
+import {
+  columnKey,
+  csvService,
+  derivedId,
+  type CsvConflictRow,
+  type CsvParseResult,
+} from "./csvService";
+import { withResultAsked } from "../lib/journalEntry";
+import { CLOSED_JOURNAL_STATUSES, type JournalStatus } from "../lib/journalStatus";
 import type { JournalEntry } from "../stores/types";
 import { symbolKey } from "../lib/symbolInputs";
 
@@ -35,12 +42,15 @@ export interface ImportChoices {
   conflicts: Map<string, ConflictChoice>;
   /** `seen` is the stored trade the choice was made against. */
   changes: Map<string, { choice: StoredChoice; seen: string }>;
+  /** IDs stored when the review began: one that is gone was deleted since. */
+  known: Set<string>;
 }
 
 export const emptyChoices = (): ImportChoices => ({
   status: new Map(),
   conflicts: new Map(),
   changes: new Map(),
+  known: new Set(),
 });
 
 export interface ImportChange {
@@ -57,25 +67,81 @@ export interface ImportPlan {
   added: JournalEntry[];
   changes: ImportChange[];
   unchanged: number;
-  conflicts: { id: string; rows: CsvConflictRow[]; choice: ConflictChoice }[];
+  conflicts: { id: string; rows: CsvConflictRow[]; choice: ConflictChoice; allAllowed: boolean }[];
   unknownStatuses: CsvParseResult["unknownStatuses"];
   unreadable: CsvParseResult["unreadable"];
   skippedCount: number;
   skippedColumns: string[];
   /** Stored trades named by a row that is left out. */
   keptStored: number;
+  /** Rows left out because their trade was deleted during the review. */
+  vanished: number;
+  /** Two writes share an ID: nothing may be written. */
+  collision: boolean;
   /** What the import adds or overwrites. */
   writes: JournalEntry[];
 }
 
-type ParseOptions = { useUtcDateParsing: boolean };
+type ParseOptions = {
+  useUtcDateParsing: boolean;
+  /** Reuses the reads of one review across its plans. */
+  cache?: Map<string, unknown>;
+};
 
 /** Asks the trader; null is a cancel. */
 export type ReviewImport = (text: string, options: ParseOptions) => Promise<ImportChoices | null>;
 
-const DATE_FIELDS = ["date", "entryDate", "exitDate"] as const;
-// A UUID may be spelled in either case.
-const ID_COLUMNS = new Set(["ID", "Trade ID"]);
+// Which CSV columns a stored field is read from. A field that is not listed, or
+// whose columns the file lacks, stays as stored.
+const FIELD_COLUMNS: Partial<Record<keyof JournalEntry, string[]>> = {
+  date: ["Datum", "Uhrzeit"],
+  exitDate: ["Exit Date"],
+  entryDate: ["Einstiegsdatum"],
+  symbol: ["Symbol"],
+  tradeType: ["Typ"],
+  status: ["Status"],
+  accountSize: ["Konto Guthaben"],
+  riskPercentage: ["Risiko %"],
+  leverage: ["Hebel"],
+  fees: ["Gebuehren %"],
+  entryPrice: ["Einstieg"],
+  exitPrice: ["Exit"],
+  mae: ["MAE"],
+  mfe: ["MFE"],
+  efficiency: ["Efficiency"],
+  stopLossPrice: ["Stop Loss"],
+  totalRR: ["Gewichtetes R/R"],
+  totalNetProfit: ["Gesamt Netto-Gewinn"],
+  riskAmount: ["Risiko pro Trade (Waehrung)"],
+  totalFees: ["Gesamte Gebuehren"],
+  maxPotentialProfit: ["Max. potenzieller Gewinn"],
+  notes: ["Notizen"],
+  tags: ["Tags"],
+  screenshot: ["Screenshot"],
+  targets: Array.from({ length: 5 }, (_, i) => [`TP${i + 1} Preis`, `TP${i + 1} %`]).flat(),
+  tradeId: ["Trade ID"],
+  orderId: ["Order ID"],
+  fundingFee: ["Funding Fee"],
+  tradingFee: ["Trading Fee"],
+  realizedPnl: ["Realized PnL"],
+  isManual: ["Is Manual"],
+  positionSize: ["Position Size"],
+  atrValue: ["ATR"],
+  entryFee: ["Entry Fee"],
+  exitFee: ["Exit Fee"],
+  isPaper: ["Is Paper"],
+  origin: ["Origin"],
+  botId: ["Bot ID"],
+  strategyHash: ["Strategy Hash"],
+  accountId: ["Account ID"],
+  provider: ["Provider"],
+  timeframe: ["Timeframe"],
+  unresolvedSince: ["Unresolved Since"],
+  exitOrigin: ["Exit Origin"],
+  venuePositionId: ["Venue Position ID"],
+  resultInCloseRow: ["Result In Close Row"],
+  resultIsNet: ["Result Is Net"],
+};
 
 const idKey = (id: unknown) => String(id).toLowerCase();
 
@@ -87,50 +153,125 @@ function cells(entry: JournalEntry): { headers: string[]; values: string[] } {
   };
 }
 
-/**
- * A stored trade as the same file would hand it back. Comparing that with an
- * imported row ignores what a CSV cannot hold.
- */
-function asImported(entry: JournalEntry, options: ParseOptions): JournalEntry {
-  const text = csvService.generateCSVContent([entry]);
-  return csvService.parseCSVContentDetailed(text, { ...options, quiet: true }).entries[0] ?? entry;
-}
-
-function differingColumns(a: JournalEntry, b: JournalEntry): string[] {
+/** The columns, of those the file has, in which two trades differ. */
+function differingColumns(a: JournalEntry, b: JournalEntry, columns: ReadonlySet<string>): string[] {
   const left = cells(a);
   const right = cells(b);
   return left.headers.filter((header, i) => {
-    if (header === "ID") return false;
-    return ID_COLUMNS.has(header)
+    const key = columnKey(header);
+    if (header === "ID" || !key || !columns.has(key)) return false;
+    // A UUID may be spelled in either case.
+    return header === "Trade ID"
       ? left.values[i]?.toLowerCase() !== right.values[i]?.toLowerCase()
       : left.values[i] !== right.values[i];
   });
 }
 
+/**
+ * A stored trade as the same file would hand it back, so that comparing it with
+ * an imported row ignores what a CSV cannot hold. Undefined if unreadable.
+ */
+function asImported(entry: JournalEntry, options: ParseOptions): JournalEntry | undefined {
+  const text = csvService.generateCSVContent([entry]);
+  // Keyed by the exported text, so a trade that changes is read again.
+  const key = `${options.useUtcDateParsing}\u0000${text}`;
+  if (options.cache?.has(key)) return options.cache.get(key) as JournalEntry | undefined;
+  const { useUtcDateParsing } = options;
+  const read = csvService.parseCSVContentDetailed(text, { useUtcDateParsing, quiet: true }).entries[0];
+  options.cache?.set(key, read);
+  return read;
+}
+
+function read(text: string, options: ParseOptions, statusMap?: ImportChoices["status"]): CsvParseResult {
+  const { useUtcDateParsing } = options;
+  const key = `file\u0000${useUtcDateParsing}\u0000${JSON.stringify([...(statusMap ?? [])])}\u0000${text}`;
+  const known = options.cache?.get(key);
+  if (known) return known as CsvParseResult;
+  const result = csvService.parseCSVContentDetailed(text, { useUtcDateParsing, quiet: true, statusMap });
+  options.cache?.set(key, result);
+  return result;
+}
+
+/** A stored trade with what the file says about it, and nothing else, changed. */
+function merged(
+  old: JournalEntry,
+  incoming: JournalEntry,
+  columns: ReadonlySet<string>,
+  options: ParseOptions,
+): JournalEntry {
+  const before = asImported(old, options);
+  const updates: Record<string, unknown> = {};
+  const next = incoming as unknown as Record<string, unknown>;
+  const was = (before ?? old) as unknown as Record<string, unknown>;
+  const stored = old as unknown as Record<string, unknown>;
+
+  for (const [field, needed] of Object.entries(FIELD_COLUMNS)) {
+    const given = needed.some((column) => columns.has(column));
+    const value = next[field];
+    // What the file does not say never removes a stored value, but may fill a gap.
+    if (!given && stored[field] !== undefined) continue;
+    if (value === undefined && !before) continue;
+    if (JSON.stringify(value) !== JSON.stringify(was[field])) updates[field] = value;
+  }
+
+  // An empty Exit Date is read as the entry day; a known close day stays.
+  if (old.exitDate && incoming.exitDate === incoming.date) delete updates.exitDate;
+  // A missing result stays missing until the file states a finished one.
+  const settled =
+    CLOSED_JOURNAL_STATUSES.has(incoming.status) &&
+    columns.has("Gesamt Netto-Gewinn") &&
+    !incoming.totalNetProfit?.isZero();
+  if (old.unresolvedSince && !incoming.unresolvedSince && !settled) delete updates.unresolvedSince;
+  // Details worked out for other targets no longer apply.
+  if ("targets" in updates) updates.calculatedTpDetails = [];
+  return { ...old, ...withResultAsked(old, updates as Partial<JournalEntry>), id: old.id };
+}
+
 const identity = (e: JournalEntry) =>
   [symbolKey(e.symbol), e.tradeType, e.entryPrice?.toString() ?? "", String(e.date).slice(0, 19)];
 
-function resolveConflict(
+/** The rows of one ID as separate trades, or null if the stored one cannot be told apart. */
+function splitRows(
   id: string,
   rows: CsvConflictRow[],
-  choice: ConflictChoice,
-  stored: JournalEntry | undefined,
-): JournalEntry[] {
-  if (choice === "none") return [];
-  if (choice !== "all") return rows.filter((r) => r.row === choice).map((r) => r.entry);
+  stored: ReadonlyMap<string, JournalEntry>,
+  columns: ReadonlySet<string>,
+  options: ParseOptions,
+): JournalEntry[] | null {
+  const same = (a: JournalEntry, b: JournalEntry) =>
+    differingColumns(asImported(a, options) ?? a, b, columns).length === 0;
+  const old = stored.get(idKey(id));
+  let keeper = 0;
+  if (old) {
+    const equal = rows.findIndex((r) => same(old, r.entry));
+    const alike = rows.flatMap((r, i) => (identity(r.entry).join() === identity(old).join() ? [i] : []));
+    if (equal >= 0) keeper = equal;
+    else if (alike.length === 1) keeper = alike[0];
+    else return null;
+  }
 
-  // The row that already is the stored trade keeps the ID, the others get one
-  // derived from what they say, so a second import finds them again.
-  const wanted = stored ? identity(stored).join("|") : "";
-  const keeper = Math.max(0, rows.findIndex((r) => identity(r.entry).join("|") === wanted));
-  const seen = new Map<string, number>();
-  return rows.map((r, index) => {
-    if (index === keeper) return r.entry;
-    const base = derivedId(["split", id, ...identity(r.entry)]);
-    const nth = (seen.get(base) ?? 0) + 1;
-    seen.set(base, nth);
-    return { ...r.entry, id: nth > 1 ? `${base}-${nth}` : base };
+  // IDs derived from what a row says, so a second import finds them again,
+  // whatever order the rows come in.
+  const bases = rows.map((r) => derivedId(["split", id, ...identity(r.entry)]));
+  const taken = new Set<string>();
+  const ids: (string | undefined)[] = rows.map((_, i) => (i === keeper ? id : undefined));
+  const candidates = (i: number) =>
+    rows.map((_, n) => (n ? `${bases[i]}-${n + 1}` : bases[i])).filter((c) => !taken.has(c));
+  const assign = (i: number, value: string) => {
+    ids[i] = value;
+    taken.add(value);
+  };
+  rows.forEach((r, i) => {
+    if (ids[i]) return;
+    const found = candidates(i).find((c) => stored.has(c) && same(stored.get(c) as JournalEntry, r.entry));
+    if (found) assign(i, found);
   });
+  rows.forEach((_, i) => {
+    if (ids[i]) return;
+    const free = candidates(i);
+    assign(i, free.find((c) => stored.has(c)) ?? free[0]);
+  });
+  return rows.map((r, i) => (i === keeper ? r.entry : { ...r.entry, id: ids[i] as string }));
 }
 
 export function buildImportPlan(
@@ -139,67 +280,76 @@ export function buildImportPlan(
   choices: ImportChoices,
   options: ParseOptions,
 ): ImportPlan {
-  const written = csvService.parseCSVContentDetailed(text, { ...options, quiet: true });
-  const parsed =
-    choices.status.size > 0
-      ? csvService.parseCSVContentDetailed(text, { ...options, quiet: true, statusMap: choices.status })
-      : written;
+  const written = read(text, options);
+  const parsed = choices.status.size > 0 ? read(text, options, choices.status) : written;
+  const { columns } = parsed;
 
   const stored = new Map(journal.map((entry) => [idKey(entry.id), entry]));
-  const conflicts = parsed.conflicts.map((c) => ({
-    ...c,
-    choice: choices.conflicts.get(c.id) ?? ("none" as ConflictChoice),
-  }));
-  const resolved = conflicts.flatMap((c) => resolveConflict(c.id, c.rows, c.choice, stored.get(idKey(c.id))));
+  const resolved: JournalEntry[] = [];
+  let takenRows = 0;
+  const conflicts = parsed.conflicts.map((c) => {
+    const choice = choices.conflicts.get(c.id) ?? ("none" as ConflictChoice);
+    const split = splitRows(c.id, c.rows, stored, columns, options);
+    const taken =
+      choice === "all" ? (split ?? []) : c.rows.filter((r) => r.row === choice).map((r) => r.entry);
+    resolved.push(...taken);
+    takenRows += taken.length;
+    return { ...c, choice: choice === "all" && !split ? ("none" as const) : choice, allAllowed: !!split };
+  });
 
   const added: JournalEntry[] = [];
   const changes: ImportChange[] = [];
   const writes: JournalEntry[] = [];
   const touched = new Set<string>();
   let unchanged = 0;
+  let vanished = 0;
 
   for (const incoming of [...parsed.entries, ...resolved]) {
     const key = idKey(incoming.id);
     const old = stored.get(key);
     if (!old) {
-      added.push(incoming);
-      writes.push(incoming);
+      // Deleted while the trader was deciding: not to be booked again.
+      if (choices.known.has(key)) vanished++;
+      else {
+        added.push(incoming);
+        writes.push(incoming);
+      }
       continue;
     }
     touched.add(key);
-    const roundTrip = asImported(old, options);
-    const columns = differingColumns(roundTrip, incoming);
-    if (columns.length === 0) {
+    const next = merged(old, incoming, columns, options);
+    const differing = differingColumns(asImported(old, options) ?? old, next, columns);
+    if (differing.length === 0) {
       unchanged++;
       continue;
     }
-    const fingerprint = cells(old).values.join("\u0000");
+    // Everything a replace could overwrite, also what a CSV does not carry.
+    const fingerprint = JSON.stringify(old);
     const made = choices.changes.get(key);
-    const choice =
-      made?.seen === fingerprint ? made.choice : old.status === "Open" ? "replace" : "keep";
-    changes.push({ key, stored: old, incoming, columns, choice, fingerprint });
-    if (choice !== "replace") continue;
-
-    // A time the file does not change stays as stored: a CSV drops the
-    // milliseconds, and may be read in another time zone than it was written.
-    const next: JournalEntry = { ...incoming, id: old.id };
-    for (const field of DATE_FIELDS) {
-      if (old[field] && roundTrip[field] === incoming[field]) next[field] = old[field] as string;
-    }
-    writes.push(next);
+    // A choice made for another state of the trade writes nothing.
+    const choice = made
+      ? made.seen === fingerprint
+        ? made.choice
+        : "keep"
+      : old.status === "Open"
+        ? "replace"
+        : "keep";
+    changes.push({ key, stored: old, incoming: next, columns: differing, choice, fingerprint });
+    if (choice === "replace") writes.push(next);
   }
 
   const booked = new Set(resolved.map((e) => idKey(e.id)));
-  const takenRows = conflicts.reduce(
-    (sum, c) => sum + (c.choice === "none" ? 0 : c.choice === "all" ? c.rows.length : 1),
-    0,
-  );
   const skippedIds = new Set(parsed.skippedIds.map(idKey));
   const keptStored = journal.filter((entry) => {
     const key = idKey(entry.id);
     if (touched.has(key) || booked.has(key)) return false;
     return skippedIds.has(key) || (!!entry.tradeId && skippedIds.has(idKey(entry.tradeId)));
   }).length;
+
+  const leftOpen = conflicts.some((c) => c.choice !== "all");
+  const unreadableColumns = parsed.unreadable.map((u) => u.column).filter(Boolean);
+  const unknownColumn = parsed.skippedColumns.filter((name) => columnKey(name) === "Status");
+  const idColumn = parsed.skippedColumns.filter((name) => columnKey(name) === "ID");
 
   return {
     added,
@@ -209,8 +359,12 @@ export function buildImportPlan(
     unknownStatuses: written.unknownStatuses,
     unreadable: parsed.unreadable,
     skippedCount: parsed.skippedCount - takenRows,
-    skippedColumns: parsed.skippedColumns,
+    skippedColumns: [
+      ...new Set([...unreadableColumns, ...unknownColumn, ...(leftOpen ? idColumn : [])]),
+    ],
     keptStored,
+    vanished,
+    collision: new Set(writes.map((e) => idKey(e.id))).size !== writes.length,
     writes,
   };
 }

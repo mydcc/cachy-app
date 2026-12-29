@@ -36,6 +36,12 @@ trade is never rewritten.
 - [x] A choice is dropped when its stored trade changes under the open dialog
 - [x] A replaced trade keeps stored times the file does not change
 - [x] A UUID matches in either case
+- [x] A choice made for an earlier state of a trade writes nothing
+- [x] A replace changes only what the file's columns state; everything else stays
+- [x] A status alone does not close a synced position
+- [x] A trade deleted during the review is not booked again
+- [x] Two writes under one ID stop the import
+- [x] A file over 5 MB is refused
 
 ## Out of scope
 

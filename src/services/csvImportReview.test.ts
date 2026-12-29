@@ -158,3 +158,131 @@ describe("CSV import review plan", () => {
     expect(result.writes[0].entryPrice).toEqual(new Decimal("0.123456789012345678"));
   });
 });
+
+describe("CSV import review: what a replace may not destroy", () => {
+  const openRow = (status: string) => file(row("1", status));
+
+  it("keeps the stored trade when a choice no longer fits it, open or not", () => {
+    const journal = stored(openRow("Open"));
+    const text = openRow("Lost");
+    const first = plan(text, journal);
+    const choices = emptyChoices();
+    choices.changes.set("1", { choice: "keep", seen: first.changes[0].fingerprint });
+    journal[0].notes = "synced meanwhile";
+
+    const result = plan(text, journal, choices);
+    expect(result.changes[0].choice).toBe("keep");
+    expect(result.writes).toEqual([]);
+  });
+
+  it("recognises the stored trade among rows that differ in status only", () => {
+    const journal = stored(openRow("Lost"));
+    const choices = emptyChoices();
+    choices.conflicts.set("1", "all");
+    const result = plan(file(row("1", "Won"), row("1", "Lost")), journal, choices);
+    expect(result.unchanged).toBe(1);
+    expect(result.added.map((e) => e.status)).toEqual(["Won"]);
+    expect(result.changes).toEqual([]);
+  });
+
+  it("finds the same rows again in another order", () => {
+    const choices = emptyChoices();
+    choices.conflicts.set("1", "all");
+    const first = plan(file(row("1", "Won"), row("1", "Lost")), [], choices);
+    const again = plan(file(row("1", "Lost"), row("1", "Won")), first.writes, choices);
+    expect(again.writes).toEqual([]);
+    expect(again.unchanged).toBe(2);
+  });
+
+  it("does not offer all rows when it cannot tell which one is stored", () => {
+    const journal = stored(openRow("Open"));
+    const choices = emptyChoices();
+    choices.conflicts.set("1", "all");
+    const result = plan(file(row("1", "Won"), row("1", "Lost")), journal, choices);
+    expect(result.conflicts[0].allAllowed).toBe(false);
+    expect(result.writes).toEqual([]);
+    expect(result.skippedCount).toBe(2);
+  });
+
+  it("does not bring back a trade deleted under the dialog", () => {
+    const choices = emptyChoices();
+    choices.known.add("1");
+    const result = plan(openRow("Lost"), [], choices);
+    expect(result.writes).toEqual([]);
+    expect(result.vanished).toBe(1);
+  });
+
+  it("keeps what a CSV cannot hold", () => {
+    const journal = stored(file(`1,2026-02-01,10:00:00,BTCUSDT,Long,Open,50000`));
+    Object.assign(journal[0], { feeMode: "taker_maker", calculatedTpDetails: [{ kept: true }] });
+    const [written] = plan(openRow("Lost"), journal).writes;
+    expect(written).toMatchObject({ status: "Lost", feeMode: "taker_maker", calculatedTpDetails: [{ kept: true }] });
+  });
+
+  it("keeps every field the file has no column for", () => {
+    const journal = stored(openRow("Open"));
+    Object.assign(journal[0], {
+      notes: "mine",
+      tags: ["a"],
+      leverage: new Decimal(10),
+      isPaper: true,
+      accountId: "acc",
+    });
+    const [written] = plan(openRow("Lost"), journal).writes;
+    expect(written).toMatchObject({ notes: "mine", tags: ["a"], isPaper: true, accountId: "acc" });
+    expect(written.leverage?.toString()).toBe("10");
+  });
+
+  it("keeps the close day and the missing-result mark the file does not settle", () => {
+    const header = `${HEADER},Exit Date,Unresolved Since`;
+    const journal = stored(openRow("Open"));
+    Object.assign(journal[0], { unresolvedSince: "2026-02-02T00:00:00.000Z" });
+    const blank = [header, `${row("1", "Open", "51000")},,`].join("\n");
+    expect(plan(blank, journal).writes[0].unresolvedSince).toBe("2026-02-02T00:00:00.000Z");
+
+    const closed = stored(openRow("Lost"));
+    closed[0].exitDate = "2026-02-03T00:00:00.000Z";
+    const text = [header, `${row("1", "Lost", "51000")},,`].join("\n");
+    const choices = emptyChoices();
+    const first = plan(text, closed);
+    choices.changes.set("1", { choice: "replace", seen: first.changes[0].fingerprint });
+    expect(plan(text, closed, choices).writes[0].exitDate).toBe("2026-02-03T00:00:00.000Z");
+  });
+
+  it("asks for the result when a status alone closes a synced position", () => {
+    const journal = stored(openRow("Open"));
+    Object.assign(journal[0], { resultIsNet: true, totalNetProfit: new Decimal(7) });
+    const result = plan(file(row("1", "Lost", "51000")), journal);
+    expect(result.writes[0].status).toBe("Open");
+    expect(result.writes[0].unresolvedSince).toEqual(expect.any(String));
+    expect(result.changes[0].incoming.status).toBe("Open");
+  });
+
+  it("refuses two writes under one ID", () => {
+    const choices = emptyChoices();
+    choices.conflicts.set("1", "all");
+    const split = plan(file(row("1", "Won"), row("1", "Lost")), [], choices).writes[1].id;
+    const result = plan(file(row("1", "Won"), row("1", "Lost"), row(String(split), "Won", "9")), [], choices);
+    expect(result.collision).toBe(true);
+  });
+
+  it("names a repeated row as repeated and only the columns that were left out", () => {
+    const result = plan(file(row("1"), row("1")), []);
+    expect(result.unreadable).toEqual([{ row: 3, column: "ID", value: "1", duplicate: true }]);
+    const choices = emptyChoices();
+    choices.conflicts.set("1", "all");
+    const resolved = plan(file(row("1", "Won"), row("1", "Lost"), row("2", "Won", "abc")), [], choices);
+    expect(resolved.skippedColumns).toEqual(["Einstieg"]);
+  });
+});
+
+describe("CSV import review: an old figure is no result", () => {
+  it("does not take the unrealised amount when only the status changes", () => {
+    const journal = stored(file(row("1", "Open")));
+    Object.assign(journal[0], { resultIsNet: true, totalNetProfit: new Decimal(7) });
+    const text = csvService.generateCSVContent(journal).replace(",Open,", ",Lost,");
+    const [written] = plan(text, journal).writes;
+    expect(written.status).toBe("Open");
+    expect(written.unresolvedSince).toEqual(expect.any(String));
+  });
+});

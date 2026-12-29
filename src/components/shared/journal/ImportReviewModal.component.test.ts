@@ -101,4 +101,26 @@ describe("ImportReviewModal", () => {
     component = undefined;
     expect(await abandoned).toBeNull();
   });
+
+  it("says that there is nothing to import and offers to close", () => {
+    entries.push(...csvService.parseCSVContent(file(row("1", "Won")), options));
+    open(file(row("1", "Won")));
+    expect(host.textContent).toContain("modals.import.nothing");
+    expect(host.querySelector('[data-testid="import-cancel"]')!.textContent).toContain("modals.import.close");
+  });
+
+  it("leaves out a trade deleted while the dialog is open", () => {
+    entries.push(...csvService.parseCSVContent(file(row("1", "Open")), options));
+    open(file(row("1", "Lost")));
+    entries.length = 0;
+    pick("import-change-1", "replace");
+    expect(host.textContent).toContain("modals.import.vanished");
+    expect(confirm().disabled).toBe(true);
+  });
+
+  it("cuts a long list of unreadable rows", () => {
+    open(file(row("0", "Won"), ...Array.from({ length: 60 }, (_, i) => `${i + 1},x,10:00:00,BTCUSDT,Long,Won,1`)));
+    expect(host.querySelectorAll('[data-testid="import-unreadable"]')).toHaveLength(50);
+    expect(host.textContent).toContain('modals.import.more:{"values":{"count":10,"shown":"10"}}');
+  });
 });

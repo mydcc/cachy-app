@@ -1486,6 +1486,9 @@
     "csvEmpty": "CSV is empty or has only a header.",
     "csvMissingColumns": "CSV file missing required columns (or unknown language): {columns}",
     "csvReadError": "Failed to read the CSV file.",
+    "csvTooLarge": "The CSV file is larger than 5 MB.",
+    "csvIdCollision": "Import stopped: two rows of the file would become trades with the same ID.",
+    "csvReviewOpen": "An import is already being reviewed.",
     "csvSkippedRows": "Skipped {count} invalid row(s) during import.",
     "csvSkippedRowsColumns": "Skipped {count} invalid row(s) during import. Unreadable: {columns}.",
     "clearAll": "Clear All",
@@ -4741,6 +4744,12 @@
       "rowNumber": "Row {row}",
       "unreadableHeading": "Not readable (will be skipped)",
       "rowShape": "Cell count differs from the header",
+      "close": "Close",
+      "nothing": "Nothing to import.",
+      "more": "{count, plural, one {… and {shown} more entry} other {… and {shown} more entries}}",
+      "rowDuplicate": "repeated row (read once)",
+      "resultAsked": "No result yet: the trade stays open and the result is asked for",
+      "vanished": "{count, plural, one {{shown} row left out: its trade was deleted during the review.} other {{shown} rows left out: their trades were deleted during the review.}}",
       "confirm": "{count, plural, one {Import {shown} trade} other {Import {shown} trades}}"
     },
     "adjustMargin": {

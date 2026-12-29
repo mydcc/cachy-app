@@ -84,6 +84,8 @@ const ATR_FETCH_LIMIT = 30;
  *  executor and the confirmation badge (BUG-0705). */
 export const MAX_TAKE_PROFIT_TARGETS = 4;
 
+const MAX_CSV_BYTES = 5 * 1024 * 1024;
+
 export const app = {
   calculator: calculator,
   uiManager: uiState,
@@ -462,6 +464,11 @@ export const app = {
   },
 
   importFromCSV: (file: File, review: ReviewImport) => {
+    // A full journal export is far smaller; a bigger file only freezes the tab.
+    if (file.size > MAX_CSV_BYTES) {
+      uiState.showToast(get(_)("journal.csvTooLarge"), "error");
+      return;
+    }
     const reader = new FileReader();
     reader.onerror = () => {
       const t = get(_);
@@ -471,7 +478,10 @@ export const app = {
       const t = get(_);
       try {
         const text = typeof e.target?.result === "string" ? e.target.result : "";
-        const options = { useUtcDateParsing: settingsState.useUtcDateParsing };
+        const options = {
+          useUtcDateParsing: settingsState.useUtcDateParsing,
+          cache: new Map<string, unknown>(),
+        };
         // Read once without the journal: is there anything to decide on?
         const found = buildImportPlan(text, [], emptyChoices(), options);
         const warnSkipped = (plan: ImportPlan) => {
@@ -516,6 +526,10 @@ export const app = {
         // Planned again from the journal as it is now.
         const plan = buildImportPlan(text, journalState.entries, choices, options);
         warnSkipped(plan);
+        if (plan.collision) {
+          uiState.showToast(t("journal.csvIdCollision"), "error");
+          return;
+        }
         if (plan.writes.length === 0) return;
         const unique = new Map(
           [...journalState.entries, ...plan.writes].map((item) => [String(item.id), item]),
