@@ -158,6 +158,7 @@ export class JournalStorageService {
   private persistRequested = false;
   private resetInProgress = false;
   private mutationGeneration = 0;
+  private restoreInProgress = false;
 
   constructor(options?: { openTimeoutMs?: number }) {
     this.openTimeoutMs = options?.openTimeoutMs ?? JOURNAL_DB_OPEN_TIMEOUT_MS;
@@ -316,6 +317,20 @@ export class JournalStorageService {
     this.resetInProgress = false;
   }
 
+  /**
+   * Fences off all other writes while a backup replaces the journal (BUG-1083).
+   * Commits queued before are superseded, later ones and WAL appends refused,
+   * until `endRestore()`.
+   */
+  beginRestore(): void {
+    this.restoreInProgress = true;
+    this.mutationGeneration++;
+  }
+
+  endRestore(): void {
+    this.restoreInProgress = false;
+  }
+
   async close(): Promise<void> {
     const pending = this.dbPromise;
     if (this.db) {
@@ -393,7 +408,7 @@ export class JournalStorageService {
       this.resolveOrderForId,
       this.resetOrderFromEntries,
       this.deleteOrderForId,
-      this.resetInProgress,
+      this.resetInProgress || this.restoreInProgress,
     );
     if (res.ok) this.notifyCommit();
     return res;
@@ -774,7 +789,9 @@ export class JournalStorageService {
     changes: JournalCommitChanges,
     committedOpIds?: Iterable<string>,
     committedMaxSeqForTab?: number,
+    options?: { restore: true },
   ): Promise<boolean> {
+    if (this.restoreInProgress && !options?.restore) return Promise.resolve(false);
     const capturedGen = this.mutationGeneration;
     const task = this.commitQueue.then(() =>
       this.executeCommitChanges(changes, capturedGen, committedOpIds, committedMaxSeqForTab),

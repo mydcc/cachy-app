@@ -734,14 +734,17 @@ export async function createBackup(
 }
 
 /**
- * A failed journal write may have skipped a queued save, which blocks the journal
- * until it reads the device again. Unsaved changes are kept.
+ * Lifts the restore fence and has the store read the device again. A restored
+ * journal replaces what is in memory; after a failure unsaved changes are kept.
  */
-async function reloadAfterFailedRestore(): Promise<void> {
+async function resumeJournal(restored: boolean): Promise<void> {
+  journalStorageService.endRestore();
   try {
-    await journalStorageService.requestStoreReload();
+    await journalStorageService.requestStoreReload(
+      restored ? { discardPending: true } : undefined,
+    );
   } catch (err) {
-    console.error("Backup Logic: Failed to reload the journal after a failed restore:", err);
+    console.error("Backup Logic: Failed to reload the journal after a restore:", err);
   }
 }
 
@@ -763,6 +766,8 @@ export async function restoreFromBackup(
     };
   }
 
+  let journalRestored = false;
+  let fenced = false;
   try {
     const backup: BackupFile = JSON.parse(jsonContent);
 
@@ -919,7 +924,6 @@ export async function restoreFromBackup(
 
     // Restore journal FIRST before mutating settings/presets or clearing WALs so
     // a validation or IDB failure never drops WAL entries or causes partial restore (H1, H4, H6).
-    let journalRestored = false;
     if (!data.journal && !addUnresolved(heldRows)) return heldRefused;
     if (data.journal) {
       let parsed: unknown;
@@ -970,16 +974,20 @@ export async function restoreFromBackup(
       if (!addUnresolved(heldRows)) return heldRefused;
       if (typeof indexedDB !== "undefined") {
         try {
-          const committed = await journalStorageService.commitChanges({
-            replaceAll: entriesArray,
-          });
+          journalStorageService.beginRestore();
+          fenced = true;
+          const committed = await journalStorageService.commitChanges(
+            { replaceAll: entriesArray },
+            undefined,
+            undefined,
+            { restore: true },
+          );
           if (committed === false) throw new Error("Journal restore was superseded");
           journalStorageService.clearAllWalsSync();
           safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
           journalRestored = true;
         } catch (err) {
           console.error("Backup Logic: Failed to restore journal to IndexedDB:", err);
-          await reloadAfterFailedRestore();
           return {
             success: false,
             message: "Failed to restore journal to storage.",
@@ -1027,10 +1035,6 @@ export async function restoreFromBackup(
       if (section !== "importUnresolved") restoreField(data[section], BOT_STORAGE_KEYS[section]);
     }
 
-    if (journalRestored) {
-      await journalStorageService.requestStoreReload({ discardPending: true });
-    }
-
     return {
       success: true,
       message: "Restore successful! The application will now reload.",
@@ -1041,5 +1045,8 @@ export async function restoreFromBackup(
       success: false,
       message: "The selected file is not a valid backup file.",
     };
+  } finally {
+    // Also when a later section failed: memory must not stay on the old journal.
+    if (fenced || journalRestored) await resumeJournal(journalRestored);
   }
 }
