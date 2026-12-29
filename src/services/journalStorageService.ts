@@ -159,6 +159,7 @@ export class JournalStorageService {
   private resetInProgress = false;
   private mutationGeneration = 0;
   private restoreInProgress = false;
+  private restoreHeld = false;
 
   constructor(options?: { openTimeoutMs?: number }) {
     this.openTimeoutMs = options?.openTimeoutMs ?? JOURNAL_DB_OPEN_TIMEOUT_MS;
@@ -317,18 +318,32 @@ export class JournalStorageService {
     this.resetInProgress = false;
   }
 
-  /**
-   * Fences off all other writes while a backup replaces the journal (BUG-1083).
-   * Commits queued before are superseded, later ones and WAL appends refused,
-   * until `endRestore()`.
-   */
-  beginRestore(): void {
-    this.restoreInProgress = true;
-    this.mutationGeneration++;
+  /** True from `beginRestore()` until the store has read the device again. */
+  get isRestoreHeld(): boolean {
+    return this.restoreHeld;
   }
 
-  endRestore(): void {
+  /**
+   * Fences off all other writes while a backup replaces the journal (BUG-1083).
+   * Commits queued before are superseded; later ones, WAL appends, loads and
+   * resets are refused until `endRestore()`. False if a restore is running.
+   */
+  beginRestore(): boolean {
+    if (this.restoreHeld) return false;
+    this.restoreHeld = true;
+    this.restoreInProgress = true;
+    this.mutationGeneration++;
+    return true;
+  }
+
+  /** Lifts the fence; the store takes changes again once it has reloaded. */
+  async endRestore(options?: { discardPending?: boolean }): Promise<void> {
     this.restoreInProgress = false;
+    try {
+      await this.requestStoreReload(options);
+    } finally {
+      this.restoreHeld = false;
+    }
   }
 
   async close(): Promise<void> {
@@ -373,6 +388,17 @@ export class JournalStorageService {
   }
 
   private commitListeners = new Set<() => void>();
+  private flushHandler: (() => Promise<unknown>) | null = null;
+
+  registerFlushHandler(handler: () => Promise<unknown>): void {
+    this.flushHandler = handler;
+  }
+
+  /** Has the store write what is still pending. */
+  async requestStoreFlush(): Promise<void> {
+    await this.flushHandler?.();
+  }
+
   private reloadHandler: ((options?: { discardPending?: boolean }) => Promise<void>) | null = null;
 
   registerReloadHandler(handler: (options?: { discardPending?: boolean }) => Promise<void>): void {
@@ -441,6 +467,15 @@ export class JournalStorageService {
     if (this.resetInProgress) {
       return { status: "error", error: new Error("JournalStorageService reset is in progress") };
     }
+    // Checked again before every write: a load that began before a restore or
+    // reset must not replay what that replaced.
+    const loadGen = this.mutationGeneration;
+    const superseded = () => this.restoreInProgress || loadGen !== this.mutationGeneration;
+    const supersededResult = (): JournalLoadResult => ({
+      status: "error",
+      error: new Error("Journal load was superseded by a restore or reset"),
+    });
+    if (superseded()) return supersededResult();
     try {
       // 1. Fail-closed if any WAL key is corrupt or unreadable (ADR-0032).
       const initialWalCheck = this.wal.readAllWals();
@@ -547,6 +582,7 @@ export class JournalStorageService {
           .filter((entry) => !existingIds.has(String(entry.id)))
           .map((entry, idx) => toStoredJournalRecord(entry, orderOffset + idx));
 
+        if (superseded()) return supersededResult();
         const migTx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
         const entryStore = migTx.objectStore(STORE_ENTRIES);
         const mStore = migTx.objectStore(STORE_META);
@@ -570,6 +606,7 @@ export class JournalStorageService {
           );
         }
 
+        if (superseded()) return supersededResult();
         const flagTx = db.transaction(STORE_META, "readwrite");
         const flagStore = flagTx.objectStore(STORE_META);
         flagStore.put({
@@ -583,6 +620,7 @@ export class JournalStorageService {
         });
         await idbTxDone(flagTx);
 
+        if (superseded()) return supersededResult();
         // Re-read legacy key immediately before removal (TOCTOU protection).
         if (hasLocalStorageSafe()) {
           const latestLegacyRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
@@ -606,6 +644,7 @@ export class JournalStorageService {
         }
       } else if (legacyParsed === null && !alreadyMigrated) {
         // Fresh install without legacy key: mark migrated so stale future tradeJournal cannot wipe IDB.
+        if (superseded()) return supersededResult();
         const flagTx = db.transaction(STORE_META, "readwrite");
         const flagStore = flagTx.objectStore(STORE_META);
         flagStore.put({
@@ -668,6 +707,7 @@ export class JournalStorageService {
       if (replayedWalCount > 0) {
         const replayedOpIds = new Set<string>();
         const quarantineCountBefore = quarantined.length;
+        if (superseded()) return supersededResult();
         const replayTx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
         const replayStore = replayTx.objectStore(STORE_ENTRIES);
         const replayMeta = replayTx.objectStore(STORE_META);
@@ -760,6 +800,7 @@ export class JournalStorageService {
         return oa - ob;
       });
 
+      if (superseded()) return supersededResult();
       const receiptBefore = this.wal.readGridFillIdsSync();
       const gridReceiptCorrupt = receiptBefore === null;
       if (!gridReceiptCorrupt) {
@@ -926,6 +967,7 @@ export class JournalStorageService {
     if (!options?.confirmed) {
       throw new Error("Journal clearAll requires explicit ADR-0032 confirmation");
     }
+    if (this.restoreInProgress) throw new Error("A journal restore is running");
 
     // Verify unreadable raw texts were explicitly provided as saved if present.
     if (hasLocalStorageSafe()) {

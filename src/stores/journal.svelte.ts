@@ -157,6 +157,7 @@ export class JournalManager {
       browser &&
       this.effectActive &&
       this.mayWrite() &&
+      !journalStorageService.isRestoreHeld &&
       this.saveRetryCount === 0 &&
       reloadsBefore === this.reloadCount
     );
@@ -262,6 +263,12 @@ export class JournalManager {
     if (options?.discardPending) this.discardPendingChanges();
     // A commit still in flight must not latch the store again after this reload.
     if (this.inFlightSave) await this.inFlightSave;
+    // A load still running would overwrite what this one reads with older data.
+    let running: Promise<void>;
+    do {
+      running = this.ready;
+      await running;
+    } while (running !== this.ready);
     this.hydrationRetryCount = 0;
     this.saveRetryCount = 0;
     this.commitSkipped = false;
@@ -403,6 +410,13 @@ export class JournalManager {
       return { readable: false, rawText: walRes.rawText };
     }
     return { readable: true };
+  }
+
+  /** A change made during a restore would be lost with the reload, so it is refused. */
+  private refusedByRestore(): boolean {
+    if (!journalStorageService.isRestoreHeld) return false;
+    uiState.showError("journal.restoreInProgress");
+    return true;
   }
 
   private mayWrite(): boolean {
@@ -625,6 +639,7 @@ export class JournalManager {
    * Returns false when the entry was deliberately not recorded.
    */
   addEntry(entry: JournalEntry): boolean {
+    if (this.refusedByRestore()) return false;
     if (entry.isPaper === true && !settingsState.journalPaperTrades) {
       return false;
     }
@@ -677,6 +692,7 @@ export class JournalManager {
   }
 
   updateEntry(updatedEntry: JournalEntry) {
+    if (this.refusedByRestore()) return;
     const idStr = String(updatedEntry.id);
     const index = this.indexById.get(idStr) ?? -1;
     if (index !== -1) {
@@ -709,6 +725,7 @@ export class JournalManager {
   patchEntries(
     patches: ReadonlyArray<{ id: string | number; partial: Partial<JournalEntry> }>,
   ): number {
+    if (this.refusedByRestore()) return 0;
     if (patches.length === 0) return 0;
 
     const patchById = new Map<string, Partial<JournalEntry>>();
@@ -739,6 +756,7 @@ export class JournalManager {
   }
 
   deleteEntry(id: string | number) {
+    if (this.refusedByRestore()) return;
     const idStr = String(id);
     clearRepairCooldownForTrade(id);
     if (!this.indexById.has(idStr)) return;
@@ -750,6 +768,7 @@ export class JournalManager {
   }
 
   deleteEntries(ids: Iterable<string | number>) {
+    if (this.refusedByRestore()) return;
     const idSet = new Set(Array.from(ids, (id) => String(id)));
     if (idSet.size === 0) return;
     for (const idStr of idSet) {
@@ -767,6 +786,7 @@ export class JournalManager {
   }
 
   importEntries(newEntries: JournalEntry[]) {
+    if (this.refusedByRestore()) return;
     if (newEntries.length === 0) return;
     const next = this._entries.slice();
     for (const entry of newEntries) {
@@ -797,6 +817,7 @@ export class JournalManager {
     deleteIds?: ReadonlyArray<string | number>;
     sortByDateDesc?: boolean;
   }): boolean {
+    if (this.refusedByRestore()) return false;
     if (this.hydrationState !== "ready" || !this.hydratedOnce || !this.mayWrite()) {
       console.warn(
         `[Journal] Refused applySyncDiff() while hydrationState is '${this.hydrationState}'`,
@@ -864,6 +885,7 @@ export class JournalManager {
    * pre-hydration `set()` can never wipe IndexedDB with a partial list (H2).
    */
   set(entries: JournalEntry[]): boolean {
+    if (this.refusedByRestore()) return false;
     if (this.hydrationState !== "ready" || !this.hydratedOnce) {
       console.warn(
         `[Journal] Refused set() while hydrationState is '${this.hydrationState}'`,
@@ -1040,6 +1062,7 @@ registerJournalRepairPort({
 });
 
 journalStorageService.registerReloadHandler((options) => journalState.reload(options));
+journalStorageService.registerFlushHandler(() => journalState.flush());
 
 // HMR: Cleanup on module disposal to prevent timers and effect leaks
 if (import.meta.hot) {

@@ -19,6 +19,8 @@ vi.mock("./dataRepairService", () => ({
 import * as backupService from "./backupService";
 import { journalStorageService } from "./journalStorageService";
 import { journalState } from "../stores/journal.svelte";
+import { uiState } from "../stores/ui.svelte";
+import { safeLocalStorage } from "../utils/storageWrapper";
 import type { JournalEntry } from "../stores/types";
 
 const trade = (id: string) =>
@@ -47,23 +49,25 @@ describe("a full restore and journal writes made meanwhile (BUG-1083)", () => {
     vi.restoreAllMocks();
   });
 
+  const backupWith = (journal: string) =>
+    JSON.stringify({
+      appName: backupService.APP_NAME,
+      backupVersion: backupService.BACKUP_VERSION,
+      timestamp: new Date().toISOString(),
+      isEncrypted: false,
+      data: { journal },
+    });
+
   /** Restores a one-trade backup and runs `meanwhile` once the restore write is queued. */
   function restoreWhile(meanwhile: () => void, restoreFails = false) {
     const original = journalStorageService.commitChanges.bind(journalStorageService);
-    vi.spyOn(journalStorageService, "commitChanges").mockImplementationOnce((...args) => {
+    vi.spyOn(journalStorageService, "commitChanges").mockImplementation((...args) => {
+      if (!args[3]?.restore) return original(...args);
       const done = restoreFails ? Promise.reject(new Error("disk full")) : original(...args);
       meanwhile();
       return done;
     });
-    return backupService.restoreFromBackup(
-      JSON.stringify({
-        appName: backupService.APP_NAME,
-        backupVersion: backupService.BACKUP_VERSION,
-        timestamp: new Date().toISOString(),
-        isEncrypted: false,
-        data: { journal: JSON.stringify([trade("restored")]) },
-      }),
-    );
+    return backupService.restoreFromBackup(backupWith(JSON.stringify([trade("restored")])));
   }
 
   it("does not let a save overwrite the restored journal", async () => {
@@ -80,23 +84,143 @@ describe("a full restore and journal writes made meanwhile (BUG-1083)", () => {
   });
 
   it("does not let closing the tab write the old journal into the WAL", async () => {
-    let persisted = true;
+    let appended = true;
     await restoreWhile(() => {
-      journalState.addEntry(trade("stale"));
-      persisted = journalState.persistNow();
+      appended = journalStorageService.appendWalOpsSync([
+        { op: "put", entry: trade("stale") },
+      ]).ok;
     });
-    expect(persisted).toBe(false);
+    expect(appended).toBe(false);
     const loaded = await journalStorageService.loadAll();
     expect(loaded.status === "ready" && loaded.entries.map((e) => e.id)).toEqual(["restored"]);
   });
 
-  it("keeps what was entered during a restore that failed", async () => {
+  it("saves what was pending before the restore starts", async () => {
+    journalState.addEntry(trade("meanwhile"));
+    let atRestore: Promise<string[]> = Promise.resolve([]);
     const result = await restoreWhile(() => {
-      journalState.addEntry(trade("meanwhile"));
-      void journalState.flush();
+      atRestore = storedIds();
     }, true);
+    expect(await atRestore).toEqual(["meanwhile", "old"]);
     expect(result.success).toBe(false);
     expect(await journalState.flush()).toBe(true);
     expect(await storedIds()).toEqual(["meanwhile", "old"]);
+  });
+
+  it("refuses changes while it runs and says so", async () => {
+    const shown = vi.spyOn(uiState, "showError");
+    let added = true;
+    let synced = true;
+    let flushed: Promise<boolean> = Promise.resolve(true);
+    await restoreWhile(() => {
+      added = journalState.addEntry(trade("meanwhile"));
+      synced = journalState.set([trade("stale")]);
+      flushed = journalState.flush();
+    });
+    expect([added, synced, await flushed]).toEqual([false, false, false]);
+    expect(shown).toHaveBeenCalledWith("journal.restoreInProgress");
+    expect(await storedIds()).toEqual(["restored"]);
+    expect(journalState.addEntry(trade("after"))).toBe(true);
+  });
+
+  it("refuses every other kind of change too", async () => {
+    let results: unknown[] = [];
+    await restoreWhile(() => {
+      journalState.updateEntry({ ...trade("old"), status: "Won" });
+      journalState.deleteEntry("old");
+      journalState.deleteEntries(["old"]);
+      journalState.importEntries([trade("imported")]);
+      results = [
+        journalState.patchEntries([{ id: "old", partial: { status: "Won" } }]),
+        journalState.applySyncDiff({ upserts: [trade("synced")] }),
+      ];
+      // Nothing above may have changed memory.
+      results.push(journalState.entries.map((e) => `${e.id}:${e.status}`).join());
+    });
+    expect(results).toEqual([0, false, "old:Lost"]);
+  });
+
+  it("refuses changes until the restored journal is read again", async () => {
+    const original = journalStorageService.requestStoreReload.bind(journalStorageService);
+    let added = true;
+    vi.spyOn(journalStorageService, "requestStoreReload").mockImplementationOnce((options) => {
+      added = journalState.addEntry(trade("in-between"));
+      return original(options);
+    });
+    await restoreWhile(() => {});
+    expect(added).toBe(false);
+  });
+
+  // The branch that would clear the journal for "" sits behind this refusal and is
+  // not fenced: should "" ever pass validation, it needs the fence first.
+  it("rejects a backup whose journal is an empty string", async () => {
+    const result = await backupService.restoreFromBackup(backupWith(""));
+    expect(result).toMatchObject({ success: false, rejectedSections: ["journal"] });
+    expect(await storedIds()).toEqual(["old"]);
+  });
+
+  it("refuses a second restore while one is running", async () => {
+    let second: ReturnType<typeof backupService.restoreFromBackup> | undefined;
+    const first = await restoreWhile(() => {
+      second = backupService.restoreFromBackup(backupWith(JSON.stringify([trade("second")])));
+    });
+    expect(first.success).toBe(true);
+    expect((await second!).success).toBe(false);
+    expect(await storedIds()).toEqual(["restored"]);
+  });
+
+  it("does not let a journal load or a reset run across a restore", async () => {
+    const running = journalStorageService.loadAll();
+    journalStorageService.beginRestore();
+    try {
+      expect((await running).status).toBe("error");
+      expect((await journalStorageService.loadAll()).status).toBe("error");
+      await expect(journalStorageService.clearAll({ confirmed: true })).rejects.toThrow();
+    } finally {
+      await journalStorageService.endRestore();
+    }
+    expect(await storedIds()).toEqual(["old"]);
+  });
+
+  it("supersedes a write that was already queued", async () => {
+    const queued = journalStorageService.commitChanges({ upserts: [trade("queued")] });
+    journalStorageService.beginRestore();
+    try {
+      expect(await queued).toBe(false);
+      expect(await storedIds()).toEqual(["old"]);
+    } finally {
+      await journalStorageService.endRestore();
+    }
+  });
+
+  it("reads the restored journal when a later section fails", async () => {
+    vi.spyOn(safeLocalStorage, "setItem").mockImplementationOnce(() => {
+      throw new Error("quota");
+    });
+    const backup = JSON.parse(backupWith(JSON.stringify([trade("restored")])));
+    backup.data.settings = JSON.stringify({ isPro: false });
+    const result = await backupService.restoreFromBackup(JSON.stringify(backup));
+    expect(result.success).toBe(false);
+    expect(result.message).toContain("journal was restored");
+    expect(journalState.entries.map((e) => e.id)).toEqual(["restored"]);
+    expect(await journalState.flush()).toBe(true);
+  });
+
+  it("does not let an older load replace what a newer one read", async () => {
+    const original = journalStorageService.loadAll.bind(journalStorageService);
+    let release = () => {};
+    vi.spyOn(journalStorageService, "loadAll").mockImplementationOnce(async () => {
+      const stale = await original();
+      await new Promise<void>((resolve) => (release = resolve));
+      return stale;
+    });
+    const older = journalState.reload();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await journalStorageService.commitChanges({ replaceAll: [trade("newer")] });
+    const newer = journalState.reload();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    await Promise.all([older, newer]);
+    expect(journalState.entries.map((e) => e.id)).toEqual(["newer"]);
   });
 });

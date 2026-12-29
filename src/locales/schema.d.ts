@@ -1639,6 +1639,7 @@ export type TranslationKey =
   | "journal.saveFailed"
   | "journal.saveError"
   | "journal.saveBlockedReload"
+  | "journal.restoreInProgress"
   | "journal.unreadableKept"
   | "journal.filterClosed"
   | "journal.riskAmount"

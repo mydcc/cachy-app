@@ -30,9 +30,11 @@ appends, were not held back.
 
 ## Fix
 
-The restore fences the journal storage: until the store has read the device
-again, no other commit or WAL append is accepted. A restore that fails keeps what
-was entered meanwhile.
+Pending changes are saved, then the restore fences the journal storage: other
+commits, WAL appends, loads and resets are refused. Until the store has read the
+device again it refuses changes with a message, and `flush()` reports failure. A
+second restore is refused while one runs, a reload waits for a load still
+running, and a failure after the journal was written is reported as such.
 
 ## Acceptance criteria
 

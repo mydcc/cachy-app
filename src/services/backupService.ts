@@ -738,11 +738,8 @@ export async function createBackup(
  * journal replaces what is in memory; after a failure unsaved changes are kept.
  */
 async function resumeJournal(restored: boolean): Promise<void> {
-  journalStorageService.endRestore();
   try {
-    await journalStorageService.requestStoreReload(
-      restored ? { discardPending: true } : undefined,
-    );
+    await journalStorageService.endRestore(restored ? { discardPending: true } : undefined);
   } catch (err) {
     console.error("Backup Logic: Failed to reload the journal after a restore:", err);
   }
@@ -974,7 +971,14 @@ export async function restoreFromBackup(
       if (!addUnresolved(heldRows)) return heldRefused;
       if (typeof indexedDB !== "undefined") {
         try {
-          journalStorageService.beginRestore();
+          // Pending changes reach the device first, so a failed restore cannot lose
+          // them. A failing save must not stop the restore that may be its remedy.
+          await journalStorageService.requestStoreFlush().catch((err) => {
+            console.warn("Backup Logic: Could not save pending changes before restore:", err);
+          });
+          if (!journalStorageService.beginRestore()) {
+            return { success: false, message: "A restore is already running." };
+          }
           fenced = true;
           const committed = await journalStorageService.commitChanges(
             { replaceAll: entriesArray },
@@ -983,9 +987,10 @@ export async function restoreFromBackup(
             { restore: true },
           );
           if (committed === false) throw new Error("Journal restore was superseded");
+          // From here the device holds the restored journal.
+          journalRestored = true;
           journalStorageService.clearAllWalsSync();
           safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-          journalRestored = true;
         } catch (err) {
           console.error("Backup Logic: Failed to restore journal to IndexedDB:", err);
           return {
@@ -1043,7 +1048,9 @@ export async function restoreFromBackup(
     console.error("Failed to parse or restore backup file.", error);
     return {
       success: false,
-      message: "The selected file is not a valid backup file.",
+      message: journalRestored
+        ? "The journal was restored, but the rest of the backup could not be applied."
+        : "The selected file is not a valid backup file.",
     };
   } finally {
     // Also when a later section failed: memory must not stay on the old journal.
