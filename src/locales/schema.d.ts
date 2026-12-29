@@ -1290,6 +1290,7 @@ export type TranslationKey =
   | "journal.csvMissingColumns"
   | "journal.csvReadError"
   | "journal.csvSkippedRows"
+  | "journal.csvSkippedRowsColumns"
   | "journal.clearAll"
   | "journal.pagination.rows"
   | "journal.pagination.page"

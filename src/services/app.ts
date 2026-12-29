@@ -464,15 +464,16 @@ export const app = {
       const t = get(_);
       try {
         const text = typeof e.target?.result === "string" ? e.target.result : "";
-        const { entries, skippedCount } = csvService.parseCSVContentDetailed(
-          text,
-          {
+        const { entries, skippedCount, skippedColumns } =
+          csvService.parseCSVContentDetailed(text, {
             useUtcDateParsing: settingsState.useUtcDateParsing,
-          },
-        );
+          });
         if (skippedCount > 0) {
+          const columns = skippedColumns?.join(", ");
           uiState.showToast(
-            t("journal.csvSkippedRows", { values: { count: skippedCount } }),
+            columns
+              ? t("journal.csvSkippedRowsColumns", { values: { count: skippedCount, columns } })
+              : t("journal.csvSkippedRows", { values: { count: skippedCount } }),
             "warning",
           );
         }

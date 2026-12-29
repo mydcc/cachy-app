@@ -99,3 +99,14 @@ describe("parseDecimal (venue and stored values, point decimal expected)", () =>
     expect(parseDecimal("1.250").toString()).toBe("1.25");
   });
 });
+
+describe("comma decimal with exponent (BUG-1070)", () => {
+  it.each([
+    ["1,23E-05", "0.0000123"],
+    ["6,5E+04", "65000"],
+  ])("reads %s", (text, value) => expect(parseExternalNumber(text)?.toFixed()).toBe(value));
+
+  it.each(["65,000E3", "1,2,3E4", "1.000,5E2"])("refuses %s", (text) =>
+    expect(parseExternalNumber(text)).toBeNull(),
+  );
+});

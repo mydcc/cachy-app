@@ -51,7 +51,7 @@ function normalizeTradeType(raw: string): string {
   const value = raw.trim().toLowerCase();
   const normalized = TRADE_TYPE_ALIASES[value];
   if (!normalized) {
-    throw new Error(`Invalid trade type: ${raw}`);
+    throw new CsvCellError("Typ");
   }
   return normalized;
 }
@@ -71,20 +71,35 @@ function safeScreenshotUrl(raw: string | undefined): string | undefined {
   }
 }
 
+/** A cell that skips its row. Carries the column only: cells can hold anything. */
+class CsvCellError extends Error {
+  constructor(readonly column: string) {
+    super(`Unreadable cell in column ${column}`);
+  }
+}
+
+// In a semicolon file the comma is the decimal sign, so "65.000" may well be
+// sixty-five thousand (BUG-1070).
+const LONE_POINT_GROUP = /^[+-]?[1-9]\d{0,2}\.\d{3}$/;
+
 /** Spellings of "no value" that have always been imported as zero. */
 const PLACEHOLDER = /^(n\/a|na|null|-|–|—)$/i;
 
 /**
  * A number cell of an imported row, or undefined when empty. A cell that cannot
  * be read without guessing throws, which skips and counts the row (BUG-1067).
- * The message names the column only: cells can hold anything.
  */
-function readNumberCell(entry: Record<string, string>, column: string): Decimal | undefined {
+function readNumberCell(
+  entry: Record<string, string>,
+  column: string,
+  separator: string,
+): Decimal | undefined {
   const raw = entry[column]?.trim();
   if (!raw) return undefined;
   if (PLACEHOLDER.test(raw)) return new Decimal(0);
-  const value = parseExternalNumber(raw);
-  if (value === null) throw new Error(`Unreadable number in column ${column}`);
+  const value =
+    separator === ";" && LONE_POINT_GROUP.test(raw) ? null : parseExternalNumber(raw);
+  if (value === null) throw new CsvCellError(column);
   return value;
 }
 
@@ -315,11 +330,11 @@ export const csvService = {
   },
 
   /**
-   * Robustly splits a CSV line handling commas inside quotes.
+   * Robustly splits a CSV line handling separators inside quotes.
    */
-  splitCSV(str: string): string[] {
-    // Regex matches a comma only if it is followed by an even number of quotes (or 0) until the end of the line
-    const regex = /,(?=(?:(?:[^"]*"){2})*[^"]*$)/;
+  splitCSV(str: string, separator: "," | ";" = ","): string[] {
+    // Matches a separator only if an even number of quotes (or 0) follows it
+    const regex = new RegExp(`${separator}(?=(?:(?:[^"]*"){2})*[^"]*$)`);
     return str.split(regex);
   },
 
@@ -346,7 +361,7 @@ export const csvService = {
   parseCSVContentDetailed(
     text: string,
     options: { useUtcDateParsing: boolean },
-  ): { entries: JournalEntry[]; skippedCount: number } {
+  ): { entries: JournalEntry[]; skippedCount: number; skippedColumns: string[] } {
     const lines = this.splitCSVRecords(text);
 
     // Validation: Maximum 1000 trades per import
@@ -367,7 +382,11 @@ export const csvService = {
       throw new Error(translate("journal.csvEmpty"));
     }
 
-    const headers = this.splitCSV(lines[0]).map((h) =>
+    // German spreadsheets save with semicolons; no known header contains either.
+    const separator =
+      this.splitCSV(lines[0]).length === 1 && this.splitCSV(lines[0], ";").length > 1 ? ";" : ",";
+
+    const headers = this.splitCSV(lines[0], separator).map((h) =>
       this.cleanCSVValue(h.replace(/^\uFEFF/, "")),
     );
 
@@ -471,10 +490,14 @@ export const csvService = {
 
     const { useUtcDateParsing } = options;
 
+    // Column as the file names it, mapped to the lines it spoiled.
+    const badCells = new Map<string, number[]>();
+    const otherRows: number[] = [];
+
     const parsedRows = lines
       .slice(1)
       .map((line, lineIndex) => {
-        const values = this.splitCSV(line);
+        const values = this.splitCSV(line, separator);
         const entry: Record<string, string> = {};
 
         headers.forEach((header, index) => {
@@ -507,8 +530,8 @@ export const csvService = {
             const percentKey = `TP${j} %`;
             // Read both first: an unreadable cell skips the row even when its
             // partner is empty and no target comes of it.
-            const price = readNumberCell(entry, priceKey);
-            const percent = readNumberCell(entry, percentKey);
+            const price = readNumberCell(entry, priceKey, separator);
+            const percent = readNumberCell(entry, percentKey, separator);
             if (price && percent) {
               targets.push({
                 price,
@@ -547,11 +570,9 @@ export const csvService = {
             }
           }
 
-          const rowDate = parseDateString(
-            entry.Datum,
-            entry.Uhrzeit,
-            useUtcDateParsing,
-          ).toISOString();
+          const parsedDate = parseDateString(entry.Datum, entry.Uhrzeit, useUtcDateParsing);
+          if (Number.isNaN(parsedDate.getTime())) throw new CsvCellError("Datum");
+          const rowDate = parsedDate.toISOString();
 
           const rowStatus = coerceJournalStatus(entry.Status);
 
@@ -564,7 +585,7 @@ export const csvService = {
           const parsedExitDate = parseOptionalIsoDate(entry["Exit Date"]);
           const parsedEntryDate = parseOptionalIsoDate(entry["Einstiegsdatum"]);
 
-          const num = (column: string) => readNumberCell(entry, column);
+          const num = (column: string) => readNumberCell(entry, column, separator);
           const numOr = (column: string, fallback: string) => num(column) ?? new Decimal(fallback);
 
           const importedTrade: JournalEntry = {
@@ -656,9 +677,16 @@ export const csvService = {
           };
           return normalizeJournalEntry(importedTrade);
         } catch (err) {
-          // Row number only: the entry object can contain notes and screenshot
+          // Column and row number only: cells can hold notes and screenshot
           // URLs that should not be copied into a log (BUG-0727 review).
-          console.warn(`Skipping CSV row ${lineIndex + 2}:`, err);
+          const rowNumber = lineIndex + 2;
+          if (err instanceof CsvCellError) {
+            const name =
+              headers.find((h) => (headerMap[h] ?? h) === err.column) ?? err.column;
+            badCells.set(name, [...(badCells.get(name) ?? []), rowNumber]);
+          } else {
+            otherRows.push(rowNumber);
+          }
           return null;
         }
       });
@@ -668,7 +696,13 @@ export const csvService = {
     );
     const skippedCount = parsedRows.length - entries.length;
 
-    return { entries, skippedCount };
+    if (skippedCount > 0) {
+      const reasons = [...badCells].map(([name, rows]) => `${name} (rows ${rows.join(", ")})`);
+      if (otherRows.length > 0) reasons.push(`other (rows ${otherRows.join(", ")})`);
+      console.warn(`Skipped ${skippedCount} CSV rows: ${reasons.join("; ")}`);
+    }
+
+    return { entries, skippedCount, skippedColumns: [...badCells.keys()] };
   },
 
   /**

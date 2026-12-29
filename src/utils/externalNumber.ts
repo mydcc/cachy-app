@@ -22,7 +22,8 @@
  * - A point is the decimal sign: "1.250" is 1.25.
  * - A single comma before exactly three digits is refused ("65,000"), except
  *   after a lone zero ("0,125"), which cannot be a thousands group.
- * - Any other single comma is the decimal sign: "1,5".
+ * - Any other single comma is the decimal sign: "1,5", also before an exponent
+ *   after a single digit: "1,23E-05".
  * - Both separators, or a repeated one, must form proper groups of three.
  *
  * Venue responses and stored values are machine-written with a point and stay
@@ -33,6 +34,8 @@ import { Decimal } from "decimal.js";
 
 const PLAIN = /^[+-]?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/;
 const SINGLE_COMMA = /^[+-]?(\d+),(\d+)$/;
+// A normalized scientific mantissa: a thousands group never carries an exponent.
+const COMMA_MANTISSA = /^[+-]?\d,\d+[eE][+-]?\d+$/;
 const POINT_GROUPS_COMMA_DECIMAL = /^[+-]?[1-9]\d{0,2}(\.\d{3})+,\d+$/;
 const COMMA_GROUPS_POINT_DECIMAL = /^[+-]?[1-9]\d{0,2}(,\d{3})+\.\d+$/;
 const COMMA_GROUPS = /^[+-]?[1-9]\d{0,2}(,\d{3}){2,}$/;
@@ -45,6 +48,7 @@ const MAX_EXPONENT = 30;
 /** `text` with a point as its only separator, or null when that needs a guess. */
 function toPlain(text: string): string | null {
   if (PLAIN.test(text)) return text;
+  if (COMMA_MANTISSA.test(text)) return text.replace(",", ".");
 
   const single = SINGLE_COMMA.exec(text);
   if (single) {
