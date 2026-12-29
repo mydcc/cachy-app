@@ -32,8 +32,8 @@ different ids.
 ## Fix
 
 Numbers, UUIDs and derived ids are kept as written. Any other row gets an id from
-five values that closing a trade leaves alone: the ID cell if usable, the symbol
-without separators, the direction, the entry price as a number and the open time,
+five values that closing a trade leaves alone: the ID cell if usable, the contract
+(`BTCUSDT.P` is `BTCUSDT`), the direction, the entry price as a number and the open time,
 read independently of the time zone setting. Rows without a usable id that agree
 in all of them are numbered; with a foreign id they are skipped when they differ.
 

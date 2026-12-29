@@ -91,6 +91,10 @@ describe("CSV import identity of a trade (BUG-1076)", () => {
     expect(read(resaved)).toEqual(read(base(id)));
   });
 
+  it.each(["BTCUSDT.P", "BTC_USDT", "BTC/USDT:USDT", "btc-usdt"])("reads %j as the BTCUSDT contract", (symbol) => {
+    expect(read(change(base("t1"), 3, symbol))).toEqual(read(base("t1")));
+  });
+
   it.each(["t1", ""])("does not depend on the time zone setting, id %j", (id) => {
     expect(read(base(id), false)).toEqual(read(base(id), true));
   });

@@ -30,6 +30,7 @@ import {
   CLOSED_JOURNAL_STATUSES,
 } from "../lib/journalStatus";
 import { Decimal } from "decimal.js";
+import { symbolKey } from "../lib/symbolInputs";
 import { UNKNOWN_DIRECTION } from "../lib/tradeDirection";
 
 /**
@@ -694,7 +695,7 @@ export const csvService = {
           } else {
             rowId = derivedId([
               usable ? written : "",
-              (entry.Symbol ?? "").toUpperCase().replace(/[\s/-]/g, ""),
+              symbolKey(entry.Symbol),
               normalizeTradeType(entry.Typ),
               readNumberCell(entry, "Einstieg", separator)?.toString() ?? "",
               entry.Datum?.startsWith(UNREADABLE)
