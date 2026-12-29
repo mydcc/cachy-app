@@ -71,6 +71,8 @@ export class JournalManager {
   private hydratedOnce = false;
   private hydrationRetryCount = 0;
   private saveRetryCount = 0;
+  /** Whether the trader has been told about the current run of failed saves. */
+  private saveErrorShown = false;
   /** A commit was skipped: memory may hold what the device does not, until a reload. */
   private commitSkipped = false;
   private skippedNotedAt = 0;
@@ -155,8 +157,9 @@ export class JournalManager {
       this.saveTimer = null;
     }
     const reloadsBefore = this.reloadCount;
-    // A change made during a write is saved in a further round. Bounded, so
-    // that steady changes end in `false` instead of holding the caller.
+    // A change made during a write is saved in a further round. Three rounds,
+    // so that steady changes end in `false`; a round itself goes on while
+    // further saves are requested.
     for (let round = 0; round < 3; round++) {
       await this.save();
       // save() returns quietly when the store is torn down or must not write,
@@ -274,7 +277,11 @@ export class JournalManager {
     this.reloadCount += 1;
     if (options?.discardPending) this.discardPendingChanges();
     // A commit still in flight must not latch the store again after this reload.
-    if (this.inFlightSave) await this.inFlightSave.catch(() => {});
+    if (this.inFlightSave) {
+      await this.inFlightSave.catch((e) => {
+        console.error("[Journal] Reload: the running save failed:", e);
+      });
+    }
     // A load still running would overwrite what this one reads with older data.
     let running: Promise<void>;
     do {
@@ -283,6 +290,7 @@ export class JournalManager {
     } while (running !== this.ready);
     this.hydrationRetryCount = 0;
     this.saveRetryCount = 0;
+    this.saveErrorShown = false;
     this.commitSkipped = false;
     // Again: the save that just ended may have put its batch back.
     if (options?.discardPending) this.discardPendingChanges();
@@ -435,9 +443,20 @@ export class JournalManager {
   }
 
   /** A change made during a restore would be lost with the reload, so it is refused. */
+  /** Shows an error; `false` if the notice itself failed, which must not change an outcome. */
+  private notify(key: string): boolean {
+    try {
+      uiState.showError(key);
+      return true;
+    } catch (e) {
+      console.error("[Journal] Could not show a notice:", key, e);
+      return false;
+    }
+  }
+
   private refusedByRestore(): boolean {
     if (!journalStorageService.isRestoreHeld) return false;
-    uiState.showError("journal.restoreInProgress");
+    this.notify("journal.restoreInProgress");
     return true;
   }
 
@@ -452,9 +471,9 @@ export class JournalManager {
       // Unlatch only via explicit load()/reload() so an empty store never
       // transitions directly to "ready" (H2).
       const now = Date.now();
-      if (now - this.unreadableNotedAt >= 30_000) {
+      // Throttled only once it has been shown.
+      if (now - this.unreadableNotedAt >= 30_000 && this.notify("journal.unreadableKept")) {
         this.unreadableNotedAt = now;
-        uiState.showError("journal.unreadableKept");
       }
       return false;
     }
@@ -474,9 +493,8 @@ export class JournalManager {
 
   private noteSkipped(): void {
     const now = Date.now();
-    if (now - this.skippedNotedAt >= 30_000) {
+    if (now - this.skippedNotedAt >= 30_000 && this.notify("journal.saveBlockedReload")) {
       this.skippedNotedAt = now;
-      uiState.showError("journal.saveBlockedReload");
     }
   }
 
@@ -544,11 +562,11 @@ export class JournalManager {
     }
 
     if (result.reason === "quota" || result.reason === "oversize") {
-      uiState.showError("storage.quotaExceeded");
+      this.notify("storage.quotaExceeded");
     } else if (result.reason === "unreadable") {
       this.hydrationState = "unreadable";
       this.unreadableText = result.rawText ?? "";
-      uiState.showError("journal.unreadableKept");
+      this.notify("journal.unreadableKept");
     }
     return false;
   }
@@ -603,6 +621,7 @@ export class JournalManager {
             );
             this.inFlightCommitChanges = null;
             this.saveRetryCount = 0;
+            this.saveErrorShown = false;
             // Not retried, and mayWrite() refuses from here on.
             if (committed === false) {
               this.commitSkipped = true;
@@ -638,8 +657,10 @@ export class JournalManager {
           const backoffMs = Math.min(30_000, 500 * 2 ** (this.saveRetryCount - 1));
           this.scheduleSave(backoffMs);
         }
-        if (this.saveRetryCount === 1) {
+        // A notice that could not be shown is tried again with the next failure.
+        if (!this.saveErrorShown) {
           uiState.showError("journal.saveError");
+          this.saveErrorShown = true;
         }
       } finally {
         this.inFlightCommitChanges = null;
