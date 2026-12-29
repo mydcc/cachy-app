@@ -393,7 +393,7 @@ export function getDurationData(journal: JournalEntry[], context?: JournalContex
             x: durationMinutes,
             y,
             r: 6,
-            l: `${t.symbol}: ${Math.round(durationMinutes)}m -> $${pnl.toFixed(2)}`,
+            l: `${journalSymbol(t.symbol)}: ${Math.round(durationMinutes)}m -> $${pnl.toFixed(2)}`,
           };
         }
       }
@@ -413,7 +413,7 @@ export function getAssetData(journal: JournalEntry[], context?: JournalContext) 
 
   tradesToIterate.forEach((t) => {
     if (!context && t.status === "Open") return;
-    const sym = t.symbol;
+    const sym = journalSymbol(t.symbol);
     // Reject the three property names that would let this
     // bracket-assignment walk onto Object.prototype instead of setting an
     // own property.
@@ -465,7 +465,7 @@ export function getRiskData(journal: JournalEntry[], context?: JournalContext) {
         x: risk.toNumber(),
         y: pnl.toNumber(),
         r: 6,
-        l: `${t.symbol} (${t.status}): Risk $${risk.toFixed(2)} -> PnL $${pnl.toFixed(2)}`,
+        l: `${journalSymbol(t.symbol)} (${t.status}): Risk $${risk.toFixed(2)} -> PnL $${pnl.toFixed(2)}`,
       };
     });
 
@@ -761,7 +761,7 @@ export function getExecutionEfficiencyData(journal: JournalEntry[], context?: Jo
         y, // MFE
         r: 6,
         pnl: pnlR,
-        l: `${t.symbol}: MAE ${x.toFixed(2)}R, MFE ${y.toFixed(2)}R, PnL ${pnlR.toFixed(2)}R (Eff: ${efficiency.toFixed(0)}%)`,
+        l: `${journalSymbol(t.symbol)}: MAE ${x.toFixed(2)}R, MFE ${y.toFixed(2)}R, PnL ${pnlR.toFixed(2)}R (Eff: ${efficiency.toFixed(0)}%)`,
         rawPnl: pnl, // Used for coloring
       };
     })
