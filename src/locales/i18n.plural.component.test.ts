@@ -106,4 +106,16 @@ describe("import confirmation notes (BUG-1075)", () => {
             "1,234 Zeilen werden nicht importiert.",
         );
     });
+
+    it("says which stored trades stay (en, de)", async () => {
+        const one = { values: { count: 1, shown: "1" } };
+        const many = { values: { count: 1234, shown: "1,234" } };
+        expect(get(_)("modals.import.skippedKeptNote", one)).toBe(
+            "1 stored trade with the same ID stays unchanged.",
+        );
+        await useLocale("de");
+        expect(get(_)("modals.import.skippedKeptNote", many)).toBe(
+            "1,234 vorhandene Trades mit gleicher ID bleiben unverändert.",
+        );
+    });
 });

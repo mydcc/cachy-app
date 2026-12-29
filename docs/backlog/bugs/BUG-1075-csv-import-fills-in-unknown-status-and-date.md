@@ -53,15 +53,17 @@ placeholder entry price is skipped and its column named. The confirmation says
 how many stored trades the file replaces and how many rows are left out, and
 asks again when the replaced count changes while it is open.
 
-Accepted consequences: a skipped row does not reach the daily loss limit, and a
-stored trade with the same id stays as it was. A Cachy export of a stored entry
-with an unreadable date or an empty symbol loses that row on re-import. Foreign
-files with other status words are skipped.
+Rows sharing an id: identical ones are booked once, differing ones not at all.
+A stored trade whose row is skipped stays unchanged, and the dialog or warning
+says how many. Cachy's export writes an unreadable stored date as
+`unreadable:<value>` and an empty symbol as `UNKNOWN`, so its own file comes back
+whole. An empty entry price stays unknown (decided).
 
-Open: whether an empty entry price should skip the row (Cachy exports synced
-trades without one), a percent cell written as a fraction, a row with an empty
-id, two rows with the same id (the last one wins, uncounted), `065.000` in `;`
-files, the quadratic splitter and the missing size check.
+Accepted consequences: a skipped row does not reach the daily loss limit, and
+foreign files with other status words are skipped.
+
+Open: a percent cell written as a fraction, a row with an empty id, `065.000` in
+`;` files, the quadratic splitter and the missing size check.
 
 ## Out of scope
 

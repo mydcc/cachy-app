@@ -276,6 +276,22 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         expect(mockJournalSet).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ["in the confirmation", "2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000"],
+        ["in the warning when no row is left", "2,2026-02-01,10:00:00,ETHUSDT,Short,Offen,3000"],
+    ])("importFromCSV says %s which stored trades stay unchanged (BUG-1075)", async (where, second) => {
+        mockEntries.push({ id: "1" } as unknown as JournalEntry);
+        mockModalShow.mockImplementation(async () => false);
+        const first = where === "in the confirmation" ? "1,,10:00:00,BTCUSDT,Long,Won,50000" : "1,2026-02-01,10:00:00,BTCUSDT,Long,Offen,50000";
+        await importText(["ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg", first, second].join("\n"));
+
+        const shown =
+            where === "in the confirmation"
+                ? String(mockModalShow.mock.calls[0][1])
+                : String(mockShowToast.mock.calls[0][0]);
+        expect(shown).toContain('modals.import.skippedKeptNote:{"values":{"count":1,"shown":"1"}}');
+    });
+
     it("exportToCSV exports allStoredEntries including beyondLimit from a real JournalManager", async () => {
         const actualJournal = await vi.importActual<typeof import("../stores/journal.svelte")>(
             "../stores/journal.svelte",

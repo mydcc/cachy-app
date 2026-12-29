@@ -128,6 +128,20 @@ function readDate(
   return parsed;
 }
 
+// Cachy's export of a stored date nobody can read. It comes back as it was
+// stored, instead of costing the row (BUG-1075).
+const UNREADABLE = "unreadable:";
+
+/** Whether an exported date cell would be read again. */
+function isReadableDate(value: string): boolean {
+  try {
+    return readOptionalDate({ value }, "value", true) !== undefined;
+  } catch (err) {
+    if (err instanceof CsvCellError) return false;
+    throw err;
+  }
+}
+
 /** An ISO timestamp, or a day with optional time. */
 function readOptionalDate(
   entry: Record<string, string>,
@@ -136,6 +150,7 @@ function readOptionalDate(
 ): string | undefined {
   const raw = entry[column]?.trim();
   if (!raw) return undefined;
+  if (raw.startsWith(UNREADABLE)) return raw.slice(UNREADABLE.length);
   if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
     const parsed = new Date(raw);
     if (!isCalendarDay(raw.slice(0, 10)) || Number.isNaN(parsed.getTime())) {
@@ -329,7 +344,11 @@ export const csvService = {
       // row never crashes the entire export.
       const validDate = Number.isFinite(date.getTime());
       const isoString = validDate ? date.toISOString() : "";
-      const dateStr = validDate ? isoString.split("T")[0] : "";
+      const dateStr = validDate
+        ? isoString.split("T")[0]
+        : this.quoteCSVField(`${UNREADABLE}${trade.date ?? ""}`);
+      const dateCell = (value: string | undefined) =>
+        !value || isReadableDate(value) ? value || "" : this.quoteCSVField(`${UNREADABLE}${value}`);
       const timeStr = validDate ? isoString.split("T")[1].split(".")[0] : "";
 
       const escape = (val: string | undefined | null) =>
@@ -353,7 +372,8 @@ export const csvService = {
         this.quoteCSVField(String(trade.id)),
         dateStr,
         timeStr,
-        this.quoteCSVField(trade.symbol),
+        // An import refuses an empty symbol; "UNKNOWN" is the journal's own word for it.
+        this.quoteCSVField(trade.symbol?.trim() ? trade.symbol : "UNKNOWN"),
         this.quoteCSVField(trade.tradeType),
         this.quoteCSVField(trade.status),
         this.formatCsvDecimal(trade.accountSize || new Decimal(0), 2),
@@ -382,8 +402,8 @@ export const csvService = {
         this.formatCsvDecimal(trade.tradingFee || new Decimal(0), 4),
         this.formatCsvDecimal(trade.realizedPnl || new Decimal(0), 4),
         trade.isManual !== false ? "true" : "false",
-        trade.entryDate || "",
-        trade.exitDate || "",
+        dateCell(trade.entryDate),
+        dateCell(trade.exitDate),
         trade.positionSize ? this.formatCsvDecimal(trade.positionSize, 4) : "",
         trade.atrValue ? this.formatCsvDecimal(trade.atrValue, 4) : "",
         trade.entryFee ? this.formatCsvDecimal(trade.entryFee, 4) : "",
@@ -452,7 +472,7 @@ export const csvService = {
   parseCSVContentDetailed(
     text: string,
     options: { useUtcDateParsing: boolean },
-  ): { entries: JournalEntry[]; skippedCount: number; skippedColumns: string[] } {
+  ): { entries: JournalEntry[]; skippedCount: number; skippedColumns: string[]; skippedIds: string[] } {
     const lines = this.splitCSVRecords(text);
 
     // Validation: Maximum 1000 trades per import
@@ -584,6 +604,7 @@ export const csvService = {
     // Column as the file names it, mapped to the lines it spoiled.
     const badCells = new Map<string, number[]>();
     const otherRows: number[] = [];
+    const skippedIds: string[] = [];
 
     const parsedRows = lines
       .slice(1)
@@ -639,13 +660,9 @@ export const csvService = {
               ? originalIdAsString
               : generateId();
 
-          const rowDate = readDate(
-            entry.Datum,
-            entry.Uhrzeit,
-            useUtcDateParsing,
-            "Datum",
-            "Uhrzeit",
-          ).toISOString();
+          const rowDate = entry.Datum?.startsWith(UNREADABLE)
+            ? entry.Datum.slice(UNREADABLE.length)
+            : readDate(entry.Datum, entry.Uhrzeit, useUtcDateParsing, "Datum", "Uhrzeit").toISOString();
 
           const rowStatus = readStatusCell(entry.Status, "Status");
           if (!entry.Symbol?.trim()) throw new CsvCellError("Symbol");
@@ -753,6 +770,7 @@ export const csvService = {
           // Column and row number only: cells can hold notes and screenshot
           // URLs that should not be copied into a log (BUG-0727 review).
           const rowNumber = lineIndex + 2;
+          if (entry.ID) skippedIds.push(entry.ID);
           if (err instanceof CsvCellError) {
             const name =
               headers.find((h) => (headerMap[h] ?? targetKey(h)) === err.column) ?? err.column;
@@ -764,8 +782,29 @@ export const csvService = {
         }
       });
 
+    // Rows sharing an id would silently overwrite each other on merge. Identical
+    // ones count once; differing ones are all left out, as none is the right one.
+    const rowsById = new Map<string, number[]>();
+    parsedRows.forEach((entry, index) => {
+      if (!entry) return;
+      const id = String(entry.id);
+      rowsById.set(id, [...(rowsById.get(id) ?? []), index]);
+    });
+    const dropped = new Set<number>();
+    const idColumn = headers.find((h) => headerMap[h] === "ID") ?? "ID";
+    for (const [id, indexes] of rowsById) {
+      if (indexes.length < 2) continue;
+      const first = JSON.stringify(parsedRows[indexes[0]]);
+      const identical = indexes.every((i) => JSON.stringify(parsedRows[i]) === first);
+      for (const index of identical ? indexes.slice(1) : indexes) {
+        dropped.add(index);
+        skippedIds.push(id);
+        badCells.set(idColumn, [...(badCells.get(idColumn) ?? []), index + 2]);
+      }
+    }
+
     const entries = parsedRows.filter(
-      (entry): entry is JournalEntry => entry !== null,
+      (entry, index): entry is JournalEntry => entry !== null && !dropped.has(index),
     );
     const skippedCount = parsedRows.length - entries.length;
 
@@ -775,7 +814,7 @@ export const csvService = {
       console.warn(`Skipped ${skippedCount} CSV rows: ${reasons.join("; ")}`);
     }
 
-    return { entries, skippedCount, skippedColumns: [...badCells.keys()] };
+    return { entries, skippedCount, skippedColumns: [...badCells.keys()], skippedIds };
   },
 
   /**

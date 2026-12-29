@@ -6,6 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { csvService } from "./csvService";
+import { normalizeJournalEntry } from "../lib/journalEntry";
 
 const HEADER = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Entry Price,Exit Date";
 
@@ -65,5 +66,62 @@ describe("CSV import invents nothing (BUG-1075)", () => {
     const result = parse(cells.join(","));
     expect(result.skippedCount).toBe(0);
     expect(result.entries[0].entryPrice).toBeUndefined();
+  });
+});
+
+describe("CSV rows sharing an id (BUG-1075)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("books none of two differing rows with one id", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = parse(row(), row({ status: "Lost" }));
+    expect(result.entries).toEqual([]);
+    expect(result.skippedCount).toBe(2);
+    expect(result.skippedColumns).toEqual(["ID"]);
+    expect(result.skippedIds).toEqual(["1", "1"]);
+  });
+
+  it("books identical rows once and counts the rest", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = parse(row(), row());
+    expect(result.entries).toHaveLength(1);
+    expect(result.skippedCount).toBe(1);
+    expect(result.skippedColumns).toEqual(["ID"]);
+  });
+
+  it("reports the id of a row it skips for another reason", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(parse(row({ status: "Offen" })).skippedIds).toEqual(["1"]);
+  });
+});
+
+describe("Cachy's own export comes back whole (BUG-1075)", () => {
+  const roundTrip = (stored: Record<string, unknown>) =>
+    csvService.parseCSVContentDetailed(
+      csvService.generateCSVContent([
+        normalizeJournalEntry({
+          id: "7",
+          date: "2026-03-05T14:30:00.000Z",
+          symbol: "BTCUSDT",
+          tradeType: "long",
+          status: "Won",
+          entryPrice: "65000",
+          ...stored,
+        }),
+      ]),
+      { useUtcDateParsing: true },
+    );
+
+  it.each(["", "13/45/2026", "not a date, really"])("keeps the unreadable date %j as stored", (date) => {
+    const result = roundTrip({ date });
+    expect(result.skippedCount).toBe(0);
+    expect(result.entries[0].date).toBe(date);
+    expect(result.entries[0].exitDate || "").toBe(date);
+  });
+
+  it("keeps a trade without a symbol, as UNKNOWN", () => {
+    const result = roundTrip({ symbol: "" });
+    expect(result.skippedCount).toBe(0);
+    expect(result.entries[0].symbol).toBe("UNKNOWN");
   });
 });

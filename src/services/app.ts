@@ -465,18 +465,33 @@ export const app = {
       const t = get(_);
       try {
         const text = typeof e.target?.result === "string" ? e.target.result : "";
-        const { entries, skippedCount, skippedColumns } =
+        const { entries, skippedCount, skippedColumns, skippedIds } =
           csvService.parseCSVContentDetailed(text, {
             useUtcDateParsing: settingsState.useUtcDateParsing,
           });
+        // Stored trades whose row is left out keep what they had; say how many.
+        const keptNote = () => {
+          const stored = new Set(journalState.entries.map((entry) => String(entry.id)));
+          const imported = new Set(entries.map((entry) => String(entry.id)));
+          const kept = new Set(skippedIds.filter((id) => stored.has(id) && !imported.has(id))).size;
+          return kept > 0
+            ? t("modals.import.skippedKeptNote", {
+                values: { count: kept, shown: groupThousands(String(kept)) },
+              })
+            : "";
+        };
         if (skippedCount > 0) {
           const columns = skippedColumns?.join(", ");
-          uiState.showToast(
-            columns
-              ? t("journal.csvSkippedRowsColumns", { values: { count: groupThousands(String(skippedCount)), columns } })
-              : t("journal.csvSkippedRows", { values: { count: groupThousands(String(skippedCount)) } }),
-            "warning",
-          );
+          let warning = columns
+            ? t("journal.csvSkippedRowsColumns", { values: { count: groupThousands(String(skippedCount)), columns } })
+            : t("journal.csvSkippedRows", { values: { count: groupThousands(String(skippedCount)) } });
+          // Without a row left there is no dialog to carry the note.
+          if (entries.length === 0) {
+            await journalState.ready;
+            const note = keptNote();
+            if (note) warning += ` ${note}`;
+          }
+          uiState.showToast(warning, "warning");
         }
         if (entries.length > 0) {
           // Stored trades must be loaded to say how many the file replaces.
@@ -513,23 +528,22 @@ export const app = {
                   : t("modals.import.skippedNote", { values }),
               );
             }
+            const kept = keptNote();
+            if (kept) parts.push(kept);
             return parts.join(" ");
           };
 
-          let replaced = 0;
-          let confirmed = false;
+          let asked: string | null = null;
           // Ask again while the journal changed under the open dialog.
           for (;;) {
             if (unreadable()) {
               uiState.showToast(t("journal.unreadableKept"), "error");
               return;
             }
-            const current = countReplaced();
-            if (confirmed && current === replaced) break;
-            replaced = current;
-            confirmed = Boolean(
-              await modalState.show(t("modals.import.title"), buildMessage(replaced), "confirm"),
-            );
+            const message = buildMessage(countReplaced());
+            if (message === asked) break;
+            asked = message;
+            const confirmed = await modalState.show(t("modals.import.title"), message, "confirm");
             if (!confirmed) return;
           }
           {
