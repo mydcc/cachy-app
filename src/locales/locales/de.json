@@ -1487,6 +1487,7 @@
     "csvMissingColumns": "CSV-Datei fehlen benötigte Spalten (oder unbekannte Sprache): {columns}",
     "csvReadError": "CSV-Datei konnte nicht gelesen werden.",
     "csvSkippedRows": "{count} ungültige Zeile(n) beim Import übersprungen.",
+    "csvSkippedRowsColumns": "{count} ungültige Zeile(n) beim Import übersprungen. Nicht lesbar: {columns}.",
     "clearAll": "Alles löschen",
     "pagination": {
       "rows": "Zeilen:",

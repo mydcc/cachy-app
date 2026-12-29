@@ -1487,6 +1487,7 @@
     "csvMissingColumns": "CSV file missing required columns (or unknown language): {columns}",
     "csvReadError": "Failed to read the CSV file.",
     "csvSkippedRows": "Skipped {count} invalid row(s) during import.",
+    "csvSkippedRowsColumns": "Skipped {count} invalid row(s) during import. Unreadable: {columns}.",
     "clearAll": "Clear All",
     "pagination": {
       "rows": "Rows:",

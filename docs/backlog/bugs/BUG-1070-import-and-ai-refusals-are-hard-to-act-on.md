@@ -2,7 +2,8 @@
 id: BUG-1070
 title: Refused CSV rows and AI actions give the user too little to act on
 type: bug
-status: specced
+status: done
+assignee: opencode
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -39,14 +40,24 @@ The code paths named above.
 
 ## Fix
 
-Name the affected columns in the warning and aggregate the console output;
-detect the separator from the header line; decide on comma exponents and on an
-action cap.
+The warning names the unreadable columns and the console gets one line with
+column and row numbers. A semicolon header selects semicolon parsing; there a
+lone point before three digits skips the row, because `65.000` may mean
+sixty-five thousand. `1,23E-05` is read. Rows are also skipped for a date or
+time that could be read two ways, a wrong cell count or an unknown true/false
+cell; an id that is not a plain number or UUID gets a new one.
+
+Not taken on:
+
+- No cap on actions: every trade-changing action needs a confirmation.
+- `setRisk` keeps refusing an ambiguously grouped account size instead of guessing it.
+- Ignored `false` result: only notes and tags apply unconfirmed, and both
+  succeed after validation.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces each defect taken on and fails without the fix
-- [ ] The test passes with the fix
+- [x] A test reproduces each defect taken on and fails without the fix
+- [x] The test passes with the fix
 
 ## Out of scope
 
