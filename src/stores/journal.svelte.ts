@@ -28,6 +28,12 @@ import {
 
 export type JournalHydrationState = "loading" | "ready" | "unreadable" | "error";
 
+interface DirtyBatch {
+  replaceAll: boolean;
+  upserts: Map<string, JournalEntry>;
+  deletes: Set<string>;
+}
+
 export class JournalManager {
   private _entries = $state.raw<JournalEntry[]>([]);
   hydrationState = $state<JournalHydrationState>("loading");
@@ -63,6 +69,8 @@ export class JournalManager {
   /** A commit was skipped: memory may hold what the device does not, until a reload. */
   private commitSkipped = false;
   private skippedNotedAt = 0;
+  /** The batch that was skipped, kept until a reload says whether it still applies. */
+  private skippedBatch: DirtyBatch | null = null;
   private reloadCount = 0;
   /**
    * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
@@ -250,21 +258,46 @@ export class JournalManager {
         window.addEventListener("beforeunload", this.unloadHandler);
       }
     }
+    this.reloadCount += 1;
+    if (options?.discardPending) this.discardPendingChanges();
+    // A commit still in flight must not latch the store again after this reload.
+    if (this.inFlightSave) await this.inFlightSave;
     this.hydrationRetryCount = 0;
     this.saveRetryCount = 0;
     this.commitSkipped = false;
-    this.reloadCount += 1;
-    if (options?.discardPending) {
-      this.dirtyReplaceAll = false;
-      this.dirtyUpserts.clear();
-      this.dirtyDeletes.clear();
-    }
+    // Again: the save that just ended may have put its batch back.
+    if (options?.discardPending) this.discardPendingChanges();
+    else if (this.skippedBatch) this.requeue(this.skippedBatch);
+    this.skippedBatch = null;
     this.flushedWalOpIds = [];
     this.flushedWalMaxSeq = 0;
     this.unreadableText = null;
     this.hydrationState = "loading";
     this.ready = this.load();
     await this.ready;
+  }
+
+  private discardPendingChanges(): void {
+    this.dirtyReplaceAll = false;
+    this.dirtyUpserts.clear();
+    this.dirtyDeletes.clear();
+  }
+
+  /** Puts a batch that was not committed back, behind any newer change. */
+  private requeue(batch: DirtyBatch): void {
+    if (batch.replaceAll) {
+      this.dirtyReplaceAll = true;
+      return;
+    }
+    if (this.dirtyReplaceAll) return;
+    for (const [id, entry] of batch.upserts) {
+      if (!this.dirtyUpserts.has(id) && !this.dirtyDeletes.has(id)) {
+        this.dirtyUpserts.set(id, entry);
+      }
+    }
+    for (const id of batch.deletes) {
+      if (!this.dirtyUpserts.has(id)) this.dirtyDeletes.add(id);
+    }
   }
 
   /** Bounded retry when IndexedDB hydration failed transiently (e.g. blocked open). */
@@ -376,11 +409,7 @@ export class JournalManager {
     if (this.isResetting) return false;
     if (this.commitSkipped) {
       // What superseded that commit must not be written over before a reload.
-      const now = Date.now();
-      if (now - this.skippedNotedAt >= 30_000) {
-        this.skippedNotedAt = now;
-        uiState.showError("journal.saveError");
-      }
+      this.noteSkipped();
       return false;
     }
     if (this.hydrationState === "unreadable" || this.unreadableText !== null) {
@@ -405,6 +434,14 @@ export class JournalManager {
       }
     }
     return true;
+  }
+
+  private noteSkipped(): void {
+    const now = Date.now();
+    if (now - this.skippedNotedAt >= 30_000) {
+      this.skippedNotedAt = now;
+      uiState.showError("journal.saveBlockedReload");
+    }
   }
 
   private buildCommitChanges(includeInFlight = false): JournalCommitChanges | null {
@@ -451,7 +488,11 @@ export class JournalManager {
    */
   persistNow(): boolean {
     if (!browser || !this.effectActive) return false;
-    if (!this.mayWrite()) return false;
+    // While blocked, the WAL still takes single changes made since, so closing the
+    // tab loses nothing new. The whole journal would overwrite what superseded it.
+    const blocked = this.commitSkipped && !this.isResetting;
+    if (blocked) this.noteSkipped();
+    if (blocked ? this.dirtyReplaceAll : !this.mayWrite()) return false;
     const changes = this.buildCommitChanges(true);
     if (!changes) return true;
 
@@ -519,24 +560,23 @@ export class JournalManager {
             this.inFlightCommitChanges = null;
             this.saveRetryCount = 0;
             // Not retried, and mayWrite() refuses from here on.
-            if (committed === false) this.commitSkipped = true;
+            if (committed === false) {
+              this.commitSkipped = true;
+              this.skippedBatch = {
+                replaceAll: wasReplaceAll,
+                upserts: upsertsSnapshot,
+                deletes: deletesSnapshot,
+              };
+              this.noteSkipped();
+            }
           } catch (commitErr) {
             this.inFlightCommitChanges = null;
             // Restore failed batch so persistNow() and retries never drop uncommitted mutations (H1).
-            if (wasReplaceAll) {
-              this.dirtyReplaceAll = true;
-            } else if (!this.dirtyReplaceAll) {
-              for (const [id, entry] of upsertsSnapshot) {
-                if (!this.dirtyUpserts.has(id) && !this.dirtyDeletes.has(id)) {
-                  this.dirtyUpserts.set(id, entry);
-                }
-              }
-              for (const id of deletesSnapshot) {
-                if (!this.dirtyUpserts.has(id)) {
-                  this.dirtyDeletes.add(id);
-                }
-              }
-            }
+            this.requeue({
+              replaceAll: wasReplaceAll,
+              upserts: upsertsSnapshot,
+              deletes: deletesSnapshot,
+            });
             if (opIdsToPrune.length > 0) {
               this.flushedWalOpIds.unshift(...opIdsToPrune);
             }

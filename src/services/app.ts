@@ -563,7 +563,7 @@ export const app = {
         // Say so when a row that should be free by now stays held.
         const due = releasedBy(plan, journalState.allStoredEntries());
         if (!stored || readUnresolved().rows.some(due)) {
-          uiState.showToast(t("journal.unresolvedImport.notStored"), "error");
+          uiState.showToast(t("journal.unresolvedImport.notReleased"), "error");
         }
       } catch (err) {
         const msg =

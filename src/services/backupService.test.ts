@@ -885,9 +885,19 @@ describe("backupService", () => {
     localStorage.removeItem("cachy_import_unresolved_v1");
     vi.stubGlobal("indexedDB", {});
     const commit = vi.spyOn(journalStorageService, "commitChanges").mockResolvedValue(false);
-    const result = await backupService.restoreFromBackup(withHeldRow());
-    expect(result).toMatchObject({ success: false, message: "Failed to restore journal to storage." });
-    commit.mockRestore();
-    vi.unstubAllGlobals();
+    const reload = vi.spyOn(journalStorageService, "requestStoreReload").mockResolvedValue();
+    try {
+      const result = await backupService.restoreFromBackup(withHeldRow());
+      expect(result).toMatchObject({
+        success: false,
+        message: "Failed to restore journal to storage.",
+      });
+      // The journal reads the device again, keeping what was not saved yet.
+      expect(reload).toHaveBeenCalledWith();
+    } finally {
+      reload.mockRestore();
+      commit.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

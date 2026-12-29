@@ -105,6 +105,14 @@ function createTestEntry(id: string, pnl = "100", isPaper = false): JournalEntry
   } as JournalEntry;
 }
 
+// Every block starts with fresh call records and ends with the real methods.
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
   beforeEach(async () => {
     journalState.destroy();
@@ -581,13 +589,15 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
     const spy = vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
     manager.addEntry(createTestEntry("skipped"));
     expect(await manager.flush()).toBe(false);
-    // Nothing more is written either: it would land on what superseded the commit.
+    // Nothing more is committed: it would land on what superseded the commit.
     const calls = spy.mock.calls.length;
     manager.addEntry(createTestEntry("after-skip"));
     await manager.flush();
-    expect(manager.persistNow()).toBe(false);
     expect(spy.mock.calls.length).toBe(calls);
-    expect(mockUiState.showError).toHaveBeenCalledWith("journal.saveError");
+    // Closing the tab still keeps what was entered since, but never the skipped batch.
+    const wal = vi.spyOn(journalStorageService, "appendWalOpsSync");
+    expect(manager.persistNow()).toBe(true);
+    expect(wal.mock.calls[0][0].upserts?.map((e) => e.id)).toEqual(["after-skip"]);
     spy.mockRestore();
     // A reload reads the stored journal again, so the store can be trusted again.
     await manager.reload();
@@ -607,6 +617,72 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
     expect(await manager.flush()).toBe(false);
     await reloaded;
     spy.mockRestore();
+    manager.destroy();
+  });
+
+  it("says at once that a skipped save needs a reload (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    vi.useFakeTimers();
+    manager.addEntry(createTestEntry("skipped"));
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+    expect(mockUiState.showError).toHaveBeenCalledWith("journal.saveBlockedReload");
+    manager.destroy();
+  });
+
+  it("never writes the whole journal to the WAL while blocked (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    manager.addEntry(createTestEntry("skipped"));
+    await manager.flush();
+    const wal = vi.spyOn(journalStorageService, "appendWalOpsSync");
+    expect(manager.set([createTestEntry("whole")])).toBe(true);
+    expect(manager.persistNow()).toBe(false);
+    expect(wal).not.toHaveBeenCalled();
+    manager.destroy();
+  });
+
+  it("saves the skipped batch after a reload that keeps pending edits (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    manager.addEntry(createTestEntry("skipped"));
+    await manager.flush();
+    await manager.reload();
+    expect(await manager.flush()).toBe(true);
+    expect((await journalStorageService.loadAll()).entries.map((e) => e.id)).toContain("skipped");
+    manager.destroy();
+  });
+
+  it("drops the skipped batch after a restore (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    manager.addEntry(createTestEntry("skipped"));
+    await manager.flush();
+    await manager.reload({ discardPending: true });
+    expect(await manager.flush()).toBe(true);
+    expect((await journalStorageService.loadAll()).entries.map((e) => e.id)).not.toContain("skipped");
+    manager.destroy();
+  });
+
+  it("stays usable when a reload starts while a commit is being skipped (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    let release: (value: boolean) => void = () => {};
+    vi.spyOn(journalStorageService, "commitChanges").mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (release = resolve)),
+    );
+    manager.addEntry(createTestEntry("late"));
+    const flushed = manager.flush();
+    const reloaded = manager.reload();
+    release(false);
+    expect(await flushed).toBe(false);
+    await reloaded;
+    expect(await manager.flush()).toBe(true);
     manager.destroy();
   });
 });

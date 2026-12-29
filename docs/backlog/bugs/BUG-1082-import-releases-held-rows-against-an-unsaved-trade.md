@@ -38,6 +38,11 @@ The save itself no longer reports success when its commit was skipped by a clear
 or reset, or when a reload overtook it; a restore whose journal write is skipped
 fails. When a row that should be free stays held, the import says so.
 
+While blocked, closing the tab still writes single changes to the WAL, never the
+whole journal. The skipped batch is kept: a reload that preserves pending edits
+saves it, a restore drops it. A failed restore reloads the journal, so the block
+ends without losing edits.
+
 ## Acceptance criteria
 
 - [x] A test reproduces the defect and fails without the fix

@@ -734,6 +734,18 @@ export async function createBackup(
 }
 
 /**
+ * A failed journal write may have skipped a queued save, which blocks the journal
+ * until it reads the device again. Unsaved changes are kept.
+ */
+async function reloadAfterFailedRestore(): Promise<void> {
+  try {
+    await journalStorageService.requestStoreReload();
+  } catch (err) {
+    console.error("Backup Logic: Failed to reload the journal after a failed restore:", err);
+  }
+}
+
+/**
  * Restores user data from a JSON backup file content.
  * This function writes the data to localStorage and then triggers a page reload.
  * @param jsonContent The string content of the uploaded JSON file.
@@ -967,6 +979,7 @@ export async function restoreFromBackup(
           journalRestored = true;
         } catch (err) {
           console.error("Backup Logic: Failed to restore journal to IndexedDB:", err);
+          await reloadAfterFailedRestore();
           return {
             success: false,
             message: "Failed to restore journal to storage.",
