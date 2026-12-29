@@ -241,8 +241,8 @@ class PaperJournalService {
                 const inBook =
                     paperState.positions.some((p) => p.positionId === positionId) ||
                     paperState.fills.some((f) => f.positionId === positionId);
-                if (!inBook) this.owedOpenings.delete(positionId);
-                else if (paperState.journalLink(positionId) === undefined) this.createEntry(position);
+                if (inBook && paperState.journalLink(positionId) === undefined) this.createEntry(position);
+                else this.owedOpenings.delete(positionId);
             }
             for (const positionId of [...this.owedBotExits]) this.recordBotExit(positionId);
             this.completeBotShareEntries();
