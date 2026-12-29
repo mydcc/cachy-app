@@ -77,7 +77,7 @@
     /** Only the buffer line explains itself; the other markers are labelled. */
     function markerTitle(marker: Marker): string | undefined {
         return marker.kind === "buffer"
-            ? t("settings.automation.grid.bufferLine", { price: formatDecimalFixed(marker.price, marker.price.decimalPlaces()) })
+            ? t("settings.automation.grid.bufferLine", { price: priceText(marker.price) })
             : undefined;
     }
 

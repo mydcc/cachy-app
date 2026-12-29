@@ -59,6 +59,9 @@ describe("modals.import.message plural", () => {
         expect(t("modals.import.message", { values: { count: 2 } })).toBe(
             "Import 2 trades?",
         );
+        expect(t("modals.import.message", { values: { count: 1234 } })).toBe(
+            "Import 1,234 trades?",
+        );
     });
 
     it("keeps the German categories as well", async () => {
