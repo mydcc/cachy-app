@@ -69,9 +69,12 @@
               <div class="text-[var(--warning-ink)]" data-testid="unresolved-blocks">{$_("journal.unresolvedImport.blocks")}</div>
             {/if}
           </div>
-          <Button variant="outline" size="sm" testid="unresolved-discard" onClick={() => discard(row)}>
-            {$_("journal.unresolvedImport.discard")}
-          </Button>
+          <!-- Damaged text cannot be rewritten row by row; only "discard all" can. -->
+          {#if !held.damaged}
+            <Button variant="outline" size="sm" testid="unresolved-discard" onClick={() => discard(row)}>
+              {$_("journal.unresolvedImport.discard")}
+            </Button>
+          {/if}
         </li>
       {/each}
     </ul>

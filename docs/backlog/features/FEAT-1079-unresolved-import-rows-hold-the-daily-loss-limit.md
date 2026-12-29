@@ -27,7 +27,8 @@ check. A row is harmless for a day when it says the trade is still open or names
 a readable close date before that day. A row is released when a later import
 books the trade of the same line, or books its ID while the journal holds that
 trade as finished, and only after the journal has been saved. Paper entries
-release nothing.
+release nothing. While the trade picked for a shared ID is not closed, the other
+rows of that ID stay held.
 
 The hold covers all accounts, also with the per-account daily loss scope: a row
 names no account that could be trusted. A file the parser rejects as a whole

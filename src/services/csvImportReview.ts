@@ -352,6 +352,12 @@ export function buildImportPlan(
   let vanished = 0;
   // Trades the journal holds as the file says, once written.
   const booked = new Set<string>();
+  // Of those, the ones the journal holds as closed.
+  const closed = new Set<string>();
+  const book = (key: string, entry: JournalEntry) => {
+    booked.add(key);
+    if (CLOSED_JOURNAL_STATUSES.has(entry.status)) closed.add(key);
+  };
   // A close the file states that nobody chose to book or to leave.
   const undecided = new Set<string>();
 
@@ -364,7 +370,7 @@ export function buildImportPlan(
       else {
         added.push(incoming);
         writes.push(incoming);
-        booked.add(key);
+        book(key, incoming);
       }
       continue;
     }
@@ -373,7 +379,7 @@ export function buildImportPlan(
     const differing = differingColumns(asImported(old, options) ?? old, next, columns);
     if (differing.length === 0) {
       unchanged++;
-      booked.add(key);
+      book(key, next);
       continue;
     }
     // Both sides of the decision: everything stored, and what the row says.
@@ -399,7 +405,7 @@ export function buildImportPlan(
     changes.push({ key, stored: old, incoming: next, columns: differing, choice, fingerprint, missing });
     if (choice === "replace") {
       writes.push(next);
-      booked.add(key);
+      book(key, next);
     } else if (made?.seen !== fingerprint && closes(old, incoming)) undecided.add(key);
   }
 
@@ -421,13 +427,19 @@ export function buildImportPlan(
     if (booked.has(id)) settles.push({ key: facts.key, id });
     else if (undecided.has(id)) unresolved.push({ ...facts, column: "Status" });
   }
-  // Picking one row of a shared ID decides the others only if it gets booked.
+  // Picking one row of a shared ID decides the others only once it is booked as
+  // closed: until then another row may name a loss the journal lacks.
   const factsOf = new Map(parsed.rows.map((facts) => [facts.row, facts]));
   conflicts.forEach((conflict, n) => {
     const ids = picked[n];
     const rows = conflict.rows.flatMap((r) => factsOf.get(r.row) ?? []);
     if (ids.length > 0 && ids.every((id) => booked.has(id))) {
-      rows.forEach((facts, i) => settles.push({ key: facts.key, id: ids[ids.length > 1 ? i : 0] }));
+      rows.forEach((facts, i) => {
+        const all = ids.length > 1;
+        if (all || facts.row === conflict.choice || facts.open || closed.has(ids[0])) {
+          settles.push({ key: facts.key, id: ids[all ? i : 0] });
+        } else unresolved.push({ ...facts, column: "ID" });
+      });
     } else if (ids.length === 0 || ids.some((id) => undecided.has(id))) {
       unresolved.push(...rows.map((facts) => ({ ...facts, column: "ID" })));
     }

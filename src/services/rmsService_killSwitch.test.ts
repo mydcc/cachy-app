@@ -338,6 +338,33 @@ describe("FEAT-0526 — auto-engage on a daily loss", () => {
         expect(riskState.isKillSwitchEngaged).toBe(false);
     });
 
+    it("holds for an unresolved import row behind another cause (FEAT-1079)", () => {
+        riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "100");
+        journal.entries = [closedTrade("-500", NOON, { exitDate: undefined })];
+        localStorage.setItem(
+            "cachy_import_unresolved_v1",
+            JSON.stringify([
+                { key: "a", row: 2, id: "1", symbol: "BTCUSDT", status: "Lost", amount: "-80", paper: false, open: false },
+            ]),
+        );
+
+        expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(
+            "orderGate.dailyLossUnmeasurableUnresolvedImport",
+        );
+    });
+
+    it("holds for a marked position behind another cause (FEAT-1079)", () => {
+        riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "100");
+        journal.entries = [
+            closedTrade("-500", NOON, { exitDate: undefined }),
+            closedTrade("-1", NOON, { unresolvedSince: new Date(NOON).toISOString() }),
+        ];
+
+        expect(orderGate.verify(openIntent()).refusal?.messageKey).toBe(
+            "orderGate.dailyLossUnmeasurableUnresolvedPosition",
+        );
+    });
+
     it("does not guess when the day cannot be measured", () => {
         riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "100");
         journal.entries = [closedTrade("-500", NOON, { exitDate: undefined })];

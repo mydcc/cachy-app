@@ -68,4 +68,18 @@ describe("unresolved import rows", () => {
     expect(importUnresolved.add(Array.from({ length: 2001 }, (_, i) => row(`k${i}`)))).toBe(false);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
+
+  it("keeps the stored row when another one brings the same key", () => {
+    importUnresolved.add([row("a")]);
+    importUnresolved.add([row("a", { exitAt: "2000-01-01T00:00:00.000Z" })]);
+    expect(importUnresolved.blocksDay(day)).toBe(true);
+  });
+
+  it("holds the day when the storage cannot be read", () => {
+    const get = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    expect(importUnresolved.blocksDay(day)).toBe(true);
+    get.mockRestore();
+  });
 });

@@ -4728,6 +4728,7 @@
       "resultAsked": "Ergebnis fehlt, der Trade bleibt offen und wird nachgefragt",
       "unresolvedNote": "{count, plural, one {{shown} Zeile wird} other {{shown} Zeilen werden}} als ungeklärt gespeichert. Solange eine heute geschlossen worden sein könnte, werden neue Orders abgelehnt, falls ein Tagesverlustlimit oder die Auto-Auslösung des Kill-Switch gesetzt ist.",
       "releaseRows": "Geklärte Zeilen freigeben",
+      "keepAndReleaseRows": "Zeilen speichern und geklärte freigeben",
       "keepRows": "Zeilen als ungeklärt speichern",
       "vanished": "{count, plural, one {{shown} Zeile ausgelassen: Ihr Trade wurde während der Prüfung gelöscht.} other {{shown} Zeilen ausgelassen: Ihre Trades wurden während der Prüfung gelöscht.}}",
       "confirm": "{count, plural, one {{shown} Trade importieren} other {{shown} Trades importieren}}"

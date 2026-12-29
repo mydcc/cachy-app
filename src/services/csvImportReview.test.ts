@@ -479,4 +479,14 @@ describe("CSV import review: rows that did not reach the journal (FEAT-1079)", (
     expect(result.writes).toEqual([]);
     expect(result.unresolved.map((r) => r.row)).toEqual([2, 3]);
   });
+
+  it.each([
+    ["Open", [3]],
+    ["Closed", []],
+  ])("holds the other rows of a shared ID while the picked trade is %s", (picked, rows) => {
+    const choices = emptyChoices();
+    choices.conflicts.set("7", 2);
+    const result = plan(sheet(`${row("7", picked)},,`, `${row("7", "Lost")},,`), [], choices);
+    expect(result.unresolved.map((r) => r.row)).toEqual(rows);
+  });
 });

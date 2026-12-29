@@ -72,4 +72,12 @@ describe("ImportUnresolvedList", () => {
     await settle();
     expect(importUnresolved.list.rows).toHaveLength(1);
   });
+
+  it("offers only discard-all when the stored rows are damaged", () => {
+    localStorage.setItem("cachy_import_unresolved_v1", JSON.stringify([row("a"), { key: "x" }]));
+    render();
+    expect(all("unresolved-row")).toHaveLength(1);
+    expect(all("unresolved-discard")).toHaveLength(0);
+    expect(all("unresolved-discard-all")).toHaveLength(1);
+  });
 });

@@ -534,12 +534,13 @@ export const app = {
         }
         // Planned again from the journal as it is now.
         const plan = buildImportPlan(text, journalState.entries, choices, options);
-        warnSkipped(plan);
         if (plan.collision) {
+          warnSkipped(plan);
           uiState.showToast(t("journal.csvIdCollision"), "error");
           return;
         }
         if (!keepUnresolved(plan)) return;
+        warnSkipped(plan);
         let journal: readonly JournalEntry[] = journalState.entries;
         if (plan.writes.length > 0) {
           const unique = new Map(

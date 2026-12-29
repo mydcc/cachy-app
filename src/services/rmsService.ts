@@ -97,6 +97,8 @@ export interface DailyLossAssessment {
      * Null exactly when `complete` is true.
      */
     cause: DailyLossCause | null;
+    /** The first cause that refuses even without a loss limit. */
+    holding?: DailyLossCause | null;
     /** With `stale-sync`: the name of the account not synced today. */
     account?: string;
     /** Trades of an account no longer set up are among the ones counted. */
@@ -315,6 +317,14 @@ function readRealisedAmount(entry: JournalEntry): Decimal | null {
         return null;
     }
 }
+
+// These refuse an order even when only the kill switch threshold is set.
+const HOLDS_WITHOUT_LIMIT: ReadonlySet<DailyLossCause> = new Set([
+    "journal-loading",
+    "journal-unreadable",
+    "unresolved-position",
+    "unresolved-import",
+]);
 
 class RiskManagementService {
     private profile: RiskProfile = {
@@ -589,8 +599,11 @@ class RiskManagementService {
         let total = new Decimal(0);
         let complete = true;
         let cause: DailyLossCause | null = null;
+        let holding: DailyLossCause | null = null;
         const markIncomplete = (kind: DailyLossCause): void => {
             complete = false;
+            // Kept apart: another cause found first must not lift such a hold.
+            if (holding === null && HOLDS_WITHOUT_LIMIT.has(kind)) holding = kind;
             // First cause wins: the refusal names one concrete remedy.
             if (cause === null) cause = kind;
         };
@@ -607,9 +620,6 @@ class RiskManagementService {
             const id = entry.accountId || executing || "";
             if (!isRemoved(id)) toSync.add(id);
         };
-
-        // FEAT-1079: a CSV row that never became an entry may be today's loss.
-        if (unresolvedBlocksDay(dayStart)) markIncomplete("unresolved-import");
 
         for (const entry of journalState.allStoredEntries()) {
             if (entry.isPaper === true) continue;
@@ -679,7 +689,11 @@ class RiskManagementService {
             markIncomplete("stale-sync");
         }
 
-        return { loss: total, complete, cause, account, removedAccount };
+        // FEAT-1079: a CSV row that never became an entry may be today's loss.
+        // Marked last, so a cause the journal itself names comes first.
+        if (unresolvedBlocksDay(dayStart)) markIncomplete("unresolved-import");
+
+        return { loss: total, complete, cause, holding, account, removedAccount };
     }
 
     /** Today's realised loss as a positive number, or zero if today is up. */
@@ -838,18 +852,16 @@ class RiskManagementService {
         // any limit runs.
         const assessment = this.assessDailyLoss(now);
         if (!assessment.complete) {
-            const holdsWithoutLimit =
-                assessment.cause === "journal-loading" ||
-                assessment.cause === "journal-unreadable" ||
-                assessment.cause === "unresolved-position" ||
-                assessment.cause === "unresolved-import";
-            if (max === null && !holdsWithoutLimit) {
-                return null;
-            }
+            const held =
+                assessment.holding ??
+                (assessment.cause && HOLDS_WITHOUT_LIMIT.has(assessment.cause) ? assessment.cause : null);
+            if (max === null && held === null) return null;
+            // Without a limit only the holding cause refuses, so it is the one named.
+            const cause = max === null ? held : assessment.cause;
             const fieldKey = max !== null ? "maxDailyLoss" : "killSwitch";
             const messageKey =
-                assessment.cause !== null
-                    ? DAILY_LOSS_CAUSE_KEYS[assessment.cause]
+                cause !== null
+                    ? DAILY_LOSS_CAUSE_KEYS[cause]
                     : "orderGate.riskLimitUnmeasurable";
             return {
                 field: fieldKey,

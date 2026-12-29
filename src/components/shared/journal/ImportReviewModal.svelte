@@ -284,7 +284,7 @@
           onClick={() => answer(choices)}
         >
           {plan.writes.length === 0 && plan.unresolved.length > 0
-            ? $_("modals.import.keepRows")
+            ? $_(releases ? "modals.import.keepAndReleaseRows" : "modals.import.keepRows")
             : releases
             ? $_("modals.import.releaseRows")
             : $_("modals.import.confirm", count(plan.writes.length))}

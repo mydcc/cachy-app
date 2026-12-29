@@ -41,6 +41,7 @@ describe("ImportReviewModal", () => {
   beforeEach(() => {
     host = document.body.appendChild(document.createElement("div"));
     entries.length = 0;
+    localStorage.clear();
   });
 
   afterEach(() => {
@@ -63,6 +64,18 @@ describe("ImportReviewModal", () => {
     flushSync();
   };
   const confirm = () => host.querySelector<HTMLButtonElement>('[data-testid="import-confirm"]')!;
+
+  it("says when the button also releases held rows", () => {
+    const text = file(row("1", "Won"), row("2", "WIN"));
+    const parsed = csvService.parseCSVContentDetailed(text, options);
+    entries.push(...parsed.entries);
+    localStorage.setItem(
+      "cachy_import_unresolved_v1",
+      JSON.stringify([{ ...parsed.rows[0], column: "Status" }]),
+    );
+    open(text);
+    expect(confirm().textContent).toContain("modals.import.keepAndReleaseRows");
+  });
 
   it("returns the choices made for a stored trade and an unknown status", async () => {
     entries.push(...csvService.parseCSVContent(file(row("1", "Won")), options));

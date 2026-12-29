@@ -826,4 +826,28 @@ describe("backupService", () => {
       expect(JSON.parse(rawReminder!).lastBackupAt).toEqual(expect.any(Number));
     });
   });
+
+  it("changes no unresolved row when the journal cannot be written (FEAT-1079)", async () => {
+    vi.stubGlobal("indexedDB", {});
+    const commit = vi.spyOn(journalStorageService, "commitChanges").mockRejectedValue(new Error("disk full"));
+    const result = await backupService.restoreFromBackup(
+      JSON.stringify({
+        appName: backupService.APP_NAME,
+        backupVersion: backupService.BACKUP_VERSION,
+        timestamp: new Date().toISOString(),
+        isEncrypted: false,
+        data: {
+          journal: JSON.stringify([{ id: "x" }]),
+          importUnresolved: JSON.stringify([
+            { key: "a", row: 2, id: "1", symbol: "BTCUSDT", status: "Lost", amount: "-80", paper: false, open: false },
+          ]),
+        },
+      }),
+    );
+    expect(result.success).toBe(false);
+    expect(commit).toHaveBeenCalled();
+    expect(localStorage.getItem("cachy_import_unresolved_v1")).toBeNull();
+    commit.mockRestore();
+    vi.unstubAllGlobals();
+  });
 });

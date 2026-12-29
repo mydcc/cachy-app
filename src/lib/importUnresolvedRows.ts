@@ -100,8 +100,15 @@ export const onUnresolvedChange = (listener: () => void) => {
   listeners.add(listener);
 };
 
-export const readUnresolved = () =>
-  parseRows(safeLocalStorage.getItem(CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY));
+export function readUnresolved(): { rows: CsvRowFacts[]; damaged: boolean } {
+  // Read here, not through the wrapper: it answers a failed read like an empty one.
+  try {
+    if (typeof localStorage === "undefined") return { rows: [], damaged: false };
+    return parseRows(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY));
+  } catch {
+    return { rows: [], damaged: true };
+  }
+}
 
 /**
  * Harmless for a day: the row says the trade is still open, or that it closed
@@ -130,14 +137,25 @@ function write(rows: readonly CsvRowFacts[]): boolean {
   return stored;
 }
 
-/** Adds rows, replacing the ones a repeated import names again. */
-export function addUnresolved(rows: readonly CsvRowFacts[]): boolean {
-  if (rows.length === 0) return true;
+/**
+ * The stored rows plus the new ones; null if they cannot be kept. A stored row
+ * wins over one with its key, so nothing can rewrite it into a harmless one.
+ */
+function withAdded(rows: readonly CsvRowFacts[]): CsvRowFacts[] | null {
   const stored = readUnresolved();
   // Overwriting unreadable text would lose what it held.
-  if (stored.damaged) return false;
-  const merged = new Map([...stored.rows, ...rows].map((row) => [row.key, row]));
-  return merged.size <= MAX_ROWS && write([...merged.values()]);
+  if (stored.damaged) return null;
+  const merged = new Map(stored.rows.map((row) => [row.key, row]));
+  for (const row of rows) if (!merged.has(row.key)) merged.set(row.key, row);
+  return merged.size <= MAX_ROWS ? [...merged.values()] : null;
+}
+
+export const fitsUnresolved = (rows: readonly CsvRowFacts[]) => rows.length === 0 || withAdded(rows) !== null;
+
+export function addUnresolved(rows: readonly CsvRowFacts[]): boolean {
+  if (rows.length === 0) return true;
+  const merged = withAdded(rows);
+  return merged !== null && write(merged);
 }
 
 /** Removes the rows `drop` accepts. */

@@ -138,7 +138,8 @@ export class JournalManager {
       this.saveTimer = null;
     }
     await this.save();
-    return this.saveRetryCount === 0;
+    // save() returns quietly when the store is torn down or must not write.
+    return browser && this.effectActive && this.mayWrite() && this.saveRetryCount === 0;
   }
 
   private rebuildIndex(): void {

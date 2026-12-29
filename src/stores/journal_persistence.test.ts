@@ -567,4 +567,11 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
       journal.destroy();
     }
   });
+
+  it("does not report a save that never ran (FEAT-1079)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    manager.destroy();
+    expect(await manager.flush()).toBe(false);
+  });
 });

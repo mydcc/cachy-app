@@ -4765,6 +4765,7 @@
       "resultAsked": "No result yet: the trade stays open and the result is asked for",
       "unresolvedNote": "{count, plural, one {# row is} other {{shown} rows are}} kept as unresolved. While one may have closed today, new orders are refused if a daily loss limit or automatic kill switch is set.",
       "releaseRows": "Release resolved rows",
+      "keepAndReleaseRows": "Keep rows and release resolved ones",
       "keepRows": "Keep rows as unresolved",
       "vanished": "{count, plural, one {{shown} row left out: its trade was deleted during the review.} other {{shown} rows left out: their trades were deleted during the review.}}",
       "confirm": "{count, plural, one {Import {shown} trade} other {Import {shown} trades}}"

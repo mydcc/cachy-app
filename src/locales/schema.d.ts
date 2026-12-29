@@ -4064,6 +4064,7 @@ export type TranslationKey =
   | "modals.import.resultAsked"
   | "modals.import.unresolvedNote"
   | "modals.import.releaseRows"
+  | "modals.import.keepAndReleaseRows"
   | "modals.import.keepRows"
   | "modals.import.vanished"
   | "modals.import.confirm"
