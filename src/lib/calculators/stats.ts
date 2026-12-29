@@ -343,6 +343,7 @@ export function calculatePerformanceStats(
   };
 }
 
+/** Symbols in the result are journal display names (`journalSymbol`), never venue symbols. */
 export function calculateSymbolPerformance(
   journalData: JournalEntry[],
   context?: JournalContext,
@@ -357,7 +358,7 @@ export function calculateSymbolPerformance(
       wonTrades: number;
       totalProfitLoss: Decimal;
     };
-  } = {};
+  } = Object.create(null);
   closedTrades.forEach((trade) => {
     if (!trade.symbol) return;
     // One row per contract, however it was written (FEAT-1077).
@@ -443,6 +444,7 @@ export function getTagData(trades: JournalEntry[], context?: JournalContext) {
   };
 }
 
+/** Symbols in the result are journal display names (`journalSymbol`), never venue symbols. */
 export function getCalendarData(trades: JournalEntry[], context?: JournalContext) {
   const tradesToIterate = context ? context.closedTrades : trades.filter(isOwnTrade);
 
@@ -480,7 +482,7 @@ export function getCalendarData(trades: JournalEntry[], context?: JournalContext
         bestSymbol: "",
         bestSymbolPnl: new Decimal(-Infinity),
       };
-      daySymbolMap[key] = {};
+      daySymbolMap[key] = Object.create(null);
     }
 
     const pnl = getTradePnL(t);

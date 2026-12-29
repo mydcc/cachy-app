@@ -24,7 +24,8 @@ import { symbolKey } from "./symbolInputs";
  */
 export function journalSymbol(symbol: string | null | undefined): string {
   if (!symbol) return "";
-  const key = symbolKey(symbol);
+  // symbolKey knows the ":USDT" settle suffix only.
+  const key = symbolKey(symbol.replace(/:USDC$/i, ""));
   // The quote has to be in the text: "BTC" is not turned into a contract.
   return /USD[TC]/i.test(symbol) && /^[A-Z0-9]+USD[TC]$/.test(key)
     ? `${key}.P`

@@ -609,7 +609,7 @@
                                             aria-label={$_("journal.bulkTimeframe.selectGroup", {
                                                 values: { symbol: journalSymbol(item.symbol) },
                                             })}
-                                            data-testid={`journal-select-group-${item.symbol}`}
+                                            data-testid={`journal-select-group-${journalSymbol(item.symbol)}`}
                                             onclick={(e) => e.stopPropagation()}
                                             onchange={() => onToggleSelectMany?.(groupSel.ids, !groupSel.allSelected)}
                                         />

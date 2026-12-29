@@ -23,6 +23,7 @@ describe("journalSymbol (FEAT-1077)", () => {
     ["btc_usdt", "BTCUSDT.P"],
     ["BTC/USDT:USDT", "BTCUSDT.P"],
     ["ETHUSDC", "ETHUSDC.P"],
+    ["BTC/USDC:USDC", "BTCUSDC.P"],
     ["UNKNOWN", "UNKNOWN"],
     ["AAPL", "AAPL"],
     ["BTC", "BTC"],
@@ -73,5 +74,26 @@ describe("journalSymbol (FEAT-1077)", () => {
     expect(labels(getDurationData(trades).scatterData)).toEqual(["BTCUSDT.P", "BTCUSDT.P"]);
     expect(labels(getRiskData(trades).scatterData)).toEqual(["BTCUSDT.P", "BTCUSDT.P"]);
     expect(labels(getExecutionEfficiencyData(trades).scatterPoints)).toEqual(["BTCUSDT.P", "BTCUSDT.P"]);
+  });
+
+  // An imported file decides these names; a plain object inherits all three.
+  it.each(["__proto__", "constructor", "toString"])("counts a symbol called %s like any other", (symbol) => {
+    const trades = [
+      {
+        id: symbol,
+        symbol,
+        status: "Won",
+        date: "2026-03-05T10:00:00.000Z",
+        exitDate: "2026-03-05T11:00:00.000Z",
+        totalNetProfit: new Decimal(10),
+        fees: new Decimal(0),
+      } as unknown as JournalEntry,
+    ];
+
+    expect(Object.keys(calculateSymbolPerformance(trades))).toEqual([symbol]);
+    expect(getDirectionData(trades).topSymbols.labels).toEqual([symbol]);
+    expect(getCalendarData(trades).map((day) => day.bestSymbol)).toEqual([symbol]);
+    expect(() => getAssetData(trades)).not.toThrow();
+    expect(Object.prototype).not.toHaveProperty("totalTrades");
   });
 });

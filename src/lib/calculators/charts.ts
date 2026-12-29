@@ -232,6 +232,7 @@ export function getQualityData(journal: JournalEntry[], context?: JournalContext
   };
 }
 
+/** Symbols in the result are journal display names (`journalSymbol`), never venue symbols. */
 export function getDirectionData(journal: JournalEntry[], context?: JournalContext) {
   const closedTrades =
     context?.closedTrades ??
@@ -250,7 +251,9 @@ export function getDirectionData(journal: JournalEntry[], context?: JournalConte
   });
 
   // 2. Symbol Performance (Top 5 / Bottom 5)
-  const symbolMap: { [key: string]: Decimal } = {};
+  // Symbols come from imported files; an object without a prototype has no
+  // inherited "toString" to trip over.
+  const symbolMap: { [key: string]: Decimal } = Object.create(null);
   closedTrades.forEach((t) => {
     const pnl = getTradePnL(t);
     const symbol = journalSymbol(t.symbol);
@@ -404,12 +407,13 @@ export function getDurationData(journal: JournalEntry[], context?: JournalContex
   return { scatterData };
 }
 
+/** Symbols in the result are journal display names (`journalSymbol`), never venue symbols. */
 export function getAssetData(journal: JournalEntry[], context?: JournalContext) {
   const tradesToIterate = context ? context.closedTrades : journal.filter(isOwnTrade); // If context, only closed. If not, filtered inside loop.
 
   const symbolStats: {
     [key: string]: { win: number; loss: number; pnl: Decimal; count: number };
-  } = {};
+  } = Object.create(null);
 
   tradesToIterate.forEach((t) => {
     if (!context && t.status === "Open") return;

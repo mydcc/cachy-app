@@ -29,6 +29,8 @@ filter treat every spelling of a contract as one, and the search finds both.
 
 - [x] Journal table, detail drawer, delete confirmation, statistics and filter show `.P`
 - [x] The stored symbol is unchanged
+- [x] A symbol such as `toString` or `__proto__` from an imported file does not break the statistics
+- [x] The CSV import skips a symbol longer than 64 characters
 - [x] A symbol without a USDT or USDC quote is shown as stored
 
 ## Out of scope
