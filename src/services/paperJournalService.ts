@@ -333,10 +333,17 @@ class PaperJournalService {
         // Booked already, by another tab (BUG-1081): link it, never book twice.
         // The open time too: an old book reused position ids.
         const openedAt = new Date(position.openedAt).toISOString();
+        // Closed by hand counts as booked. An entry this service completed
+        // carries a closing fill's time, and a remainder gets its own entry.
+        const closedAt = new Set(
+            paperState.fills
+                .filter((f) => f.positionId === position.positionId && f.tradeSide === "CLOSE")
+                .map((f) => new Date(f.createdAt).toISOString()),
+        );
         const booked = journalState.entries.find(
             (e) =>
                 e.isPaper === true &&
-                e.status === "Open" &&
+                (e.status === "Open" || e.exitDate === undefined || !closedAt.has(e.exitDate)) &&
                 e.tradeId === position.positionId &&
                 e.entryDate === openedAt &&
                 e.botId === position.botId,

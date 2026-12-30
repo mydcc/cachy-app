@@ -150,6 +150,52 @@ describe("BUG-1081 — a paper change another tab's write kept out", () => {
         expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(1);
         expect(paperState.journalLink(positionId)).toBe(String(entryFor(positionId)?.id));
     });
+
+    it("links an entry closed by hand in another tab instead of booking it again", async () => {
+        const positionId = await open(BOT_STAMP);
+        journalState.updateEntry({ ...entryFor(positionId)!, status: "Won" });
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(1);
+    });
+
+    it.each([
+        ["an earlier book's position of the same id", { entryDate: "2020-01-01T00:00:00.000Z" }],
+        ["another bot's position of the same id", { botId: "rule-bot-2" }],
+    ])("books its own entry beside %s", async (_name, other) => {
+        const positionId = await open(BOT_STAMP);
+        journalState.updateEntry({ ...entryFor(positionId)!, ...other });
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(2);
+    });
+
+    it("books a new entry beside one that a closing fill completed", async () => {
+        const positionId = await open(BOT_STAMP);
+        await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "0.01",
+            reduceOnly: true,
+        });
+        const closing = paperState.fills.find((f) => f.tradeSide === "CLOSE")!;
+        journalState.updateEntry({
+            ...entryFor(positionId)!,
+            status: "Won",
+            exitDate: new Date(closing.createdAt).toISOString(),
+        });
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(2);
+    });
 });
 
 describe("FEAT-0812 — exit attribution on a completed entry", () => {

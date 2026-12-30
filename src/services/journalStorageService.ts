@@ -844,8 +844,18 @@ export class JournalStorageService {
             const newer = [...rawById.values()].filter(
               (raw) => changedElsewhere(raw, null, op.tabId) && revTime(revOf(raw)) > (op.asOf as number),
             );
-            if (newer.length > 0) {
-              walConflicts.push(...newer.map(symbolOf));
+            // Nor does it bring back what was deleted since its writer saw it.
+            const revived =
+              op.op === "replace"
+                ? op.entries.filter(
+                    (record) =>
+                      op.known?.includes(record.id) &&
+                      !rawById.has(record.id) &&
+                      !clearedByTab.get(op.tabId)?.has(record.id),
+                  )
+                : [];
+            if (newer.length > 0 || revived.length > 0) {
+              walConflicts.push(...[...newer, ...revived].map(symbolOf));
               replaceRefused = true;
               continue;
             }
@@ -1243,15 +1253,17 @@ export class JournalStorageService {
       const row = stored.get(id);
       let verdict: ReturnType<typeof judgeUpsert> = { kind: "write" };
       if (!unchecked) {
+        // The representation only matters for what another tab wrote.
+        const view = changedElsewhere(row, before?.rev, tabId) ? comparable : (record: Record<string, unknown>) => record;
         verdict =
           isNewSynced(record) && unseenTrades.has(record.tradeId)
             ? { kind: "conflict" }
             : judgeUpsert({
                 stored: row,
-                theirs: isPlainObject(row) ? comparable(cleanOf(row) as Record<string, unknown>) : undefined,
+                theirs: isPlainObject(row) ? view(cleanOf(row) as Record<string, unknown>) : undefined,
                 kept: cleanOf(row),
                 mine,
-                seen: before ? { rev: before.rev, record: comparable(before.record) } : undefined,
+                seen: before ? { rev: before.rev, record: view(before.record) } : undefined,
                 tabId,
               });
       }

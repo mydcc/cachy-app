@@ -319,6 +319,92 @@ describe("BUG-1081 — writes from a tab with an older copy", () => {
     expect(await stored()).toMatchObject([{ tags: ["theirs"] }]);
   });
 
+  it("does not bring a deleted trade back from a replacement written while closing", async () => {
+    const { a, b, bEntries } = await twoTabs([entry("t1"), entry("t2")]);
+    expect(b.appendWalOpsSync({ replaceAll: [bEntries[0], { ...bEntries[1], notes: "edited" }] }).ok).toBe(true);
+    await a.commitChanges({ deletes: ["t1"] });
+
+    const result = await tab().loadAll();
+
+    expect((await stored()).map((record) => record.id)).toEqual(["t2"]);
+    expect(result.status === "ready" && result.walConflicts).toEqual(["BTCUSDT"]);
+    expect(result.status === "ready" && result.replaceRefused).toBe(true);
+  });
+
+  it("does not clear the journal for a tab that closed before its first read", async () => {
+    const seed = tab();
+    await load(seed);
+    await seed.commitChanges({ replaceAll: [entry("t1")] });
+    expect(tab().appendWalOpsSync({ replaceAll: [] }).ok).toBe(true);
+
+    await tab().loadAll();
+
+    expect(await stored()).toHaveLength(1);
+  });
+
+  it("applies a clear written while closing over what that tab had read", async () => {
+    const { b } = await twoTabs();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await load(b);
+    expect(b.appendWalOpsSync({ replaceAll: [] }).ok).toBe(true);
+
+    await tab().loadAll();
+
+    expect(await stored()).toEqual([]);
+  });
+
+  it("reports nothing when a closing tab wrote what the other tab had written", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs();
+    await a.commitChanges({ upserts: [{ ...aEntries[0], notes: "same" }] });
+    expect(b.appendWalOpsSync({ upserts: [{ ...bEntries[0], notes: "same" }] }).ok).toBe(true);
+
+    const result = await tab().loadAll();
+
+    expect(result.status === "ready" && result.walConflicts).toEqual([]);
+  });
+
+  it("neither refuses nor combines a change both tabs made alike", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs();
+    await a.commitChanges({ upserts: [{ ...aEntries[0], notes: "same" }] });
+    const onConflict = vi.fn();
+    const onMerged = vi.fn();
+
+    await b.commitChanges({ upserts: [{ ...bEntries[0], notes: "same" }] }, undefined, undefined, {
+      onConflict,
+      onMerged,
+    });
+
+    expect(onConflict).not.toHaveBeenCalled();
+    expect(onMerged).not.toHaveBeenCalled();
+  });
+
+  it("combines a removed field with another tab's change", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs([entry("t1", { exitDate: "2027-01-02T10:00:00.000Z" })]);
+    await a.commitChanges({ upserts: [{ ...aEntries[0], notes: "theirs" }] });
+
+    await b.commitChanges({ upserts: [{ ...bEntries[0], exitDate: undefined }] });
+
+    const [record] = await stored();
+    expect(record.notes).toBe("theirs");
+    expect(record.exitDate).toBeUndefined();
+  });
+
+  it.each([
+    ["a manual entry beside an unread synced one", [] as JournalEntry[], true],
+    ["a second synced entry of a position it has read", [entry("s1", { tradeId: "p1", isManual: false })], false],
+  ])("takes %s", async (_name, initial, isManual) => {
+    const { a, b } = await twoTabs(initial);
+    if (initial.length === 0) await a.commitChanges({ upserts: [entry("s1", { tradeId: "p1", isManual: false })] });
+    const onConflict = vi.fn();
+
+    await b.commitChanges({ upserts: [entry("s2", { tradeId: "p1", isManual })] }, undefined, undefined, {
+      onConflict,
+    });
+
+    expect(onConflict).not.toHaveBeenCalled();
+    expect((await stored()).map((record) => record.id).sort()).toEqual(["s1", "s2"]);
+  });
+
   it("checks a change written while closing before the first read", async () => {
     const seed = tab();
     await load(seed);

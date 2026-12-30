@@ -713,8 +713,11 @@ export class JournalManager {
               this.behindReads += 1;
               this.ready = this.ready
                 .then(() => this.load())
-                .then(() => {
+                // Also after a failed read: a count left up would block every save.
+                .finally(() => {
                   this.behindReads -= 1;
+                })
+                .then(() => {
                   if (ids) journalStorageService.announceKeptOut(ids);
                 });
             }

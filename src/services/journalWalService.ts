@@ -45,7 +45,8 @@ export type StoredJournalRecord = Record<string, unknown> & { id: string };
 export type JournalWalOp =
   | { seq: number; opId: string; tabId?: string; op: "put"; entry: StoredJournalRecord; order?: number; seen?: string | null }
   | { seq: number; opId: string; tabId?: string; op: "delete"; id: string; seen?: string | null }
-  | { seq: number; opId: string; tabId?: string; op: "replace"; entries: StoredJournalRecord[]; asOf?: number }
+  // `known`: the ids the writer had seen on the device, to tell a deletion apart.
+  | { seq: number; opId: string; tabId?: string; op: "replace"; entries: StoredJournalRecord[]; asOf?: number; known?: string[] }
   | { seq: number; opId: string; tabId?: string; op: "clear"; asOf?: number };
 
 /** What this tab has read, for the WAL to carry. */
@@ -405,7 +406,17 @@ export class JournalWalHelper {
         ops =
           stored.length === 0
             ? [{ seq, opId, tabId: this.tabId, op: "clear", asOf: marks?.asOf }]
-            : [{ seq, opId, tabId: this.tabId, op: "replace", entries: stored, asOf: marks?.asOf }];
+            : [
+                {
+                  seq,
+                  opId,
+                  tabId: this.tabId,
+                  op: "replace",
+                  entries: stored,
+                  asOf: marks?.asOf,
+                  known: stored.map((record) => record.id).filter((id) => marks?.seenRev(id) != null),
+                },
+              ];
       } else {
         const upsertMap = new Map<string, JournalWalOp>();
         let baseOps: JournalWalOp[] = [];

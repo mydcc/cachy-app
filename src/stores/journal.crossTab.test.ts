@@ -113,7 +113,7 @@ describe("BUG-1081 — the store beside another tab", () => {
 
     journalState.clear();
     journalState.addEntry(entry("late"));
-    await journalState.flush();
+    // One flush: what was added goes out without waiting for a later change.
     await journalState.flush();
 
     const stored = await otherTab.exportAllRecords();
@@ -181,6 +181,22 @@ describe("BUG-1081 — the store beside another tab", () => {
     await journalState.reload();
 
     expect(showError).toHaveBeenCalledWith(expect.stringMatching(/journal\.changedElsewhere|Another tab has changed/));
+  });
+
+  it("keeps a trade added after a replacement that is refused when the tab closes", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await changeElsewhere({ notes: "theirs" });
+    journalState.set([entry("t1", { notes: "replaced" })]);
+    journalState.addEntry(entry("late"));
+    expect(journalState.persistNow()).toBe(true);
+
+    await otherTab.loadAll();
+
+    const stored = await otherTab.exportAllRecords();
+    expect(stored.map((r) => [r.id, r.notes]).sort()).toEqual([
+      ["late", ""],
+      ["t1", "theirs"],
+    ]);
   });
 
   it("takes no sync result while the whole journal is still to be written", () => {
