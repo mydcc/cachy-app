@@ -467,6 +467,42 @@ describe("POST /api/orders sends the order type under the name Bitunix documents
         expect(forwarded.reduceOnly).toBeUndefined();
     });
 
+    // Signed correctly, so only the order builder can refuse it.
+    it.each([
+        ["a triggerPrice", { orderType: "MARKET", triggerPrice: "49000" }],
+        ["a trigger order type", { orderType: "STOP_MARKET" }],
+    ])("refuses a Bitunix place-order with %s before anything is sent", async (_case, extra) => {
+        const order = { symbol: "BTCUSDT", side: "SELL", qty: "0.02", reduceOnly: false, ...extra };
+        const rawVenueBody = JSON.stringify(order);
+        const signed = await signBitunixRequest(
+            TEST_SIGNING_KEYS.apiKey,
+            TEST_SIGNING_KEYS.apiSecret,
+            {},
+            rawVenueBody,
+            { timestamp: String(Date.now()) },
+        );
+        const url = new URL("http://localhost/api/orders?action=place-order");
+        const response = await POST({
+            request: new Request(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "x-api-key": TEST_SIGNING_KEYS.apiKey,
+                    "x-api-sign": signed.signature,
+                    "x-api-timestamp": signed.timestamp,
+                    "x-api-nonce": signed.nonce,
+                },
+                body: JSON.stringify({ exchange: "bitunix", type: "place-order", ...order, venueBody: rawVenueBody }),
+            }),
+            url,
+            getClientAddress,
+        } as unknown as Parameters<typeof POST>[0]);
+
+        expect(response.status).toBe(400);
+        expect((await response.json()).code).toBe("VALIDATION_ERROR");
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("still requires a price for a LIMIT order", async () => {
         // The LIMIT-price check reads the renamed field; if it had been left
         // reading `type` it would silently stop checking anything.

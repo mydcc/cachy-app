@@ -195,7 +195,6 @@ const BITUNIX_KEY_ORDER = [
   "qty",
   "price",
   "reduceOnly",
-  "triggerPrice",
   "tradeSide",
   "positionId",
   "effect",
@@ -228,7 +227,7 @@ describe("Bitunix wire body builders properties", () => {
       fc.property(
         symbolArb,
         fc.constantFrom("BUY" as const, "SELL" as const),
-        fc.constantFrom("MARKET" as const, "LIMIT" as const, "STOP_LIMIT" as const, "TAKE_PROFIT_LIMIT" as const),
+        fc.constantFrom("MARKET" as const, "LIMIT" as const),
         positiveNumStrArb,
         positiveNumStrArb,
         fc.boolean(),

@@ -81,7 +81,7 @@ exchange.
 
 | Endpoint | Status | Code / Note |
 |---|---|---|
-| `POST …/trade/place_order` | ✅ | [routes/api/orders](../../src/routes/api/orders/+server.ts) (`type: "place-order"`), client: `tradeService.placeOrder()`. Sent: `symbol`, `side`, `orderType`, `qty`, `price`, `reduceOnly`, `tradeSide`/`positionId` (hedge), `triggerPrice`, plus since FEAT-0069 `tpPrice`/`tpStopType`/`tpOrderType`/`tpOrderPrice`, the `sl*` counterparts, `effect` (limit only) and `clientId` (one ID per send attempt, reusable on retry) |
+| `POST …/trade/place_order` | ✅ | [routes/api/orders](../../src/routes/api/orders/+server.ts) (`type: "place-order"`), client: `tradeService.placeOrder()`. Sent: `symbol`, `side`, `orderType`, `qty`, `price`, `reduceOnly`, `tradeSide`/`positionId` (hedge); `LIMIT`/`MARKET` only, a trigger order type or `triggerPrice`/`stopPrice` is refused before signing. Plus since FEAT-0069 `tpPrice`/`tpStopType`/`tpOrderType`/`tpOrderPrice`, the `sl*` counterparts, `effect` (limit only) and `clientId` (one ID per send attempt, reusable on retry) |
 | `POST …/trade/cancel_orders` | ✅ | `cancelBitunixOrder` in [routes/api/orders](../../src/routes/api/orders/+server.ts). Known adapter limitation: cancel by `orderId` only — cancel by `clientId` alone is not wired (`tradeService.cancelOrder` returns early without `orderId`). |
 | `POST …/trade/cancel_all_orders` | ✅ | Native `cancel-all-orders` via `routes/api/orders` (`type: "cancel-all"`); client loop removed |
 | `POST …/trade/close_all_position` | ✅ | Native `close-all-positions` for Bitunix (`tradeService.closeAllPositions`, venue `venues/bitunix.ts`) |
