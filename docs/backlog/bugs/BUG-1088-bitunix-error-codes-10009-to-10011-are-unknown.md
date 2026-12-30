@@ -2,7 +2,7 @@
 id: BUG-1088
 title: Bitunix error codes 10009 to 10011 reach the trader as a generic message
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -37,13 +37,19 @@ following the existing codes. Do not add an automatic retry for order writes.
 
 ## Acceptance criteria
 
-- [ ] A test maps each of the three codes to its own message and fails without the fix
-- [ ] German and English texts exist
-- [ ] The mirror lists the three codes
+- [x] A test maps each of the three codes to its own message and fails without the fix
+- [x] German and English texts exist
+- [x] The mirror lists the three codes
+
+**Review finding, 2026-12-30.** The symptom above is inaccurate for order
+writes. They show the venue's raw English message (`getDisplayMessage` prefers
+`rawMessage`), not a generic one, and this holds for 10001 to 10008 as well. The
+new texts reach only the paths that translate the key. Showing them on order
+paths needs its own item.
 
 ## Out of scope
 
-Retry behaviour.
+Retry behaviour. Changing which message order writes display.
 
 ## Links
 

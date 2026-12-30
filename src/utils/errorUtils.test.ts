@@ -36,6 +36,22 @@ import { OrderRefusedError } from "../services/orderGate";
 
 describe("errorUtils", () => {
   describe("getBitunixErrorKey", () => {
+    it.each([
+      ["10009", /order operation/i, /Order-Vorgang/],
+      ["10010", /nonce/i, /Nonce/],
+      ["10011", /clock/i, /Uhr/],
+    ])("has its own German and English text for %s (BUG-1088)", async (code, english, german) => {
+      const en = (await import("../locales/locales/en.json")).default;
+      const de = (await import("../locales/locales/de.json")).default;
+      const text = (locale: typeof en | typeof de) =>
+        getBitunixErrorKey(code)
+          .split(".")
+          .reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale);
+
+      expect(text(en)).toMatch(english);
+      expect(text(de)).toMatch(german);
+    });
+
     it("should return the correct key for a known error code", () => {
       expect(getBitunixErrorKey(10001)).toBe("bitunixErrors.10001");
       expect(getBitunixErrorKey("10003")).toBe("bitunixErrors.10003");

@@ -17,6 +17,9 @@ actual error is in the `code`/`msg` JSON field of the response.
 | 10006 | Request too frequently | 200 |
 | 10007 | Sign signature error | 200 |
 | 10008 | {value} does not comply with the rule, optional [correctValue] | 200 |
+| 10009 | Another order operation is in progress, please try again shortly | 200 |
+| 10010 | Nonce's length must be less than 64 | 200 |
+| 10011 | The request timestamp must be within 60,000 ms of the server time. | 200 |
 | 20001 | Market not exists | 200 |
 | 20002 | The current positions amount has exceeded the maximum open limit, please adjust the risk limit | 200 |
 | 20003 | Insufficient balance | 200 |
