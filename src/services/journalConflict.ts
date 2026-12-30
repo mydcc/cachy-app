@@ -22,14 +22,18 @@
  * the revision it read, and checks it in the transaction that writes.
  */
 
-/** `<milliseconds>:<tabId>:<count>` on a stored record; absent on older data. */
+/**
+ * `<milliseconds>:<tabId>:<count>` on a stored record; absent on older data.
+ * A combined record carries `merged-<tabId>` instead, so that it does not count
+ * as the writing tab's own: that tab's memory still lacks the other changes.
+ */
 export const INTERNAL_REV_FIELD = "_rev";
 
 /** The version of a record this tab last read or wrote. */
 export interface SeenRecord {
   rev: string;
-  /** The entry as it was then, the common ancestor of a later merge. */
-  entry: unknown;
+  /** A copy of the record as it was then, the common ancestor of a later merge. */
+  record: Record<string, unknown>;
 }
 
 type Plain = Record<string, unknown>;
@@ -77,18 +81,20 @@ function changedKeys(from: Plain, to: Plain): string[] {
 }
 
 /**
- * Whether `mine` may replace `theirs`. All three are clean records, without
- * order or revision. Changes to different fields are combined; the same field
- * changed both ways is left to the trader.
+ * Whether `mine` may replace `theirs`. All records are clean, without order or
+ * revision, and compared in the same representation; `kept` is the stored one
+ * as it is, which a merge builds on. Changes to different fields are combined;
+ * the same field changed both ways is left to the trader.
  */
 export function judgeUpsert(input: {
   stored: unknown;
   theirs: Plain | undefined;
+  kept: Plain | undefined;
   mine: Plain;
   seen: { rev: string; record: Plain } | undefined;
   tabId: string;
 }): Verdict {
-  const { stored, theirs, mine, seen, tabId } = input;
+  const { stored, theirs, kept, mine, seen, tabId } = input;
   // Read once and gone now: another tab deleted it.
   if (theirs === undefined) return seen ? { kind: "conflict" } : { kind: "write" };
   if (!changedElsewhere(stored, seen?.rev, tabId) || sameValue(theirs, mine)) return { kind: "write" };
@@ -99,7 +105,7 @@ export function judgeUpsert(input: {
   if (changedByMe.some((key) => changedByThem.has(key) && !sameValue(mine[key], theirs[key]))) {
     return { kind: "conflict" };
   }
-  const record: Plain = { ...theirs };
+  const record: Plain = { ...(kept ?? theirs) };
   for (const key of changedByMe) {
     if (mine[key] === undefined) delete record[key];
     else record[key] = mine[key];

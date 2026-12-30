@@ -106,6 +106,83 @@ describe("BUG-1081 — the store beside another tab", () => {
     expect(stored).toMatchObject([{ notes: "theirs" }]);
   });
 
+  it("keeps a trade added after a delete-all that is refused, and says nothing was deleted", async () => {
+    const showError = vi.spyOn(uiState, "showError").mockImplementation(() => {});
+    await otherTab.loadAll();
+    await otherTab.commitChanges({ upserts: [entry("t2")] });
+
+    journalState.clear();
+    journalState.addEntry(entry("late"));
+    await journalState.flush();
+    await journalState.flush();
+
+    const stored = await otherTab.exportAllRecords();
+    expect(stored.map((r) => r.id).sort()).toEqual(["late", "t1", "t2"]);
+    expect(showError).toHaveBeenCalledWith(expect.stringMatching(/journal\.clearRefused|Nothing was deleted/));
+  });
+
+  it("tells the trader when another tab's changes were combined with theirs", async () => {
+    const showToast = vi.spyOn(uiState, "showToast").mockImplementation(() => {});
+    await changeElsewhere({ status: "Lost" });
+
+    journalState.patchEntry("t1", { notes: "mine" });
+    await journalState.flush();
+
+    expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/journal\.mergedElsewhere|saved together/), "info");
+  });
+
+  it("reports which trades were kept out", async () => {
+    vi.spyOn(uiState, "showError").mockImplementation(() => {});
+    const keptOut = vi.fn();
+    const stop = journalStorageService.onKeptOut(keptOut);
+    await changeElsewhere({ notes: "theirs" });
+
+    journalState.patchEntry("t1", { notes: "mine" });
+    await journalState.flush();
+
+    await vi.waitFor(() => expect(keptOut).toHaveBeenCalledWith(["t1"]));
+    stop();
+  });
+
+  it("writes nothing while it is still reading another tab's change", async () => {
+    vi.spyOn(uiState, "showError").mockImplementation(() => {});
+    await changeElsewhere({ notes: "theirs" });
+    const load = journalStorageService.loadAll.bind(journalStorageService);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const reading = vi.spyOn(journalStorageService, "loadAll").mockImplementationOnce(async (options) => {
+      await held;
+      return load(options);
+    });
+    const commit = vi.spyOn(journalStorageService, "commitChanges");
+
+    journalState.patchEntry("t1", { notes: "mine" });
+    const first = journalState.flush();
+    await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+    journalState.addEntry(entry("next"));
+    const second = journalState.flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const writesWhileReading = commit.mock.calls.length;
+    release();
+    await Promise.all([first, second]);
+
+    expect(writesWhileReading).toBe(1);
+    expect(commit).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a change a closing tab could not apply", async () => {
+    const showError = vi.spyOn(uiState, "showError").mockImplementation(() => {});
+    const closing = new JournalStorageService();
+    const read = await closing.loadAll();
+    if (read.status !== "ready") throw new Error(read.status);
+    await changeElsewhere({ notes: "theirs" });
+    closing.appendWalOpsSync({ upserts: [{ ...read.entries[0], notes: "late" }] });
+
+    await journalState.reload();
+
+    expect(showError).toHaveBeenCalledWith(expect.stringMatching(/journal\.changedElsewhere|Another tab has changed/));
+  });
+
   it("takes no sync result while the whole journal is still to be written", () => {
     journalState.set([entry("t1")]);
 

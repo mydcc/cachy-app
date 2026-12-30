@@ -220,7 +220,15 @@ class PaperJournalService {
     /** Positions whose entry a running restore refused, as last seen. */
     private owedOpenings = new Map<string, PaperPosition>();
 
+    /** Verdicts written this session, by entry id, in case a save keeps one out. */
+    private writtenVerdicts = new Map<string, string>();
+
     constructor() {
+        // BUG-1081: another tab's write can keep a verdict out; it is owed again.
+        journalStorageService.onKeptOut((ids) => {
+            const owed = ids.flatMap((id) => this.writtenVerdicts.get(id) ?? []);
+            for (const positionId of owed) this.recordBotExit(positionId);
+        });
         // A successful restore reloads the page; only a failed one leaves work.
         journalStorageService.onRestoreEnded((replaced) => {
             if (replaced) {
@@ -295,6 +303,7 @@ class PaperJournalService {
         // Refused during a restore: owed until it is taken.
         if (journalState.updateEntry({ ...entry, exitOrigin: "bot" })) {
             this.owedBotExits.delete(positionId);
+            this.writtenVerdicts.set(String(entry.id), positionId);
         } else {
             this.owedBotExits.add(positionId);
         }
@@ -321,6 +330,22 @@ class PaperJournalService {
     }
 
     private createEntry(position: PaperPosition): void {
+        // Booked already, by another tab (BUG-1081): link it, never book twice.
+        // The open time too: an old book reused position ids.
+        const openedAt = new Date(position.openedAt).toISOString();
+        const booked = journalState.entries.find(
+            (e) =>
+                e.isPaper === true &&
+                e.status === "Open" &&
+                e.tradeId === position.positionId &&
+                e.entryDate === openedAt &&
+                e.botId === position.botId,
+        );
+        if (booked !== undefined) {
+            paperState.setJournalLink(position.positionId, String(booked.id));
+            this.owedOpenings.delete(position.positionId);
+            return;
+        }
         const stop = plannedStop(position);
         const target = plannedTarget(position);
         const totals = totalsForPosition(position);

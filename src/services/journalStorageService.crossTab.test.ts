@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { Decimal } from "decimal.js";
+import { CONSTANTS } from "../lib/constants";
 import { JournalStorageService } from "./journalStorageService";
 import type { JournalEntry } from "../stores/types";
 
@@ -61,6 +62,22 @@ async function load(service: JournalStorageService): Promise<JournalEntry[]> {
 
 async function stored(): Promise<Record<string, unknown>[]> {
   return (await tab().exportAllRecords()) as Record<string, unknown>[];
+}
+
+/** Writes a record as an older build would, past the service. */
+async function putRaw(record: Record<string, unknown>): Promise<void> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(CONSTANTS.INDEXED_DB_JOURNAL_NAME, CONSTANTS.INDEXED_DB_JOURNAL_VERSION);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const tx = db.transaction("entries", "readwrite");
+  tx.objectStore("entries").put(record);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
 }
 
 /** Two tabs that both read the same journal. */
@@ -108,7 +125,7 @@ describe("BUG-1081 — writes from a tab with an older copy", () => {
     });
 
     expect(await stored()).toMatchObject([{ notes: "first" }]);
-    expect(conflicts).toHaveBeenCalledWith(["BTCUSDT"]);
+    expect(conflicts).toHaveBeenCalledWith(["BTCUSDT"], ["t1"]);
   });
 
   it("does not bring back a trade another tab deleted", async () => {
@@ -206,10 +223,140 @@ describe("BUG-1081 — writes from a tab with an older copy", () => {
     expect(conflicts).not.toHaveBeenCalled();
   });
 
+  it("does not replace back a trade another tab deleted", async () => {
+    const { a, b, bEntries } = await twoTabs();
+    await a.commitChanges({ deletes: ["t1"] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ replaceAll: bEntries }, undefined, undefined, { onConflict: conflicts });
+
+    expect(await stored()).toEqual([]);
+    expect(conflicts).toHaveBeenCalled();
+  });
+
+  it("records no receipt for a grid fill that was kept out", async () => {
+    const fill = entry("live:o-1:1", { origin: "bot", botId: "g1", ruleId: "g1" });
+    const { a, b, bEntries } = await twoTabs([fill]);
+    await a.commitChanges({ deletes: [fill.id] });
+
+    await b.commitChanges({ upserts: [{ ...bEntries[0], notes: "x" }] });
+
+    expect([...(b.readGridFillIdsSync() ?? [])]).toEqual([]);
+  });
+
+  it("keeps out a write to an id it never read and another tab wrote", async () => {
+    const { a, b } = await twoTabs([]);
+    await a.commitChanges({ upserts: [entry("same", { notes: "first" })] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ upserts: [entry("same", { notes: "second" })] }, undefined, undefined, {
+      onConflict: conflicts,
+    });
+
+    expect(await stored()).toMatchObject([{ notes: "first" }]);
+    expect(conflicts).toHaveBeenCalledWith(["BTCUSDT"], ["same"]);
+  });
+
+  it("does not take a difference of representation for another tab's change", async () => {
+    const seed = tab();
+    await load(seed);
+    await seed.commitChanges({ replaceAll: [entry("t1")] });
+    await putRaw({ ...(await stored())[0], id: "t1", totalNetProfit: 1.5, _rev: undefined });
+    const a = tab();
+    const b = tab();
+    const aEntries = await load(a);
+    const bEntries = await load(b);
+    await a.commitChanges({ upserts: [{ ...aEntries[0], notes: "theirs" }] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges(
+      { upserts: [{ ...bEntries[0], totalNetProfit: new Decimal(2) }] },
+      undefined,
+      undefined,
+      { onConflict: conflicts },
+    );
+
+    expect(conflicts).not.toHaveBeenCalled();
+    expect(await stored()).toMatchObject([{ notes: "theirs", totalNetProfit: "2" }]);
+  });
+
+  it("combines again when the same older copy is changed twice", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs();
+    await a.commitChanges({ upserts: [{ ...aEntries[0], status: "Lost" }] });
+    for (const notes of ["one", "two"]) {
+      await b.commitChanges({ upserts: [{ ...bEntries[0], notes }] });
+    }
+
+    expect(await stored()).toMatchObject([{ status: "Lost", notes: "two" }]);
+  });
+
+  it("keeps the older base of an edit made while reading", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs();
+    await a.commitChanges({ upserts: [{ ...aEntries[0], notes: "first" }] });
+    const pending = new Set<string>();
+    const reading = b.loadAll({ pending: () => pending });
+    pending.add("t1");
+    await reading;
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ upserts: [{ ...bEntries[0], notes: "second" }] }, undefined, undefined, {
+      onConflict: conflicts,
+    });
+
+    expect(await stored()).toMatchObject([{ notes: "first" }]);
+    expect(conflicts).toHaveBeenCalled();
+  });
+
+  it("compares against what was read, not against an entry repaired in place", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs([entry("t1", { tags: ["a"] })]);
+    bEntries[0].tags.push("repaired");
+    await a.commitChanges({ upserts: [{ ...aEntries[0], tags: ["theirs"] }] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ upserts: [bEntries[0]] }, undefined, undefined, { onConflict: conflicts });
+
+    expect(conflicts).toHaveBeenCalled();
+    expect(await stored()).toMatchObject([{ tags: ["theirs"] }]);
+  });
+
+  it("checks a change written while closing before the first read", async () => {
+    const seed = tab();
+    await load(seed);
+    await seed.commitChanges({ replaceAll: [entry("t1", { notes: "stored" })] });
+    expect(tab().appendWalOpsSync({ upserts: [entry("t1", { notes: "early" })] }).ok).toBe(true);
+
+    await tab().loadAll();
+
+    expect(await stored()).toMatchObject([{ notes: "stored" }]);
+  });
+
+  it("keeps trades added after a clear that is kept out", async () => {
+    const { a, b } = await twoTabs();
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    await a.commitChanges({ upserts: [entry("t2")] });
+    expect(b.appendWalOpsSync({ replaceAll: [] }).ok).toBe(true);
+    expect(b.appendWalOpsSync({ upserts: [entry("late")] }).ok).toBe(true);
+
+    const result = await tab().loadAll();
+
+    expect(result.status === "ready" && result.replaceRefused).toBe(true);
+    expect((await stored()).map((r) => r.id).sort()).toEqual(["late", "t1", "t2"]);
+  });
+
+  it("replays a tab's clear and the edit of a trade it keeps", async () => {
+    const { b, bEntries } = await twoTabs();
+    expect(b.appendWalOpsSync({ replaceAll: [] }).ok).toBe(true);
+    expect(b.appendWalOpsSync({ upserts: [{ ...bEntries[0], notes: "again" }] }).ok).toBe(true);
+
+    await tab().loadAll();
+
+    expect(await stored()).toMatchObject([{ id: "t1", notes: "again" }]);
+  });
+
   it("keeps the older base of an edit that is still pending while reading again", async () => {
     const { a, b, aEntries, bEntries } = await twoTabs();
     await a.commitChanges({ upserts: [{ ...aEntries[0], notes: "first" }] });
-    await b.loadAll({ pending: new Set(["t1"]) });
+    await b.loadAll({ pending: () => new Set(["t1"]) });
     const conflicts = vi.fn();
 
     await b.commitChanges({ upserts: [{ ...bEntries[0], notes: "second" }] }, undefined, undefined, {

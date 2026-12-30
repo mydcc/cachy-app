@@ -1306,6 +1306,8 @@ export type TranslationKey =
   | "journal.csvJournalReloaded"
   | "journal.changedElsewhere"
   | "journal.csvNotSaved"
+  | "journal.clearRefused"
+  | "journal.mergedElsewhere"
   | "journal.csvReviewOpen"
   | "journal.csvSkippedRows"
   | "journal.csvSkippedRowsColumns"

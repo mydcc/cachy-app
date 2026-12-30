@@ -59,6 +59,10 @@ export class JournalManager {
   private dirtyUpserts = new Map<string, JournalEntry>();
   private dirtyDeletes = new Set<string>();
   private dirtyReplaceAll = false;
+  /** The ids `set()` put in place; what is added later is not part of it. */
+  private replacementIds = new Set<string>();
+  /** Re-reads after another tab's write that have not finished. */
+  private behindReads = 0;
   private inFlightCommitChanges: JournalCommitChanges | null = null;
   private flushedWalOpIds: string[] = [];
   private flushedWalMaxSeq = 0;
@@ -200,8 +204,12 @@ export class JournalManager {
     }
     try {
       const result = await journalStorageService.loadAll({
-        pending: new Set([...this.dirtyUpserts.keys(), ...this.dirtyDeletes]),
+        pending: () => new Set([...this.dirtyUpserts.keys(), ...this.dirtyDeletes]),
       });
+      // Before any return: the replay has already set these aside for good.
+      if (result.status === "ready" && result.walConflicts.length > 0) {
+        this.notifyChangedElsewhere(result.walConflicts, result.replaceRefused);
+      }
       if (!this.effectActive || this.isResetting) return;
 
       if (result.status === "unreadable") {
@@ -217,7 +225,6 @@ export class JournalManager {
 
       this.unreadableText = null;
       this.hydratedOnce = true;
-      if (result.walConflicts.length > 0) this.notifyChangedElsewhere(result.walConflicts);
       if (this.dirtyReplaceAll) {
         this.hydrationState = "ready";
         if (result.gridReceiptCorrupt) {
@@ -460,11 +467,26 @@ export class JournalManager {
     return journalStorageService.isResetInProgress;
   }
 
-  private notifyChangedElsewhere(symbols: readonly string[]): void {
+  private symbolList(symbols: readonly string[]): string {
+    const names = [...new Set(symbols)];
+    const shown = names.slice(0, 5).join(", ");
+    return names.length > 5 ? `${shown} +${names.length - 5}` : shown;
+  }
+
+  private notifyChangedElsewhere(symbols: readonly string[], replaceRefused: boolean): void {
     this.conflictCount += 1;
     try {
-      const names = [...new Set(symbols)].join(", ");
-      uiState.showError(get(_)("journal.changedElsewhere", { values: { symbols: names } }));
+      const key = replaceRefused ? "journal.clearRefused" : "journal.changedElsewhere";
+      uiState.showError(get(_)(key, { values: { symbols: this.symbolList(symbols) } }));
+    } catch (e) {
+      console.error("[Journal] Could not show a notice about another tab's change:", e);
+    }
+  }
+
+  private notifyMerged(symbols: readonly string[]): void {
+    try {
+      const values = { symbols: this.symbolList(symbols) };
+      uiState.showToast(get(_)("journal.mergedElsewhere", { values }), "info");
     } catch (e) {
       console.error("[Journal] Could not show a notice about another tab's change:", e);
     }
@@ -585,14 +607,24 @@ export class JournalManager {
     const changes = this.buildCommitChanges(true);
     if (!changes) return true;
 
-    const result = journalStorageService.appendWalOpsSync(changes);
-    if (result.ok) {
+    // What was added after a replacement is logged on its own: a replacement
+    // that replay refuses must not take these with it.
+    let batches = [changes];
+    if (changes.replaceAll !== undefined) {
+      const kept = changes.replaceAll.filter((e) => this.replacementIds.has(String(e.id)));
+      const added = changes.replaceAll.filter((e) => !this.replacementIds.has(String(e.id)));
+      if (added.length > 0) batches = [{ replaceAll: kept }, { upserts: added }];
+    }
+    let result!: ReturnType<typeof journalStorageService.appendWalOpsSync>;
+    for (const batch of batches) {
+      result = journalStorageService.appendWalOpsSync(batch);
+      if (!result.ok) break;
       this.flushedWalOpIds.push(...result.opIds);
       if (result.maxSeq > this.flushedWalMaxSeq) {
         this.flushedWalMaxSeq = result.maxSeq;
       }
-      return true;
     }
+    if (result.ok) return true;
 
     if (result.reason === "quota" || result.reason === "oversize") {
       this.notify("storage.quotaExceeded");
@@ -630,6 +662,8 @@ export class JournalManager {
       try {
         do {
           this.pendingSaveRequested = false;
+          // A write during the re-read would be undone in memory by it.
+          if (this.behindReads > 0) await this.ready;
           if (!this.effectActive || !this.mayWrite()) return;
           const changes = this.buildCommitChanges();
           if (!changes) break;
@@ -648,22 +682,42 @@ export class JournalManager {
 
           try {
             let behind = false;
+            let keptOut: string[] | null = null;
+            let refused = false;
             const committed = await journalStorageService.commitChanges(
               changes,
               opIdsToPrune.length > 0 ? opIdsToPrune : undefined,
               maxSeqToPrune > 0 ? maxSeqToPrune : undefined,
               {
-                onConflict: (symbols) => {
+                onConflict: (symbols, ids) => {
                   behind = true;
-                  this.notifyChangedElsewhere(symbols);
+                  refused = wasReplaceAll;
+                  keptOut = ids;
+                  this.notifyChangedElsewhere(symbols, wasReplaceAll);
                 },
-                onMerged: () => {
+                onMerged: (symbols) => {
                   behind = true;
+                  this.notifyMerged(symbols);
                 },
               },
             );
+            // What was added or changed after a refused replacement is its own
+            // change, not part of what was refused.
+            if (refused) {
+              this.requeue({ replaceAll: false, upserts: upsertsSnapshot, deletes: deletesSnapshot });
+              if (upsertsSnapshot.size > 0 || deletesSnapshot.size > 0) this.pendingSaveRequested = true;
+            }
             // Read what the other tab wrote; unsaved changes are kept.
-            if (behind) this.ready = this.ready.then(() => this.load());
+            if (behind) {
+              const ids: string[] | null = keptOut;
+              this.behindReads += 1;
+              this.ready = this.ready
+                .then(() => this.load())
+                .then(() => {
+                  this.behindReads -= 1;
+                  if (ids) journalStorageService.announceKeptOut(ids);
+                });
+            }
             this.inFlightCommitChanges = null;
             this.saveRetryCount = 0;
             this.saveErrorShown = false;
@@ -1030,6 +1084,7 @@ export class JournalManager {
       return false;
     }
     this.setEntries([...entries]);
+    this.replacementIds = new Set(entries.map((e) => String(e.id)));
     this.dirtyReplaceAll = true;
     this.dirtyUpserts.clear();
     this.dirtyDeletes.clear();

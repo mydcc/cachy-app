@@ -29,6 +29,8 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
+// Before the store: it opens the database as soon as it is imported.
+import "fake-indexeddb/auto";
 import { Decimal } from "decimal.js";
 
 vi.mock("$app/env", () => ({ browser: true, dev: true }));
@@ -44,7 +46,7 @@ import { paperExchange, setPaperPriceFeed } from "./paperExchange";
 import { paperJournalService } from "./paperJournalService";
 import { paperState } from "../stores/paperTrading.svelte";
 import { journalState } from "../stores/journal.svelte";
-import { journalStorageService } from "./journalStorageService";
+import { journalStorageService, JournalStorageService } from "./journalStorageService";
 
 const PRICE = new Decimal(50000);
 const HASH = "ab".repeat(32);
@@ -117,6 +119,38 @@ function crossTheStop(price: string): void {
 function entryFor(positionId: string) {
     return journalState.entries.find((e) => e.tradeId === positionId);
 }
+
+describe("BUG-1081 — a paper change another tab's write kept out", () => {
+    it("writes the bot's exit verdict again", async () => {
+        const positionId = await open(BOT_STAMP);
+        expect(await journalState.flush()).toBe(true);
+        // Another tab has the trade closed by hand meanwhile.
+        const other = new JournalStorageService();
+        await other.loadAll();
+        const theirs = entryFor(positionId)!;
+        await other.commitChanges({ upserts: [{ ...theirs, exitOrigin: "manual" }] });
+
+        paperJournalService.recordBotExit(positionId);
+        // The first save is kept out; the verdict is owed again.
+        expect(await journalState.flush()).toBe(false);
+
+        await vi.waitFor(async () => {
+            await journalState.flush();
+            expect((await other.exportAllRecords())[0]).toMatchObject({ exitOrigin: "bot" });
+        });
+        await other.close();
+    });
+
+    it("links the entry another tab booked instead of booking it again", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(1);
+        expect(paperState.journalLink(positionId)).toBe(String(entryFor(positionId)?.id));
+    });
+});
 
 describe("FEAT-0812 — exit attribution on a completed entry", () => {
     it("marks a bot-opened position closed by hand as a manual exit", async () => {
