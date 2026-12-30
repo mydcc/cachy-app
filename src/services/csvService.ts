@@ -545,7 +545,8 @@ export const csvService = {
         trade.mae ? this.formatCsvDecimal(trade.mae, 4) : "",
         trade.mfe ? this.formatCsvDecimal(trade.mfe, 4) : "",
         trade.efficiency ? this.formatCsvDecimal(trade.efficiency, 2) : "",
-        isRiskUnknown(trade) ? "" : this.formatCsvDecimal(trade.stopLossPrice || new Decimal(0), 4),
+        // A known stop is exported even where no R can be measured from it.
+        isRiskUnknown(trade) && !trade.stopLossPrice?.gt(0) ? "" : this.formatCsvDecimal(trade.stopLossPrice || new Decimal(0), 4),
         isRiskUnknown(trade) ? "" : this.formatCsvDecimal(trade.totalRR || new Decimal(0), 2),
         this.formatCsvDecimal(trade.totalNetProfit || new Decimal(0), 2),
         isRiskUnknown(trade) ? "" : this.formatCsvDecimal(trade.riskAmount || new Decimal(0), 2),

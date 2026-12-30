@@ -44,14 +44,16 @@ function toDecimalOrNull(val: unknown): Decimal | null {
 }
 
 /**
- * BUG-1045 — a synced trade without a known stop has no R. Its zeros are not
+ * BUG-1045 — a synced trade without a known stop or position size has no R. Its zeros are not
  * figures, and none of the ways to calculate one may fill the gap. Manual,
  * paper and bot entries keep the R they have, also one planned with an ATR stop.
  */
 export function isRiskUnknown(trade: Partial<JournalEntry>): boolean {
   if (trade.isManual !== false || trade.isPaper === true || trade.origin === "bot" || trade.botId) return false;
   const known = (value: unknown) => toDecimalOrNull(value)?.isZero() === false;
-  return !known(trade.stopLossPrice) && !known(trade.riskAmount) && !known(trade.totalRR);
+  if (known(trade.riskAmount) || known(trade.totalRR)) return false;
+  // Without a position size a stop measures no risk (the sync writes the size as 0 then).
+  return !known(trade.stopLossPrice) || toDecimalOrNull(trade.positionSize)?.isZero() === true;
 }
 
 /**

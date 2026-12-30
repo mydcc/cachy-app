@@ -260,11 +260,11 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
         const stop = { orderId: "SL-1", positionId: "POS-1", symbol: "BTCUSDT", side: "BUY", status: "FILLED", slPrice: "49000", ctime: position.ctime - 60_000, mtime: position.ctime };
         type Page = { ok: boolean; json?: () => Promise<unknown> };
         /** The trade list holds the stop; `tpsl` answers the calls of its own list in turn, then with nothing older. */
-        const syncWith = async (tpsl: Page[] = []) => {
+        const syncWith = async (tpsl: Page[] = [], closed: Record<string, unknown> = position) => {
             const bodies: Array<{ source: string; endTime?: number }> = [];
             const pages = [...tpsl];
             appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
-                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url === "/api/sync/positions-history") return okResponse({ data: [closed] });
                 if (url !== "/api/sync/orders") return okResponse({ data: [] });
                 const body = JSON.parse(init.body) as { source: string; endTime?: number };
                 bodies.push(body);
@@ -281,6 +281,18 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
         };
         const listNames = () =>
             translateMock.mock.calls.filter(([key]) => key === "apiErrors.syncOrdersIncomplete").map(([, options]) => options?.values?.lists);
+
+        it("names a position whose size is missing, keeping its stop without an R (BUG-1045)", async () => {
+            const { maxQty: _absent, ...unsized } = position;
+
+            const { stop: price } = await syncWith([], unsized);
+
+            expect(price).toBe("49000");
+            const [entry] = journalEntriesMock.current as JournalEntry[];
+            expect([String(entry.riskAmount), String(entry.totalRR)]).toEqual(["0", "0"]);
+            expect(translateMock).toHaveBeenCalledWith("apiErrors.syncSizeUnknown", { values: { symbols: "BTCUSDT" } });
+            expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncSizeUnknown");
+        });
 
         it("is read to its end, each on its own, and nothing is reported", async () => {
             const { stop: price, bodies } = await syncWith();
@@ -705,12 +717,12 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
 
     const hinted = () =>
         translateMock.mock.calls
-            .filter(([key]) => key === "apiErrors.syncStopMovedToNotes")
+            .filter(([key]) => String(key).startsWith("apiErrors.syncStopMoved"))
             .map(([, options]) => options?.values?.symbols);
 
     it.each([
         ["stored", () => {}, "apiErrors.syncStopMovedToNotes"],
-        ["not stored", () => journalFlushMock.mockResolvedValueOnce(false), "journal.saveError apiErrors.syncStopMovedToNotes"],
+        ["not stored", () => journalFlushMock.mockResolvedValueOnce(false), "journal.saveError apiErrors.syncStopMovedUnsaved"],
     ])("moves an open entry's stop to the notes and names the symbol, %s (BUG-1045)", async (_case, arrange, message) => {
         await sync({ pending: [pendingPos(), pendingPos({ positionId: "POS-2" })] });
         for (const e of journal()) Object.assign(e, { stopLossPrice: "95" });
@@ -721,8 +733,9 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
 
         for (const e of journal()) {
             expect(String(e.stopLossPrice)).toBe("0");
-            expect(e.notes).toContain("Stop before close: 95");
+            expect(e.notes).toContain("journal.stopBeforeClose");
         }
+        expect(translateMock).toHaveBeenCalledWith("journal.stopBeforeClose", { values: { stop: "95" } });
         expect(hinted()).toEqual(["BTCUSDT"]);
         expect(uiMocks.showError).toHaveBeenLastCalledWith(message);
     });

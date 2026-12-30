@@ -45,6 +45,22 @@ describe("BUG-1045 — a synced trade without a known stop has no R", () => {
     expect(calculateTradeRMultiple(known)?.toString()).toBe("-2");
   });
 
+  it("has no R where the position size is missing, and keeps the stop in the export", () => {
+    const unsized = entry({ stopLossPrice: new Decimal("61"), positionSize: zero });
+    expect(isRiskUnknown(unsized)).toBe(true);
+    expect(calculateTradeRMultiple(unsized)).toBeNull();
+    const csv = csvService.generateCSVContent([unsized]);
+    const [header, row] = csv.split("\n").map((line) => line.split(","));
+    expect(row[header.indexOf("Stop Loss")]).toBe("61.0000");
+    // Exported and read back it still has no R.
+    const [read] = csvService.parseCSVContentDetailed(csv).entries;
+    expect(String(read.stopLossPrice)).toBe("61");
+    expect(calculateTradeRMultiple(read)).toBeNull();
+    // An entry that states no size at all keeps the R its prices give.
+    expect(isRiskUnknown(entry({ stopLossPrice: new Decimal("61") }))).toBe(false);
+    expect(isRiskUnknown(entry({ stopLossPrice: new Decimal("61"), positionSize: zero, isManual: true }))).toBe(false);
+  });
+
   it("leaves it out of the average R/R", () => {
     const known = entry({ id: "2", stopLossPrice: new Decimal("61"), riskAmount: new Decimal("1"), totalRR: new Decimal("-2") });
     const stats = calculatePerformanceStats([known, entry()]);

@@ -472,7 +472,11 @@ export function replacedStop(open: JournalEntry, closed: JournalEntry): Decimal 
  * The open entry as the closed trade: the venue's figures, the trader's own
  * words and settings. One still without a result keeps its opening and the later mark.
  */
-export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): JournalEntry {
+export function closeOpenEntry(
+  open: JournalEntry,
+  closed: JournalEntry,
+  stopNote: (stop: string) => string,
+): JournalEntry {
   const ownTimeframe = open.timeframe !== undefined && open.timeframe !== closed.timeframe;
   const notes = OPEN_POSITION_NOTE.test(open.notes ?? "") ? closed.notes : open.notes;
   // Replaced is not lost: the trader can still read it.
@@ -481,7 +485,7 @@ export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): Journa
     ...open,
     ...closed,
     id: open.id,
-    notes: replaced ? [notes, `Stop before close: ${replaced.toString()}`].filter(Boolean).join("\n") : notes,
+    notes: replaced ? [notes, stopNote(replaced.toString())].filter(Boolean).join("\n") : notes,
     tags: open.tags,
     targets: open.targets,
     calculatedTpDetails: open.calculatedTpDetails,

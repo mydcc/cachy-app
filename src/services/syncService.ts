@@ -326,6 +326,7 @@ export const syncService = {
       let isPartialSync = false;
       const unassignedStops = new Set<string>();
       const notedStops = new Set<string>();
+      const unsizedPositions = new Set<string>();
       // A non-critical endpoint degrades to an empty result instead of
       // aborting the whole sync, so valid history trades are still imported.
       const unwrapOptional = async (
@@ -763,6 +764,7 @@ export const syncService = {
           }
 
           const { riskAmount, totalRR } = riskFigures(stopLoss, entryPrice, qty, netPnl);
+          if (stopLoss.gt(0) && !qty.gt(0)) unsizedPositions.add(p.symbol);
 
           let entryFee = venueAmount(rawEntryFee)?.abs();
           let exitFee = venueAmount(rawExitFee)?.abs();
@@ -861,7 +863,9 @@ export const syncService = {
           const open = before && storedNow.get(String(before.id));
           // The result the trader entered in between stands.
           if (before && open && settledByHand(before, open)) return [];
-          const settled = open ? closeOpenEntry(open, entry) : entry;
+          const settled = open
+            ? closeOpenEntry(open, entry, (stop) => get(_)("journal.stopBeforeClose", { values: { stop } }))
+            : entry;
           if (open && replacedStop(open, entry)) notedStops.add(entry.symbol);
           return [{ ...settled, accountId: syncAccountId }];
         });
@@ -932,13 +936,14 @@ export const syncService = {
             .map((j) => j.symbol),
         ),
       ];
+      const stopHint = (
+        symbols: Set<string>,
+        key: "apiErrors.syncEntryStopUnknown" | "apiErrors.syncSizeUnknown" | "apiErrors.syncStopMovedToNotes" | "apiErrors.syncStopMovedUnsaved",
+      ) => (symbols.size > 0 ? [get(_)(key, { values: { symbols: [...symbols].join(", ") } })] : []);
       const stopHints = [
-        ...(unassignedStops.size > 0
-          ? [get(_)("apiErrors.syncEntryStopUnknown", { values: { symbols: [...unassignedStops].join(", ") } })]
-          : []),
-        ...(notedStops.size > 0
-          ? [get(_)("apiErrors.syncStopMovedToNotes", { values: { symbols: [...notedStops].join(", ") } })]
-          : []),
+        ...stopHint(unassignedStops, "apiErrors.syncEntryStopUnknown"),
+        ...stopHint(unsizedPositions, "apiErrors.syncSizeUnknown"),
+        ...stopHint(notedStops, stored ? "apiErrors.syncStopMovedToNotes" : "apiErrors.syncStopMovedUnsaved"),
       ];
       const problems = [
         ...(named.length > 0
