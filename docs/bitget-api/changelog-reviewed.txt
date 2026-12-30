@@ -1,0 +1,31 @@
+# Bitget change log entries someone has checked against the code, one per line,
+# exactly as scripts/check-exchange-changelog.mjs prints them. The weekly watch
+# (.github/workflows/exchange-api-watch.yml) reports everything not listed.
+# Seeded with the entries up to the mirror's crawl on 2026-09-28.
+classic 2026-09 [September 24, 2026] Added Get Sub-affiliate Info API
+classic 2026-09 [September 7, 2026] Get Spot Transaction Records: Added 4 enum values to spotTaxType
+classic 2026-09 [September 3, 2026] Get Spot Transaction Records: Added un_delegate_user_out enum value to spotTaxType
+uta 2026-09 [September 24, 2026] Get Elite Records: Added bizTime response parameter
+uta 2026-09 [September 24, 2026] Account Channel: Added balanceOriginal push parameter
+uta 2026-09 [September 23, 2026] Get Account Assets: Added balanceOriginal response parameter
+uta 2026-09 [September 22, 2026] Added Delete Sub-account API
+uta 2026-09 [September 22, 2026] Added Manual Borrowing APIs for Unified Trading Account
+uta 2026-09 [September 20, 2026] Get Instruments: Corrected minOrderAmount description
+uta 2026-09 [September 17, 2026] Update Ad: Rate limit increased from 1/sec/UID to 3/sec/UID
+uta 2026-09 [September 17, 2026] Set Collateral Type: Added allowCashplus request parameter
+uta 2026-09 [September 17, 2026] Added 17 Copy Trading Follower APIs
+uta 2026-09 [September 17, 2026] Get CFD Tickers: Added ask1/bid1 response parameters and split openPriceChange
+uta 2026-09 [September 17, 2026] Place Order/Batch Order/Modify Order/Batch Modify Order: Added pxAmendType request parameter
+uta 2026-09 [September 17, 2026] Create Sub-account API Key: Now supports Copper custody sub-accounts
+uta 2026-09 [September 15, 2026] Get Account Fee Rate: Added rpiFlag request parameter
+uta 2026-09 [September 15, 2026] Get Fee Group: Added rpiMakerFeeRate response parameter
+uta 2026-09 [September 11, 2026] CFD Trading Guide: Added supported API features and trading mode/instrument code rules
+uta 2026-09 [September 10, 2026] Get Account Setting: Added deltaSwitch response parameter
+uta 2026-09 [September 10, 2026] Get Instruments: Added maxMarketOrderAmount response parameter
+uta 2026-09 [September 10, 2026] Added CFD Trading Guide
+uta 2026-09 [September 10, 2026] Added CFD Trading API: 16 New Endpoints for Market Data, Trade, Positions, and Account
+uta 2026-09 [September 7, 2026] Place Order / WS Place Order Channel: Clarified that Reality (rtoken) trading pairs only support market-type preset TP/SL
+uta 2026-09 [September 3, 2026] Preview: Modify Order/Batch Modify Order: symbol and category to change from optional to required
+uta 2026-09 [September 3, 2026] Get Grid Bot Detail: Added arbitrageCount and terminationReason response parameters
+uta 2026-09 [September 3, 2026] Place/Cancel Order: Added Reality (rToken) support
+uta 2026-09 [September 3, 2026] Added Get Eligible Discount Rate API

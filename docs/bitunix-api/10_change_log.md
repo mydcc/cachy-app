@@ -4,7 +4,7 @@
 
 Source: https://www.bitunix.com/api-docs/futures/log/change_log.html
 
-`.github/workflows/bitunix-api-watch.yml` compares that page with the `##` and
+`.github/workflows/exchange-api-watch.yml` compares that page with the `##` and
 `###` headings below every Monday and opens an issue for entries missing here.
 
 This page documents updates to the OpenAPI documentation.

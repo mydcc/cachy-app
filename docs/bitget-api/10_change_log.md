@@ -209,7 +209,8 @@ equivalents.
 
 Historical `change24h` values are **not comparable** across this date. Cachy
 reads `priceChangePercent` from the same responses — see
-`INTEGRATION_STATUS.md`.
+`INTEGRATION_STATUS.md`. `.github/workflows/exchange-api-watch.yml` reports
+vendor entries missing from `changelog-reviewed.txt` every Monday.
 
 ### 2024-09-24 — multi-asset mode APIs launched (union margin)
 

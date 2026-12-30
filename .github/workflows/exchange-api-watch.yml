@@ -1,8 +1,8 @@
-name: Bitunix API Watch
+name: Exchange API Watch
 
-# Compares the vendor's API change log with our mirror and opens an issue for
-# entries we do not hold yet. The issue stays quiet once
-# docs/bitunix-api/10_change_log.md carries them.
+# Opens an issue per exchange for change log entries nobody has taken note of:
+#   Bitunix: headings missing from docs/bitunix-api/10_change_log.md
+#   Bitget:  lines missing from docs/bitget-api/changelog-reviewed.txt
 on:
   schedule:
     - cron: '17 6 * * 1'   # Mondays 06:17 UTC
@@ -13,11 +13,22 @@ permissions:
   issues: write
 
 concurrency:
-  group: bitunix-api-watch
+  group: exchange-api-watch
 
 jobs:
   watch:
     runs-on: ubuntu-latest
+    strategy:
+      # One vendor being unreachable must not hide news from the other.
+      fail-fast: false
+      matrix:
+        include:
+          - exchange: bitunix
+            name: Bitunix
+            record: docs/bitunix-api/10_change_log.md
+          - exchange: bitget
+            name: Bitget
+            record: docs/bitget-api/changelog-reviewed.txt
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -27,28 +38,32 @@ jobs:
         with:
           node-version: 'lts/*'
 
-      - name: Compare change log with mirror
+      - name: Look for unnoticed change log entries
         env:
           GH_TOKEN: ${{ github.token }}
+          EXCHANGE: ${{ matrix.exchange }}
+          NAME: ${{ matrix.name }}
+          RECORD: ${{ matrix.record }}
         run: |
           set +e
-          node scripts/check-bitunix-changelog.mjs > found.txt 2> error.txt
+          node scripts/check-exchange-changelog.mjs "$EXCHANGE" > found.txt 2> error.txt
           status=$?
           set -e
           [ "$status" -eq 0 ] && { echo "No new entries."; exit 0; }
 
           if [ "$status" -eq 1 ]; then
-            title="Bitunix API change log has new entries"
+            title="$NAME API change log has new entries"
             {
-              echo "Not yet in \`docs/bitunix-api/10_change_log.md\`:"
+              echo "Not yet in \`$RECORD\`:"
               echo
-              sed 's/^/- /' found.txt
+              echo '```'
+              cat found.txt
+              echo '```'
               echo
-              echo "Source: https://www.bitunix.com/api-docs/futures/log/change_log.html"
-              echo "Check the code against each entry, then add it to the mirror and close this issue."
+              echo "Check the code against each entry, then add it to that file and close this issue."
             } > body.md
           else
-            title="Bitunix API change log could not be checked"
+            title="$NAME API change log could not be checked"
             {
               echo "The check failed, so changes may be going unnoticed:"
               echo
