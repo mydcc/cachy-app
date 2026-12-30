@@ -543,7 +543,8 @@ export async function fetchBitunixKlines(
               interval: fetchInterval, // Use mapped base
               limit: Math.min(fetchLimit, BITUNIX_MAX_ROWS_PER_REQUEST).toString(),
             });
-            if (startTime) params.append("startTime", startTime.toString());
+            // No `startTime`: Bitunix dropped it (BUG-1087). The bound is
+            // kept here, by ending the page walk and filtering the result.
             if (pageEndTime) params.append("endTime", pageEndTime.toString());
 
             const response = await fetch(`/api/klines?${params.toString()}`, {
@@ -637,6 +638,7 @@ export async function fetchBitunixKlines(
             let oldest = Math.min(...mapped.map((k) => k.time));
 
             for (let page = 1; page < pagesNeeded; page++) {
+              if (startTime && oldest <= startTime) break;
               const older = await fetchPage(oldest - 1);
               if (older.length === 0) break; // exchange has no more history
 
@@ -664,11 +666,10 @@ export async function fetchBitunixKlines(
            // [SYNTHETIC] Generic Aggregation — one implementation for both
            // venues (`aggregateKlineBatch`), so a correctness fix reaches
            // both paths instead of drifting apart.
-           if (isSynthetic && intervalMs > 0) {
-               return aggregateKlineBatch(mapped, intervalMs);
-           }
+           const candles = isSynthetic && intervalMs > 0 ? aggregateKlineBatch(mapped, intervalMs) : mapped;
 
-           return mapped;
+           // After aggregating, so that no half-filled candle passes the bound.
+           return startTime ? candles.filter((k) => k.time >= startTime) : candles;
 
         } catch (e: unknown) {
           if (e instanceof Error && e.message !== "apiErrors.symbolNotFound") {

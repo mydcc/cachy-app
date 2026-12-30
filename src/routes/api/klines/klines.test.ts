@@ -147,6 +147,22 @@ describe('GET /api/klines', () => {
     vi.useRealTimers();
   });
 
+  it('keeps the start bound itself, since Bitunix no longer takes startTime (BUG-1087)', async () => {
+    const candle = (time: string) => ({ time, open: '1', high: '1', low: '1', close: '1', quoteVol: '1' });
+    vi.mocked(global.fetch).mockResolvedValue({
+      ok: true,
+      text: async () =>
+        JSON.stringify({ code: 0, data: [candle('1700000120000'), candle('1700000060000'), candle('1700000000000')] }),
+    } as unknown as Response);
+
+    const url = new URL('http://localhost/api/klines?symbol=BTCUSDT&provider=bitunix&interval=1m&startTime=1700000060000');
+    const response = await GET({ url } as unknown as Parameters<typeof GET>[0]);
+    const json = await response.json();
+
+    expect(json.map((k: { timestamp: string }) => k.timestamp)).toEqual(['1700000060000', '1700000120000']);
+    expect(String(vi.mocked(global.fetch).mock.calls[0][0])).not.toContain('startTime');
+  });
+
   it('should handle Bitget array format', async () => {
     // BUG-0576: the *tuples* are array-of-arrays — [[timestamp, open, high,
     // low, close, volume, quoteVol], ...] — but they arrive inside Bitget's

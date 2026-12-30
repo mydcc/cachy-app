@@ -152,3 +152,31 @@ describe("fetchBitunixKlines - synthetic timeframes (BUG-0231)", () => {
     expect(klines.length).toBeGreaterThan(0);
   });
 });
+
+/** BUG-1087: Bitunix dropped `startTime`; the lower bound is Cachy's to keep. */
+describe("fetchBitunixKlines - start bound (BUG-1087)", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ["1m", 1000, 300 * MINUTE],
+    ["6m", 600, 500 * MINUTE],
+  ])("returns no %s candle older than startTime and stops paging there", async (tf, limit, span) => {
+    const calls = installFakeExchange();
+    const start = NOW - span;
+
+    const klines = await apiService.fetchBitunixKlines("BTCUSDT", tf, limit, start, NOW);
+
+    expect(klines.length).toBeGreaterThan(0);
+    const step = parseInt(tf) * MINUTE;
+    const times = klines.map((k) => k.time);
+    // The whole window from the bound to the end, without a gap.
+    expect(times[0]).toBeGreaterThanOrEqual(start);
+    expect(times[0] - start).toBeLessThan(step);
+    expect(NOW - times[times.length - 1]).toBeLessThan(step);
+    expect(times.slice(1).filter((t, i) => t - times[i] !== step)).toEqual([]);
+    // The pages needed to reach `start`, not the pages `limit` would pay for.
+    expect(calls.length).toBe(Math.ceil(span / (200 * MINUTE)));
+    const urls = vi.mocked(global.fetch).mock.calls.map(([url]) => String(url));
+    expect(urls.filter((u) => u.includes("startTime"))).toEqual([]);
+  });
+});
