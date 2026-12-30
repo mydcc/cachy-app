@@ -15,6 +15,8 @@ import { calculator } from "../lib/calculator";
 import { uiState } from "./ui.svelte";
 import { settingsState } from "./settings.svelte";
 import { untrack } from "svelte";
+import { get } from "svelte/store";
+import { _ } from "../locales/i18n";
 import { registerJournalRepairPort } from "../services/journalRepairPort";
 import {
   clearAllRepairCooldowns,
@@ -57,6 +59,10 @@ export class JournalManager {
   private dirtyUpserts = new Map<string, JournalEntry>();
   private dirtyDeletes = new Set<string>();
   private dirtyReplaceAll = false;
+  /** The ids `set()` put in place; what is added later is not part of it. */
+  private replacementIds = new Set<string>();
+  /** Re-reads after another tab's write that have not finished. */
+  private behindReads = 0;
   private inFlightCommitChanges: JournalCommitChanges | null = null;
   private flushedWalOpIds: string[] = [];
   private flushedWalMaxSeq = 0;
@@ -79,6 +85,8 @@ export class JournalManager {
   /** The batch that was skipped, kept until a reload says whether it still applies. */
   private skippedBatch: DirtyBatch | null = null;
   private reloadCount = 0;
+  /** Changes kept out because another tab had written them (BUG-1081). */
+  private conflictCount = 0;
   /**
    * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
    * Nothing is written over it until the trader has saved and replaced it:
@@ -157,11 +165,14 @@ export class JournalManager {
       this.saveTimer = null;
     }
     const reloadsBefore = this.reloadCount;
+    const conflictsBefore = this.conflictCount;
     // A change made during a write is saved in a further round. Three rounds,
     // so that steady changes end in `false`; a round itself goes on while
     // further saves are requested.
     for (let round = 0; round < 3; round++) {
       await this.save();
+      // Another tab's changes may be read in after that write.
+      await this.ready;
       // save() returns quietly when the store is torn down or must not write,
       // and a reload meanwhile resets what the failure count says.
       const writable =
@@ -170,7 +181,8 @@ export class JournalManager {
         this.mayWrite() &&
         !journalStorageService.isRestoreHeld &&
         this.saveRetryCount === 0 &&
-        reloadsBefore === this.reloadCount;
+        reloadsBefore === this.reloadCount &&
+        conflictsBefore === this.conflictCount;
       if (!writable) return false;
       // A batch taken by a running save is not pending, but not stored either.
       if (!this.inFlightSave && !this.buildCommitChanges()) return true;
@@ -191,7 +203,13 @@ export class JournalManager {
       return;
     }
     try {
-      const result = await journalStorageService.loadAll();
+      const result = await journalStorageService.loadAll({
+        pending: () => new Set([...this.dirtyUpserts.keys(), ...this.dirtyDeletes]),
+      });
+      // Before any return: the replay has already set these aside for good.
+      if (result.status === "ready" && result.walConflicts.length > 0) {
+        this.notifyChangedElsewhere(result.walConflicts, result.replaceRefused);
+      }
       if (!this.effectActive || this.isResetting) return;
 
       if (result.status === "unreadable") {
@@ -259,7 +277,7 @@ export class JournalManager {
    * ADR-0032 unreadable lock, H5); pass `{ discardPending: true }` after a full
    * backup restore so pre-restore deltas never overwrite restored data.
    */
-  async reload(options?: { discardPending?: boolean }): Promise<void> {
+  async reload(options?: { discardPending?: boolean }): Promise<boolean> {
     if (!this.isResetting) {
       this.effectActive = true;
       if (browser && typeof window !== "undefined" && !this.unloadHandler) {
@@ -274,7 +292,7 @@ export class JournalManager {
         window.addEventListener("beforeunload", this.unloadHandler);
       }
     }
-    this.reloadCount += 1;
+    const reloadNumber = ++this.reloadCount;
     if (options?.discardPending) this.discardPendingChanges();
     // A commit still in flight must not latch the store again after this reload.
     if (this.inFlightSave) {
@@ -302,6 +320,8 @@ export class JournalManager {
     this.hydrationState = "loading";
     this.ready = this.load();
     await this.ready;
+    // False: a later reload began, so what is held now may be replaced again.
+    return reloadNumber === this.reloadCount;
   }
 
   private discardPendingChanges(): void {
@@ -442,6 +462,41 @@ export class JournalManager {
     return journalStorageService.isRestoreHeld;
   }
 
+  /** A factory reset, here or in another tab, is deleting the journal. */
+  get isDeviceResetting(): boolean {
+    return journalStorageService.isResetInProgress;
+  }
+
+  private symbolList(symbols: readonly string[]): string {
+    const names = [...new Set(symbols)];
+    const shown = names.slice(0, 5).join(", ");
+    return names.length > 5 ? `${shown} +${names.length - 5}` : shown;
+  }
+
+  private notifyChangedElsewhere(symbols: readonly string[], replaceRefused: boolean): void {
+    this.conflictCount += 1;
+    try {
+      const key = replaceRefused ? "journal.clearRefused" : "journal.changedElsewhere";
+      uiState.showError(get(_)(key, { values: { symbols: this.symbolList(symbols) } }));
+    } catch (e) {
+      console.error("[Journal] Could not show a notice about another tab's change:", e);
+    }
+  }
+
+  private notifyMerged(symbols: readonly string[]): void {
+    try {
+      const values = { symbols: this.symbolList(symbols) };
+      uiState.showToast(get(_)("journal.mergedElsewhere", { values }), "info");
+    } catch (e) {
+      console.error("[Journal] Could not show a notice about another tab's change:", e);
+    }
+  }
+
+  /** A pending or running replacement writes the whole journal from memory. */
+  private replacementPending(): boolean {
+    return this.dirtyReplaceAll || this.inFlightCommitChanges?.replaceAll !== undefined;
+  }
+
   /** Shows an error; `false` if the notice itself failed, which must not change an outcome. */
   private notify(key: string): boolean {
     try {
@@ -552,14 +607,24 @@ export class JournalManager {
     const changes = this.buildCommitChanges(true);
     if (!changes) return true;
 
-    const result = journalStorageService.appendWalOpsSync(changes);
-    if (result.ok) {
+    // What was added after a replacement is logged on its own: a replacement
+    // that replay refuses must not take these with it.
+    let batches = [changes];
+    if (changes.replaceAll !== undefined) {
+      const kept = changes.replaceAll.filter((e) => this.replacementIds.has(String(e.id)));
+      const added = changes.replaceAll.filter((e) => !this.replacementIds.has(String(e.id)));
+      if (added.length > 0) batches = [{ replaceAll: kept }, { upserts: added }];
+    }
+    let result!: ReturnType<typeof journalStorageService.appendWalOpsSync>;
+    for (const batch of batches) {
+      result = journalStorageService.appendWalOpsSync(batch);
+      if (!result.ok) break;
       this.flushedWalOpIds.push(...result.opIds);
       if (result.maxSeq > this.flushedWalMaxSeq) {
         this.flushedWalMaxSeq = result.maxSeq;
       }
-      return true;
     }
+    if (result.ok) return true;
 
     if (result.reason === "quota" || result.reason === "oversize") {
       this.notify("storage.quotaExceeded");
@@ -597,6 +662,8 @@ export class JournalManager {
       try {
         do {
           this.pendingSaveRequested = false;
+          // A write during the re-read would be undone in memory by it.
+          if (this.behindReads > 0) await this.ready;
           if (!this.effectActive || !this.mayWrite()) return;
           const changes = this.buildCommitChanges();
           if (!changes) break;
@@ -614,11 +681,46 @@ export class JournalManager {
           this.inFlightCommitChanges = changes;
 
           try {
+            let behind = false;
+            let keptOut: string[] | null = null;
+            let refused = false;
             const committed = await journalStorageService.commitChanges(
               changes,
               opIdsToPrune.length > 0 ? opIdsToPrune : undefined,
               maxSeqToPrune > 0 ? maxSeqToPrune : undefined,
+              {
+                onConflict: (symbols, ids) => {
+                  behind = true;
+                  refused = wasReplaceAll;
+                  keptOut = ids;
+                  this.notifyChangedElsewhere(symbols, wasReplaceAll);
+                },
+                onMerged: (symbols) => {
+                  behind = true;
+                  this.notifyMerged(symbols);
+                },
+              },
             );
+            // What was added or changed after a refused replacement is its own
+            // change, not part of what was refused.
+            if (refused) {
+              this.requeue({ replaceAll: false, upserts: upsertsSnapshot, deletes: deletesSnapshot });
+              if (upsertsSnapshot.size > 0 || deletesSnapshot.size > 0) this.pendingSaveRequested = true;
+            }
+            // Read what the other tab wrote; unsaved changes are kept.
+            if (behind) {
+              const ids: string[] | null = keptOut;
+              this.behindReads += 1;
+              this.ready = this.ready
+                .then(() => this.load())
+                // Also after a failed read: a count left up would block every save.
+                .finally(() => {
+                  this.behindReads -= 1;
+                })
+                .then(() => {
+                  if (ids) journalStorageService.announceKeptOut(ids);
+                });
+            }
             this.inFlightCommitChanges = null;
             this.saveRetryCount = 0;
             this.saveErrorShown = false;
@@ -681,6 +783,11 @@ export class JournalManager {
   }
 
   // -- Actions --
+
+  /** False while the trader has simulated fills kept out of the journal. */
+  get journalsPaperTrades(): boolean {
+    return settingsState.journalPaperTrades;
+  }
 
   /**
    * The single write path for a new journal entry.
@@ -855,9 +962,26 @@ export class JournalManager {
     this.scheduleSave();
   }
 
-  importEntries(newEntries: JournalEntry[]) {
-    if (this.refusedByRestore()) return;
-    if (newEntries.length === 0) return;
+  /**
+   * Adds or updates the given entries and removes none, so what another tab
+   * saved stays on the device (BUG-1081). Fail-closed like `set()`.
+   */
+  importEntries(newEntries: JournalEntry[]): boolean {
+    if (this.refusedByRestore()) return false;
+    if (this.hydrationState !== "ready" || !this.hydratedOnce) {
+      console.warn(
+        `[Journal] Refused importEntries() while hydrationState is '${this.hydrationState}'`,
+      );
+      return false;
+    }
+    // A pending replacement would carry these out as a whole-journal write,
+    // from a copy that a reload does not refresh. A running one may fail and
+    // be queued again.
+    if (this.replacementPending()) {
+      console.warn("[Journal] Refused importEntries() while a replaceAll is pending");
+      return false;
+    }
+    if (newEntries.length === 0) return true;
     const next = this._entries.slice();
     for (const entry of newEntries) {
       const idStr = String(entry.id);
@@ -873,6 +997,7 @@ export class JournalManager {
     }
     this.setEntries(next);
     this.scheduleSave();
+    return true;
   }
 
   /**
@@ -892,6 +1017,10 @@ export class JournalManager {
       console.warn(
         `[Journal] Refused applySyncDiff() while hydrationState is '${this.hydrationState}'`,
       );
+      return false;
+    }
+    if (this.replacementPending()) {
+      console.warn("[Journal] Refused applySyncDiff() while a replaceAll is pending");
       return false;
     }
 
@@ -963,6 +1092,7 @@ export class JournalManager {
       return false;
     }
     this.setEntries([...entries]);
+    this.replacementIds = new Set(entries.map((e) => String(e.id)));
     this.dirtyReplaceAll = true;
     this.dirtyUpserts.clear();
     this.dirtyDeletes.clear();

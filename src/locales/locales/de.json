@@ -1502,6 +1502,11 @@
       "discardMessage": "Verworfene Zeilen zählen nicht mehr für das Tagesverlustlimit. Verwirf nur, was keinen Verlust von heute enthält."
     },
     "csvIdCollision": "Import abgebrochen: Zwei Zeilen der Datei ergäben Trades mit derselben ID.",
+    "csvJournalReloaded": "Das Journal wurde währenddessen neu geladen. Nichts wurde importiert, bitte den Import erneut starten.",
+    "changedElsewhere": "In einem anderen Tab wurde dieser Trade inzwischen geändert: {symbols}. Der dort gespeicherte Stand bleibt, deine Änderung wurde nicht übernommen. Bitte prüfen und erneut vornehmen.",
+    "csvNotSaved": "Die importierten Trades sind noch nicht gespeichert. Bitte das Journal prüfen, bevor du diesen Tab schließt.",
+    "clearRefused": "Nichts wurde gelöscht: Ein anderer Tab hat das Journal inzwischen geändert ({symbols}). Bitte das Journal prüfen und erneut löschen.",
+    "mergedElsewhere": "Deine Änderung wurde zusammen mit einer Änderung aus einem anderen Tab gespeichert: {symbols}. Bitte den Trade prüfen.",
     "csvReviewOpen": "Es wird bereits ein Import geprüft.",
     "csvSkippedRows": "{count} ungültige Zeile(n) beim Import übersprungen.",
     "csvSkippedRowsColumns": "{count} ungültige Zeile(n) beim Import übersprungen. Nicht lesbar: {columns}.",

@@ -516,6 +516,26 @@ export const app = {
           return false;
         };
 
+        // Another tab may have changed the journal since this one read it.
+        const readDevice = async () => {
+          // A restore reads the device itself once it is done.
+          const current = journalState.isRestoring || (await journalState.reload());
+          if (journalState.isRestoring) {
+            uiState.showToast(t("journal.restoreInProgress"), "error");
+            return false;
+          }
+          // Asked first: the later reload may still be loading.
+          if (!current || journalState.isDeviceResetting) {
+            uiState.showToast(t("journal.csvJournalReloaded"), "error");
+            return false;
+          }
+          if (unreadable()) {
+            uiState.showToast(t("journal.unreadableKept"), "error");
+            return false;
+          }
+          return true;
+        };
+
         // Stored trades must be loaded to say what the file changes.
         await journalState.ready;
         if (
@@ -531,12 +551,10 @@ export const app = {
           uiState.showToast(t("journal.unreadableKept"), "error");
           return;
         }
+        if (!(await readDevice())) return;
         const choices = await review(text, options);
         if (!choices) return;
-        if (unreadable()) {
-          uiState.showToast(t("journal.unreadableKept"), "error");
-          return;
-        }
+        if (!(await readDevice())) return;
         // Planned again from the journal as it is now.
         const plan = buildImportPlan(text, journalState.entries, choices, options);
         if (!keepUnresolved(plan)) return;
@@ -546,12 +564,12 @@ export const app = {
           return;
         }
         if (plan.writes.length > 0) {
-          const unique = new Map(
-            [...journalState.entries, ...plan.writes].map((item) => [String(item.id), item]),
-          );
-          if (!journalState.set(Array.from(unique.values()))) {
+          if (!journalState.importEntries(plan.writes)) {
             // A running restore has already said why.
-            if (!journalState.isRestoring) uiState.showToast(t("journal.unreadableKept"), "error");
+            // The other refusal left is a journal that is still to be replaced.
+            if (!journalState.isRestoring) {
+              uiState.showToast(t(unreadable() ? "journal.unreadableKept" : "journal.saveError"), "error");
+            }
             return;
           }
         }
@@ -565,6 +583,9 @@ export const app = {
         const due = releasedBy(plan, journalState.allStoredEntries());
         if (!stored || readUnresolved().rows.some(due)) {
           uiState.showToast(t("journal.unresolvedImport.notReleased"), "error");
+        }
+        if (!durable && plan.writes.length > 0) {
+          uiState.showToast(t("journal.csvNotSaved"), "error");
         }
       } catch (err) {
         const msg =
