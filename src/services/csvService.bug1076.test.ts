@@ -7,19 +7,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { csvService } from "./csvService";
 
-// Local parsing as on a machine an hour east of UTC: CI runs in UTC, where the
-// setting would change nothing.
-vi.mock("../utils/utils", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../utils/utils")>();
-  return {
-    ...actual,
-    parseDateString: (date: string, time: string, useUtc: boolean) => {
-      const read = actual.parseDateString(date, time, true);
-      return useUtc ? read : new Date(read.getTime() - 3_600_000);
-    },
-  };
-});
-
 const HEADER = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Entry Price,Exit Date";
 
 const row = (over: Partial<{ id: string; symbol: string; status: string; price: string }> = {}) =>
@@ -35,7 +22,7 @@ const row = (over: Partial<{ id: string; symbol: string; status: string; price: 
   ].join(",");
 
 const parse = (...rows: string[]) =>
-  csvService.parseCSVContentDetailed([HEADER, ...rows].join("\n"), { useUtcDateParsing: true });
+  csvService.parseCSVContentDetailed([HEADER, ...rows].join("\n"));
 const ids = (...rows: string[]) => parse(...rows).entries.map((entry) => String(entry.id));
 
 describe("CSV import ids are stable (BUG-1076)", () => {
@@ -67,9 +54,7 @@ describe("CSV import ids are stable (BUG-1076)", () => {
 
   it("reads its own export back under the same id", () => {
     const first = parse(row(), row({ id: "" })).entries;
-    const again = csvService.parseCSVContentDetailed(csvService.generateCSVContent(first), {
-      useUtcDateParsing: true,
-    }).entries;
+    const again = csvService.parseCSVContentDetailed(csvService.generateCSVContent(first)).entries;
     expect(again.map((e) => String(e.id))).toEqual(first.map((e) => String(e.id)));
   });
 });
@@ -78,9 +63,9 @@ describe("CSV import identity of a trade (BUG-1076)", () => {
   afterEach(() => vi.restoreAllMocks());
 
   const HEAD = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Entry Price,Exit Date";
-  const read = (cells: string[], useUtcDateParsing = true) =>
+  const read = (cells: string[]) =>
     csvService
-      .parseCSVContentDetailed([HEAD, cells.join(",")].join("\n"), { useUtcDateParsing })
+      .parseCSVContentDetailed([HEAD, cells.join(",")].join("\n"))
       .entries.map((entry) => String(entry.id));
   const base = (id: string) => [id, "05.03.2026", "14:30:00", "BTCUSDT", "long", "Won", "65000", ""];
   const change = (cells: string[], index: number, value: string) =>
@@ -93,10 +78,6 @@ describe("CSV import identity of a trade (BUG-1076)", () => {
 
   it.each(["BTCUSDT.P", "BTC_USDT", "BTC/USDT:USDT", "btc-usdt"])("reads %j as the BTCUSDT contract", (symbol) => {
     expect(read(change(base("t1"), 3, symbol))).toEqual(read(base("t1")));
-  });
-
-  it.each(["t1", ""])("does not depend on the time zone setting, id %j", (id) => {
-    expect(read(base(id), false)).toEqual(read(base(id), true));
   });
 
   it("keeps the id of a trade without one that was closed since", () => {
@@ -123,7 +104,6 @@ describe("CSV import identity of a trade (BUG-1076)", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = csvService.parseCSVContentDetailed(
       [HEAD, change(base(""), 5, "Offen").join(","), base("").join(",")].join("\n"),
-      { useUtcDateParsing: true },
     );
     expect(result.entries.map((entry) => String(entry.id))).toEqual(read(base("")));
     expect(result.skippedIds).toEqual(read(base("")));
@@ -133,7 +113,6 @@ describe("CSV import identity of a trade (BUG-1076)", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = csvService.parseCSVContentDetailed(
       [HEAD, change(base("t1"), 5, "Offen").join(",")].join("\n"),
-      { useUtcDateParsing: true },
     );
     expect(result.skippedIds).toEqual(read(base("t1")));
   });

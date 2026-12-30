@@ -23,7 +23,7 @@ const row = (over: Partial<{ date: string; symbol: string; status: string }> = {
   ].join(",");
 
 const parse = (...rows: string[]) =>
-  csvService.parseCSVContentDetailed([HEADER, ...rows].join("\n"), { useUtcDateParsing: true });
+  csvService.parseCSVContentDetailed([HEADER, ...rows].join("\n"));
 
 describe("CSV import invents nothing (BUG-1075)", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -121,7 +121,6 @@ describe("Cachy's own export comes back whole (BUG-1075)", () => {
           ...stored,
         }),
       ]),
-      { useUtcDateParsing: true },
     );
 
   it.each(["", "13/45/2026", "not a date, really"])("keeps the unreadable date %j as stored", (date) => {

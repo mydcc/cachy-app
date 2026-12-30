@@ -94,7 +94,6 @@ export interface ImportPlan {
 }
 
 type ParseOptions = {
-  useUtcDateParsing: boolean;
   /** Reuses the reads of one review across its plans. */
   cache?: Map<string, unknown>;
 };
@@ -185,20 +184,18 @@ function differingColumns(a: JournalEntry, b: JournalEntry, columns: ReadonlySet
 function asImported(entry: JournalEntry, options: ParseOptions): JournalEntry | undefined {
   const text = csvService.generateCSVContent([entry]);
   // Keyed by the exported text, so a trade that changes is read again.
-  const key = `${options.useUtcDateParsing}\u0000${text}`;
+  const key = text;
   if (options.cache?.has(key)) return options.cache.get(key) as JournalEntry | undefined;
-  const { useUtcDateParsing } = options;
-  const read = csvService.parseCSVContentDetailed(text, { useUtcDateParsing, quiet: true }).entries[0];
+  const read = csvService.parseCSVContentDetailed(text, { quiet: true }).entries[0];
   options.cache?.set(key, read);
   return read;
 }
 
 function read(text: string, options: ParseOptions, statusMap?: ImportChoices["status"]): CsvParseResult {
-  const { useUtcDateParsing } = options;
-  const key = `file\u0000${useUtcDateParsing}\u0000${JSON.stringify([...(statusMap ?? [])])}\u0000${text}`;
+  const key = `file\u0000${JSON.stringify([...(statusMap ?? [])])}\u0000${text}`;
   const known = options.cache?.get(key);
   if (known) return known as CsvParseResult;
-  const result = csvService.parseCSVContentDetailed(text, { useUtcDateParsing, quiet: true, statusMap });
+  const result = csvService.parseCSVContentDetailed(text, { quiet: true, statusMap });
   options.cache?.set(key, result);
   return result;
 }

@@ -177,22 +177,6 @@ describe("parseDateString", () => {
     const date = parseDateString("23.12.2025", "");
     expect(date.toISOString()).toBe("2025-12-23T00:00:00.000Z");
   });
-
-  it("should respect useUtc=true (explicit)", () => {
-    const date = parseDateString("23.12.2025", "10:00:00", true);
-    expect(date.toISOString()).toBe("2025-12-23T10:00:00.000Z");
-  });
-
-  it("should respect useUtc=false (local time)", () => {
-    const dateStr = "2025-12-23";
-    const timeStr = "10:00:00";
-    const date = parseDateString(dateStr, timeStr, false);
-
-    // If local time, creating a new Date with same string but without Z should
-    // match our instance if we don't force UTC.
-    const localDate = new Date(`${dateStr}T${timeStr}`);
-    expect(date.getTime()).toBe(localDate.getTime());
-  });
 });
 
 describe("escapeHtml", () => {

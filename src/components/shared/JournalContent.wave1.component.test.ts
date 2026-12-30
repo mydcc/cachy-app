@@ -312,7 +312,7 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
         unmount(component!);
         component = null;
         const answer = await Promise.race([
-            review("", { useUtcDateParsing: true }),
+            review("", {}),
             new Promise((resolve) => setTimeout(resolve, 20, "waiting")),
         ]);
         importReview.finish(null);

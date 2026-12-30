@@ -122,7 +122,6 @@ function readStatusCell(
 function readDate(
   date: string,
   time: string,
-  useUtc: boolean,
   dateColumn: string,
   timeColumn: string,
 ): Date {
@@ -131,7 +130,7 @@ function readDate(
   // `parseDateString` answers an empty day with the current time.
   if (!isCalendarDay(day)) throw new CsvCellError(dateColumn);
   if (clock && !IMPORT_TIME.test(clock)) throw new CsvCellError(timeColumn);
-  const parsed = parseDateString(day, clock.replace(/^(\d):/, "0$1:"), useUtc);
+  const parsed = parseDateString(day, clock.replace(/^(\d):/, "0$1:"));
   if (Number.isNaN(parsed.getTime())) throw new CsvCellError(dateColumn);
   return parsed;
 }
@@ -143,7 +142,7 @@ const UNREADABLE = "unreadable:";
 /** Whether an exported date cell would be read again. */
 function isReadableDate(value: string): boolean {
   try {
-    return readOptionalDate({ value }, "value", true) !== undefined;
+    return readOptionalDate({ value }, "value") !== undefined;
   } catch (err) {
     if (err instanceof CsvCellError) return false;
     throw err;
@@ -173,14 +172,13 @@ function rowFacts(
   entry: Record<string, string>,
   values: readonly string[],
   shifted: boolean,
-  useUtc: boolean,
 ): CsvRowFacts {
   const text = (column: string) => (entry[column]?.trim() ?? "").slice(0, MAX_TEXT);
   // An exported unreadable value is repeated as it is: here it states no date.
   const stated = !shifted && !entry["Exit Date"]?.trim().startsWith(UNREADABLE);
   let exitAt: string | undefined;
   try {
-    exitAt = stated ? readOptionalDate(entry, "Exit Date", useUtc) : undefined;
+    exitAt = stated ? readOptionalDate(entry, "Exit Date") : undefined;
   } catch (err) {
     if (!(err instanceof CsvCellError)) throw err;
   }
@@ -201,7 +199,6 @@ function rowFacts(
 function readOptionalDate(
   entry: Record<string, string>,
   column: string,
-  useUtc: boolean,
 ): string | undefined {
   const raw = entry[column]?.trim();
   if (!raw) return undefined;
@@ -215,7 +212,7 @@ function readOptionalDate(
   }
   const [day, time = "", ...rest] = raw.split(/\s+/);
   if (rest.length > 0) throw new CsvCellError(column);
-  return readDate(day, time, useUtc, column, column).toISOString();
+  return readDate(day, time, column, column).toISOString();
 }
 
 // German spreadsheets rewrite true and false on save.
@@ -634,11 +631,10 @@ export const csvService = {
   parseCSVContentDetailed(
     text: string,
     options: {
-      useUtcDateParsing: boolean;
       statusMap?: ReadonlyMap<string, JournalStatus>;
       /** No console summary, for the repeated reads of the review dialog. */
       quiet?: boolean;
-    },
+    } = {},
   ): CsvParseResult {
     const lines = this.splitCSVRecords(text);
 
@@ -697,8 +693,6 @@ export const csvService = {
       throw new Error(msg);
     }
 
-    const { useUtcDateParsing } = options;
-
     // Column as the file names it, mapped to the lines it spoiled.
     const badCells = new Map<string, number[]>();
     const otherRows: number[] = [];
@@ -735,7 +729,7 @@ export const csvService = {
         const shifted =
           values.length < headers.length ||
           values.slice(headers.length).some((v) => this.cleanCSVValue(v) !== "");
-        const facts = rowFacts(lineIndex + 2, entry, values, shifted, useUtcDateParsing);
+        const facts = rowFacts(lineIndex + 2, entry, values, shifted);
         rows.push(facts);
 
         try {
@@ -764,7 +758,7 @@ export const csvService = {
 
           const rowDate = entry.Datum?.startsWith(UNREADABLE)
             ? entry.Datum.slice(UNREADABLE.length)
-            : readDate(entry.Datum, entry.Uhrzeit, useUtcDateParsing, "Datum", "Uhrzeit").toISOString();
+            : readDate(entry.Datum, entry.Uhrzeit, "Datum", "Uhrzeit").toISOString();
 
           // "n/a" is no price. An empty cell stays unknown: Cachy exports
           // synced trades without one.
@@ -772,8 +766,7 @@ export const csvService = {
 
           // The same trade must get the same id from any copy of its file, or a
           // second import books it twice (BUG-1076). Only what closing a trade
-          // leaves alone takes part, read so that neither the spelling nor the
-          // time zone setting changes it.
+          // leaves alone takes part, read so that the spelling does not change it.
           const written = originalIdAsString?.trim() ?? "";
           const usable = written !== "" && !SHORTENED_ID.test(written);
           let numbered = false;
@@ -786,9 +779,7 @@ export const csvService = {
               symbolKey(entry.Symbol),
               normalizeTradeType(entry.Typ),
               readNumberCell(entry, "Einstieg", separator)?.toString() ?? "",
-              entry.Datum?.startsWith(UNREADABLE)
-                ? rowDate
-                : readDate(entry.Datum, entry.Uhrzeit, true, "Datum", "Uhrzeit").toISOString().slice(0, 19),
+              entry.Datum?.startsWith(UNREADABLE) ? rowDate : rowDate.slice(0, 19),
             ]);
             numbered = !usable;
           }
@@ -797,12 +788,12 @@ export const csvService = {
           // No instrument name is this long; a longer cell is damaged or hostile.
           if (!entry.Symbol?.trim() || entry.Symbol.trim().length > 64) throw new CsvCellError("Symbol");
 
-          const parsedExitDate = readOptionalDate(entry, "Exit Date", useUtcDateParsing);
+          const parsedExitDate = readOptionalDate(entry, "Exit Date");
           // The entry day decides nothing, so an unreadable one is left out; the
           // exit day drives the daily loss limit and skips the row instead.
           let parsedEntryDate: string | undefined;
           try {
-            parsedEntryDate = readOptionalDate(entry, "Einstiegsdatum", useUtcDateParsing);
+            parsedEntryDate = readOptionalDate(entry, "Einstiegsdatum");
           } catch (err) {
             if (!(err instanceof CsvCellError)) throw err;
           }
@@ -996,10 +987,7 @@ export const csvService = {
    * Returns a list of normalized trades.
    * Throws errors if format is invalid or limits are exceeded.
    */
-  parseCSVContent(
-    text: string,
-    options: { useUtcDateParsing: boolean },
-  ): JournalEntry[] {
-    return this.parseCSVContentDetailed(text, options).entries;
+  parseCSVContent(text: string): JournalEntry[] {
+    return this.parseCSVContentDetailed(text).entries;
   },
 };

@@ -41,7 +41,7 @@ vi.mock("../stores/ui.svelte", () => ({
 vi.mock("../stores/modal.svelte", () => ({ modalState: { show: vi.fn() } }));
 vi.mock("../stores/settings.svelte", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../stores/settings.svelte")>();
-  return { ...actual, settingsState: { useUtcDateParsing: true, journalPaperTrades: true } };
+  return { ...actual, settingsState: { journalPaperTrades: true } };
 });
 
 import { app } from "./app";
@@ -280,7 +280,7 @@ describe("BUG-1081 — CSV import beside another tab", () => {
 
   it("does not warn about unsaved trades when the import writes none", async () => {
     const flush = vi.spyOn(journalState, "flush").mockResolvedValue(false);
-    const [row] = buildImportPlan(CSV, [], emptyChoices(), { useUtcDateParsing: true }).writes;
+    const [row] = buildImportPlan(CSV, [], emptyChoices(), {}).writes;
     // Known when the review began and gone now: deleted meanwhile, not written.
     const choices = { ...emptyChoices(), known: new Set([String(row.id).toLowerCase()]) };
 
@@ -504,7 +504,7 @@ describe("BUG-1086 — a thrown error holds exactly what is not saved", () => {
   };
 
   it("holds what was still to be booked, not what already stands", async () => {
-    journalState.importEntries(buildImportPlan(FILE("Won"), [], emptyChoices(), { useUtcDateParsing: true }).writes);
+    journalState.importEntries(buildImportPlan(FILE("Won"), [], emptyChoices(), {}).writes);
     await journalState.flush();
     vi.spyOn(journalState, "importEntries").mockImplementation(booms);
     await run([FILE("Won"), "2,2026-02-01,11:00:00,ETHUSDT,Short,Lost,3000"].join("\n"));

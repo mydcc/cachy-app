@@ -34,7 +34,7 @@ const row = (id: string, entry: string, over: Partial<{ date: string; type: stri
   "",
 ];
 
-const parse = (text: string) => csvService.parseCSVContentDetailed(text, { useUtcDateParsing: true });
+const parse = (text: string) => csvService.parseCSVContentDetailed(text);
 
 describe("CSV import refusals (BUG-1070)", () => {
   afterEach(() => vi.restoreAllMocks());
