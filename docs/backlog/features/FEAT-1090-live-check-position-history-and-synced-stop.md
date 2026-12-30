@@ -35,6 +35,7 @@ The trader runs both checks by hand, with a small position size.
 - [ ] The price result matches the price difference times the closed quantity.
 - [ ] R in the journal still counts with the first stop after the stop was moved.
 - [ ] The journal shows the moved stop as the current stop.
+- [ ] The field that links an entry order to its position is recorded here.
 - [ ] Each mismatch is filed as its own bug with the position's figures.
 
 ## Out of scope

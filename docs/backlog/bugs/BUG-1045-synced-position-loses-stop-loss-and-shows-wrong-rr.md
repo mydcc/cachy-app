@@ -2,7 +2,7 @@
 id: BUG-1045
 title: "A synced position has no stop loss and a meaningless R/R"
 type: bug
-status: ready
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -18,7 +18,8 @@ depends_on: [BUG-1040]
 > order only), #5266 (the `plan` list is no longer requested) and the current stop
 > in its own field `currentStopPrice`, apart from `stopLossPrice` (decision
 > 2026-12-30: 0 keeps meaning unknown).
-> Not yet observed live: which field links an entry order to its position. Cachy reads
+> Not yet observed live ([FEAT-1090](../features/FEAT-1090-live-check-position-history-and-synced-stop.md)):
+> which field links an entry order to its position. Cachy reads
 > `positionId` where the row names one and otherwise takes only a single order that
 > matches side, fill time and entry price.
 > Known limits, display of the current stop only: after a partial close several stops
