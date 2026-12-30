@@ -31,6 +31,8 @@ const stripTags = (html) =>
 
 const text = (html) =>
   stripTags(html)
+    // What is left of a heading anchor.
+    .replace(/\u200b/g, "")
     .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, name) => {
       if (name[0] !== "#") return ENTITIES[name] ?? whole;
       return String.fromCodePoint(Number(name[1] === "x" ? `0${name.slice(1)}` : name.slice(1)));
