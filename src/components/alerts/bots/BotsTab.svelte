@@ -1881,7 +1881,7 @@
             <div class="section-head">
                 <h2 id="bot-section-{instanceId}-signals" class="section-title">
                     {$_("settings.automation.botView.signals")}
-                    <span class="tab-count">{activeBotCount}/{bots.length}</span>
+                    <span class="tab-count">{groupThousands(String(activeBotCount))}/{groupThousands(String(bots.length))}</span>
                     {#if shownBots.length !== bots.length}
                         <span class="tab-count" data-testid="bots-shown">
                             {$_("dashboard.controlCenter.countShown", {
@@ -2054,7 +2054,7 @@
             <div class="section-head">
                 <h2 id="bot-section-{instanceId}-grids" class="section-title">
                     {$_("settings.automation.botView.grids")}
-                    <span class="tab-count">{activeGridCount}/{gridViews.length}</span>
+                    <span class="tab-count">{groupThousands(String(activeGridCount))}/{groupThousands(String(gridViews.length))}</span>
                     {#if shownGrids.length !== gridViews.length}
                         <span class="tab-count" data-testid="grids-shown">
                             {$_("dashboard.controlCenter.countShown", {
@@ -2198,7 +2198,7 @@
                                     {#if view.trail}
                                         <span class="grid-spacing-label" data-testid={`control-grid-trail-${g.id}`}>
                                             {$_("botsList.grid.trailShifts", {
-                                                values: { shifts: view.trail.shifts, max: view.trail.max },
+                                                values: { shifts: groupThousands(String(view.trail.shifts)), max: groupThousands(String(view.trail.max)) },
                                             })}
                                         </span>
                                     {/if}

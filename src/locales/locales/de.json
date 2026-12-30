@@ -3654,7 +3654,7 @@
         "backtestSource": "Dokument {hash} · {venue} {symbol} {timeframe} · {from} bis {to} · Fill-Modell {model}. Eine Simulation, keine Prognose.",
         "backtestStopped": "Bei Kerze {index} ausgestoppt (Preis {price}).",
         "backtestNotStopped": "In diesem Zeitraum nicht ausgestoppt.",
-        "backtestTrail": "Trailing hat die Spanne {shifts}-mal verschoben.",
+        "backtestTrail": "Trailing hat die Spanne {shown}-mal verschoben.",
         "backtestLiquidationClear": "An einer Börse wird dieses Grid nicht vor seinem Stop liquidiert.",
         "backtestLiquidationRefused": "Eine Börse würde dieses Grid liquidieren, bevor sein Stop greift, oder der Hebel liegt über dem Limit der Börse.",
         "backtestLiquidationConfirm": "Der Liquidationspfad lässt sich nicht vollständig prüfen: kein Preis-Stop oder die Stufen der Börse sind unbekannt.",

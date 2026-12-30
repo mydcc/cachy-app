@@ -472,7 +472,7 @@
             {#if contextSummary}
                 <div class="context-panel-wrapper">
                     <button class="context-toggle" onclick={() => showContextPanel = !showContextPanel}>
-                        {$_("assistant.contextDuration", { values: { ms: contextSummary.durationMs } })}
+                        {$_("assistant.contextDuration", { values: { ms: groupThousands(String(contextSummary.durationMs)) } })}
                         <span class="divider">|</span>
                         {$_("assistant.contextNews", { values: { count: groupThousands(String(contextSummary.newsCount)) } })}
                         <span class="divider">|</span>

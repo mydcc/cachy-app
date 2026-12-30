@@ -1381,7 +1381,7 @@
                 {#if row.trail}
                   <span data-testid="grid-trail-shifts">
                     · {$_("botsList.grid.trailShifts", {
-                      values: { shifts: row.trail.shifts, max: row.trail.max },
+                      values: { shifts: groupThousands(String(row.trail.shifts)), max: groupThousands(String(row.trail.max)) },
                     })}
                   </span>
                 {/if}

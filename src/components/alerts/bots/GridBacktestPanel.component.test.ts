@@ -177,7 +177,34 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
         expect(text("grid-backtest-unmodelled")).toContain("something-new");
     });
 
-    it("says where the stop fired", () => {
+    it("groups candle counts, shifts and prices from 1,000 up (BUG-1074)", () => {
+    const base = report();
+    show({
+      ok: true,
+      source,
+      report: report({
+        replay: {
+          ...base.replay,
+          candlesRead: 2160,
+          candlesAvailable: 2161,
+          trailShifts: 1000,
+          stopped: { candleIndex: 1500, price: D("65000.5"), level: D("64000"), reached: D("63000") },
+        },
+        liquidation: {
+          gate: { verdict: "clear", checks: [] },
+          reached: [{ direction: "long", price: D("61000.25"), candleIndex: 1600 }],
+        },
+      }),
+    });
+
+    expect(text("grid-backtest-summary")).toContain("Read 2,160 of 2,161 candles");
+    expect(text("grid-backtest-stop")).toContain("candle 1,500 (price 65,000.5)");
+    expect(text("grid-backtest-stop")).toContain("1,000 times");
+    expect(text("grid-backtest-reached")).toContain("61,000.25");
+    expect(text("grid-backtest-reached")).toContain("candle 1,600");
+  });
+
+  it("says where the stop fired", () => {
         show({
             ok: true,
             source,
@@ -187,7 +214,7 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
         });
 
         expect(text("grid-backtest-stop")).toContain("candle 7");
-        expect(text("grid-backtest-stop")).toContain("38000");
+        expect(text("grid-backtest-stop")).toContain("38,000");
     });
 
     it("raises an alert when a read candle reached a liquidation price", () => {
@@ -204,7 +231,7 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
 
         const reached = host.querySelector('[data-testid="grid-backtest-reached"]')!;
         expect(reached.getAttribute("role")).toBe("alert");
-        expect(reached.textContent).toContain("39000");
+        expect(reached.textContent).toContain("39,000");
         expect(reached.textContent).toContain("candle 3");
     });
 
@@ -581,7 +608,7 @@ describe("GridBacktestPanel — what a run could and could not do (BUG-1029, BUG
 
             const shown = show({ ok: true, report: report({ replay }), source }, bundle);
 
-            expect(shown).toContain("43200");
+            expect(shown).toContain("43,200");
             expect(shown).toContain(
                 makeTranslator(bundle)("settings.automation.grid.backtestStoppedAtOnce", {
                     level: "68",

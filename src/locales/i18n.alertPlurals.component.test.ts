@@ -194,12 +194,13 @@ describe.each(["en", "de"] as const)("FEAT-0991 counts in the alert texts (%s)",
         "settings.automation.grid.backtestFundingNoCost",
         "dashboard.controlCenter.logUnreadCount",
         "settings.automation.guardHistory",
+        "settings.automation.grid.backtestTrail",
     ])("%s prints the grouped figure", async (key) => {
         await useLocale(language);
         const t = get(_) as (key: string, options: { values: Values }) => string;
 
         const text = t(key, {
-            values: { count: 1234, cycles: 1234, shown: "1,234", amount: "1", when: "now" },
+            values: { count: 1234, cycles: 1234, shifts: 1234, shown: "1,234", amount: "1", when: "now" },
         });
 
         expect(text).toContain("1,234");

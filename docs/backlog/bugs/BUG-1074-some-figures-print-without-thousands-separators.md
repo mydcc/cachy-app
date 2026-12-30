@@ -34,7 +34,8 @@ result strings ungrouped, because other code may parse them.
 Done (PR 5241): the listed figures, and the trade, import and journal counts.
 Done in the follow-up: the counters that can pass 1000 (bot and alert firings,
 guard repeats, grid cycles, funding settlements, unread and shown rows, audit
-entries, refused attempts, articles and pairs). Plural texts receive the grouped
+entries, refused attempts, articles and pairs), and the backtest panel's candle
+counts, indices, trail shifts and stop or liquidation prices. Plural texts receive the grouped
 figure as `{shown}`, because `#` follows the app language.
 
 ## Out of scope

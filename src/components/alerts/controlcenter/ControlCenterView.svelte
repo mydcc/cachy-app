@@ -346,7 +346,7 @@
             <div class="cc-summary" data-testid="cc-summary">
                 {#if counts.available && botCounts.available}
                     {$_("dashboard.controlCenter.summary", {
-                        values: { alerts: counts.armed, bots: botCounts.active },
+                        values: { alerts: groupThousands(String(counts.armed)), bots: groupThousands(String(botCounts.active)) },
                     })}
                 {:else}
                     {$_("dashboard.controlCenter.summaryUnavailable")}
