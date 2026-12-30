@@ -41,9 +41,15 @@ following the existing codes. Do not add an automatic retry for order writes.
 - [x] German and English texts exist
 - [x] The mirror lists the three codes
 
+**Review finding, 2026-12-30.** The symptom above is inaccurate for order
+writes. They show the venue's raw English message (`getDisplayMessage` prefers
+`rawMessage`), not a generic one, and this holds for 10001 to 10008 as well. The
+new texts reach only the paths that translate the key. Showing them on order
+paths needs its own item.
+
 ## Out of scope
 
-Retry behaviour.
+Retry behaviour. Changing which message order writes display.
 
 ## Links
 
