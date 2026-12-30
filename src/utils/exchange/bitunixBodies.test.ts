@@ -93,7 +93,6 @@ describe("buildBitunixOrderPayload", () => {
       "qty",
       "price",
       "reduceOnly",
-      "triggerPrice",
       "tradeSide",
       "positionId",
       "effect",
@@ -125,19 +124,19 @@ describe("buildBitunixOrderPayload", () => {
     expect(payload.effect).toBeUndefined();
   });
 
-  it("falls back to stopPrice when triggerPrice is absent", () => {
-    const payload = buildBitunixOrderPayload(
-      asRequest({
-        type: "place-order",
-        symbol: "BTCUSDT",
-        side: "SELL",
-        orderType: "MARKET",
-        qty: "1",
-        stopPrice: "59000",
-      }),
-    );
-
-    expect(payload.triggerPrice).toBe("59000");
+  // place_order documents no trigger price. A venue that ignored one would
+  // fill at once what was meant to wait, so nothing is built or signed.
+  it.each([
+    ["triggerPrice", { orderType: "MARKET", triggerPrice: "59000" }],
+    ["stopPrice", { orderType: "MARKET", stopPrice: "59000" }],
+    ["a LIMIT order with a triggerPrice", { orderType: "LIMIT", price: "60000", triggerPrice: "59000" }],
+    ["STOP_MARKET", { orderType: "STOP_MARKET" }],
+    ["STOP_LIMIT", { orderType: "STOP_LIMIT", price: "60000" }],
+    ["TAKE_PROFIT_MARKET", { orderType: "TAKE_PROFIT_MARKET" }],
+    ["TAKE_PROFIT_LIMIT", { orderType: "TAKE_PROFIT_LIMIT", price: "60000" }],
+  ])("refuses %s", (_case, extra) => {
+    const request = asRequest({ type: "place-order", symbol: "BTCUSDT", side: "SELL", qty: "1", ...extra });
+    expect(() => buildBitunixOrderPayload(request)).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
   });
 });
 
@@ -247,46 +246,15 @@ describe("buildBitunixPlaceOrderBody", () => {
     ).toThrow(ORDER_ERRORS.INVALID_PRICE);
   });
 
-  it("serialises a STOP_LIMIT order with its trigger price", () => {
-    const body = buildBitunixPlaceOrderBody(
-      buildBitunixOrderPayload(
-        asRequest({
-          type: "place-order",
-          symbol: "BTCUSDT",
-          side: "SELL",
-          orderType: "STOP_LIMIT",
-          qty: "1",
-          price: "58000",
-          triggerPrice: "58500",
-          effect: "GTC",
-        }),
-      ),
-    );
-
-    expect(JSON.stringify(body)).toBe(
-      '{"symbol":"BTCUSDT","side":"SELL","orderType":"STOP_LIMIT","qty":"1","price":"58000","reduceOnly":false,"triggerPrice":"58500","effect":"GTC"}',
-    );
-  });
-
-  it("serialises a TAKE_PROFIT_LIMIT order with its trigger price", () => {
-    const body = buildBitunixPlaceOrderBody(
-      buildBitunixOrderPayload(
-        asRequest({
-          type: "place-order",
-          symbol: "BTCUSDT",
-          side: "SELL",
-          orderType: "TAKE_PROFIT_LIMIT",
-          qty: "1",
-          price: "62000",
-          triggerPrice: "61500",
-          effect: "GTC",
-        }),
-      ),
-    );
-
-    expect(JSON.stringify(body)).toBe(
-      '{"symbol":"BTCUSDT","side":"SELL","orderType":"TAKE_PROFIT_LIMIT","qty":"1","price":"62000","reduceOnly":false,"triggerPrice":"61500","effect":"GTC"}',
-    );
+  // The body builder is the last step before signing, so it refuses on its own.
+  it.each([
+    ["a trigger price", { orderType: "MARKET", triggerPrice: "58500" }],
+    ["a trigger order type", { orderType: "STOP_MARKET" }],
+    ["no order type", { orderType: undefined }],
+  ])("refuses a body with %s", (_case, extra) => {
+    expect(() =>
+      buildBitunixPlaceOrderBody({ symbol: "BTCUSDT", side: "SELL", qty: "1", ...extra } as never),
+    ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
   });
 });
 
@@ -580,7 +548,7 @@ describe("requirePositiveApiNum and non-finite/unparseable wire guards", () => {
     expect(requirePositiveApiNum(new Decimal("1e-9"), ORDER_ERRORS.INVALID_QTY)).toBe("0.000000001");
   });
 
-  it("Bitunix place-order rejects non-finite/invalid qty, price, triggerPrice, and TP/SL fields, and strips price on MARKET", () => {
+  it("Bitunix place-order rejects non-finite/invalid qty, price and TP/SL fields, and strips price on MARKET", () => {
     const marketWithPrice = buildBitunixPlaceOrderBody({
       symbol: "BTCUSDT",
       side: "BUY",
@@ -600,7 +568,7 @@ describe("requirePositiveApiNum and non-finite/unparseable wire guards", () => {
         }),
       ).toThrow(ORDER_ERRORS.INVALID_QTY);
 
-      for (const orderType of ["LIMIT", "STOP_LIMIT", "TAKE_PROFIT_LIMIT"] as const) {
+      for (const orderType of ["LIMIT"] as const) {
         expect(() =>
           buildBitunixPlaceOrderBody({
             symbol: "BTCUSDT",
@@ -611,16 +579,6 @@ describe("requirePositiveApiNum and non-finite/unparseable wire guards", () => {
           }),
         ).toThrow(ORDER_ERRORS.INVALID_PRICE);
       }
-
-      expect(() =>
-        buildBitunixPlaceOrderBody({
-          symbol: "BTCUSDT",
-          side: "BUY",
-          orderType: "MARKET",
-          qty: "1",
-          triggerPrice: bad,
-        }),
-      ).toThrow(ORDER_ERRORS.INVALID_TRIGGER);
 
       for (const field of ["tpPrice", "tpOrderPrice", "slPrice", "slOrderPrice"] as const) {
         expect(() =>
