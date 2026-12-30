@@ -821,7 +821,8 @@ async function fetchBitunixKlines(
     interval: mappedInterval,
     limit: limit.toString(),
   };
-  if (start) params.startTime = start.toString();
+  // No `startTime`: the venue dropped it and counts backward from `endTime`
+  // (BUG-1087). `start` is applied to the answer below.
   if (end) params.endTime = end.toString();
   // Only sent for a mark request. The endpoint defaults to `LAST_PRICE`, so
   // omitting it keeps every existing call byte-identical on the wire — the
@@ -937,7 +938,9 @@ async function fetchBitunixKlines(
     mapped.reverse();
   }
 
-  return mapped;
+  return start
+    ? mapped.filter((k: { timestamp: string | number }) => Number(k.timestamp) >= start) // audit: safe — epoch-ms
+    : mapped;
 }
 
 // --- Positions ---

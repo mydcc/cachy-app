@@ -2,7 +2,7 @@
 id: BUG-1087
 title: Bitunix kline requests still send startTime, which the venue no longer supports
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -45,10 +45,16 @@ against it.
 
 ## Acceptance criteria
 
-- [ ] A test shows a start-bounded request returning candles outside its window, and fails without the fix
-- [ ] No request to Bitunix carries `startTime`
-- [ ] Callers that need a lower bound filter or page for it
-- [ ] `docs/bitunix-api/04_market.md` and `10_change_log.md` carry the October entries
+- [x] A test shows a start-bounded request returning candles outside its window, and fails without the fix
+- [x] No request to Bitunix carries `startTime`
+- [x] Callers that need a lower bound filter or page for it
+- [x] `docs/bitunix-api/04_market.md` and `10_change_log.md` carry the October entries
+
+**Done 2026-12-30.** `startTime` is no longer sent. `fetchBitunixKlines` stops
+its page walk at the bound and filters the result. `endTime` is not aligned:
+observed, the venue takes a time inside a candle as "candles opening before it",
+and no caller passes a time in the future. A device clock ahead by more than one
+interval would get fewer candles.
 
 ## Out of scope
 

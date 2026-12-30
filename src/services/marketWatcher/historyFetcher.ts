@@ -384,7 +384,7 @@ export class HistoryFetcher {
                         for (let i = 0; i < batchCount; i++) {
                             // Predict end time for each batch based on expected density
                             const batchEndTime = lastOldestTime - 1 - (i * batchSize * intervalMs);
-                            promises.push(apiService.fetchBitunixKlines(symbol, tf, batchSize, 1, batchEndTime));
+                            promises.push(apiService.fetchBitunixKlines(symbol, tf, batchSize, undefined, batchEndTime));
                         }
 
                         const results = await Promise.all(promises);
