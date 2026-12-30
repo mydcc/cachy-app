@@ -484,6 +484,7 @@ export const app = {
       const t = get(_);
       // Rows that hold the daily limit if something throws before they are saved.
       let atRisk: ImportPlan["unresolved"] = [];
+      let inJournal = false;
       try {
         const text = typeof e.target?.result === "string" ? e.target.result : "";
         const options = {
@@ -592,12 +593,13 @@ export const app = {
             return;
           }
         }
+        inJournal = plan.writes.length > 0;
         // Released only against what is saved: a failed save keeps the hold.
         const beforeSave = new Set(journalState.allStoredEntries());
         const durable = (await journalState.flush()) && !unreadable();
+        if (durable) atRisk = [];
         // A trade added or replaced while saving may not be on the device yet.
         const saved = journalState.allStoredEntries().filter((entry) => beforeSave.has(entry));
-        if (durable) atRisk = [];
         const stored = !durable || removeUnresolved(releasedBy(plan, saved));
         // Say so when a row that should be free by now stays held.
         const due = releasedBy(plan, journalState.allStoredEntries());
@@ -615,7 +617,9 @@ export const app = {
             ? err.message
             : t("journal.csvReadError");
         uiState.showToast(msg, "error");
-        if (!addUnresolved(atRisk)) uiState.showToast(t("journal.csvNotSavedNotHeld"), "error");
+        if (!addUnresolved(atRisk)) {
+          uiState.showToast(t(inJournal ? "journal.csvNotSavedNotHeld" : "journal.csvUnresolvedNotStored"), "error");
+        }
       }
     };
     reader.readAsText(file);
