@@ -822,7 +822,8 @@ async function fetchBitunixKlines(
     limit: limit.toString(),
   };
   // No `startTime`: the venue dropped it and counts backward from `endTime`
-  // (BUG-1087). `start` is applied to the answer below.
+  // (BUG-1087). `start` only filters the one page asked for below; a window
+  // wider than a page is the caller's to walk, as the client does.
   if (end) params.endTime = end.toString();
   // Only sent for a mark request. The endpoint defaults to `LAST_PRICE`, so
   // omitting it keeps every existing call byte-identical on the wire — the

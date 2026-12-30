@@ -167,7 +167,13 @@ describe("fetchBitunixKlines - start bound (BUG-1087)", () => {
     const klines = await apiService.fetchBitunixKlines("BTCUSDT", tf, limit, start, NOW);
 
     expect(klines.length).toBeGreaterThan(0);
-    expect(Math.min(...klines.map((k) => k.time))).toBeGreaterThanOrEqual(start);
+    const step = parseInt(tf) * MINUTE;
+    const times = klines.map((k) => k.time);
+    // The whole window from the bound to the end, without a gap.
+    expect(times[0]).toBeGreaterThanOrEqual(start);
+    expect(times[0] - start).toBeLessThan(step);
+    expect(NOW - times[times.length - 1]).toBeLessThan(step);
+    expect(times.slice(1).filter((t, i) => t - times[i] !== step)).toEqual([]);
     // The pages needed to reach `start`, not the pages `limit` would pay for.
     expect(calls.length).toBe(Math.ceil(span / (200 * MINUTE)));
     const urls = vi.mocked(global.fetch).mock.calls.map(([url]) => String(url));

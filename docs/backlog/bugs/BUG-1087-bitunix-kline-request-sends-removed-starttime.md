@@ -54,7 +54,9 @@ against it.
 its page walk at the bound and filters the result. `endTime` is not aligned:
 observed, the venue takes a time inside a candle as "candles opening before it",
 and no caller passes a time in the future. A device clock ahead by more than one
-interval would get fewer candles.
+interval would get fewer candles. `limit` still caps a window: a start
+further back than `limit` candles reach gets the newest `limit` candles. No
+caller asks for that today.
 
 ## Out of scope
 
