@@ -3490,6 +3490,7 @@ export type TranslationKey =
   | "apiErrors.syncOrderLists.trade"
   | "apiErrors.syncOrderLists.tpsl"
   | "apiErrors.syncOrderLists.plan"
+  | "apiErrors.syncEntryStopUnknown"
   | "apiErrors.syncNoNewData"
   | "apiErrors.syncUnresolved"
   | "apiErrors.syncFailed"

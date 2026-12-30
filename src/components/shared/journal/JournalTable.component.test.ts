@@ -115,6 +115,22 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         expect(target.querySelectorAll("tbody tr td")[column]!.textContent?.trim()).toBe(shown);
     });
 
+    it("shows — in the SL cell of an expanded sub-row with no stop (BUG-1045)", () => {
+        const group = {
+            id: "group-BTCUSDT", symbol: "BTCUSDT", isGroup: true as const, status: "Group" as const,
+            tradeType: "group" as const, date: "2026-08-22T10:00:00.000Z", entryPrice: new Decimal(0),
+            totalNetProfit: new Decimal(0), totalRR: new Decimal(0), totalFees: new Decimal(0),
+            trades: [{ ...mockTrade, id: "sub-0", stopLossPrice: new Decimal(0) }],
+        };
+        component = mount(JournalTable, { target, props: { trades: [group], currency: "USDT" } });
+        flushSync();
+        target.querySelector("tbody tr")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        flushSync();
+        const column = [...target.querySelectorAll("thead th")].findIndex((th) => th.textContent?.trim().startsWith(en.journal.table.sl));
+        const cells = [...target.querySelectorAll("tbody tr")].map((row) => row.querySelectorAll("td")[column]?.textContent?.trim());
+        expect(cells.at(-1)).toBe("—");
+    });
+
     it("shows a missing result as missing, not as a gain (BUG-1047)", () => {
         component = mount(JournalTable, {
             target,

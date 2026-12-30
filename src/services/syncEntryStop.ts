@@ -37,6 +37,12 @@ export interface EntryOrder {
   mtime?: number;
 }
 
+export interface EntryStopOutcome {
+  stop: Decimal | undefined;
+  /** An entry order carried a stop that could not be assigned to this position. */
+  unassigned: boolean;
+}
+
 export interface EnteredPosition {
   positionId?: string;
   symbol: string;
@@ -56,13 +62,24 @@ const FILLED = new Set(["FILLED", "PART_FILLED", "PART_FILLED_CANCELED"]);
  * the time from which no order of the list is missing. Unknown rather than
  * guessed: a wrong stop makes a wrong R that looks like a measured one.
  */
-export function entryStopOf(
+const hasPresentStop = (o: EntryOrder): boolean => {
+  const raw = o.slPrice === undefined ? "" : String(o.slPrice).trim();
+  return raw !== "" && raw !== "0";
+};
+
+/**
+ * BUG-1045 — the stop the entry order itself carried, the only one that counts
+ * for R. A stop read later cannot: it can be moved in place. `completeFrom` is
+ * the time from which no order of the list is missing. Unknown rather than
+ * guessed: a wrong stop makes a wrong R that looks like a measured one.
+ */
+export function entryStopOutcomeOf(
   orders: readonly EntryOrder[],
   position: EnteredPosition,
   completeFrom: number,
-): Decimal | undefined {
+): EntryStopOutcome {
   const { side, openedAt, entryPrice, positionId } = position;
-  if (side === undefined || openedAt <= 0 || entryPrice === undefined) return undefined;
+  if (side === undefined || openedAt <= 0 || entryPrice === undefined) return { stop: undefined, unassigned: false };
   const entrySide = side === "long" ? "BUY" : "SELL";
 
   const opening = orders.filter(
@@ -89,7 +106,7 @@ export function entryStopOf(
       : [];
   // Without a link only a single order that matches counts.
   const candidates = linked.length > 0 ? linked : alike;
-
+  const near = candidates.length > 0 ? candidates : rivals;
   const stops = candidates.map((o) => priceOf(o.slPrice));
   const [stop] = stops;
   // The venue takes no entry stop beyond the entry; one read so is not this trade's.
@@ -97,10 +114,16 @@ export function entryStopOf(
     stop !== undefined &&
     stops.every((other) => other?.eq(stop)) &&
     (side === "long" ? stop.lt(entryPrice) : stop.gt(entryPrice));
-  if (taken) return stop;
-  // An order without a stop is no news; one whose stop could not be taken is.
-  if (opening.some((o) => priceOf(o.slPrice) !== undefined)) {
-    console.warn(`[Sync] ${position.symbol}: an entry order carries a stop that could not be assigned; R stays unknown`);
-  }
-  return undefined;
+  return {
+    stop: taken ? stop : undefined,
+    unassigned: !taken && near.some(hasPresentStop),
+  };
+}
+
+export function entryStopOf(
+  orders: readonly EntryOrder[],
+  position: EnteredPosition,
+  completeFrom: number,
+): Decimal | undefined {
+  return entryStopOutcomeOf(orders, position, completeFrom).stop;
 }

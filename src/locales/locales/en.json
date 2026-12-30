@@ -3992,6 +3992,7 @@
       "tpsl": "TP/SL orders",
       "plan": "trigger orders"
     },
+    "syncEntryStopUnknown": "The entry order's stop loss could not be assigned for {symbols}; R stays unknown.",
     "syncNoNewData": "No new positions found.",
     "syncUnresolved": "Closed, but no result booked yet: {symbols}. Sync again later, or settle the result in the trade's details in the journal.",
     "syncFailed": "Sync failed: {error}",

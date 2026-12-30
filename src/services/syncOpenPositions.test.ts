@@ -240,25 +240,25 @@ describe("a closed position without a result (BUG-1014)", () => {
     });
 
     const settled = {
-        ...closed, entryPrice: new Decimal("100"), positionSize: new Decimal("2"), totalNetProfit: new Decimal("-10"),
+        ...closed, tradeType: "long", entryPrice: new Decimal("100"), positionSize: new Decimal("2"), totalNetProfit: new Decimal("-10"),
         stopLossPrice: new Decimal(0), riskAmount: new Decimal(0), totalRR: new Decimal(0),
     } as JournalEntry;
     const held = { ...settled, id: "old", status: "Open", stopLossPrice: new Decimal("95") } as JournalEntry;
     const figures = (entry: JournalEntry) => [entry.stopLossPrice, entry.riskAmount, entry.totalRR].map(String);
 
-    it("keeps the stop the open entry holds, and measures R with it (BUG-1045)", () => {
-        expect(figures(closeOpenEntry(held, settled))).toEqual(["95", "10", "-1"]);
-        expect(figures(closeOpenEntry(held, { ...settled, stopLossPrice: new Decimal("90") }))).toEqual(["95", "10", "-1"]);
+    it("takes the closed entry's stop over any stop on the open entry (BUG-1045)", () => {
+        const found = { ...settled, stopLossPrice: new Decimal("90"), riskAmount: new Decimal("20"), totalRR: new Decimal("-0.5") };
+        expect(figures(closeOpenEntry(held, found))).toEqual(["90", "20", "-0.5"]);
     });
 
-    it("measures no R with a kept stop while the result is missing (BUG-1045)", () => {
+    it("falls back to a plausible stop on the open entry where the closed one is unknown (BUG-1045)", () => {
+        expect(figures(closeOpenEntry(held, settled))).toEqual(["95", "10", "-1"]);
         const unread = { ...settled, unresolvedSince: "2026-12-26T09:00:00.000Z" } as JournalEntry;
         expect(figures(closeOpenEntry(held, unread))).toEqual(["95", "10", "0"]);
     });
 
-    it("takes the closed entry's stop where the open one holds none (BUG-1045)", () => {
-        const found = { ...settled, stopLossPrice: new Decimal("90"), riskAmount: new Decimal("20"), totalRR: new Decimal("-0.5") };
-        expect(figures(closeOpenEntry({ ...held, stopLossPrice: new Decimal(0) }, found))).toEqual(["90", "20", "-0.5"]);
+    it.each(["100", "105", "0"])("clears an unplausible stop %s instead of inventing R (BUG-1045)", (openStop) => {
+        expect(figures(closeOpenEntry({ ...held, stopLossPrice: new Decimal(openStop) }, { ...settled, tradeType: "long" }))).toEqual(["0", "0", "0"]);
     });
 
     it.each([

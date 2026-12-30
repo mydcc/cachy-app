@@ -326,6 +326,38 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
             expect(String(entry.stopLossPrice)).toBe(expected);
         });
 
+        it("keeps an alike order's stop and names the failed list when tpsl fails", async () => {
+            const { positionId: _unnamed, ...alike } = stop;
+            const row = { ...alike, price: position.entryPrice };
+            appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url !== "/api/sync/orders") return okResponse({ data: [] });
+                const { source, endTime } = JSON.parse(init.body) as { source: string; endTime?: number };
+                if (source === "tpsl") return { ok: false };
+                if (source !== "trade") return okResponse({ data: [], nextEndTime: null });
+                if ((endTime ?? Infinity) >= row.ctime) return okResponse({ data: [row], nextEndTime: row.ctime });
+                return okResponse({ data: [], nextEndTime: null });
+            });
+            await syncService.syncBitunixPositions();
+            const [entry] = lastJournalWrite() as Array<{ stopLossPrice: unknown }>;
+            expect(String(entry.stopLossPrice)).toBe("49000");
+            expect(listNames()).toEqual(["apiErrors.syncOrderLists.tpsl"]);
+        });
+
+        it("tells the trader when an entry order's stop cannot be assigned", async () => {
+            const { slPrice: _unreadable, ...unreadable } = stop;
+            appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url !== "/api/sync/orders") return okResponse({ data: [] });
+                const { source, endTime } = JSON.parse(init.body) as { source: string; endTime?: number };
+                if (source !== "trade") return okResponse({ data: [], nextEndTime: null });
+                if ((endTime ?? Infinity) >= unreadable.ctime) return okResponse({ data: [{ ...unreadable, slPrice: "not-a-price" }], nextEndTime: unreadable.ctime });
+                return okResponse({ data: [], nextEndTime: null });
+            });
+            await syncService.syncBitunixPositions();
+            expect(uiMocks.showError).toHaveBeenCalledWith(expect.stringContaining("apiErrors.syncEntryStopUnknown"));
+        });
+
         it.each<[string, Record<string, unknown>]>([
             ["a resting stop of the same symbol", { type: "STOP_MARKET", stopPrice: "49000", createTime: position.ctime - 60_000 }],
             ["a take-profit", { type: "TAKE_PROFIT_MARKET", stopPrice: "52000", createTime: position.ctime - 60_000 }],

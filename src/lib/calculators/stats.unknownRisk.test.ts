@@ -124,4 +124,10 @@ describe("BUG-1045 — a synced trade without a known stop has no R", () => {
     const [read] = csvService.parseCSVContentDetailed(csvService.generateCSVContent([known])).entries;
     expect([read.stopLossPrice, read.riskAmount, read.totalRR].map(String)).toEqual(["61", "1", "-2"]);
   });
+
+  it("leaves an entry that still waits for its result out of the average R/R", () => {
+    const known = entry({ id: "2", stopLossPrice: new Decimal("61"), riskAmount: new Decimal("1"), totalRR: new Decimal("-2") });
+    const waiting = entry({ id: "3", stopLossPrice: new Decimal("59"), riskAmount: new Decimal("1"), totalRR: new Decimal(0), unresolvedSince: "2026-12-26T09:00:00.000Z" });
+    expect(calculatePerformanceStats([known, waiting])?.avgRR.toString()).toBe("-2");
+  });
 });

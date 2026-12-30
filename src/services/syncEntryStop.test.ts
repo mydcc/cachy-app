@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import Decimal from "decimal.js";
-import { entryStopOf, type EntryOrder } from "./syncEntryStop";
+import { entryStopOf, entryStopOutcomeOf, type EntryOrder } from "./syncEntryStop";
 
 const openedAt = Date.parse("2026-12-01T10:00:00.000Z");
 const position = {
@@ -96,8 +96,8 @@ describe("BUG-1045 — the stop used for R comes from the entry order only", () 
     expect(stop([order(), order({ price: undefined, slPrice: undefined })])).toBeUndefined();
   });
 
-  it("counts a partly filled and then canceled order", () => {
-    expect(stop([order({ status: "PART_FILLED_CANCELED" })])).toBe("49000");
+  it.each(["PART_FILLED", "PART_FILLED_CANCELED"])("counts a %s order", (status) => {
+    expect(stop([order({ status })])).toBe("49000");
   });
 
   it("reads the creation time under its other name", () => {
@@ -110,13 +110,12 @@ describe("BUG-1045 — the stop used for R comes from the entry order only", () 
     expect(stop([order({ slPrice: "50000" })])).toBeUndefined();
   });
 
-  it("logs a stop it could not assign, and nothing for an order without one", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    stop([order({ slPrice: undefined })]);
-    stop([order()]);
-    expect(warn).not.toHaveBeenCalled();
-    stop([order(), order({ slPrice: "48000" })]);
-    expect(warn).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
+  it("flags a stop it could not assign, including an unreadable one, but not another position's", () => {
+    const unassigned = (orders: EntryOrder[]) => entryStopOutcomeOf(orders, position, 0).unassigned;
+    expect(unassigned([order({ slPrice: undefined })])).toBe(false);
+    expect(unassigned([order()])).toBe(false);
+    expect(unassigned([order(), order({ slPrice: "48000" })])).toBe(true);
+    expect(unassigned([order({ slPrice: "abc" })])).toBe(true);
+    expect(unassigned([order({ positionId: "POS-9", slPrice: "48000" })])).toBe(false);
   });
 });

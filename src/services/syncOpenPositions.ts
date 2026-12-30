@@ -460,15 +460,28 @@ export function riskFigures(
 }
 
 /**
- * A stop the open entry already holds is not the sync's to replace (BUG-1045):
- * the closed trade is measured by it, without an R while the result is missing.
+ * The entry-order stop of the closed trade wins. Only where that stop is unknown
+ * a plausible stop already on the open entry takes over, on the losing side of
+ * its entry; any other positive stop is cleared rather than turned into a
+ * measured-looking R (BUG-1045).
  */
 function keptStop(open: JournalEntry, closed: JournalEntry) {
-  const stopLossPrice = new Decimal(open.stopLossPrice ?? 0);
-  if (!stopLossPrice.gt(0)) return {};
-  const figures = riskFigures(stopLossPrice, closed.entryPrice, closed.positionSize, new Decimal(closed.totalNetProfit ?? 0));
+  const closedStop = new Decimal(closed.stopLossPrice ?? 0);
+  const openStop = new Decimal(open.stopLossPrice ?? 0);
+  const direction = directionOfSide(closed.tradeType);
+  const plausible = (stop: Decimal) =>
+    stop.gt(0) &&
+    closed.entryPrice !== undefined &&
+    (direction === "long" ? stop.lt(closed.entryPrice) : direction === "short" ? stop.gt(closed.entryPrice) : false);
+  if (plausible(closedStop)) return {};
+  if (!plausible(openStop)) {
+    return !closedStop.isZero() || !openStop.isZero()
+      ? { stopLossPrice: new Decimal(0), riskAmount: new Decimal(0), totalRR: new Decimal(0) }
+      : {};
+  }
+  const figures = riskFigures(openStop, closed.entryPrice, closed.positionSize, new Decimal(closed.totalNetProfit ?? 0));
   return {
-    stopLossPrice,
+    stopLossPrice: openStop,
     riskAmount: figures.riskAmount,
     totalRR: closed.unresolvedSince === undefined ? figures.totalRR : new Decimal(0),
   };

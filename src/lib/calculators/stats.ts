@@ -261,8 +261,8 @@ export function calculatePerformanceStats(
           if (currentLosingStreak > longestLosingStreak) longestLosingStreak = currentLosingStreak;
       }
 
-      // Avg RR
-      if (isRiskUnknown(trade)) unknownRR++;
+      // Avg RR — an entry that still waits for its result has no R yet (BUG-1045).
+      if (trade.unresolvedSince !== undefined || isRiskUnknown(trade)) unknownRR++;
       else if (trade.totalRR) {
           const rr = (trade.totalRR instanceof Decimal)
               ? trade.totalRR

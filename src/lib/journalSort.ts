@@ -169,7 +169,7 @@ export function sortJournalEntries<T extends SlAtrInput>(
             let val: SortableValue = raw[field];
 
             if (field === "slAtr") {
-                if (!entry.entryPrice || !entry.stopLossPrice || !entry.atrValue) {
+                if (!entry.entryPrice || !entry.stopLossPrice || new Decimal(entry.stopLossPrice).isZero() || !entry.atrValue) {
                     val = -1;
                 } else {
                     const entryPrice = new Decimal(entry.entryPrice);

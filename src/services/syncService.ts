@@ -49,7 +49,7 @@ import {
   type SyncOrderSource,
 } from "../utils/exchange/venueQueries";
 import { ORDERS_PAGE_SIZE, readOrderHistory } from "./syncOrderHistory";
-import { entryStopOf, type EntryOrder } from "./syncEntryStop";
+import { entryStopOutcomeOf, type EntryOrder } from "./syncEntryStop";
 import type { Kline } from "./technicalsTypes";
 import {
   awaitsResult,
@@ -323,6 +323,7 @@ export const syncService = {
       const historyPositions = historyResult.data;
 
       let isPartialSync = false;
+      const unassignedStops = new Set<string>();
       // A non-critical endpoint degrades to an empty result instead of
       // aborting the whole sync, so valid history trades are still imported.
       const unwrapOptional = async (
@@ -708,12 +709,13 @@ export const syncService = {
           if (closeTime <= 0) closeTime = Date.now();
 
           // BUG-1045: only the entry order's stop counts for R; unknown without it.
-          const stopLoss =
-            entryStopOf(
-              orderLists.trade.orders,
-              { positionId: p.positionId, symbol: p.symbol, side, openedAt: posTime, entryPrice },
-              orderLists.trade.completeFrom,
-            ) ?? new Decimal(0);
+          const outcome = entryStopOutcomeOf(
+            orderLists.trade.orders,
+            { positionId: p.positionId, symbol: p.symbol, side, openedAt: posTime, entryPrice },
+            orderLists.trade.completeFrom,
+          );
+          if (outcome.unassigned) unassignedStops.add(p.symbol);
+          const stopLoss = outcome.stop ?? new Decimal(0);
 
           // MAE/MFE & ATR
           let mae, mfe, efficiency, atrValue, syncedTimeframe;
@@ -857,7 +859,12 @@ export const syncService = {
           const open = before && storedNow.get(String(before.id));
           // The result the trader entered in between stands.
           if (before && open && settledByHand(before, open)) return [];
-          return [{ ...(open ? closeOpenEntry(open, entry) : entry), accountId: syncAccountId }];
+          const settled = open ? closeOpenEntry(open, entry) : entry;
+          // A stop on the open entry that survived neither side check is gone (BUG-1045).
+          if (open && new Decimal(open.stopLossPrice ?? 0).gt(0) && new Decimal(settled.stopLossPrice ?? 0).isZero()) {
+            unassignedStops.add(settled.symbol);
+          }
+          return [{ ...settled, accountId: syncAccountId }];
         });
         const marked = unresolved.flatMap((before) => {
           const open = storedNow.get(String(before.id));
@@ -935,6 +942,13 @@ export const syncService = {
           ? [
               get(_)("apiErrors.syncOrdersIncomplete", {
                 values: { lists: incompleteLists.map((list) => get(_)(`apiErrors.syncOrderLists.${list}`)).join(", ") },
+              }),
+            ]
+          : []),
+        ...(unassignedStops.size > 0
+          ? [
+              get(_)("apiErrors.syncEntryStopUnknown", {
+                values: { symbols: [...unassignedStops].join(", ") },
               }),
             ]
           : []),
