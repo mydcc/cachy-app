@@ -487,10 +487,7 @@ export const app = {
       let inJournal = false;
       try {
         const text = typeof e.target?.result === "string" ? e.target.result : "";
-        const options = {
-          useUtcDateParsing: settingsState.useUtcDateParsing,
-          cache: new Map<string, unknown>(),
-        };
+        const options = { cache: new Map<string, unknown>() };
         // Read once without the journal: is there anything to decide on?
         const found = buildImportPlan(text, [], emptyChoices(), options);
         const warnSkipped = (plan: ImportPlan) => {

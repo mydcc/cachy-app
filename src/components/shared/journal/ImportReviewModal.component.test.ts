@@ -30,7 +30,7 @@ import { importReview } from "../../../stores/importReview.svelte";
 import { csvService } from "../../../services/csvService";
 import { buildImportPlan, emptyChoices } from "../../../services/csvImportReview";
 
-const options = { useUtcDateParsing: true };
+const options = {};
 const file = (...rows: string[]) =>
   ["ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg", ...rows].join("\n");
 const row = (id: string, status: string) => `${id},2026-02-01,10:00:00,BTCUSDT,Long,${status},50000`;

@@ -2,7 +2,8 @@
 id: BUG-1080
 title: Re-importing Cachy's export shifts the entry time when UTC date parsing is off
 type: bug
-status: specced
+status: done
+assignee: opencode
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -21,7 +22,7 @@ entry time off by the time zone offset.
 
 ## Evidence
 
-*Derived*, not reproduced. `generateCSVContent` writes `Datum` and `Uhrzeit`
+Reproduced under `TZ=Europe/Berlin`: an entry at 22:30 UTC came back as 21:30 UTC. `generateCSVContent` writes `Datum` and `Uhrzeit`
 from `toISOString()`; `parseCSVContentDetailed` reads them as local time when
 `useUtcDateParsing` is false. The setting defaults to true and no control in the
 interface changes it.
@@ -32,12 +33,15 @@ The two columns carry no time zone.
 
 ## Fix
 
-Open. Options: mark the zone in the export, or drop the setting.
+The setting is removed. `Datum` and `Uhrzeit` are always read as UTC, which is
+how Cachy exports them and what every user of the default already had. A stored
+`false` is ignored. CSV trade ids are unchanged: they were already derived from
+the UTC reading.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the defect and fails without the fix
-- [ ] The test passes with the fix
+- [x] A test reproduces the defect and fails without the fix
+- [x] The test passes with the fix
 
 ## Out of scope
 

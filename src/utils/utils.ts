@@ -294,13 +294,11 @@ export function deriveTickSizeFromPrice(
  * Parses a date string which might be in German format (DD.MM.YYYY) into a Date object.
  * @param dateStr Date string (e.g., "23.12.2025" or "2025-12-23")
  * @param timeStr Time string (e.g., "19:40:08")
- * @param useUtc Whether to treat as UTC (adds 'Z' suffix) or local time
  * @returns Date object
  */
 export function parseDateString(
   dateStr: string,
   timeStr: string,
-  useUtc: boolean = true,
 ): Date {
   if (!dateStr) return new Date();
 
@@ -321,7 +319,7 @@ export function parseDateString(
   const isoTime = timeStr ? timeStr.trim() : "00:00:00";
 
   // Attempt to construct ISO string YYYY-MM-DDTHH:mm:ss
-  const combined = `${isoDate}T${isoTime}${useUtc ? "Z" : ""}`;
+  const combined = `${isoDate}T${isoTime}Z`;
   const d = new Date(combined);
 
   if (isNaN(d.getTime())) {

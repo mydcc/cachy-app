@@ -516,7 +516,6 @@ export interface Settings {
   aiAnalysisMode: AiAnalysisMode;
   showSpinButtons: boolean | "hover";
   disclaimerAccepted: boolean;
-  useUtcDateParsing: boolean;
   forceEnglishTechnicalTerms: boolean;
   debugMode: boolean;
   syncFavorites: boolean;
@@ -770,7 +769,6 @@ export const defaultSettings: Settings = {
   aiAnalysisMode: "risk" as AiAnalysisMode,
   showSpinButtons: "hover",
   disclaimerAccepted: false,
-  useUtcDateParsing: true,
   forceEnglishTechnicalTerms: false,
   debugMode: false,
   syncFavorites: true,

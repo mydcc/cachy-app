@@ -14,7 +14,7 @@ import { buildImportPlan, emptyChoices } from "./csvImportReview";
 import { csvService } from "./csvService";
 import type { JournalEntry } from "../stores/types";
 
-const options = { useUtcDateParsing: true };
+const options = {};
 const HEADER = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg";
 const file = (...rows: string[]) => [HEADER, ...rows].join("\n");
 const row = (id: string, status = "Won", entry = "50000", symbol = "BTCUSDT") =>

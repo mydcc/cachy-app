@@ -605,12 +605,6 @@ export class SettingsManager {
   set disclaimerAccepted(v: DisplaySettingsStore["disclaimerAccepted"]) {
     this.display.disclaimerAccepted = v;
   }
-  get useUtcDateParsing(): DisplaySettingsStore["useUtcDateParsing"] {
-    return this.display.useUtcDateParsing;
-  }
-  set useUtcDateParsing(v: DisplaySettingsStore["useUtcDateParsing"]) {
-    this.display.useUtcDateParsing = v;
-  }
   get forceEnglishTechnicalTerms(): DisplaySettingsStore["forceEnglishTechnicalTerms"] {
     return this.display.forceEnglishTechnicalTerms;
   }

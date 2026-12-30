@@ -19,7 +19,7 @@ import type { ImportChoices } from "../services/csvImportReview";
 
 interface ImportSession {
   text: string;
-  options: { useUtcDateParsing: boolean };
+  options: { cache?: Map<string, unknown> };
   resolve: (choices: ImportChoices | null) => void;
 }
 

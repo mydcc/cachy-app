@@ -50,7 +50,7 @@ vi.mock("../stores/settings.svelte", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../stores/settings.svelte")>();
     return {
         ...actual,
-        settingsState: { useUtcDateParsing: true },
+        settingsState: {},
     };
 });
 vi.mock("../stores/journal.svelte", () => ({
@@ -361,7 +361,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
     it("importFromCSV releases a row whose trade already stands in the journal (FEAT-1079)", async () => {
         await importText(twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,WIN,3000"));
         const corrected = twoRows("2,2026-02-01,10:00:00,ETHUSDT,Short,Lost,3000");
-        const { entries } = csvService.parseCSVContentDetailed(corrected, { useUtcDateParsing: true });
+        const { entries } = csvService.parseCSVContentDetailed(corrected);
         mockEntries.push(...entries);
         await importText(corrected);
         expect(held()).toEqual([]);
@@ -433,7 +433,7 @@ describe("BUG-0951 — app CSV export/import error handling and Blob download", 
         choices.conflicts.set("1", "all");
         const rows = ["1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000", "1,2026-02-01,10:00:00,BTCUSDT,Long,Lost,50000"];
         const header = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg";
-        const split = buildImportPlan([header, ...rows].join("\n"), [], choices, { useUtcDateParsing: true }).writes[1].id;
+        const split = buildImportPlan([header, ...rows].join("\n"), [], choices, {}).writes[1].id;
         mockAsk.mockImplementation(async () => choices);
 
         const broken = "9,2026-02-01,10:00:00,ETHUSDT,Short,WIN,1";

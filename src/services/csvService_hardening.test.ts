@@ -21,7 +21,6 @@ import { csvService } from './csvService';
 // Mock Svelte Store and i18n
 vi.mock('../stores/settings.svelte', () => ({
   settingsState: {
-    useUtcDateParsing: false
   }
 }));
 
@@ -38,9 +37,7 @@ describe('CSV Service Hardening', () => {
         const csvContent = `ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Stop Loss
 ${largeId},2023-01-01,12:00,BTCUSDT,Long,CLOSED,50000,49000`;
 
-        const result = csvService.parseCSVContent(csvContent, {
-            useUtcDateParsing: true,
-        });
+        const result = csvService.parseCSVContent(csvContent);
         const trade = result[0];
 
         // Internal ID is derived from the row, so a re-import finds it again (BUG-1076)
@@ -57,9 +54,7 @@ ${largeId},2023-01-01,12:00,BTCUSDT,Long,CLOSED,50000,49000`;
         const csvContent = `ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Stop Loss
 ${uuid},2023-01-01,12:00,BTCUSDT,Long,CLOSED,50000,49000`;
 
-        const result = csvService.parseCSVContent(csvContent, {
-            useUtcDateParsing: true,
-        });
+        const result = csvService.parseCSVContent(csvContent);
         const trade = result[0];
 
         // UUID should be preserved exactly as-is for deduplication
@@ -72,9 +67,7 @@ ${uuid},2023-01-01,12:00,BTCUSDT,Long,CLOSED,50000,49000`;
         const csvContent = `ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Stop Loss
 ${safeId},2023-01-01,12:00,BTCUSDT,Long,CLOSED,50000,49000`;
 
-        const result = csvService.parseCSVContent(csvContent, {
-            useUtcDateParsing: true,
-        });
+        const result = csvService.parseCSVContent(csvContent);
         const trade = result[0];
 
         // Internal ID should match input (coerced to string by normalizeJournalEntry)
@@ -92,9 +85,7 @@ describe('CSV Service — BUG-0499 (status coercion and close-day backfill)', ()
         const csvContent = `${header}
 t1,2023-01-01,12:00,BTCUSDT,Long,Breakeven,50000,49000`;
 
-        const result = csvService.parseCSVContentDetailed(csvContent, {
-            useUtcDateParsing: true,
-        });
+        const result = csvService.parseCSVContentDetailed(csvContent);
         expect(result.entries).toEqual([]);
         expect(result.skippedColumns).toEqual(["Status"]);
     });
@@ -104,9 +95,7 @@ t1,2023-01-01,12:00,BTCUSDT,Long,Breakeven,50000,49000`;
 t1,2023-01-01,12:00,BTCUSDT,Buy,CLOSED,50000,49000
 t2,2023-01-02,12:00,BTCUSDT,Sell,CLOSED,50000,49000`;
 
-        const result = csvService.parseCSVContent(csvContent, {
-            useUtcDateParsing: true,
-        });
+        const result = csvService.parseCSVContent(csvContent);
 
         expect(result.map((trade) => trade.tradeType)).toEqual(["long", "short"]);
     });
@@ -115,9 +104,7 @@ t2,2023-01-02,12:00,BTCUSDT,Sell,CLOSED,50000,49000`;
         const csvContent = `ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Stop Loss
 t1,2023-01-01,12:00,BTCUSDT,Sideways,CLOSED,50000,49000`;
 
-        const result = csvService.parseCSVContent(csvContent, {
-            useUtcDateParsing: true,
-        });
+        const result = csvService.parseCSVContent(csvContent);
 
         expect(result).toHaveLength(0);
     });
@@ -128,9 +115,7 @@ t1,2023-01-01,12:00,BTCUSDT,Sideways,CLOSED,50000,49000`;
 t2,2023-01-02,12:00,BTCUSDT,Long,CLOSED,50000,49000,"data:image/png;base64,AAAA"
 t3,2023-01-03,12:00,BTCUSDT,Long,CLOSED,50000,49000,https://example.com/chart.png`;
 
-        const result = csvService.parseCSVContent(`${header}\n${rows}`, {
-            useUtcDateParsing: true,
-        });
+        const result = csvService.parseCSVContent(`${header}\n${rows}`);
 
         expect(result[0].screenshot).toBeUndefined();
         expect(result[1].screenshot).toBeUndefined();
@@ -142,9 +127,7 @@ t3,2023-01-03,12:00,BTCUSDT,Long,CLOSED,50000,49000,https://example.com/chart.pn
 t1,2023-01-01,12:00,BTCUSDT,Long,Won,50000,49000
 t2,2023-01-02,12:00,BTCUSDT,Long,Open,50000,49000`;
 
-        const [closed, open] = csvService.parseCSVContent(csvContent, {
-            useUtcDateParsing: true,
-        });
+        const [closed, open] = csvService.parseCSVContent(csvContent);
         // The row carries no separate close time; stating the row date keeps
         // the gate's day attribution measurable.
         expect(closed.exitDate).toBe(closed.date);
@@ -158,7 +141,7 @@ t2,2023-01-02,12:00,BTCUSDT,Long,Open,50000,49000`;
 describe('CSV Service — BUG-1067 (no guessed numbers)', () => {
     const header = `ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Stop Loss`;
     const parse = (rows: string[]) =>
-        csvService.parseCSVContentDetailed([header, ...rows].join("\n"), { useUtcDateParsing: true });
+        csvService.parseCSVContentDetailed([header, ...rows].join("\n"));
 
     it('skips and counts a row with an ambiguous or unreadable number', () => {
         const result = parse([
@@ -183,7 +166,6 @@ describe('CSV Service — BUG-1067 (no guessed numbers)', () => {
     it('skips a row whose one-sided take-profit cell is unreadable', () => {
         const result = csvService.parseCSVContentDetailed(
             `${header},TP1 Preis,TP1 %\nt1,2023-01-01,12:00,BTCUSDT,Long,Won,65000,64000,"66,000",`,
-            { useUtcDateParsing: true },
         );
 
         expect(result.skippedCount).toBe(1);

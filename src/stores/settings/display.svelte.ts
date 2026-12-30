@@ -60,7 +60,6 @@ export class DisplaySettingsStore {
   duckReactToTrades = $state<boolean>(defaultSettings.duckReactToTrades);
   showSpinButtons = $state<boolean | "hover">(defaultSettings.showSpinButtons);
   disclaimerAccepted = $state<boolean>(defaultSettings.disclaimerAccepted);
-  useUtcDateParsing = $state<boolean>(defaultSettings.useUtcDateParsing);
   forceEnglishTechnicalTerms = $state<boolean>(
     defaultSettings.forceEnglishTechnicalTerms,
   );

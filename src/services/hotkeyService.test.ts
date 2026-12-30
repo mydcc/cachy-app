@@ -88,7 +88,6 @@ describe("HotkeyService", () => {
       showSidebars: true,
       showTechnicals: true,
       showIndicatorParams: false,
-      useUtcDateParsing: false, // Added missing prop
       debugMode: false, // Added missing prop
       hideUnfilledOrders: false,
       positionViewMode: "detailed",
