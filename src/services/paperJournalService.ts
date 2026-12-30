@@ -223,6 +223,7 @@ class PaperJournalService {
         // happen because the tab closed. The book remembers the verdict.
         journalStorageService.onKeptOut(() => this.settleBotVerdicts());
         void journalState.ready.then(() => this.settleBotVerdicts());
+        journalStorageService.subscribeCommits(() => this.dropStoredVerdicts());
         // A successful restore reloads the page; only a failed one leaves work.
         journalStorageService.onRestoreEnded((replaced) => {
             if (replaced) {
@@ -280,11 +281,14 @@ class PaperJournalService {
         // one.
         const entry = this.newestBotEntry(positionId);
         if (entry === undefined) {
-            // Not readable yet: owed until the journal can answer.
-            if (journalState.isRestoring || journalState.hydrationState !== "ready") {
+            // Owed while an entry can still turn up: not read yet, or booked
+            // by another tab. With journaling off there is none to come.
+            if (
+                journalState.journalsPaperTrades ||
+                journalState.isRestoring ||
+                journalState.hydrationState !== "ready"
+            ) {
                 paperState.oweBotExit(positionId);
-            } else {
-                paperState.settleOwedBotExit(positionId);
             }
             return;
         }
@@ -298,34 +302,25 @@ class PaperJournalService {
         this.applyBotVerdicts();
     }
 
-    /**
-     * By entry id: a reset book reuses position ids, never entry ids. A mark is
-     * dropped once the verdict is stored, so a later change to it stays.
-     */
+    /** By entry id: a reset book reuses position ids, never entry ids. */
     private applyBotVerdicts(): void {
+        this.dropStoredVerdicts();
         const marked = new Set(paperState.botExitEntries);
         if (marked.size === 0) return;
-        const written: string[] = [];
         for (const entry of journalState.entries) {
-            const id = String(entry.id);
-            if (!marked.has(id)) continue;
+            if (entry.exitOrigin === "bot" || !marked.has(String(entry.id))) continue;
             // Refused during a restore: the mark stays for the next pass.
-            if (entry.exitOrigin === "bot" || journalState.updateEntry({ ...entry, exitOrigin: "bot" })) {
-                written.push(id);
-            } else {
+            if (!journalState.updateEntry({ ...entry, exitOrigin: "bot" })) {
                 logger.warn("market", "[Paper] Bot exit verdict not written yet");
             }
         }
-        if (written.length === 0) return;
-        void journalState.flush().then((stored) => {
-            if (!stored) return;
-            // Read again: another tab's version may have been read in meanwhile.
-            paperState.unmarkBotExits(
-                written.filter((id) =>
-                    journalState.entries.some((e) => String(e.id) === id && e.exitOrigin === "bot"),
-                ),
-            );
-        });
+    }
+
+    /** A mark is done once the verdict is stored; a later change to it stays. */
+    private dropStoredVerdicts(): void {
+        paperState.unmarkBotExits(
+            paperState.botExitEntries.filter((id) => journalStorageService.storedExitOrigin(id) === "bot"),
+        );
     }
 
     private newestBotEntry(positionId: string): JournalEntry | undefined {

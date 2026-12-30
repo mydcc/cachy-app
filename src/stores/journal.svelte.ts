@@ -784,6 +784,11 @@ export class JournalManager {
 
   // -- Actions --
 
+  /** False while the trader has simulated fills kept out of the journal. */
+  get journalsPaperTrades(): boolean {
+    return settingsState.journalPaperTrades;
+  }
+
   /**
    * The single write path for a new journal entry.
    *

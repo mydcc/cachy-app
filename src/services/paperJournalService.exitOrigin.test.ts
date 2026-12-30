@@ -172,12 +172,70 @@ describe("BUG-1081 — a paper change another tab's write kept out", () => {
     it("leaves a later change alone once the verdict is stored", async () => {
         const positionId = await open(BOT_STAMP);
         paperJournalService.recordBotExit(positionId);
-        await vi.waitFor(() => expect(paperState.botExitEntries).toHaveLength(0));
+        await vi.waitFor(() => expect(paperState.botExitEntries).toHaveLength(0), { timeout: 3000 });
+        // Gone from the stored book as well, not only from memory.
+        paperState.reloadFromStorage();
+        expect(paperState.botExitEntries).toHaveLength(0);
 
         journalState.updateEntry({ ...entryFor(positionId)!, exitOrigin: "manual" });
         paperJournalService.reconcile();
 
         expect(entryFor(positionId)?.exitOrigin).toBe("manual");
+    });
+
+    it("drops the mark although the entry changes right after the save", async () => {
+        const positionId = await open(BOT_STAMP);
+        expect(await journalState.flush()).toBe(true);
+        const stop = journalStorageService.subscribeCommits(() => {
+            stop();
+            journalState.updateEntry({ ...entryFor(positionId)!, exitOrigin: "manual" });
+        });
+        paperJournalService.recordBotExit(positionId);
+        await journalState.flush();
+
+        expect(paperState.botExitEntries).toHaveLength(0);
+        expect(entryFor(positionId)?.exitOrigin).toBe("manual");
+    });
+
+    it("keeps the mark while the verdict is not stored", async () => {
+        const positionId = await open(BOT_STAMP);
+        expect(await journalState.flush()).toBe(true);
+        const failing = vi
+            .spyOn(journalStorageService, "commitChanges")
+            .mockRejectedValue(new Error("disk full"));
+        try {
+            paperJournalService.recordBotExit(positionId);
+            expect(await journalState.flush()).toBe(false);
+            expect(paperState.botExitEntries).toHaveLength(1);
+        } finally {
+            failing.mockRestore();
+            await journalState.flush();
+        }
+    });
+
+    it("keeps a verdict whose entry this tab has not read yet", async () => {
+        const positionId = await open(BOT_STAMP);
+        const entry = entryFor(positionId)!;
+        journalState.set([]);
+        paperJournalService.recordBotExit(positionId);
+        journalState.addEntry(entry);
+
+        paperJournalService.reconcile();
+
+        expect(entryFor(positionId)?.exitOrigin).toBe("bot");
+        expect(paperState.owedBotExits).toHaveLength(0);
+    });
+
+    it("forgets the verdicts once a restore replaced the journal", async () => {
+        paperState.markBotExit("old-entry");
+        paperState.oweBotExit("old-position");
+
+        journalStorageService.beginRestore();
+        await journalStorageService.endRestore({ discardPending: true });
+        paperState.reloadFromStorage();
+
+        expect(paperState.botExitEntries).toHaveLength(0);
+        expect(paperState.owedBotExits).toHaveLength(0);
     });
 
     it("keeps a verdict that arrives before the journal is read", async () => {

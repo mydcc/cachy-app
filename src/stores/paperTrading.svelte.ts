@@ -655,7 +655,11 @@ class PaperTradingManager {
 
     public oweBotExit(positionId: string): void {
         if (this._owedBotExits.includes(positionId)) return;
-        this._owedBotExits = [...this._owedBotExits, positionId].slice(-MAX_BOT_EXIT_ENTRIES);
+        const next = [...this._owedBotExits, positionId];
+        if (next.length > MAX_BOT_EXIT_ENTRIES) {
+            logger.warn("market", "[Paper] Oldest owed bot exit verdict dropped");
+        }
+        this._owedBotExits = next.slice(-MAX_BOT_EXIT_ENTRIES);
         this.persist();
     }
 

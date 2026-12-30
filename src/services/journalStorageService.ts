@@ -509,6 +509,11 @@ export class JournalStorageService {
     return (await this.reloadHandler(options)) !== false;
   }
 
+  /** `exitOrigin` of an entry as this tab last read or wrote it on the device. */
+  storedExitOrigin(id: string): unknown {
+    return this.seen.get(id)?.record.exitOrigin;
+  }
+
   subscribeCommits(listener: () => void): () => void {
     this.commitListeners.add(listener);
     return () => {
