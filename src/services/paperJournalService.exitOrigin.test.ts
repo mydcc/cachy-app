@@ -141,6 +141,17 @@ describe("BUG-1081 — a paper change another tab's write kept out", () => {
         await other.close();
     });
 
+    it("does not move a kept-out verdict onto a later trade of the same position id", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperJournalService.recordBotExit(positionId);
+        const first = entryFor(positionId)!;
+        journalState.addEntry({ ...first, id: "later-book", exitOrigin: "manual" });
+
+        journalStorageService.announceKeptOut([String(first.id)]);
+
+        expect(journalState.entries.find((e) => e.id === "later-book")?.exitOrigin).toBe("manual");
+    });
+
     it("links the entry another tab booked instead of booking it again", async () => {
         const positionId = await open(BOT_STAMP);
         paperState.clearJournalLink(positionId);
@@ -154,6 +165,27 @@ describe("BUG-1081 — a paper change another tab's write kept out", () => {
     it("links an entry closed by hand in another tab instead of booking it again", async () => {
         const positionId = await open(BOT_STAMP);
         journalState.updateEntry({ ...entryFor(positionId)!, status: "Won" });
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(1);
+    });
+
+    it("links a closed entry without an exit time although a part was closed", async () => {
+        const positionId = await open(BOT_STAMP);
+        await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "0.01",
+            reduceOnly: true,
+        });
+        // Closing stamps an exit time, so an older record without one takes two steps.
+        journalState.updateEntry({ ...entryFor(positionId)!, status: "Won" });
+        journalState.updateEntry({ ...entryFor(positionId)!, exitDate: undefined });
+        expect(entryFor(positionId)?.exitDate).toBeUndefined();
         paperState.clearJournalLink(positionId);
 
         paperJournalService.reconcile();

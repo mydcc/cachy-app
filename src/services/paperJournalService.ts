@@ -226,8 +226,13 @@ class PaperJournalService {
     constructor() {
         // BUG-1081: another tab's write can keep a verdict out; it is owed again.
         journalStorageService.onKeptOut((ids) => {
-            const owed = ids.flatMap((id) => this.writtenVerdicts.get(id) ?? []);
-            for (const positionId of owed) this.recordBotExit(positionId);
+            for (const id of ids) {
+                const positionId = this.writtenVerdicts.get(id);
+                if (positionId === undefined) continue;
+                // A reset book reuses position ids: a later trade has its own exit.
+                const newest = this.newestBotEntry(positionId);
+                if (newest === undefined || String(newest.id) === id) this.recordBotExit(positionId);
+            }
         });
         // A successful restore reloads the page; only a failed one leaves work.
         journalStorageService.onRestoreEnded((replaced) => {
@@ -284,14 +289,7 @@ class PaperJournalService {
         // touched, leaving the one it did close reading as manual
         // (Devin review). Entries are appended, so the last match is the live
         // one.
-        const entries = journalState.entries;
-        let entry: JournalEntry | undefined;
-        for (let i = entries.length - 1; i >= 0; i--) {
-            if (entries[i].tradeId === positionId && entries[i].origin === "bot") {
-                entry = entries[i];
-                break;
-            }
-        }
+        const entry = this.newestBotEntry(positionId);
         if (entry === undefined && journalState.isRestoring) {
             this.owedBotExits.add(positionId);
             return;
@@ -307,6 +305,14 @@ class PaperJournalService {
         } else {
             this.owedBotExits.add(positionId);
         }
+    }
+
+    private newestBotEntry(positionId: string): JournalEntry | undefined {
+        const entries = journalState.entries;
+        for (let i = entries.length - 1; i >= 0; i--) {
+            if (entries[i].tradeId === positionId && entries[i].origin === "bot") return entries[i];
+        }
+        return undefined;
     }
 
     /** Creates or refreshes the entry following each open position. */

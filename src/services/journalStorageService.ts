@@ -845,11 +845,12 @@ export class JournalStorageService {
               (raw) => changedElsewhere(raw, null, op.tabId) && revTime(revOf(raw)) > (op.asOf as number),
             );
             // Nor does it bring back what was deleted since its writer saw it.
+            const known = new Set(op.op === "replace" ? op.known : []);
             const revived =
               op.op === "replace"
                 ? op.entries.filter(
                     (record) =>
-                      op.known?.includes(record.id) &&
+                      known.has(record.id) &&
                       !rawById.has(record.id) &&
                       !clearedByTab.get(op.tabId)?.has(record.id),
                   )

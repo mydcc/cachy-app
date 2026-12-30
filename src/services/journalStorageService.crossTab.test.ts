@@ -331,6 +331,15 @@ describe("BUG-1081 — writes from a tab with an older copy", () => {
     expect(result.status === "ready" && result.replaceRefused).toBe(true);
   });
 
+  it("applies a replacement written while closing that adds a trade", async () => {
+    const { b, bEntries } = await twoTabs();
+    expect(b.appendWalOpsSync({ replaceAll: [bEntries[0], entry("new")] }).ok).toBe(true);
+
+    await tab().loadAll();
+
+    expect((await stored()).map((record) => record.id).sort()).toEqual(["new", "t1"]);
+  });
+
   it("does not clear the journal for a tab that closed before its first read", async () => {
     const seed = tab();
     await load(seed);
