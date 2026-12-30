@@ -27,6 +27,7 @@
  * separate so the simulator can be exercised without a Svelte runtime.
  */
 
+import { logger } from "../services/logger";
 import { browser } from "$app/env";
 import { Decimal } from "decimal.js";
 import { z } from "zod";
@@ -457,6 +458,8 @@ const PaperStateSchema = z.object({
     journalLinks: z.record(z.string(), z.string()).catch({}),
     /** Journal entry ids whose position a bot's exit lane closed (BUG-1081). */
     botExitEntries: z.array(z.string()).catch([]),
+    /** Positions with such a verdict whose entry was not readable yet. */
+    owedBotExits: z.array(z.string()).catch([]),
     positionMetadata: z.record(z.string(), PositionMetadataSchema).catch({}),
     nextId: z.number().int().nonnegative().catch(1),
 });
@@ -472,6 +475,7 @@ class PaperTradingManager {
     private _fills = $state<PaperFill[]>([]);
     private _journalLinks = $state<Record<string, string>>({});
     private _botExitEntries: string[] = [];
+    private _owedBotExits: string[] = [];
     private _positionMetadata = $state<Record<string, PositionMetadata>>({});
     private _nextId = $state(1);
     /**
@@ -620,17 +624,51 @@ class PaperTradingManager {
     }
 
     /**
-     * Kept with the book because it is written at once: a journal save that
-     * never lands can then be repeated by a later session. Survives a reset,
-     * as the journal entries do.
+     * Bot exit verdicts not yet seen as stored. Kept with the book because it
+     * is written at once, so a later session can repeat a journal save that
+     * never landed. Survives a reset, as the journal entries do.
      */
     public get botExitEntries(): readonly string[] {
         return this._botExitEntries;
     }
 
+    public get owedBotExits(): readonly string[] {
+        return this._owedBotExits;
+    }
+
     public markBotExit(entryId: string): void {
         if (this._botExitEntries.includes(entryId)) return;
-        this._botExitEntries = [...this._botExitEntries, entryId].slice(-MAX_BOT_EXIT_ENTRIES);
+        const next = [...this._botExitEntries, entryId];
+        if (next.length > MAX_BOT_EXIT_ENTRIES) {
+            logger.warn("market", "[Paper] Oldest unsaved bot exit verdict dropped");
+        }
+        this._botExitEntries = next.slice(-MAX_BOT_EXIT_ENTRIES);
+        this.persist();
+    }
+
+    public unmarkBotExits(entryIds: readonly string[]): void {
+        const next = this._botExitEntries.filter((id) => !entryIds.includes(id));
+        if (next.length === this._botExitEntries.length) return;
+        this._botExitEntries = next;
+        this.persist();
+    }
+
+    public oweBotExit(positionId: string): void {
+        if (this._owedBotExits.includes(positionId)) return;
+        this._owedBotExits = [...this._owedBotExits, positionId].slice(-MAX_BOT_EXIT_ENTRIES);
+        this.persist();
+    }
+
+    public settleOwedBotExit(positionId: string): void {
+        if (!this._owedBotExits.includes(positionId)) return;
+        this._owedBotExits = this._owedBotExits.filter((id) => id !== positionId);
+        this.persist();
+    }
+
+    /** After a restore replaced the journal the verdicts belong to the old one. */
+    public clearBotExits(): void {
+        this._botExitEntries = [];
+        this._owedBotExits = [];
         this.persist();
     }
 
@@ -677,6 +715,7 @@ class PaperTradingManager {
                     fills: this._fills,
                     journalLinks: this._journalLinks,
                     botExitEntries: this._botExitEntries,
+                    owedBotExits: this._owedBotExits,
                     positionMetadata: this._positionMetadata,
                     nextId: this._nextId,
                 }),
@@ -712,6 +751,7 @@ class PaperTradingManager {
             this._fills = parsed.data.fills as PaperFill[];
             this._journalLinks = parsed.data.journalLinks;
             this._botExitEntries = parsed.data.botExitEntries;
+            this._owedBotExits = parsed.data.owedBotExits;
             this._positionMetadata = parsed.data.positionMetadata || {};
             this._nextId = parsed.data.nextId;
         } catch {
@@ -745,6 +785,7 @@ class PaperTradingManager {
         this._fills = [];
         this._journalLinks = {};
         this._botExitEntries = [];
+        this._owedBotExits = [];
         this._positionMetadata = {};
         this._nextId = 1;
         this._bookUnreadable = false;

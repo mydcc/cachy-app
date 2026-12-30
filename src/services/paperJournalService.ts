@@ -215,20 +215,18 @@ class PaperJournalService {
      * tick would serialise the whole journal to `localStorage` once a second
      * for an unrealised number the panel already shows live.
      */
-    /** Bot exit verdicts a running restore refused. */
-    private owedBotExits = new Set<string>();
     /** Positions whose entry a running restore refused, as last seen. */
     private owedOpenings = new Map<string, PaperPosition>();
 
     constructor() {
         // BUG-1081: a save can be kept out by another tab's write, or never
         // happen because the tab closed. The book remembers the verdict.
-        journalStorageService.onKeptOut(() => this.applyBotVerdicts());
-        void journalState.ready.then(() => this.applyBotVerdicts());
+        journalStorageService.onKeptOut(() => this.settleBotVerdicts());
+        void journalState.ready.then(() => this.settleBotVerdicts());
         // A successful restore reloads the page; only a failed one leaves work.
         journalStorageService.onRestoreEnded((replaced) => {
             if (replaced) {
-                this.owedBotExits.clear();
+                paperState.clearBotExits();
                 this.owedOpenings.clear();
             } else {
                 this.reconcile();
@@ -248,8 +246,7 @@ class PaperJournalService {
                 if (inBook && paperState.journalLink(positionId) === undefined) this.createEntry(position);
                 else this.owedOpenings.delete(positionId);
             }
-            for (const positionId of [...this.owedBotExits]) this.recordBotExit(positionId);
-            this.applyBotVerdicts();
+            this.settleBotVerdicts();
             this.completeBotShareEntries();
             this.openEntries();
             this.completeClosedEntries();
@@ -282,32 +279,53 @@ class PaperJournalService {
         // (Devin review). Entries are appended, so the last match is the live
         // one.
         const entry = this.newestBotEntry(positionId);
-        if (entry === undefined && journalState.isRestoring) {
-            this.owedBotExits.add(positionId);
+        if (entry === undefined) {
+            // Not readable yet: owed until the journal can answer.
+            if (journalState.isRestoring || journalState.hydrationState !== "ready") {
+                paperState.oweBotExit(positionId);
+            } else {
+                paperState.settleOwedBotExit(positionId);
+            }
             return;
         }
-        if (entry !== undefined) paperState.markBotExit(String(entry.id));
-        if (entry === undefined || entry.exitOrigin === "bot") {
-            this.owedBotExits.delete(positionId);
-            return;
-        }
-        // Refused during a restore: owed until it is taken.
-        if (journalState.updateEntry({ ...entry, exitOrigin: "bot" })) {
-            this.owedBotExits.delete(positionId);
-        } else {
-            this.owedBotExits.add(positionId);
-        }
+        paperState.markBotExit(String(entry.id));
+        paperState.settleOwedBotExit(positionId);
+        this.applyBotVerdicts();
     }
 
-    /** By entry id: a reset book reuses position ids, never entry ids. */
+    private settleBotVerdicts(): void {
+        for (const positionId of [...paperState.owedBotExits]) this.recordBotExit(positionId);
+        this.applyBotVerdicts();
+    }
+
+    /**
+     * By entry id: a reset book reuses position ids, never entry ids. A mark is
+     * dropped once the verdict is stored, so a later change to it stays.
+     */
     private applyBotVerdicts(): void {
         const marked = new Set(paperState.botExitEntries);
         if (marked.size === 0) return;
+        const written: string[] = [];
         for (const entry of journalState.entries) {
-            if (entry.exitOrigin !== "bot" && marked.has(String(entry.id))) {
-                journalState.updateEntry({ ...entry, exitOrigin: "bot" });
+            const id = String(entry.id);
+            if (!marked.has(id)) continue;
+            // Refused during a restore: the mark stays for the next pass.
+            if (entry.exitOrigin === "bot" || journalState.updateEntry({ ...entry, exitOrigin: "bot" })) {
+                written.push(id);
+            } else {
+                logger.warn("market", "[Paper] Bot exit verdict not written yet");
             }
         }
+        if (written.length === 0) return;
+        void journalState.flush().then((stored) => {
+            if (!stored) return;
+            // Read again: another tab's version may have been read in meanwhile.
+            paperState.unmarkBotExits(
+                written.filter((id) =>
+                    journalState.entries.some((e) => String(e.id) === id && e.exitOrigin === "bot"),
+                ),
+            );
+        });
     }
 
     private newestBotEntry(positionId: string): JournalEntry | undefined {
@@ -623,7 +641,6 @@ class PaperJournalService {
         });
         if (completed) {
             paperState.clearJournalLink(positionId);
-            this.owedBotExits.delete(positionId);
         }
     }
 }

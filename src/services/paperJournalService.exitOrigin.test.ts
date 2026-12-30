@@ -169,6 +169,35 @@ describe("BUG-1081 — a paper change another tab's write kept out", () => {
         });
     });
 
+    it("leaves a later change alone once the verdict is stored", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperJournalService.recordBotExit(positionId);
+        await vi.waitFor(() => expect(paperState.botExitEntries).toHaveLength(0));
+
+        journalState.updateEntry({ ...entryFor(positionId)!, exitOrigin: "manual" });
+        paperJournalService.reconcile();
+
+        expect(entryFor(positionId)?.exitOrigin).toBe("manual");
+    });
+
+    it("keeps a verdict that arrives before the journal is read", async () => {
+        const positionId = await open(BOT_STAMP);
+        const entry = entryFor(positionId)!;
+        journalState.set([]);
+        journalState.hydrationState = "loading";
+        try {
+            paperJournalService.recordBotExit(positionId);
+            paperState.reloadFromStorage();
+        } finally {
+            journalState.hydrationState = "ready";
+        }
+        journalState.addEntry(entry);
+
+        paperJournalService.reconcile();
+
+        expect(entryFor(positionId)?.exitOrigin).toBe("bot");
+    });
+
     it("does not move a kept-out verdict onto a later trade of the same position id", async () => {
         const positionId = await open(BOT_STAMP);
         paperJournalService.recordBotExit(positionId);
