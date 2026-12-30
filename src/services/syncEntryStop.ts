@@ -56,16 +56,8 @@ const FILL_SLACK_MS = 5_000;
 
 const FILLED = new Set(["FILLED", "PART_FILLED", "PART_FILLED_CANCELED"]);
 
-/**
- * BUG-1045 — the stop the entry order itself carried, the only one that counts
- * for R. A stop read later cannot: it can be moved in place. `completeFrom` is
- * the time from which no order of the list is missing. Unknown rather than
- * guessed: a wrong stop makes a wrong R that looks like a measured one.
- */
-const hasPresentStop = (o: EntryOrder): boolean => {
-  const raw = o.slPrice === undefined ? "" : String(o.slPrice).trim();
-  return raw !== "" && raw !== "0";
-};
+/** Whether the order names a stop at all. An unreadable one counts, a zero in any spelling does not. */
+const hasPresentStop = (o: EntryOrder): boolean => !/^-?0*\.?0*$/.test(String(o.slPrice ?? "").trim());
 
 /**
  * BUG-1045 — the stop the entry order itself carried, the only one that counts
@@ -79,7 +71,11 @@ export function entryStopOutcomeOf(
   completeFrom: number,
 ): EntryStopOutcome {
   const { side, openedAt, entryPrice, positionId } = position;
-  if (side === undefined || openedAt <= 0 || entryPrice === undefined) return { stop: undefined, unassigned: false };
+  if (side === undefined || openedAt <= 0 || entryPrice === undefined) {
+    // Nothing to match by; an order that names the position still says there was a stop.
+    const named = orders.some((o) => positionId && String(o.positionId) === String(positionId) && hasPresentStop(o));
+    return { stop: undefined, unassigned: named };
+  }
   const entrySide = side === "long" ? "BUY" : "SELL";
 
   const opening = orders.filter(
@@ -95,7 +91,8 @@ export function entryStopOutcomeOf(
   // What it filled at; a market order names no other price.
   const filledAt = (o: EntryOrder) => priceOf(o.avgPrice, o.averagePrice, o.price);
   // One without any price could be the order as well as one that matches.
-  const rivals = opening.filter((o) => !o.positionId && (filledAt(o)?.eq(entryPrice) ?? true));
+  // Where the position names no id, an order that names one is a candidate too.
+  const rivals = opening.filter((o) => (!positionId || !o.positionId) && (filledAt(o)?.eq(entryPrice) ?? true));
   const [only] = rivals;
   const alike =
     rivals.length === 1 &&

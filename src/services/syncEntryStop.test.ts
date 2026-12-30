@@ -118,4 +118,23 @@ describe("BUG-1045 — the stop used for R comes from the entry order only", () 
     expect(unassigned([order({ slPrice: "abc" })])).toBe(true);
     expect(unassigned([order({ positionId: "POS-9", slPrice: "48000" })])).toBe(false);
   });
+
+  it("flags linked stops that disagree or cannot be an entry stop, not a zero in any spelling", () => {
+    const linked = (slPrice: string | undefined) => order({ positionId: "POS-1", slPrice });
+    const unassigned = (...orders: EntryOrder[]) => entryStopOutcomeOf(orders, position, 0).unassigned;
+    expect(unassigned(linked("49000"), linked("48000"))).toBe(true);
+    expect(unassigned(linked("51000"))).toBe(true);
+    for (const none of ["0", "0.00", "-0", "", null as unknown as string]) expect(unassigned(linked(none))).toBe(false);
+  });
+
+  it("flags a named order's stop where the position cannot be matched at all", () => {
+    const named = order({ positionId: "POS-1" });
+    expect(entryStopOutcomeOf([named], { ...position, openedAt: 0 }, 0)).toEqual({ stop: undefined, unassigned: true });
+    expect(entryStopOutcomeOf([order()], { ...position, openedAt: 0 }, 0).unassigned).toBe(false);
+  });
+
+  it("does not let an unnamed order win over a named one where the position names no id", () => {
+    const unnamed = { ...position, positionId: undefined as never };
+    expect(stop([order({ positionId: "POS-1" }), order({ slPrice: "48000" })], 0, unnamed)).toBeUndefined();
+  });
 });

@@ -18,7 +18,8 @@ depends_on: [BUG-1040]
 
 > **State note.** Split into two stages.
 > Stage 1 (branch `fix/synced-position-stop`): the stop for R comes from the entry
-> order only, nothing is guessed, and an unknown R is blank everywhere.
+> order only, nothing is guessed, and an unknown R is blank everywhere. A different
+> stop the open entry held is kept as a note line and does not count for R.
 > Stage 2, open: current stop from the TP/SL lists by position id, open positions,
 > backfill of entries imported while a list was incomplete, the `plan` list, and the
 > text of `apiErrors.syncOrdersIncomplete`.

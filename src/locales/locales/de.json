@@ -4558,6 +4558,7 @@
       "plan": "Trigger-Orders"
     },
     "syncEntryStopUnknown": "Stop-Loss der Einstiegsorder konnte für {symbols} nicht zugeordnet werden; R bleibt unbekannt.",
+    "syncStopMovedToNotes": "Der zuvor gespeicherte Stop von {symbols} steht jetzt in den Notizen des Trades; für R zählt er nicht.",
     "syncNoNewData": "No new positions found.",
     "syncUnresolved": "Geschlossen, aber noch ohne gebuchtes Ergebnis: {symbols}. Synchronisiere später erneut oder kläre das Ergebnis im Journal in den Details des Trades.",
     "syncFailed": "Sync failed: {error}",

@@ -3993,6 +3993,7 @@
       "plan": "trigger orders"
     },
     "syncEntryStopUnknown": "The entry order's stop loss could not be assigned for {symbols}; R stays unknown.",
+    "syncStopMovedToNotes": "The stop stored earlier for {symbols} is now in the trade's notes; it does not count for R.",
     "syncNoNewData": "No new positions found.",
     "syncUnresolved": "Closed, but no result booked yet: {symbols}. Sync again later, or settle the result in the trade's details in the journal.",
     "syncFailed": "Sync failed: {error}",

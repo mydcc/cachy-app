@@ -127,7 +127,14 @@ describe("BUG-1045 — a synced trade without a known stop has no R", () => {
 
   it("leaves an entry that still waits for its result out of the average R/R", () => {
     const known = entry({ id: "2", stopLossPrice: new Decimal("61"), riskAmount: new Decimal("1"), totalRR: new Decimal("-2") });
-    const waiting = entry({ id: "3", stopLossPrice: new Decimal("59"), riskAmount: new Decimal("1"), totalRR: new Decimal(0), unresolvedSince: "2026-12-26T09:00:00.000Z" });
+    const waiting = entry({ id: "3", stopLossPrice: new Decimal("59"), riskAmount: new Decimal("1"), totalRR: new Decimal("-5"), unresolvedSince: "2026-12-26T09:00:00.000Z" });
     expect(calculatePerformanceStats([known, waiting])?.avgRR.toString()).toBe("-2");
+  });
+
+  it("sorts a zero stop as missing in the SL/ATR column", () => {
+    const known = entry({ id: "known", stopLossPrice: new Decimal("61") });
+    const rows = [entry({ id: "none" }), known];
+    expect(sortJournalEntries(rows, "slAtr", "desc").map((row) => row.id)).toEqual(["known", "none"]);
+    expect(sortJournalEntries(rows, "slAtr", "asc").map((row) => row.id)).toEqual(["none", "known"]);
   });
 });

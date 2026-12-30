@@ -703,6 +703,30 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         expect(day.loss.toString()).toBe("-20");
     });
 
+    const hinted = () =>
+        translateMock.mock.calls
+            .filter(([key]) => key === "apiErrors.syncStopMovedToNotes")
+            .map(([, options]) => options?.values?.symbols);
+
+    it.each([
+        ["stored", () => {}, "apiErrors.syncStopMovedToNotes"],
+        ["not stored", () => journalFlushMock.mockResolvedValueOnce(false), "journal.saveError apiErrors.syncStopMovedToNotes"],
+    ])("moves an open entry's stop to the notes and names the symbol, %s (BUG-1045)", async (_case, arrange, message) => {
+        await sync({ pending: [pendingPos(), pendingPos({ positionId: "POS-2" })] });
+        for (const e of journal()) Object.assign(e, { stopLossPrice: "95" });
+        translateMock.mockClear();
+        arrange();
+
+        await sync({ history: [closedPos(), closedPos({ positionId: "POS-2" })] });
+
+        for (const e of journal()) {
+            expect(String(e.stopLossPrice)).toBe("0");
+            expect(e.notes).toContain("Stop before close: 95");
+        }
+        expect(hinted()).toEqual(["BTCUSDT"]);
+        expect(uiMocks.showError).toHaveBeenLastCalledWith(message);
+    });
+
     it("keeps what the trader entered, and replaces only the note the sync wrote", async () => {
         await sync({ pending: [pendingPos(), pendingPos({ positionId: "POS-2", symbol: "ETHUSDT" })] });
         const theirs = { notes: "my reason", tags: ["breakout"], screenshot: "https://img.example/1.png", timeframe: "4h" };

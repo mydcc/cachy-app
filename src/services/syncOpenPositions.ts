@@ -460,31 +460,12 @@ export function riskFigures(
 }
 
 /**
- * The entry-order stop of the closed trade wins. Only where that stop is unknown
- * a plausible stop already on the open entry takes over, on the losing side of
- * its entry; any other positive stop is cleared rather than turned into a
- * measured-looking R (BUG-1045).
+ * A stop the open entry held that the closed trade does not carry (BUG-1045).
+ * Only the entry order's stop counts for R, so it is not taken over.
  */
-function keptStop(open: JournalEntry, closed: JournalEntry) {
-  const closedStop = new Decimal(closed.stopLossPrice ?? 0);
-  const openStop = new Decimal(open.stopLossPrice ?? 0);
-  const direction = directionOfSide(closed.tradeType);
-  const plausible = (stop: Decimal) =>
-    stop.gt(0) &&
-    closed.entryPrice !== undefined &&
-    (direction === "long" ? stop.lt(closed.entryPrice) : direction === "short" ? stop.gt(closed.entryPrice) : false);
-  if (plausible(closedStop)) return {};
-  if (!plausible(openStop)) {
-    return !closedStop.isZero() || !openStop.isZero()
-      ? { stopLossPrice: new Decimal(0), riskAmount: new Decimal(0), totalRR: new Decimal(0) }
-      : {};
-  }
-  const figures = riskFigures(openStop, closed.entryPrice, closed.positionSize, new Decimal(closed.totalNetProfit ?? 0));
-  return {
-    stopLossPrice: openStop,
-    riskAmount: figures.riskAmount,
-    totalRR: closed.unresolvedSince === undefined ? figures.totalRR : new Decimal(0),
-  };
+export function replacedStop(open: JournalEntry, closed: JournalEntry): Decimal | undefined {
+  const held = new Decimal(open.stopLossPrice ?? 0);
+  return held.gt(0) && !held.eq(closed.stopLossPrice ?? 0) ? held : undefined;
 }
 
 /**
@@ -493,11 +474,14 @@ function keptStop(open: JournalEntry, closed: JournalEntry) {
  */
 export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): JournalEntry {
   const ownTimeframe = open.timeframe !== undefined && open.timeframe !== closed.timeframe;
+  const notes = OPEN_POSITION_NOTE.test(open.notes ?? "") ? closed.notes : open.notes;
+  // Replaced is not lost: the trader can still read it.
+  const replaced = replacedStop(open, closed);
   return {
     ...open,
     ...closed,
     id: open.id,
-    notes: OPEN_POSITION_NOTE.test(open.notes ?? "") ? closed.notes : open.notes,
+    notes: replaced ? [notes, `Stop before close: ${replaced.toString()}`].filter(Boolean).join("\n") : notes,
     tags: open.tags,
     targets: open.targets,
     calculatedTpDetails: open.calculatedTpDetails,
@@ -507,7 +491,6 @@ export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): Journa
     maxPotentialProfit: open.maxPotentialProfit,
     // An ATR belongs to its timeframe (ADR-0034): the sync's own is dropped with it.
     ...(ownTimeframe ? { timeframe: open.timeframe, atrValue: open.atrValue } : {}),
-    ...keptStop(open, closed),
     ...(closed.unresolvedSince === undefined
       ? { unresolvedSince: undefined }
       : {

@@ -146,6 +146,9 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
         // Sort by R/R first: the column is hidden in grouped mode, the sort remains.
         const header = [...host.querySelectorAll("thead th")].find((th) => th.textContent?.trim().startsWith("R/R"));
         expect(header).toBeDefined();
+        // Twice, ascending: by its zero alone the unknown group would then come first.
+        header!.click();
+        flushSync();
         header!.click();
         flushSync();
         host.querySelector<HTMLInputElement>('.pivot-toggle input[role="switch"]')!.click();

@@ -3491,6 +3491,7 @@ export type TranslationKey =
   | "apiErrors.syncOrderLists.tpsl"
   | "apiErrors.syncOrderLists.plan"
   | "apiErrors.syncEntryStopUnknown"
+  | "apiErrors.syncStopMovedToNotes"
   | "apiErrors.syncNoNewData"
   | "apiErrors.syncUnresolved"
   | "apiErrors.syncFailed"
