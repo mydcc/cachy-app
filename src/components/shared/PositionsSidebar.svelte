@@ -39,7 +39,7 @@
   import { activeExchange } from "../../services/exchange";
   import { paperAccountFeed } from "../../services/paperAccountFeed";
   import { paperState } from "../../stores/paperTrading.svelte";
-  import { getDisplayMessage } from "../../utils/errorUtils";
+  import { containsSensitiveErrorToken, getDisplayMessage } from "../../utils/errorUtils";
   import { logger } from "../../services/logger";
   import { unwrapApiEnvelope } from "../../utils/utils";
   import {
@@ -297,7 +297,12 @@
       // Basic check if translation exists (usually if it returns same key, it's missing)
       if (translation && translation !== key) return translation;
     }
-    return data.error || $_("apiErrors.generic");
+    return safeVenueText(data.error);
+  }
+
+  /** Venue text for a banner, without an echoed key or token (BUG-1092). */
+  function safeVenueText(text: string | undefined): string {
+    return !text || containsSensitiveErrorToken(text) ? $_("apiErrors.generic") : text;
   }
 
   // Map AccountState Position to OMSPosition
@@ -1342,7 +1347,8 @@
     try {
         const res = (await activeExchange().trading.cancelOrder(symbol, orderId)) as { error?: string } | undefined;
         if (res && res.error) {
-            uiState.showError($_("dashboard.alerts.cancelOrderError", { values: { error: res.error } }) || `Cancel failed: ${res.error}`);
+            const error = safeVenueText(res.error);
+            uiState.showError($_("dashboard.alerts.cancelOrderError", { values: { error } }) || `Cancel failed: ${error}`);
         } else {
              uiState.showToast($_("dashboard.alerts.cancelOrderSuccess") || "Order cancelled", "success");
              fetchPendingOrders();

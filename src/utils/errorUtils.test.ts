@@ -177,6 +177,28 @@ describe("errorUtils", () => {
     });
   });
 
+  describe("secret masking on direct display (BUG-1092)", () => {
+    const echoed = new BitunixApiError(10002, "apiErrors.generic", `bad signature ${"a1".repeat(32)}`);
+
+    it("replaces an echoed secret with the generic label", () => {
+      expect(getDisplayMessage(echoed)).toBe("apiErrors.generic");
+      expect(getDisplayMessage(echoed, ((key: string) => `translated ${key}`) as never)).toBe(
+        "translated apiErrors.generic",
+      );
+    });
+
+    it("keeps the generic key when the translator throws", () => {
+      const broken = (() => {
+        throw new Error("broken");
+      }) as never;
+      expect(getDisplayMessage(echoed, broken)).toBe("apiErrors.generic");
+    });
+
+    it("masks what mapApiErrorToLabel passes through", () => {
+      expect(mapApiErrorToLabel(echoed)).toBe("apiErrors.generic");
+    });
+  });
+
   describe("extractEntryErrorDetail", () => {
     it("preserves the venue code when the display is the generic key", () => {
       expect(extractEntryErrorDetail(new BitunixApiError("10002", "apiErrors.generic"))).toBe("API Error (10002)");

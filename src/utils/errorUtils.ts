@@ -44,8 +44,22 @@ export function getErrorMessage(e: unknown): string {
  * preserved in `rawMessage`. Callers that surface errors directly to the
  * user must prefer `rawMessage`, falling back to the Error message for
  * non-API errors (e.g. "tradeErrors.positionNotFound").
+ *
+ * A message that echoes a key, signature or token is replaced by the generic
+ * label (BUG-1092).
  */
 export function getDisplayMessage(e: unknown, t?: Translate): string {
+    const message = composeDisplayMessage(e, t);
+    if (!containsSensitiveErrorToken(message)) return message;
+    try {
+        return t ? t("apiErrors.generic") : "apiErrors.generic";
+    } catch {
+        return "apiErrors.generic";
+    }
+}
+
+/** Unmasked. Only for callers that apply their own masking and code fallback. */
+function composeDisplayMessage(e: unknown, t?: Translate): string {
     if (
         t &&
         e &&
@@ -179,7 +193,7 @@ function extractRawCodeFallback(e: unknown): string | null {
  * `"apiErrors.generic"`.
  */
 export function extractEntryErrorDetail(e: unknown): string {
-    const display = getDisplayMessage(e).trim();
+    const display = composeDisplayMessage(e).trim();
     if (containsSensitiveErrorToken(display)) {
         return "apiErrors.generic";
     }
@@ -317,7 +331,7 @@ function formatVenueActionErrorInner(
         return fallback();
     }
 
-    const display = getDisplayMessage(e, t).trim();
+    const display = composeDisplayMessage(e, t).trim();
     if (!display) {
         if (useCodeFallback) {
             const codeFallback = extractRawCodeFallback(e);
@@ -435,9 +449,7 @@ export function mapApiErrorToLabel(error: unknown): string {
     // Simple mapping for now, can be expanded
     if (msg.includes("429")) return "apiErrors.tooManyRequests";
     if (msg.includes("401")) return "apiErrors.unauthorized";
-    // FEAT-0405 — client-side signing refusals (SIGNING_*) never left the
-    // device, so no trader can act on the code. Map them to the generic
-    // failure label instead of surfacing the raw code in a toast.
-    if (/^SIGNING_[A-Z_]+$/.test(msg.trim())) return "apiErrors.generic";
-    return msg;
+    // FEAT-0405 / BUG-1092 — signing refusals (SIGNING_*) and echoed secrets
+    // become the generic failure label instead of reaching a toast.
+    return containsSensitiveErrorToken(msg) ? "apiErrors.generic" : msg;
 }
