@@ -21,6 +21,30 @@ import { Decimal } from "decimal.js";
 import type { JournalEntry } from "../stores/types";
 
 describe("csvService", () => {
+  it("keeps the current stop through export and import, and keeps an unknown one unknown (BUG-1045)", () => {
+    const entry = (id: string, currentStopPrice?: Decimal) =>
+      ({
+        id,
+        date: "2023-01-01T12:00:00.000Z",
+        symbol: "BTCUSDT",
+        tradeType: "long",
+        status: "Won",
+        stopLossPrice: new Decimal(49000),
+        currentStopPrice,
+        notes: "",
+        targets: [],
+        tags: [],
+        calculatedTpDetails: [],
+      }) as unknown as JournalEntry;
+
+    const read = csvService.parseCSVContent(
+      csvService.generateCSVContent([entry("1", new Decimal("49700.5")), entry("2")]),
+    );
+
+    expect(read.map((e) => e.currentStopPrice?.toString())).toEqual(["49700.5", undefined]);
+    expect(read.map((e) => String(e.stopLossPrice))).toEqual(["49000", "49000"]);
+  });
+
   it("should generate CSV string correctly", () => {
     const mockJournal: JournalEntry[] = [
       {

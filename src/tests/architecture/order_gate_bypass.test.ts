@@ -945,7 +945,12 @@ describe("FEAT-0068 — ungated envelope paths are allowlisted, not invisible", 
         "/api/sync/orders": "Write to the sync backend (order import), not exchange state. No gate pass by design.",
         "/api/sync/positions-pending": "Sync-backend pending-positions import, not exchange state.",
         "/api/sync/positions-history": "Read: positions-history import.",
+        "/api/tpsl": "Read: resting TP/SL list for the journal sync (BUG-1045). Only `pending`, see below.",
     };
+
+    // This path also writes, and the gate scan above does not know `cancel` and
+    // `modify`: an ungated call here must name the one read action.
+    const UNGATED_ACTIONS: Record<string, RegExp> = { "/api/tpsl": /\baction:\s*"pending"/ };
 
     // Unit tests for `envelopeAliases` (defined above, next to
     // `transportNamesIn`): the repo-wide scan below cannot take synthetic
@@ -1016,7 +1021,7 @@ describe("FEAT-0068 — ungated envelope paths are allowlisted, not invisible", 
                 // route, so it looks up by its bare path.
                 const rawPath = tail.match(/cachyPath:\s*["']([^"']+)["']/)?.[1];
                 const cachyPath = rawPath?.split("?")[0];
-                if (!cachyPath || !(cachyPath in UNGATED_ENVELOPE_ALLOWLIST)) {
+                if (!cachyPath || !(cachyPath in UNGATED_ENVELOPE_ALLOWLIST) || UNGATED_ACTIONS[cachyPath]?.test(args) === false) {
                     unlisted.push({ file: relative, line: i + 1, excerpt: lines[i].trim() });
                 }
             }

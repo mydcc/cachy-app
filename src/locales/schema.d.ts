@@ -1646,6 +1646,7 @@ export type TranslationKey =
   | "journal.accountUnknown"
   | "journal.saveFailed"
   | "journal.saveError"
+  | "journal.currentStop"
   | "journal.stopBeforeClose"
   | "journal.saveBlockedReload"
   | "journal.restoreInProgress"

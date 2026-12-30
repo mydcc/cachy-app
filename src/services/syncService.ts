@@ -50,6 +50,14 @@ import {
 } from "../utils/exchange/venueQueries";
 import { ORDERS_PAGE_SIZE, readOrderHistory } from "./syncOrderHistory";
 import { entryStopOutcomeOf, type EntryOrder } from "./syncEntryStop";
+import {
+  currentStopField,
+  endedStopOf,
+  readRestingStops,
+  restingStopOf,
+  type TpSlStopRow,
+} from "./syncCurrentStop";
+import { backfillStops } from "./syncStopBackfill";
 import type { Kline } from "./technicalsTypes";
 import {
   awaitsResult,
@@ -366,6 +374,20 @@ export const syncService = {
       // 3. Orders (non-critical) — the walk ran alongside the batch above.
       const { incomplete: incompleteLists, lists: orderLists } = await ordersPromise;
 
+      // BUG-1045: the stops resting now, asked for only when a position is open.
+      const restingStops = pendingPositions.length > 0 ? await readRestingStops(signingKeys, appFetch) : [];
+      const restingStopFor = (p: RawSyncPosition) => {
+        // Reported only where an entry is written that needed the list.
+        if (restingStops === null) isPartialSync = true;
+        return currentStopField(
+          restingStopOf(restingStops, {
+            positionId: String(p.positionId ?? ""),
+            symbol: p.symbol,
+            size: priceOf(p.qty, p.size),
+          }),
+        );
+      };
+
       // FEAT-0253 — learn this account's real maker/taker rates from the fills
       // the broker actually charged it. Awaited so the calculator has the
       // derived rates by the time the sync reports done, but it never throws:
@@ -470,6 +492,7 @@ export const syncService = {
           entryPrice: priceOf(p.avgOpenPrice, p.entryPrice),
           exitPrice: new Decimal(0), // Open
           stopLossPrice: new Decimal(0), // Pending
+          ...restingStopFor(p),
           totalNetProfit: new Decimal(p.unrealizedPNL || 0), // Unrealized
           totalFees: new Decimal(0), // Fees usually not final for open pos
           notes: openPositionNote(funding?.toFixed(4) ?? "—"),
@@ -794,6 +817,14 @@ export const syncService = {
             entryPrice,
             exitPrice: closePrice,
             stopLossPrice: stopLoss,
+            ...currentStopField(
+              endedStopOf(orderLists.tpsl.orders as TpSlStopRow[], orderLists.tpsl.completeFrom, {
+                positionId: String(p.positionId ?? ""),
+                symbol: p.symbol,
+                size: priceOf(qty),
+                openedAt: posTime,
+              }),
+            ),
             mae,
             mfe,
             efficiency,
@@ -846,8 +877,12 @@ export const syncService = {
         processedItems += batch.length;
       }
 
+      // BUG-1045: stops a list could not give at import are added once it can.
+      const backfillable = synced.filter((j) => backfillStops(j, orderLists) !== undefined);
+
       let journalSetOk = true;
       if (
+        backfillable.length > 0 ||
         newEntries.length > 0 ||
         refreshes.length > 0 ||
         unresolved.length > 0 ||
@@ -886,12 +921,22 @@ export const syncService = {
           const entry = storedNow.get(String(known.id));
           // Deleted or settled in between: the next sync starts from that.
           if (entry === undefined || settledByHand(known, entry)) return [];
-          return [{ ...refreshOpenEntry(entry, position), accountId: syncAccountId }];
+          return [{ ...refreshOpenEntry(entry, position), ...restingStopFor(position), accountId: syncAccountId }];
         });
+        const written = new Set(
+          [...stampedNew, ...refreshed, ...marked, ...emptied, ...bookedByGrid].map((j) => String(j.id)),
+        );
+        const backfilled = backfillable.flatMap((before) => {
+          const entry = written.has(String(before.id)) ? undefined : storedNow.get(String(before.id));
+          // Settled by hand in between: the next sync starts from that.
+          const filled = entry && !settledByHand(before, entry) && backfillStops(entry, orderLists);
+          return filled ? [{ ...filled, accountId: syncAccountId }] : [];
+        });
+        refreshedCount += backfilled.length;
 
         journalSetOk =
           journalState.applySyncDiff({
-            upserts: [...stampedNew, ...refreshed, ...marked, ...emptied],
+            upserts: [...stampedNew, ...refreshed, ...marked, ...emptied, ...backfilled],
             deleteIds: bookedByGrid.map((j) => j.id),
             sortByDateDesc: true,
           }) !== false;
