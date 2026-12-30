@@ -64,8 +64,11 @@ files with other status words are skipped, and so is every row of a foreign file
 that reuses one id for differing rows. The `unreadable:` marker is read from any
 file.
 
-Open: a percent cell written as a fraction, a row with an empty id, `065.000` in
-`;` files, the quadratic splitter and the missing size check.
+The line splitter reads a line once. A file over 5 MB is refused before it is
+read (already in place).
+
+Open, each needs a decision because it changes booked values: a percent cell
+written as a fraction, a row with an empty id, and `065.000` in `;` files.
 
 ## Out of scope
 

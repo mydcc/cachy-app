@@ -608,9 +608,24 @@ export const csvService = {
    * Robustly splits a CSV line handling separators inside quotes.
    */
   splitCSV(str: string, separator: "," | ";" = ","): string[] {
-    // Matches a separator only if an even number of quotes (or 0) follows it
-    const regex = new RegExp(`${separator}(?=(?:(?:[^"]*"){2})*[^"]*$)`);
-    return str.split(regex);
+    // A separator splits only if an even number of quotes (or 0) follows it.
+    // Counted in one pass: a lookahead per separator is quadratic (BUG-1075).
+    let quotesAfter = 0;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === '"') quotesAfter++;
+    }
+    const cells: string[] = [];
+    let start = 0;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === '"') {
+        quotesAfter--;
+      } else if (str[i] === separator && quotesAfter % 2 === 0) {
+        cells.push(str.slice(start, i));
+        start = i + 1;
+      }
+    }
+    cells.push(str.slice(start));
+    return cells;
   },
 
   /**
