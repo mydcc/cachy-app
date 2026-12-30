@@ -482,6 +482,9 @@ export const app = {
     };
     reader.onload = async (e) => {
       const t = get(_);
+      // Rows that hold the daily limit if something throws before they are saved.
+      let atRisk: ImportPlan["unresolved"] = [];
+      let inJournal = false;
       try {
         const text = typeof e.target?.result === "string" ? e.target.result : "";
         const options = {
@@ -509,9 +512,10 @@ export const app = {
           return hydration === "loading" || hydration === "unreadable" || hydration === "error";
         };
 
+        atRisk = [...found.unresolved, ...found.booking];
         // Before anything is booked: a row left out has to hold the daily limit.
-        const keepUnresolved = (plan: ImportPlan) => {
-          if (addUnresolved(plan.unresolved)) return true;
+        const keepUnresolved = (rows: ImportPlan["unresolved"]) => {
+          if (addUnresolved(rows)) return true;
           uiState.showToast(t("journal.csvUnresolvedNotStored"), "error");
           return false;
         };
@@ -544,20 +548,35 @@ export const app = {
           found.conflicts.length === 0
         ) {
           const nothing = buildImportPlan(text, journalState.entries, emptyChoices(), options);
-          if (keepUnresolved(nothing)) warnSkipped(nothing);
+          if (keepUnresolved(nothing.unresolved)) warnSkipped(nothing);
           return;
         }
+        // Given up by the app, not by the trader: the file's rows hold.
         if (unreadable()) {
           uiState.showToast(t("journal.unreadableKept"), "error");
+          keepUnresolved(atRisk);
           return;
         }
-        if (!(await readDevice())) return;
+        if (!(await readDevice())) {
+          keepUnresolved(atRisk);
+          return;
+        }
         const choices = await review(text, options);
         if (!choices) return;
-        if (!(await readDevice())) return;
+        if (choices.heldOnCancel) {
+          if (keepUnresolved(choices.heldOnCancel)) uiState.showToast(t("journal.csvIdCollision"), "error");
+          return;
+        }
+        if (!(await readDevice())) {
+          // Given up after the trader said yes: what it would have booked holds.
+          const given = buildImportPlan(text, journalState.entries, choices, options);
+          keepUnresolved([...given.unresolved, ...given.booking]);
+          return;
+        }
         // Planned again from the journal as it is now.
         const plan = buildImportPlan(text, journalState.entries, choices, options);
-        if (!keepUnresolved(plan)) return;
+        atRisk = plan.booking;
+        if (!keepUnresolved(plan.unresolved)) return;
         warnSkipped(plan);
         if (plan.collision) {
           uiState.showToast(t("journal.csvIdCollision"), "error");
@@ -570,12 +589,15 @@ export const app = {
             if (!journalState.isRestoring) {
               uiState.showToast(t(unreadable() ? "journal.unreadableKept" : "journal.saveError"), "error");
             }
+            keepUnresolved(plan.booking);
             return;
           }
         }
+        inJournal = plan.writes.length > 0;
         // Released only against what is saved: a failed save keeps the hold.
         const beforeSave = new Set(journalState.allStoredEntries());
         const durable = (await journalState.flush()) && !unreadable();
+        if (durable) atRisk = [];
         // A trade added or replaced while saving may not be on the device yet.
         const saved = journalState.allStoredEntries().filter((entry) => beforeSave.has(entry));
         const stored = !durable || removeUnresolved(releasedBy(plan, saved));
@@ -586,6 +608,8 @@ export const app = {
         }
         if (!durable && plan.writes.length > 0) {
           uiState.showToast(t("journal.csvNotSaved"), "error");
+          // The trades are in the journal here, so "nothing imported" would be wrong.
+          if (!addUnresolved(plan.booking)) uiState.showToast(t("journal.csvNotSavedNotHeld"), "error");
         }
       } catch (err) {
         const msg =
@@ -593,6 +617,9 @@ export const app = {
             ? err.message
             : t("journal.csvReadError");
         uiState.showToast(msg, "error");
+        if (!addUnresolved(atRisk)) {
+          uiState.showToast(t(inJournal ? "journal.csvNotSavedNotHeld" : "journal.csvUnresolvedNotStored"), "error");
+        }
       }
     };
     reader.readAsText(file);

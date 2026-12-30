@@ -31,7 +31,9 @@ import {
 
 // Version 4: PBKDF2 600k Iterations + Strict Data Validation
 // Version 5: bots, rules and grids (BUG-0866)
-export const BACKUP_VERSION = 5;
+export const BACKUP_VERSION = 6;
+/** From this version on a backup is complete, so an absent field was empty. */
+const FULL_REPLACE_SINCE = 5;
 export const APP_NAME = "R-Calculator";
 
 // The structure for the data payload in the backup
@@ -885,12 +887,13 @@ export async function restoreFromBackup(
     }
 
     // --- Restore to localStorage (Fail-Closed: Only executed after all validations pass) ---
-    // Current-version backups are complete by schema: an absent field means
+    // Backups from FULL_REPLACE_SINCE on are complete by schema: an absent field means
     // "was empty", so remove it (full replace, BUG-0621). Older backups may
     // predate fields, so they keep merge behavior and only write present
     // fields — restoring a pre-feature backup must not wipe newer stores.
-    // When adding a payload field, bump BACKUP_VERSION or restores will wipe it.
-    const fullReplace = backup.backupVersion >= BACKUP_VERSION;
+    // A new payload field needs a BACKUP_VERSION bump and its own threshold here,
+    // or restoring an older backup wipes it.
+    const fullReplace = backup.backupVersion >= FULL_REPLACE_SINCE;
 
     // An unencrypted backup is untrusted input. The export path blanks every
     // credential before writing, so a legitimate unencrypted file carries
@@ -921,8 +924,8 @@ export async function restoreFromBackup(
     };
 
     // FEAT-1079: rows hold the daily limit until the trader discards them, so a
-    // restore only ever adds to them. That is also why this section is not a
-    // full-replace field and needs no BACKUP_VERSION bump. They are written
+    // restore only ever adds to them, so this section is not a full-replace
+    // field. Version 6 makes builds without the hold refuse the file. They are written
     // before the journal: a failure then leaves a hold too many, never one
     // missing. Unreadable stored text refuses them, or they would be lost.
     const heldRows = data.importUnresolved ? parseRows(data.importUnresolved).rows : [];

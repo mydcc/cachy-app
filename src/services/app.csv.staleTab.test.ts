@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Decimal } from "decimal.js";
 import type { JournalEntry } from "../stores/types";
 import { CONSTANTS } from "../lib/constants";
+import { safeLocalStorage } from "../utils/storageWrapper";
 
 const { mockShowToast } = vi.hoisted(() => ({ mockShowToast: vi.fn() }));
 
@@ -307,5 +308,225 @@ describe("BUG-1081 — CSV import beside another tab", () => {
       expect(mockShowToast).toHaveBeenCalledWith("journal.unreadableKept", "error"),
     );
     expect(commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("BUG-1086 — a cancel forced by a collision", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    await journalStorageService.close();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase(CONSTANTS.INDEXED_DB_JOURNAL_NAME);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    await journalState.reload({ discardPending: true });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("holds the rows and writes nothing", async () => {
+    const commit = vi.spyOn(journalStorageService, "commitChanges");
+    const held = {
+      key: "a", row: 2, id: "1", symbol: "BTCUSDT", status: "Lost", amount: "-80", paper: false, open: false,
+    };
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => ({
+      ...emptyChoices(),
+      heldOnCancel: [held],
+    }));
+    await vi.waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("journal.csvIdCollision", "error"), {
+      timeout: 5000,
+    });
+    expect(JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY) ?? "[]")).toEqual([held]);
+    expect(journalState.entries).toHaveLength(0);
+    expect(commit).not.toHaveBeenCalled();
+  });
+});
+
+describe("BUG-1086 — an import the app gives up holds what it would have booked", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    await journalStorageService.close();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase(CONSTANTS.INDEXED_DB_JOURNAL_NAME);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    await journalState.reload({ discardPending: true });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const heldIds = (): string[] =>
+    JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY) ?? "[]").map(
+      (r: { id: string }) => r.id,
+    );
+  const run = async (toast: string, duringReview: () => unknown = () => {}) => {
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => {
+      duringReview();
+      return emptyChoices();
+    });
+    await vi.waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(toast, "error"), { timeout: 5000 });
+  };
+
+  it("after the journal could not be read again", async () => {
+    await run("journal.csvJournalReloaded", () => vi.spyOn(journalState, "reload").mockResolvedValue(false));
+    expect(heldIds()).toEqual(["csv-1"]);
+  });
+
+  it("after the journal refused the write", async () => {
+    vi.spyOn(journalState, "importEntries").mockReturnValue(false);
+    await run("journal.saveError");
+    expect(heldIds()).toEqual(["csv-1"]);
+  });
+
+  it("after the save failed", async () => {
+    vi.spyOn(journalStorageService, "commitChanges").mockRejectedValue(new Error("disk full"));
+    await run("journal.csvNotSaved");
+    expect(heldIds()).toEqual(["csv-1"]);
+  });
+
+  it("holds nothing once saved", async () => {
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => emptyChoices());
+    await vi.waitFor(() => expect(journalState.entries).toHaveLength(1), { timeout: 5000 });
+    await journalState.flush();
+    expect(heldIds()).toEqual([]);
+  });
+});
+
+/** The store of held rows refuses every write. */
+function refuseHold() {
+  // Spied on the wrapper: a spy on happy-dom's localStorage outlives its test.
+  const set = safeLocalStorage.setItem.bind(safeLocalStorage);
+  vi.spyOn(safeLocalStorage, "setItem").mockImplementation((key: string, value: string) =>
+    key === CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY ? false : set(key, value),
+  );
+}
+
+describe("BUG-1086 — every abort holds, and says what happened", () => {
+  const HEAD = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Is Paper";
+  const MIXED = [HEAD, "1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000,", "2,2026-02-01,10:00:00,ETHUSDT,Short,WIN,3000,"].join("\n");
+  const PAPER = [HEAD, "1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000,true"].join("\n");
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    await journalStorageService.close();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase(CONSTANTS.INDEXED_DB_JOURNAL_NAME);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    await journalState.reload({ discardPending: true });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const heldIds = (): string[] =>
+    JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY) ?? "[]")
+      .map((r: { id: string }) => r.id)
+      .sort();
+  const run = async (text: string, toast: string, duringReview: () => unknown = () => {}) => {
+    app.importFromCSV(new File([text], "m.csv", { type: "text/csv" }), async () => {
+      duringReview();
+      return emptyChoices();
+    });
+    await vi.waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(toast, "error"), { timeout: 5000 });
+  };
+
+  it("holds booked and skipped rows of an import given up after the review", async () => {
+    await run(MIXED, "journal.csvJournalReloaded", () => vi.spyOn(journalState, "reload").mockResolvedValue(false));
+    expect(heldIds()).toEqual(["1", "2"]);
+  });
+
+  it("holds the file's rows when given up before the review", async () => {
+    vi.spyOn(journalState, "reload").mockResolvedValue(false);
+    await run(MIXED, "journal.csvJournalReloaded");
+    expect(heldIds()).toEqual(["1", "2"]);
+  });
+
+  it("holds the file's rows when the journal cannot be read", async () => {
+    vi.spyOn(journalState, "hydrationState", "get").mockReturnValue("error");
+    await run(MIXED, "journal.unreadableKept");
+    expect(heldIds()).toEqual(["1", "2"]);
+  });
+
+  it("holds after an error thrown while booking", async () => {
+    vi.spyOn(journalState, "importEntries").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    await run(CSV, "boom");
+    expect(heldIds()).toEqual(["csv-1"]);
+  });
+
+  it("never holds a paper row", async () => {
+    vi.spyOn(journalStorageService, "commitChanges").mockRejectedValue(new Error("disk full"));
+    await run(PAPER, "journal.csvNotSaved");
+    expect(heldIds()).toEqual([]);
+  });
+
+  it("does not claim nothing was imported when only the hold fails after booking", async () => {
+    vi.spyOn(journalStorageService, "commitChanges").mockRejectedValue(new Error("disk full"));
+    refuseHold();
+    await run(CSV, "journal.csvNotSavedNotHeld");
+    expect(mockShowToast).not.toHaveBeenCalledWith("journal.csvUnresolvedNotStored", "error");
+  });
+});
+
+describe("BUG-1086 — a thrown error holds exactly what is not saved", () => {
+  const HEAD = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg";
+  const FILE = (status: string) => [HEAD, `1,2026-02-01,10:00:00,BTCUSDT,Long,${status},50000`].join("\n");
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    await journalStorageService.close();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase(CONSTANTS.INDEXED_DB_JOURNAL_NAME);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    await journalState.reload({ discardPending: true });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const heldIds = (): string[] =>
+    JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY) ?? "[]").map(
+      (r: { id: string }) => r.id,
+    );
+  const run = async (text: string) => {
+    app.importFromCSV(new File([text], "t.csv", { type: "text/csv" }), async (file, options) => {
+      const choices = emptyChoices();
+      for (const c of buildImportPlan(file, journalState.entries, choices, options).changes) {
+        choices.changes.set(c.key, { choice: "replace", seen: c.fingerprint });
+      }
+      return choices;
+    });
+    await vi.waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("boom", "error"), { timeout: 5000 });
+  };
+  const booms = () => {
+    throw new Error("boom");
+  };
+
+  it("holds what was still to be booked, not what already stands", async () => {
+    journalState.importEntries(buildImportPlan(FILE("Won"), [], emptyChoices(), { useUtcDateParsing: true }).writes);
+    await journalState.flush();
+    vi.spyOn(journalState, "importEntries").mockImplementation(booms);
+    await run([FILE("Won"), "2,2026-02-01,11:00:00,ETHUSDT,Short,Lost,3000"].join("\n"));
+    expect(heldIds()).toEqual(["2"]);
+  });
+
+  it("holds nothing once the trades are saved", async () => {
+    const flush = journalState.flush.bind(journalState);
+    vi.spyOn(journalState, "flush").mockImplementation(async () => {
+      const saved = await flush();
+      vi.spyOn(journalState, "allStoredEntries").mockImplementation(booms);
+      return saved;
+    });
+    await run(FILE("Lost"));
+    expect(heldIds()).toEqual([]);
+  });
+
+  it("does not speak of imported trades when nothing was booked", async () => {
+    vi.spyOn(journalState, "importEntries").mockImplementation(booms);
+    refuseHold();
+    await run(FILE("Lost"));
+    expect(mockShowToast).toHaveBeenCalledWith("journal.csvUnresolvedNotStored", "error");
+    expect(mockShowToast).not.toHaveBeenCalledWith("journal.csvNotSavedNotHeld", "error");
   });
 });

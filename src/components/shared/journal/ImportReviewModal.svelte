@@ -34,6 +34,7 @@
     emptyChoices,
     type ConflictChoice,
     type ImportChange,
+    type ImportChoices,
     type StoredChoice,
   } from "../../../services/csvImportReview";
   import { KNOWN_JOURNAL_STATUSES, type JournalStatus } from "../../../lib/journalStatus";
@@ -105,8 +106,11 @@
     choices = { ...choices, conflicts: new Map(choices.conflicts).set(id, choice) };
   }
 
-  const answer = (value: typeof choices | null) => {
-    if (importReview.session === session) importReview.finish(value);
+  const answer = (value: ImportChoices | null) => {
+    if (importReview.session !== session) return;
+    // A collision leaves only cancel: its rows hold the daily limit anyway.
+    const held = !value && plan?.collision && plan.unresolved.length > 0;
+    importReview.finish(held ? { ...choices, heldOnCancel: plan.unresolved } : value);
   };
 
   onDestroy(() => answer(null));
@@ -259,8 +263,11 @@
         <p class="text-[var(--text-secondary)]">{$_("modals.import.skippedKeptNote", count(plan.keptStored))}</p>
       {/if}
 
-      {#if plan.unresolved.length > 0 && !plan.collision}
+      {#if plan.unresolved.length > 0}
         <p class="text-[var(--warning-ink)]">{$_("modals.import.unresolvedNote", count(plan.unresolved.length))}</p>
+        {#if !plan.collision}
+          <p class="text-[var(--text-secondary)]">{$_("modals.import.cancelStoresNothing")}</p>
+        {/if}
       {/if}
       {#if plan.vanished > 0}
         <p class="text-[var(--warning-ink)]">{$_("modals.import.vanished", count(plan.vanished))}</p>

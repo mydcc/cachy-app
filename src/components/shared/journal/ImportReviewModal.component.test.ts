@@ -28,6 +28,7 @@ vi.mock("../ModalFrame.svelte", async () => ({
 import ImportReviewModal from "./ImportReviewModal.svelte";
 import { importReview } from "../../../stores/importReview.svelte";
 import { csvService } from "../../../services/csvService";
+import { buildImportPlan, emptyChoices } from "../../../services/csvImportReview";
 
 const options = { useUtcDateParsing: true };
 const file = (...rows: string[]) =>
@@ -150,5 +151,98 @@ describe("ImportReviewModal", () => {
     expect(confirm().disabled).toBe(false);
     confirm().click();
     expect(await answer).not.toBeNull();
+  });
+});
+
+describe("BUG-1086 — cancel of a colliding import", () => {
+  let host: HTMLDivElement;
+  let component: ReturnType<typeof mount> | undefined;
+
+  beforeEach(() => {
+    host = document.body.appendChild(document.createElement("div"));
+    entries.length = 0;
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    if (component) unmount(component);
+    component = undefined;
+    importReview.finish(null);
+    host.remove();
+  });
+
+  const cancel = () => {
+    host.querySelector<HTMLButtonElement>('[data-testid="import-cancel"]')!.click();
+    flushSync();
+  };
+  const ask = (text: string) => {
+    const answer = importReview.ask(text, options);
+    component = mount(ImportReviewModal, { target: host });
+    flushSync();
+    return answer;
+  };
+  const choose = (testid: string, value: string) => {
+    const select = host.querySelector<HTMLSelectElement>(`[data-testid="${testid}"]`)!;
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+  };
+
+  it("hands the rows to hold to the import", async () => {
+    const split = (() => {
+      const made = emptyChoices();
+      made.conflicts.set("1", "all");
+      return buildImportPlan(file(row("1", "Won"), row("1", "Lost")), [], made, options).writes[1].id;
+    })();
+    const answer = ask(file(row("1", "Won"), row("1", "Lost"), row(String(split), "Won")));
+    choose("import-conflict-1", "all");
+    cancel();
+    const result = await answer;
+    expect(result?.heldOnCancel?.map((r) => r.row).sort()).toEqual([2, 3, 4]);
+  });
+
+  it("stores nothing on an ordinary cancel", async () => {
+    const answer = ask(file(row("1", "Won")));
+    cancel();
+    expect(await answer).toBeNull();
+  });
+});
+
+describe("BUG-1086 — what a cancel does is said", () => {
+  let host: HTMLDivElement;
+  let component: ReturnType<typeof mount> | undefined;
+  beforeEach(() => {
+    host = document.body.appendChild(document.createElement("div"));
+    entries.length = 0;
+    localStorage.clear();
+  });
+  afterEach(() => {
+    if (component) unmount(component);
+    component = undefined;
+    importReview.finish(null);
+    host.remove();
+  });
+  const show = (text: string) => {
+    void importReview.ask(text, options);
+    component = mount(ImportReviewModal, { target: host });
+    flushSync();
+  };
+
+  it("says a cancel stores nothing", () => {
+    show(file(row("1", "Won"), row("2", "WIN")));
+    expect(host.textContent).toContain("modals.import.cancelStoresNothing");
+  });
+
+  it("does not say so where the cancel holds the rows", () => {
+    const made = emptyChoices();
+    made.conflicts.set("1", "all");
+    const split = buildImportPlan(file(row("1", "Won"), row("1", "Lost")), [], made, options).writes[1].id;
+    show(file(row("1", "Won"), row("1", "Lost"), row(String(split), "Won")));
+    const select = host.querySelector<HTMLSelectElement>('[data-testid="import-conflict-1"]')!;
+    select.value = "all";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    expect(host.textContent).toContain("modals.import.unresolvedNote");
+    expect(host.textContent).not.toContain("modals.import.cancelStoresNothing");
   });
 });

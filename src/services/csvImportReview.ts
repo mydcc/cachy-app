@@ -45,6 +45,8 @@ export interface ImportChoices {
   changes: Map<string, { choice: StoredChoice; seen: string }>;
   /** IDs stored when the review began: one that is gone was deleted since. */
   known: Set<string>;
+  /** Set by a cancel the trader was left no choice about: rows to hold. */
+  heldOnCancel?: CsvRowFacts[];
 }
 
 export const emptyChoices = (): ImportChoices => ({
@@ -84,7 +86,9 @@ export interface ImportPlan {
   /** Rows that reach the journal neither way; paper rows are not money. */
   unresolved: CsvRowFacts[];
   /** Lines whose trade the journal holds after this import, with its ID. */
-  settles: { key: string; id: string }[];
+  settles: { row: CsvRowFacts; id: string }[];
+  /** Lines the writes come from: held if the import is given up or not saved. */
+  booking: CsvRowFacts[];
   /** What the import adds or overwrites. */
   writes: JournalEntry[];
 }
@@ -424,7 +428,7 @@ export function buildImportPlan(
     const facts = parsed.rowOf.get(entry);
     const id = idKey(entry.id);
     if (!facts) continue;
-    if (booked.has(id)) settles.push({ key: facts.key, id });
+    if (booked.has(id)) settles.push({ row: facts, id });
     else if (undecided.has(id)) unresolved.push({ ...facts, column: "Status" });
   }
   // Picking one row of a shared ID decides the others only once it is booked as
@@ -437,13 +441,29 @@ export function buildImportPlan(
       rows.forEach((facts, i) => {
         const all = ids.length > 1;
         if (all || facts.row === conflict.choice || facts.open || closed.has(ids[0])) {
-          settles.push({ key: facts.key, id: ids[all ? i : 0] });
+          settles.push({ row: facts, id: ids[all ? i : 0] });
         } else unresolved.push({ ...facts, column: "ID" });
       });
     } else if (ids.length === 0 || ids.some((id) => undecided.has(id))) {
       unresolved.push(...rows.map((facts) => ({ ...facts, column: "ID" })));
     }
   });
+
+  const writtenIds = new Set(writes.map((e) => idKey(e.id)));
+  const booking = new Map<number, CsvRowFacts>();
+  const addBooking = (facts: CsvRowFacts | undefined) => {
+    if (facts && !facts.paper) booking.set(facts.row, facts);
+  };
+  for (const entry of parsed.entries) if (writtenIds.has(idKey(entry.id))) addBooking(parsed.rowOf.get(entry));
+  conflicts.forEach((conflict, n) => {
+    if (picked[n].some((id) => writtenIds.has(id))) conflict.rows.forEach((r) => addBooking(factsOf.get(r.row)));
+  });
+  // Nothing of a colliding file is written, so none of it is settled.
+  const collision = writtenIds.size !== writes.length;
+  if (collision) {
+    const held = new Set(unresolved.map((row) => row.row));
+    for (const facts of booking.values()) if (!held.has(facts.row)) unresolved.push({ ...facts, column: "ID" });
+  }
 
   const leftOpen = conflicts.some((c) => c.choice !== "all");
   const unreadableColumns = parsed.unreadable.map((u) => u.column).filter(Boolean);
@@ -463,9 +483,10 @@ export function buildImportPlan(
     ],
     keptStored,
     vanished,
-    collision: new Set(writes.map((e) => idKey(e.id))).size !== writes.length,
+    collision,
     unresolved: unresolved.filter((row) => !row.paper),
-    settles,
+    settles: collision ? [] : settles,
+    booking: [...booking.values()],
     writes,
   };
 }
