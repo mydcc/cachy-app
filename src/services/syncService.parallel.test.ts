@@ -254,7 +254,7 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
         expect(uiMocks.showError).toHaveBeenCalledWith("apiErrors.syncOrdersIncomplete");
     });
 
-    describe("one of the three order lists (BUG-1049)", () => {
+    describe("one of the order lists (BUG-1049)", () => {
         const position = historyPosition();
         const stop = { orderId: "SL-1", positionId: "POS-1", symbol: "BTCUSDT", side: "BUY", status: "FILLED", slPrice: "49000", ctime: position.ctime - 60_000, mtime: position.ctime };
         type Page = { ok: boolean; json?: () => Promise<unknown> };
