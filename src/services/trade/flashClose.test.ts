@@ -212,6 +212,17 @@ describe("flashClose lane", () => {
         expect(result).toEqual({ success: false, error: "Still in progress. (Another order operation)" });
     });
 
+    it("masks a venue message that echoes a secret (BUG-1091)", async () => {
+        const failure = new BitunixApiError("10002", "apiErrors.generic", `bad signature ${"a1".repeat(32)}`);
+        const svc = createFlashCloseService(
+            ports({ gatedRequest: vi.fn().mockRejectedValue(failure), cancelAllOrders: async () => {} }),
+        );
+
+        const result = await svc.flashClosePosition("BTCUSDT", "long");
+
+        expect(result).toEqual({ success: false, error: "apiErrors.generic" });
+    });
+
     it("parks the optimistic order and syncs on an indeterminate failure", async () => {
         const refreshPositionsForProvider = vi.fn().mockResolvedValue(undefined);
         const gatedRequest = vi.fn().mockRejectedValue(new Error("socket hang up"));

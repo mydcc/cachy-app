@@ -30,7 +30,7 @@
  * last consumer moves.
  */
 
-import { getDisplayMessage } from "../../utils/errorUtils";
+import { containsSensitiveErrorToken, getDisplayMessage } from "../../utils/errorUtils";
 import { Decimal } from "decimal.js";
 import { omsService } from "../omsService";
 import { logger } from "../logger";
@@ -335,9 +335,11 @@ async function flashClosePosition(
         // fall back to e.message for non-API errors (e.g. "tradeErrors.positionNotFound").
         // A gate refusal (FEAT-0011) names the field that disagreed and
         // is already translatable, so it wins over both.
-        const msg = e instanceof OrderRefusedError
+        const shown = e instanceof OrderRefusedError
             ? translateRefusal(e.refusal, ports.t)
             : (e instanceof BitunixApiError && e.rawMessage) ? getDisplayMessage(e, ports.t) : (e instanceof Error ? e.message : String(e));
+        // A venue message can echo what was sent; it reaches toast and log.
+        const msg = containsSensitiveErrorToken(shown) ? ports.t("apiErrors.generic") : shown;
 
         // Handle Optimistic Order Rollback/Recovery
         if (clientOrderId) {
