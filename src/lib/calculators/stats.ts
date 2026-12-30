@@ -44,6 +44,17 @@ function toDecimalOrNull(val: unknown): Decimal | null {
 }
 
 /**
+ * BUG-1045 — a synced trade without a known stop has no R. Its zeros are not
+ * figures, and none of the ways to calculate one may fill the gap. Manual,
+ * paper and bot entries keep the R they have, also one planned with an ATR stop.
+ */
+export function isRiskUnknown(trade: Partial<JournalEntry>): boolean {
+  if (trade.isManual !== false || trade.isPaper === true || trade.origin === "bot" || trade.botId) return false;
+  const known = (value: unknown) => toDecimalOrNull(value)?.isZero() === false;
+  return !known(trade.stopLossPrice) && !known(trade.riskAmount) && !known(trade.totalRR);
+}
+
+/**
  * Canonical per-trade realized R-multiple calculation shared by stats, table, and detail drawer.
  * Returns null when no valid risk / SL / RR / ATR basis exists.
  */
@@ -51,7 +62,7 @@ export function calculateTradeRMultiple(
   trade: Partial<JournalEntry> & { realizedPnl?: Decimal | number | string },
 ): Decimal | null {
   // BUG-1047: closed without a result; its amount is from while it was open.
-  if (trade.unresolvedSince !== undefined) return null;
+  if (trade.unresolvedSince !== undefined || isRiskUnknown(trade)) return null;
   const totalRR = toDecimalOrNull(trade.totalRR);
   if (totalRR && !totalRR.isZero()) {
     return totalRR;
@@ -193,6 +204,7 @@ export function calculatePerformanceStats(
   let totalProfit = new Decimal(0);
   let totalLoss = new Decimal(0);
   let totalRRSum = new Decimal(0);
+  let unknownRR = 0;
 
   let maxProfit = new Decimal(0);
   let maxLoss = new Decimal(0);
@@ -250,7 +262,8 @@ export function calculatePerformanceStats(
       }
 
       // Avg RR
-      if (trade.totalRR) {
+      if (isRiskUnknown(trade)) unknownRR++;
+      else if (trade.totalRR) {
           const rr = (trade.totalRR instanceof Decimal)
               ? trade.totalRR
               : new Decimal(trade.totalRR);
@@ -288,7 +301,7 @@ export function calculatePerformanceStats(
     ? totalProfit.dividedBy(totalLoss)
     : totalProfit.gt(0) ? new Decimal(Infinity) : new Decimal(0);
 
-  const avgRR = totalTrades > 0 ? totalRRSum.dividedBy(totalTrades) : new Decimal(0);
+  const avgRR = totalTrades > unknownRR ? totalRRSum.dividedBy(totalTrades - unknownRR) : new Decimal(0);
 
   const avgWin = wonCount > 0 ? totalProfit.dividedBy(wonCount) : new Decimal(0);
   const avgLossOnly = lostCount > 0 ? totalLoss.dividedBy(lostCount) : new Decimal(0);

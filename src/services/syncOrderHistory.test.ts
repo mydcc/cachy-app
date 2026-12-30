@@ -43,10 +43,16 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
+/** The history plus the time from which all three lists are complete. */
+async function readHistory(...args: Parameters<typeof readOrderHistory>) {
+  const result = await readOrderHistory(...args);
+  return { ...result, completeFrom: Math.max(...Object.values(result.lists).map((list) => list.completeFrom)) };
+}
+
 describe("readOrderHistory (BUG-1049)", () => {
   it("returns every order of one dense and two sparse lists, once", async () => {
     const lists = { trade: rows("trade", 250, 1_000), tpsl: rows("tpsl", 3, 90_000_000), plan: rows("plan", 2, 200_000_000) };
-    const result = await readOrderHistory(venue(lists));
+    const result = await readHistory(venue(lists));
     expect(result).toMatchObject({ incomplete: [], completeFrom: 0 });
     expect(ids(result.orders)).toEqual(ids([...lists.trade, ...lists.tpsl, ...lists.plan]));
   });
@@ -54,20 +60,20 @@ describe("readOrderHistory (BUG-1049)", () => {
   // Whether the venue's end time is inclusive is not documented.
   it.each([true, false])("returns orders of one moment that a page splits, end time inclusive: %s", async (inclusive) => {
     const trade = [...rows("trade", 99, 1_000), ...["a", "b", "c"].map((orderId) => ({ orderId, ctime: T - 99_000 })), { orderId: "old", ctime: T - 200_000 }];
-    const result = await readOrderHistory(venue({ trade }, ORDERS_PAGE_SIZE, inclusive));
+    const result = await readHistory(venue({ trade }, ORDERS_PAGE_SIZE, inclusive));
     expect(ids(result.orders)).toEqual(ids(trade));
     expect(result).toMatchObject({ incomplete: [], completeFrom: 0 });
   });
 
   it("keeps rows without an id apart", async () => {
     const tpsl = [{ id: "1", ctime: T }, { ctime: T - 1 }, { ctime: T - 2 }];
-    const result = await readOrderHistory(venue({ tpsl }));
+    const result = await readHistory(venue({ tpsl }));
     expect(result.orders).toHaveLength(3);
   });
 
   it("returns a row once that changed between two pages, as it was read last", async () => {
     let call = 0;
-    const result = await readOrderHistory(async (source, endTime) => {
+    const result = await readHistory(async (source, endTime) => {
       const page = await venue({ tpsl: [{ id: "1", ctime: T }] })(source, endTime);
       return { ...page, data: page.data.map((row) => ({ ...row, status: `read-${++call}` })) };
     });
@@ -79,7 +85,7 @@ describe("readOrderHistory (BUG-1049)", () => {
     ["holds an empty row", { data: [null], nextEndTime: null }],
   ])("keeps the other lists where an answer %s", async (_case, answer) => {
     const read = venue({ trade: rows("trade", 2, 1_000) });
-    const result = await readOrderHistory(async (source, endTime) =>
+    const result = await readHistory(async (source, endTime) =>
       source === "plan" ? (answer as { data: Row[]; nextEndTime: null }) : read(source, endTime),
     );
     expect(result).toMatchObject({ incomplete: ["plan"], completeFrom: Infinity });
@@ -89,7 +95,7 @@ describe("readOrderHistory (BUG-1049)", () => {
   it("names a list that ends before the orders already read from it", async () => {
     let call = 0;
     const read = venue({ tpsl: rows("tpsl", 3, 1_000) });
-    const result = await readOrderHistory(async (source, endTime) =>
+    const result = await readHistory(async (source, endTime) =>
       source === "tpsl" && ++call > 1 ? { data: [], nextEndTime: null } : read(source, endTime),
     );
     expect(result).toMatchObject({ incomplete: ["tpsl"], completeFrom: T - 2_000 + 1 });
@@ -102,7 +108,7 @@ describe("readOrderHistory (BUG-1049)", () => {
   ])("names a list that fails %s and keeps the others", async (_case, failing, completeFrom) => {
     const read = venue({ trade: rows("trade", 250, 1_000), tpsl: rows("tpsl", 3, 1_000), plan: rows("plan", 2, 1_000) });
     let calls = 0;
-    const result = await readOrderHistory(async (source, endTime) => {
+    const result = await readHistory(async (source, endTime) => {
       if (source === "trade" && ++calls === failing) throw new Error("down");
       return read(source, endTime);
     });
@@ -113,7 +119,7 @@ describe("readOrderHistory (BUG-1049)", () => {
 
   it("names a list that is longer than the page limit", async () => {
     const plan = rows("plan", ORDERS_MAX_PAGES + 5, 1_000);
-    const result = await readOrderHistory(venue({ plan }, 2));
+    const result = await readHistory(venue({ plan }, 2));
     expect(result.incomplete).toEqual(["plan"]);
     // Two per page, the first of them known from the page before.
     expect(result.completeFrom).toBe(plan[ORDERS_MAX_PAGES].ctime! + 1);
@@ -123,7 +129,7 @@ describe("readOrderHistory (BUG-1049)", () => {
     ["names no time to go on from", { data: [{ orderId: "1" }], nextEndTime: null }],
     ["carries no list", {}],
   ])("names a list whose answer %s", async (_case, answer) => {
-    const result = await readOrderHistory(async (source) => (source === "tpsl" ? answer : { data: [], nextEndTime: null }));
+    const result = await readHistory(async (source) => (source === "tpsl" ? answer : { data: [], nextEndTime: null }));
     expect(result).toMatchObject({ incomplete: ["tpsl"], completeFrom: Infinity });
   });
 
@@ -131,7 +137,7 @@ describe("readOrderHistory (BUG-1049)", () => {
     const read = vi.fn(async (source: SyncOrderSource) =>
       source === "plan" ? { data: [{ orderId: "1", ctime: T }], nextEndTime: T } : { data: [], nextEndTime: null },
     );
-    const result = await readOrderHistory(read);
+    const result = await readHistory(read);
     expect(result.incomplete).toEqual(["plan"]);
     expect(result.orders).toHaveLength(1);
     expect(read.mock.calls.filter(([source]) => source === "plan")).toHaveLength(4);
@@ -141,7 +147,7 @@ describe("readOrderHistory (BUG-1049)", () => {
     const seconds = T / 1000;
     const read = venue({ plan: [{ orderId: "1", ctime: seconds }] });
     let calls = 0;
-    const result = await readOrderHistory(async (source, endTime) => {
+    const result = await readHistory(async (source, endTime) => {
       if (source === "plan" && ++calls === 2) throw new Error("down");
       return read(source, endTime);
     });
@@ -151,13 +157,13 @@ describe("readOrderHistory (BUG-1049)", () => {
   // The venue may cap a page below the size asked for.
   it.each([[true, 100], [false, 100], [true, 50], [false, 50]])("names a list where one moment fills a whole page, end time inclusive: %s, %s a page", async (inclusive, size) => {
     const trade = [...Array.from({ length: ORDERS_PAGE_SIZE + 1 }, (_, i) => ({ orderId: `same-${i}`, ctime: T })), { orderId: "old", ctime: T - 1 }];
-    const result = await readOrderHistory(venue({ trade }, size, inclusive));
+    const result = await readHistory(venue({ trade }, size, inclusive));
     expect(result).toMatchObject({ incomplete: ["trade"], completeFrom: T + 1 });
   });
 
   it("names a list whose oldest moment fills a whole page", async () => {
     const trade = Array.from({ length: ORDERS_PAGE_SIZE + 1 }, (_, i) => ({ orderId: `same-${i}`, ctime: T }));
-    const result = await readOrderHistory(venue({ trade }));
+    const result = await readHistory(venue({ trade }));
     expect(result).toMatchObject({ incomplete: ["trade"], completeFrom: T + 1 });
   });
 });

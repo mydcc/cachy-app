@@ -49,6 +49,7 @@ import {
   type SyncOrderSource,
 } from "../utils/exchange/venueQueries";
 import { ORDERS_PAGE_SIZE, readOrderHistory } from "./syncOrderHistory";
+import { entryStopOf, type EntryOrder } from "./syncEntryStop";
 import type { Kline } from "./technicalsTypes";
 import {
   awaitsResult,
@@ -100,19 +101,6 @@ interface RawSyncPosition {
   maxQty?: string | number;
   amount?: string | number;
   size?: string | number;
-  stopLossPrice?: string | number;
-  sl?: string | number;
-}
-
-// Raw Bitunix order payload as returned by /api/sync/orders, restricted to
-// the fields used here to derive stop-loss prices for history positions.
-interface RawSyncOrder {
-  symbol: string;
-  type: string;
-  stopPrice?: string | number;
-  triggerPrice?: string | number;
-  createTime?: number;
-  updateTime?: number;
 }
 
 // --- Helper Functions for Optimization ---
@@ -270,7 +258,7 @@ export const syncService = {
           queryParams: buildSyncOrdersQueryParams(query),
         });
         if (!response.ok) throw new Error("apiErrors.fetchFailed");
-        return (await response.json()) as { data?: RawSyncOrder[]; nextEndTime?: number | null };
+        return (await response.json()) as { data?: EntryOrder[]; nextEndTime?: number | null };
       };
 
       /** One closed position by its id; `undefined` when the venue lists none, throws when it cannot be read. */
@@ -371,7 +359,7 @@ export const syncService = {
       const pendingPositions = (openPositionsRead ? pendingResult?.data : []) as RawSyncPosition[];
 
       // 3. Orders (non-critical) — the walk ran alongside the batch above.
-      const { orders, incomplete: incompleteLists, completeFrom } = await ordersPromise;
+      const { incomplete: incompleteLists, lists: orderLists } = await ordersPromise;
 
       // FEAT-0253 — learn this account's real maker/taker rates from the fills
       // the broker actually charged it. Awaited so the calculator has the
@@ -385,31 +373,6 @@ export const syncService = {
       let newEntries: JournalEntry[] = [];
       let addedCount = 0;
       let refreshedCount = 0;
-      const symbolSlMap: Record<string, Array<{ slPrice: Decimal; ctime: number }>> = {};
-
-      // Build SL Map
-      orders.forEach((o) => {
-        if (
-          o.type === "STOP_MARKET" ||
-          o.type === "TAKE_PROFIT_MARKET" ||
-          o.type === "STOP_LIMIT"
-        ) {
-          const ctime = parseTimestamp(o.createTime || o.updateTime);
-          // A missing order could be the later stop (BUG-1049).
-          if (ctime < completeFrom) return;
-          if (!symbolSlMap[o.symbol]) symbolSlMap[o.symbol] = [];
-          symbolSlMap[o.symbol].push({
-            slPrice: new Decimal(o.stopPrice || o.triggerPrice || 0),
-            ctime,
-          });
-        }
-      });
-
-      // Sort SL candidates
-      Object.keys(symbolSlMap).forEach((k) => {
-        symbolSlMap[k].sort((a, b) => a.ctime - b.ctime);
-      });
-
       // Ensure IndexedDB journal hydration is complete before deduplicating or
       // replacing synced entries (ADR-0036 / H2).
       await journalState.ready;
@@ -743,26 +706,13 @@ export const syncService = {
           let closeTime = parseTimestamp(p.mtime || p.ctime);
           if (closeTime <= 0) closeTime = Date.now();
 
-          // Find SL
-          let stopLoss = new Decimal(p.stopLossPrice || p.sl || 0);
-          if (stopLoss.isZero()) {
-            const candidates = symbolSlMap[p.symbol];
-            if (candidates && posTime > 0) {
-              const tolerance = 5000;
-              for (let j = candidates.length - 1; j >= 0; j--) {
-                if (
-                  Math.abs(candidates[j].ctime - posTime) <
-                  60000 * 60 * 24 * 60
-                ) {
-                  // 60 day window
-                  if (candidates[j].ctime <= posTime + tolerance) {
-                    stopLoss = candidates[j].slPrice;
-                    break;
-                  }
-                }
-              }
-            }
-          }
+          // BUG-1045: only the entry order's stop counts for R; unknown without it.
+          const stopLoss =
+            entryStopOf(
+              orderLists.trade.orders,
+              { positionId: p.positionId, symbol: p.symbol, side, openedAt: posTime, entryPrice },
+              orderLists.trade.completeFrom,
+            ) ?? new Decimal(0);
 
           // MAE/MFE & ATR
           let mae, mfe, efficiency, atrValue, syncedTimeframe;

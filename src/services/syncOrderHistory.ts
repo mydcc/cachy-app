@@ -100,11 +100,18 @@ async function readList<T extends object>(source: SyncOrderSource, readPage: Rea
  */
 export async function readOrderHistory<T extends object>(
   readPage: ReadPage<T>,
-): Promise<{ orders: T[]; incomplete: SyncOrderSource[]; completeFrom: number }> {
+): Promise<{
+  orders: T[];
+  incomplete: SyncOrderSource[];
+  lists: Record<SyncOrderSource, { orders: T[]; completeFrom: number }>;
+}> {
   const lists = await Promise.all(SYNC_ORDER_SOURCES.map((source) => readList(source, readPage)));
   return {
     orders: lists.flatMap((list) => list.orders),
     incomplete: SYNC_ORDER_SOURCES.filter((_, i) => lists[i].completeFrom > 0),
-    completeFrom: Math.max(...lists.map((list) => list.completeFrom)),
+    lists: Object.fromEntries(SYNC_ORDER_SOURCES.map((source, i) => [source, lists[i]])) as Record<
+      SyncOrderSource,
+      (typeof lists)[number]
+    >,
   };
 }

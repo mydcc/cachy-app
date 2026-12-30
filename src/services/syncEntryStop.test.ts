@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import Decimal from "decimal.js";
+import { entryStopOf, type EntryOrder } from "./syncEntryStop";
+
+const openedAt = Date.parse("2026-12-01T10:00:00.000Z");
+const position = {
+  positionId: "POS-1",
+  symbol: "BTCUSDT",
+  side: "long" as const,
+  openedAt,
+  entryPrice: new Decimal("50000"),
+};
+const order = (over: Partial<EntryOrder> = {}): EntryOrder => ({
+  symbol: "BTCUSDT",
+  side: "BUY",
+  status: "FILLED",
+  price: "50000",
+  slPrice: "49000",
+  ctime: openedAt - 60_000,
+  mtime: openedAt,
+  ...over,
+});
+const stop = (orders: EntryOrder[], completeFrom = 0, of = position) =>
+  entryStopOf(orders, of, completeFrom)?.toString();
+
+describe("BUG-1045 — the stop used for R comes from the entry order only", () => {
+  it("takes the stop of the single matching order", () => {
+    expect(stop([order()])).toBe("49000");
+  });
+
+  it("takes the stop of the order that names the position, without a price to compare", () => {
+    expect(stop([order({ positionId: "POS-1", price: undefined })])).toBe("49000");
+  });
+
+  it("prefers the order that names the position over one that only looks alike", () => {
+    expect(stop([order({ positionId: "POS-1" }), order({ slPrice: "48000" })])).toBe("49000");
+  });
+
+  it("is unknown when two orders match and neither names the position", () => {
+    expect(stop([order(), order({ slPrice: "48000" })])).toBeUndefined();
+  });
+
+  it("is unknown when the orders naming the position carry different stops", () => {
+    expect(stop([order({ positionId: "POS-1" }), order({ positionId: "POS-1", slPrice: "48000" })])).toBeUndefined();
+  });
+
+  it("counts the first fill's stop, not that of an order added later", () => {
+    const added = order({ positionId: "POS-1", slPrice: "49500", ctime: openedAt + 600_000, mtime: openedAt + 600_000 });
+    expect(stop([added, order({ positionId: "POS-1" })])).toBe("49000");
+  });
+
+  it.each<[string, Partial<EntryOrder>]>([
+    ["another symbol", { symbol: "ETHUSDT" }],
+    ["the closing side", { side: "SELL" }],
+    ["a reduce-only order", { reduceOnly: true }],
+    ["a closing order", { tradeSide: "CLOSE" }],
+    ["another position", { positionId: "POS-2" }],
+    ["an order that never filled", { status: "CANCELED" }],
+    ["a fill long before the opening", { mtime: openedAt - 60_000 }],
+    ["another entry price", { price: "50001" }],
+    ["no price, as a market order", { price: undefined }],
+    ["no stop", { slPrice: undefined }],
+    ["a stop of zero", { slPrice: "0" }],
+    ["a stop on the winning side", { slPrice: "51000" }],
+  ])("is unknown for %s", (_case, over) => {
+    expect(stop([order(over)])).toBeUndefined();
+  });
+
+  it("reads a short's entry order as a sell with its stop above", () => {
+    const short = { ...position, side: "short" as const };
+    expect(stop([order({ side: "SELL", slPrice: "51000" })], 0, short)).toBe("51000");
+  });
+
+  it("is unknown without a side, an opening time or an entry price to compare", () => {
+    expect(stop([order()], 0, { ...position, side: undefined as never })).toBeUndefined();
+    expect(stop([order()], 0, { ...position, openedAt: 0 })).toBeUndefined();
+    expect(stop([order()], 0, { ...position, entryPrice: undefined as never })).toBeUndefined();
+  });
+
+  it("trusts a match by looks only where no order can be missing", () => {
+    expect(stop([order()], openedAt)).toBeUndefined();
+    expect(stop([order({ positionId: "POS-1" })], openedAt)).toBe("49000");
+  });
+});

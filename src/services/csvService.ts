@@ -32,6 +32,7 @@ import {
 import { MAX_ID, MAX_TEXT, type CsvRowFacts } from "../lib/importUnresolvedRows";
 import { Decimal } from "decimal.js";
 import { symbolKey } from "../lib/symbolInputs";
+import { isRiskUnknown } from "../lib/calculators/stats";
 import { UNKNOWN_DIRECTION } from "../lib/tradeDirection";
 
 /**
@@ -544,10 +545,10 @@ export const csvService = {
         trade.mae ? this.formatCsvDecimal(trade.mae, 4) : "",
         trade.mfe ? this.formatCsvDecimal(trade.mfe, 4) : "",
         trade.efficiency ? this.formatCsvDecimal(trade.efficiency, 2) : "",
-        this.formatCsvDecimal(trade.stopLossPrice || new Decimal(0), 4),
-        this.formatCsvDecimal(trade.totalRR || new Decimal(0), 2),
+        isRiskUnknown(trade) ? "" : this.formatCsvDecimal(trade.stopLossPrice || new Decimal(0), 4),
+        isRiskUnknown(trade) ? "" : this.formatCsvDecimal(trade.totalRR || new Decimal(0), 2),
         this.formatCsvDecimal(trade.totalNetProfit || new Decimal(0), 2),
-        this.formatCsvDecimal(trade.riskAmount || new Decimal(0), 2),
+        isRiskUnknown(trade) ? "" : this.formatCsvDecimal(trade.riskAmount || new Decimal(0), 2),
         this.formatCsvDecimal(trade.totalFees || new Decimal(0), 2),
         this.formatCsvDecimal(trade.maxPotentialProfit || new Decimal(0), 2),
         notes,

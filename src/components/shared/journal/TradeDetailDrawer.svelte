@@ -26,7 +26,7 @@
   import { withResultAsked } from "../../../lib/journalEntry";
   import { modalState } from "../../../stores/modal.svelte";
   import { windowManager } from "../../../lib/windows/WindowManager.svelte";
-  import { isClosedTradeStatus, calculateTradeRMultiple } from "../../../lib/calculators/stats";
+  import { isClosedTradeStatus, calculateTradeRMultiple, isRiskUnknown } from "../../../lib/calculators/stats";
   import {
     dataRepairService,
     type RepairFailureReason,
@@ -464,7 +464,7 @@
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.sl")}</span>
-            <span class="font-mono font-bold text-[var(--danger-ink)]">{formatDecimalDynamic(trade.stopLossPrice, 4)} {currency}</span>
+            <span class="font-mono font-bold text-[var(--danger-ink)]">{trade.stopLossPrice && !trade.stopLossPrice.isZero() ? `${formatDecimalDynamic(trade.stopLossPrice, 4)} ${currency}` : "—"}</span>
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.size")}</span>
@@ -588,7 +588,7 @@
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.riskAmount")}</span>
-            <span class="font-mono font-bold">{trade.riskAmount ? `${formatDecimalDynamic(trade.riskAmount, 2)} ${currency}` : "—"}</span>
+            <span class="font-mono font-bold">{trade.riskAmount && !isRiskUnknown(trade) ? `${formatDecimalDynamic(trade.riskAmount, 2)} ${currency}` : "—"}</span>
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.maxProfit")}</span>
