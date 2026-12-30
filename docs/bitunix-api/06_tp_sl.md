@@ -197,7 +197,7 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/get_pendi
 
 Source: https://www.bitunix.com/api-docs/futures/tp_sl/modify_position_tp_sl_order.html
 
-**Rate Limit**: 10 req/sec/UID
+**Rate Limit**: 20 req/sec/UID
 
 ### Description
 Modifies a position TP/SL order.
@@ -243,7 +243,7 @@ curl -X 'POST' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/position
 
 Source: https://www.bitunix.com/api-docs/futures/tp_sl/modify_tp_sl_order.html
 
-**Rate Limit**: 10 req/sec/UID
+**Rate Limit**: 20 req/sec/UID
 
 ### Description
 Modifies a TP/SL order.
@@ -294,7 +294,7 @@ curl -X 'POST' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/modify_o
 
 Source: https://www.bitunix.com/api-docs/futures/tp_sl/place_position_tp_sl_order.html
 
-**Rate Limit**: 10 req/sec/UID
+**Rate Limit**: 20 req/sec/UID
 
 ### Description
 Places a position TP/SL order. On trigger the position is closed at the
@@ -342,7 +342,7 @@ curl -X 'POST' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/position
 
 Source: https://www.bitunix.com/api-docs/futures/tp_sl/place_tp_sl_order.html
 
-**Rate Limit**: 10 req/sec/UID
+**Rate Limit**: 20 req/sec/UID
 
 ### Description
 Places a TP/SL order (with a fixed quantity, independent of the

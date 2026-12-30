@@ -136,7 +136,7 @@ the batch/plan-order verbs are intentionally unwired — see
 | Header | Description |
 |---|---|
 | `api-key` | API key of the request |
-| `nonce` | `Random string，32bits` [sic] — see `01_sign.md` |
+| `nonce` | `Random string，64bits` [sic] — see `01_sign.md` |
 | `timestamp` | Current timestamp in milliseconds |
 | `sign` | Signature string (see `01_sign.md`) |
 | `Content-Type` | Always `application/json` |
