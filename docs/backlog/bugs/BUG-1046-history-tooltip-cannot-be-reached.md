@@ -2,7 +2,9 @@
 id: BUG-1046
 title: "The order history tooltip closes before its details can be clicked"
 type: bug
-status: specced
+status: done
+assignee: claude
+branch: feature/history-positions-view
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -35,6 +37,17 @@ History and open orders share `OrderDetailsDisclosure.svelte`: the panel sits
 beside the row, stays while the pointer or focus is inside, and a click pins it.
 Still open: closed PnL, fees, funding and the lifecycle view.
 
+### Second step (2026-12-30, decision of the trader: variant A)
+
+The History tab gets a second view, "Positions": closed positions from
+`get_history_positions`, each with price result, fees, funding and net. A click
+opens the lifecycle (opened, TP/SL rows, closed) and it stays open. Everything is
+matched by position id; nothing is assigned by symbol or time. The order view
+stays without funding.
+
+Limits of the venue: funding is a total per position, not per payment; a stop
+moved in place leaves no row of its own. Bitunix only, not for paper trading.
+
 ## Money consequence
 
 The trader cannot check what a trade cost in Cachy.
@@ -42,8 +55,8 @@ The trader cannot check what a trade cost in Cachy.
 ## Acceptance criteria
 
 - [x] The details open and stay reachable with mouse, touch and keyboard
-- [ ] The details show closed PnL, fees and funding
-- [ ] The redesign is agreed with the trader before implementation
+- [x] The details show closed PnL, fees and funding
+- [x] The redesign is agreed with the trader before implementation
 
 ## Out of scope
 

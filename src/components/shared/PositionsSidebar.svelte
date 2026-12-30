@@ -70,6 +70,7 @@
   import AccountSummary from "./AccountSummary.svelte";
   import OpenOrdersList from "./OpenOrdersList.svelte";
   import OrderHistoryList from "./OrderHistoryList.svelte";
+  import PositionHistoryList from "./PositionHistoryList.svelte";
   import { isKnownUnfilled } from "../../lib/orderOutcome";
   import TpSlList from "./TpSlList.svelte";
   import ClosePositionModal from "./ClosePositionModal.svelte";
@@ -194,6 +195,12 @@
   // Tab State
   type Tab = "positions" | "orders" | "bots" | "tpsl" | "history";
   let activeTab: Tab = $state("positions");
+
+  // BUG-1046 — closed positions are read from Bitunix only; the paper book has none.
+  let historyView: "orders" | "positions" = $state("orders");
+  const hasPositionHistory = $derived(
+    (settingsState.apiProvider || "bitunix") === "bitunix" && !paperState.enabled,
+  );
 
   // FEAT-0808 — the Positions row a "view position" link resolves to. Set by
   // the Bots tab's link, consumed by PositionsList as the row to highlight
@@ -1706,6 +1713,29 @@
       {:else if activeTab === "tpsl" && canPlaceStandaloneTpSl}
         <TpSlList isActive={activeTab === "tpsl"} />
       {:else if activeTab === "history"}
+        {#if hasPositionHistory}
+          <div class="flex gap-1 px-2 pt-2">
+            {#each [["orders", $_("dashboard.positionHistory.viewOrders")], ["positions", $_("dashboard.positionHistory.viewPositions")]] as const as [view, label] (view)}
+              <button
+                type="button"
+                class={[
+                  "min-h-6 px-2 py-0.5 text-[11px] font-medium rounded",
+                  historyView === view
+                    ? "bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)]"
+                    : "text-[var(--text-secondary)]",
+                ]}
+                aria-pressed={historyView === view}
+                data-testid="history-view-{view}"
+                onclick={() => (historyView = view)}
+              >
+                {label}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        {#if hasPositionHistory && historyView === "positions"}
+          <PositionHistoryList />
+        {:else}
         <OrderHistoryList
           orders={filteredHistoryOrders}
           loading={loadingHistory}
@@ -1716,6 +1746,7 @@
           onloadmore={handleLoadMoreHistory}
           onrangechange={handleHistoryRangeChange}
         />
+        {/if}
       {/if}
     </div>
   {/if}

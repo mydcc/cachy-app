@@ -39,6 +39,7 @@ const BITUNIX_PATH = "/api/v1/futures/position/get_history_positions";
 
 const RequestSchema = z.object({
   limit: z.number().optional(),
+  skip: z.number().int().min(0).optional(),
   positionId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
 });
 

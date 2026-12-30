@@ -216,6 +216,27 @@
     "refreshing": "Aktualisierung läuft",
     "noHistory": "Keine Historie gefunden.",
     "noTpSlOrders": "Keine {view} TP/SL Orders gefunden.",
+    "positionHistory": {
+      "viewOrders": "Orders",
+      "viewPositions": "Positionen",
+      "net": "Netto",
+      "pricePnl": "Kursergebnis",
+      "fees": "Gebühren",
+      "funding": "Funding (Summe)",
+      "opened": "Eröffnet",
+      "closed": "Geschlossen",
+      "loadingPositions": "Geschlossene Positionen werden geladen…",
+      "loadingStops": "TP/SL-Verlauf wird geladen…",
+      "stopsIncomplete": "Der TP/SL-Verlauf konnte nicht vollständig gelesen werden. Position erneut öffnen, um es zu wiederholen.",
+      "noStops": "Keine eigenen TP/SL-Orders gefunden.",
+      "loadFailed": "Geschlossene Positionen konnten nicht geladen werden.",
+      "loadMore": "Ältere Positionen laden",
+      "status": {
+        "triggered": "Ausgelöst",
+        "held": "Bestand bis zum Schluss",
+        "cancelled": "Ersetzt oder storniert"
+      }
+    },
     "orderHistory": {
       "maker": "M",
       "taker": "T",

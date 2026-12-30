@@ -216,6 +216,27 @@
     "refreshing": "Refreshing",
     "noHistory": "No history found.",
     "noTpSlOrders": "No {view} TP/SL orders found.",
+    "positionHistory": {
+      "viewOrders": "Orders",
+      "viewPositions": "Positions",
+      "net": "Net",
+      "pricePnl": "Price result",
+      "fees": "Fees",
+      "funding": "Funding (total)",
+      "opened": "Opened",
+      "closed": "Closed",
+      "loadingPositions": "Loading closed positions…",
+      "loadingStops": "Loading TP/SL history…",
+      "stopsIncomplete": "The TP/SL history could not be read completely. Open the position again to retry.",
+      "noStops": "No separate TP/SL orders found.",
+      "loadFailed": "Closed positions could not be loaded.",
+      "loadMore": "Load older positions",
+      "status": {
+        "triggered": "Triggered",
+        "held": "Kept until close",
+        "cancelled": "Replaced or cancelled"
+      }
+    },
     "orderHistory": {
       "maker": "M",
       "taker": "T",
