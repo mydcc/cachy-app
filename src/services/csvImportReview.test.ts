@@ -19,7 +19,7 @@ const HEADER = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg";
 const file = (...rows: string[]) => [HEADER, ...rows].join("\n");
 const row = (id: string, status = "Won", entry = "50000", symbol = "BTCUSDT") =>
   `${id},2026-02-01,10:00:00,${symbol},Long,${status},${entry}`;
-const stored = (text: string): JournalEntry[] => csvService.parseCSVContent(text, options);
+const stored = (text: string): JournalEntry[] => csvService.parseCSVContent(text);
 const plan = (text: string, journal: JournalEntry[], choices = emptyChoices()) =>
   buildImportPlan(text, journal, choices, options);
 /** The plan after the trader chose to replace every listed trade. */

@@ -79,7 +79,7 @@ describe("ImportReviewModal", () => {
   });
 
   it("returns the choices made for a stored trade and an unknown status", async () => {
-    entries.push(...csvService.parseCSVContent(file(row("1", "Won")), options));
+    entries.push(...csvService.parseCSVContent(file(row("1", "Won"))));
     const answer = open(file(row("1", "Lost"), row("2", "WIN")));
 
     expect(host.querySelector<HTMLSelectElement>('[data-testid="import-change-1"]')!.value).toBe("keep");
@@ -117,14 +117,14 @@ describe("ImportReviewModal", () => {
   });
 
   it("says that there is nothing to import and offers to close", () => {
-    entries.push(...csvService.parseCSVContent(file(row("1", "Won")), options));
+    entries.push(...csvService.parseCSVContent(file(row("1", "Won"))));
     open(file(row("1", "Won")));
     expect(host.textContent).toContain("modals.import.nothing");
     expect(host.querySelector('[data-testid="import-cancel"]')!.textContent).toContain("modals.import.close");
   });
 
   it("leaves out a trade deleted while the dialog is open", () => {
-    entries.push(...csvService.parseCSVContent(file(row("1", "Open")), options));
+    entries.push(...csvService.parseCSVContent(file(row("1", "Open"))));
     open(file(row("1", "Lost")));
     entries.length = 0;
     pick("import-change-1", "replace");
@@ -139,7 +139,7 @@ describe("ImportReviewModal", () => {
   });
 
   it("keeps a money warning out of the line that is cut off", () => {
-    entries.push(...csvService.parseCSVContent(file(row("1", "Open")), options));
+    entries.push(...csvService.parseCSVContent(file(row("1", "Open"))));
     open(file(row("1", "Lost")));
     const warnings = [...host.querySelectorAll('[data-testid="import-warning"]')];
     expect(warnings.map((w) => w.textContent!.trim())).toEqual(["modals.import.noCloseDay", "modals.import.noResult"]);
