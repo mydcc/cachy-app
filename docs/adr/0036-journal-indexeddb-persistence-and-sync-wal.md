@@ -73,7 +73,8 @@ Moving the journal to IndexedDB (`CachyJournalDB`) resolves the quota and increm
 ### Several tabs (BUG-1081)
 
 - Every stored record carries the revision of its last write (`_rev`, never exported). A tab remembers what it read and compares it inside the writing transaction, and WAL operations carry the same mark for the replay. No lock or tab detection is needed, so it works over plain HTTP.
-- Changes to different fields of one entry are combined. The same field changed in both, an edit of an entry deleted elsewhere, a delete of an entry changed elsewhere and a whole-journal replace over unread changes are refused: the stored version stays and the trader is told.
+- Changes to different fields of one entry are combined, and the trader is told. The same field changed in both, an edit of an entry deleted elsewhere, a delete of an entry changed elsewhere and a whole-journal replace over unread changes are refused: the stored version stays and the trader is told. Trades added after a refused delete-all are kept.
+- Only top-level fields are combined. Two changes within one list (targets, tags) count as the same field, because combining them would mean guessing whether an element was added or removed.
 - A new exchange-synced entry is refused when another tab has added the same `tradeId` unread.
 - A restore is not compared: it replaces the journal, and older copies are then refused by the same rule.
 - A tab still running a build from before this rule does not compare. Raising the database version would shut it out, but would also lock the journal for a rolled-back build, so it is not raised.
