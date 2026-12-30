@@ -1503,6 +1503,7 @@
     },
     "csvIdCollision": "Import stopped: two rows of the file would become trades with the same ID.",
     "csvJournalReloaded": "The journal was reloaded in the meantime. Nothing was imported; please start the import again.",
+    "changedElsewhere": "Another tab has changed this trade in the meantime: {symbols}. The version saved there is kept and your change was not applied. Check it and make the change again.",
     "csvNotSaved": "The imported trades are not saved yet. Check the journal before you close this tab.",
     "csvReviewOpen": "An import is already being reviewed.",
     "csvSkippedRows": "Skipped {count} invalid row(s) during import.",

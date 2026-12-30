@@ -525,7 +525,7 @@ export const app = {
             return false;
           }
           // Asked first: the later reload may still be loading.
-          if (!current) {
+          if (!current || journalState.isDeviceResetting) {
             uiState.showToast(t("journal.csvJournalReloaded"), "error");
             return false;
           }

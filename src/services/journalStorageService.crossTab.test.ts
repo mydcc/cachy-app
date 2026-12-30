@@ -1,0 +1,222 @@
+/*
+ * Copyright (C) 2026 MYDCT
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @vitest-environment happy-dom
+ */
+
+/** BUG-1081 — a tab working from an older copy must not overwrite another tab. */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { Decimal } from "decimal.js";
+import { JournalStorageService } from "./journalStorageService";
+import type { JournalEntry } from "../stores/types";
+
+vi.mock("$app/env", () => ({ browser: true }));
+
+function entry(id: string, extra: Partial<JournalEntry> = {}): JournalEntry {
+  return {
+    id,
+    symbol: "BTCUSDT",
+    date: "2027-01-01T10:00:00.000Z",
+    status: "Open",
+    tradeType: "long",
+    notes: "",
+    tags: [],
+    targets: [],
+    totalNetProfit: new Decimal(0),
+    ...extra,
+  } as JournalEntry;
+}
+
+const tabs: JournalStorageService[] = [];
+
+function tab(): JournalStorageService {
+  const service = new JournalStorageService();
+  tabs.push(service);
+  return service;
+}
+
+async function load(service: JournalStorageService): Promise<JournalEntry[]> {
+  const result = await service.loadAll();
+  if (result.status !== "ready") throw new Error(result.status);
+  return result.entries;
+}
+
+async function stored(): Promise<Record<string, unknown>[]> {
+  return (await tab().exportAllRecords()) as Record<string, unknown>[];
+}
+
+/** Two tabs that both read the same journal. */
+async function twoTabs(initial: JournalEntry[] = [entry("t1")]) {
+  const seed = tab();
+  await load(seed);
+  await seed.commitChanges({ replaceAll: initial });
+  const a = tab();
+  const b = tab();
+  const aEntries = await load(a);
+  const bEntries = await load(b);
+  return { a, b, aEntries, bEntries };
+}
+
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+  localStorage.clear();
+});
+
+afterEach(async () => {
+  await Promise.all(tabs.splice(0).map((service) => service.close()));
+});
+
+describe("BUG-1081 — writes from a tab with an older copy", () => {
+  it("combines changes to different fields", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs();
+    await a.commitChanges({ upserts: [{ ...aEntries[0], status: "Lost" }] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ upserts: [{ ...bEntries[0], notes: "later" }] }, undefined, undefined, {
+      onConflict: conflicts,
+    });
+
+    expect(await stored()).toMatchObject([{ status: "Lost", notes: "later" }]);
+    expect(conflicts).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved value when the same field was changed in both", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs();
+    await a.commitChanges({ upserts: [{ ...aEntries[0], notes: "first" }] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ upserts: [{ ...bEntries[0], notes: "second" }] }, undefined, undefined, {
+      onConflict: conflicts,
+    });
+
+    expect(await stored()).toMatchObject([{ notes: "first" }]);
+    expect(conflicts).toHaveBeenCalledWith(["BTCUSDT"]);
+  });
+
+  it("does not bring back a trade another tab deleted", async () => {
+    const { a, b, bEntries } = await twoTabs();
+    await a.commitChanges({ deletes: ["t1"] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ upserts: [{ ...bEntries[0], notes: "x" }] }, undefined, undefined, {
+      onConflict: conflicts,
+    });
+
+    expect(await stored()).toEqual([]);
+    expect(conflicts).toHaveBeenCalled();
+  });
+
+  it("does not delete a trade another tab changed", async () => {
+    const { a, b, aEntries } = await twoTabs();
+    await a.commitChanges({ upserts: [{ ...aEntries[0], status: "Lost" }] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ deletes: ["t1"] }, undefined, undefined, { onConflict: conflicts });
+
+    expect(await stored()).toMatchObject([{ status: "Lost" }]);
+    expect(conflicts).toHaveBeenCalled();
+  });
+
+  it("does not replace a journal another tab added to", async () => {
+    const { a, b } = await twoTabs();
+    await a.commitChanges({ upserts: [entry("t2")] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ replaceAll: [] }, undefined, undefined, { onConflict: conflicts });
+
+    expect((await stored()).map((r) => r.id)).toEqual(["t1", "t2"]);
+    expect(conflicts).toHaveBeenCalled();
+  });
+
+  it("does not replace a restored journal from before the restore", async () => {
+    const { a, b } = await twoTabs();
+    a.beginRestore();
+    await a.commitChanges({ replaceAll: [entry("t1", { notes: "backup" })] }, undefined, undefined, {
+      restore: true,
+    });
+
+    await b.commitChanges({ replaceAll: [] });
+
+    expect(await stored()).toMatchObject([{ notes: "backup" }]);
+  });
+
+  it("books one exchange trade once when two tabs sync it", async () => {
+    const { a, b } = await twoTabs([]);
+    const synced = (id: string) => entry(id, { tradeId: "venue-1", isManual: false });
+    await a.commitChanges({ upserts: [synced("from-a")] });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ upserts: [synced("from-b")] }, undefined, undefined, { onConflict: conflicts });
+
+    expect((await stored()).map((r) => r.id)).toEqual(["from-a"]);
+    expect(conflicts).toHaveBeenCalled();
+  });
+
+  it("does not replay a closing tab's older edit over a newer one", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs();
+    await a.commitChanges({ upserts: [{ ...aEntries[0], notes: "first" }] });
+    expect(b.appendWalOpsSync({ upserts: [{ ...bEntries[0], notes: "second" }] }).ok).toBe(true);
+
+    const result = await tab().loadAll();
+
+    expect(result.status === "ready" && result.walConflicts).toEqual(["BTCUSDT"]);
+    expect(await stored()).toMatchObject([{ notes: "first" }]);
+  });
+
+  it("does not replay a closing tab's clear over newer trades", async () => {
+    const { a, b } = await twoTabs();
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    await a.commitChanges({ upserts: [entry("t2")] });
+    expect(b.appendWalOpsSync({ replaceAll: [] }).ok).toBe(true);
+
+    await tab().loadAll();
+
+    expect((await stored()).map((r) => r.id)).toEqual(["t1", "t2"]);
+  });
+
+  it("still writes a tab's own consecutive changes", async () => {
+    const { a, aEntries } = await twoTabs();
+    const conflicts = vi.fn();
+    for (const notes of ["one", "two"]) {
+      await a.commitChanges({ upserts: [{ ...aEntries[0], notes }] }, undefined, undefined, {
+        onConflict: conflicts,
+      });
+    }
+    await a.commitChanges({ deletes: ["t1"] }, undefined, undefined, { onConflict: conflicts });
+
+    expect(await stored()).toEqual([]);
+    expect(conflicts).not.toHaveBeenCalled();
+  });
+
+  it("keeps the older base of an edit that is still pending while reading again", async () => {
+    const { a, b, aEntries, bEntries } = await twoTabs();
+    await a.commitChanges({ upserts: [{ ...aEntries[0], notes: "first" }] });
+    await b.loadAll({ pending: new Set(["t1"]) });
+    const conflicts = vi.fn();
+
+    await b.commitChanges({ upserts: [{ ...bEntries[0], notes: "second" }] }, undefined, undefined, {
+      onConflict: conflicts,
+    });
+
+    expect(await stored()).toMatchObject([{ notes: "first" }]);
+    expect(conflicts).toHaveBeenCalled();
+  });
+});

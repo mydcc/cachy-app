@@ -28,6 +28,15 @@ import { normalizeJournalEntry } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import { StorageHelper } from "../utils/storageHelper";
 import {
+  changedElsewhere,
+  INTERNAL_REV_FIELD,
+  judgeUpsert,
+  revOf,
+  revTime,
+  sameValue,
+  type SeenRecord,
+} from "./journalConflict";
+import {
   ensureUniqueIds,
   extractValidId,
   hasLocalStorageSafe,
@@ -81,6 +90,8 @@ export type JournalLoadResult =
       migratedFromLegacy: boolean;
       replayedWalCount: number;
       gridReceiptCorrupt: boolean;
+      /** Symbols of WAL changes another tab's newer write kept out. */
+      walConflicts: string[];
     }
   | {
       status: "unreadable";
@@ -147,7 +158,36 @@ function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+export interface JournalCommitOptions {
+  restore?: true;
+  /** Symbols of changes kept out because another tab wrote them meanwhile. */
+  onConflict?: (symbols: string[]) => void;
+  /** Another tab's changes were combined with these; memory is now behind. */
+  onMerged?: () => void;
+}
+
+interface PreparedChanges {
+  replace: StoredJournalRecord[] | null;
+  upserts: StoredJournalRecord[];
+  deletes: string[];
+}
+
+function symbolOf(record: unknown): string {
+  const symbol = (record as { symbol?: unknown } | undefined)?.symbol;
+  return typeof symbol === "string" ? symbol : "?";
+}
+
+/** A record without order and revision. */
+function cleanOf(raw: unknown): Record<string, unknown> | undefined {
+  return isPlainObject(raw) ? stripInternalOrder(raw).clean : undefined;
+}
+
 export class JournalStorageService {
+  /** What this tab has read or written, by id (BUG-1081). */
+  private seen = new Map<string, SeenRecord>();
+  /** When this tab last began reading the journal; null before the first time. */
+  private loadedAt: number | null = null;
+  private revCount = 0;
   private db: IDBDatabase | null = null;
   private dbPromise: Promise<IDBDatabase> | null = null;
   private commitQueue: Promise<void> = Promise.resolve();
@@ -318,6 +358,10 @@ export class JournalStorageService {
     this.resetInProgress = false;
   }
 
+  get isResetInProgress(): boolean {
+    return this.resetInProgress;
+  }
+
   /** True from `beginRestore()` until the store has read the device again. */
   get isRestoreHeld(): boolean {
     return this.restoreHeld;
@@ -453,6 +497,10 @@ export class JournalStorageService {
       this.resetOrderFromEntries,
       this.deleteOrderForId,
       this.resetInProgress || this.restoreInProgress,
+      {
+        seenRev: (id) => (this.loadedAt === null ? undefined : (this.seen.get(id)?.rev ?? null)),
+        asOf: this.loadedAt ?? undefined,
+      },
     );
     if (res.ok) this.notifyCommit();
     return res;
@@ -481,7 +529,16 @@ export class JournalStorageService {
     }
   }
 
-  async loadAll(): Promise<JournalLoadResult> {
+  private nextRev(marker = ""): string {
+    return `${Date.now()}:${marker}${this.wal.tabId}:${++this.revCount}`;
+  }
+
+  /**
+   * `pending` names the entries with unsaved changes: their older base is kept,
+   * so that saving them still notices what another tab wrote.
+   */
+  async loadAll(options?: { pending?: ReadonlySet<string> }): Promise<JournalLoadResult> {
+    const loadStarted = Date.now();
     if (this.resetInProgress) {
       return { status: "error", error: new Error("JournalStorageService reset is in progress") };
     }
@@ -686,6 +743,11 @@ export class JournalStorageService {
       this.nextOrder = 0;
 
       const entriesMap = new Map<string, JournalEntry>();
+      const rawById = new Map<string, Record<string, unknown>>();
+      for (const raw of rawRecords) {
+        if (isPlainObject(raw) && typeof raw.id === "string") rawById.set(raw.id, raw);
+      }
+      const walConflicts: string[] = [];
       for (let idx = 0; idx < orderedRaw.length; idx++) {
         const { clean, order } = orderedRaw[idx];
         const effectiveOrder = order === Number.MAX_SAFE_INTEGER ? idx : order;
@@ -736,12 +798,39 @@ export class JournalStorageService {
             lastFlushedByTab[op.tabId] = op.seq;
           }
 
+          // BUG-1081: an older copy does not overwrite a newer write. What is
+          // kept out is quarantined.
+          if ((op.op === "clear" || op.op === "replace") && op.asOf !== undefined) {
+            const newer = [...rawById.values()].filter(
+              (raw) => changedElsewhere(raw, null, op.tabId) && revTime(revOf(raw)) > (op.asOf as number),
+            );
+            if (newer.length > 0) {
+              walConflicts.push(...newer.map(symbolOf));
+              continue;
+            }
+          }
+          if ((op.op === "put" || op.op === "delete") && op.seen !== undefined) {
+            const id = op.op === "put" ? String(op.entry.id) : op.id;
+            const raw = rawById.get(id);
+            const outdated = raw
+              ? changedElsewhere(raw, op.seen, op.tabId) &&
+                !(op.op === "put" && sameValue(cleanOf(raw), cleanOf(op.entry)))
+              : op.op === "put" && op.seen !== null;
+            if (outdated) {
+              walConflicts.push(symbolOf(op.op === "put" ? op.entry : raw));
+              if (op.op === "put") quarantined.push(op.entry);
+              continue;
+            }
+          }
+
           if (op.op === "clear") {
+            rawById.clear();
             entriesMap.clear();
             this.knownOrderById.clear();
             this.nextOrder = 0;
             replayStore.clear();
           } else if (op.op === "replace") {
+            rawById.clear();
             entriesMap.clear();
             this.knownOrderById.clear();
             this.nextOrder = 0;
@@ -761,6 +850,8 @@ export class JournalStorageService {
                 const entry = normalizeJournalEntry(clean);
                 const effectiveOrder = order ?? idx;
                 const stored = toStoredJournalRecord(entry, effectiveOrder);
+                stored[INTERNAL_REV_FIELD] = `${Date.now()}:${op.tabId}:w${op.seq}`;
+                rawById.set(stored.id, stored);
                 entriesMap.set(stored.id, entry);
                 this.knownOrderById.set(stored.id, effectiveOrder);
                 if (effectiveOrder >= this.nextOrder) {
@@ -787,6 +878,8 @@ export class JournalStorageService {
               const effectiveOrder =
                 op.order ?? embeddedOrder ?? this.resolveOrderForId(tempId);
               const stored = toStoredJournalRecord(entry, effectiveOrder);
+              stored[INTERNAL_REV_FIELD] = `${Date.now()}:${op.tabId}:w${op.seq}`;
+              rawById.set(stored.id, stored);
               entriesMap.set(stored.id, entry);
               this.knownOrderById.set(stored.id, effectiveOrder);
               if (effectiveOrder >= this.nextOrder) {
@@ -797,6 +890,7 @@ export class JournalStorageService {
               quarantined.push(op.entry);
             }
           } else if (op.op === "delete") {
+            rawById.delete(op.id);
             entriesMap.delete(op.id);
             this.knownOrderById.delete(op.id);
             replayStore.delete(op.id);
@@ -826,6 +920,18 @@ export class JournalStorageService {
       }
       this.requestPersistentStorageOnce();
 
+      // Quarantined records are marked as read too, or "delete all" could never pass.
+      const seen = new Map<string, SeenRecord>();
+      for (const [id, raw] of rawById) {
+        if (!options?.pending?.has(id)) seen.set(id, { rev: revOf(raw), entry: entriesMap.get(id) });
+      }
+      for (const id of options?.pending ?? []) {
+        const before = this.seen.get(id);
+        if (before) seen.set(id, before);
+      }
+      this.seen = seen;
+      this.loadedAt = loadStarted;
+
       return {
         status: "ready",
         entries,
@@ -833,6 +939,7 @@ export class JournalStorageService {
         migratedFromLegacy,
         replayedWalCount,
         gridReceiptCorrupt,
+        walConflicts,
       };
     } catch (error) {
       return { status: "error", error };
@@ -848,12 +955,12 @@ export class JournalStorageService {
     changes: JournalCommitChanges,
     committedOpIds?: Iterable<string>,
     committedMaxSeqForTab?: number,
-    options?: { restore: true },
+    options?: JournalCommitOptions,
   ): Promise<boolean> {
     if (this.restoreInProgress && !options?.restore) return Promise.resolve(false);
     const capturedGen = this.mutationGeneration;
     const task = this.commitQueue.then(() =>
-      this.executeCommitChanges(changes, capturedGen, committedOpIds, committedMaxSeqForTab, options?.restore),
+      this.executeCommitChanges(changes, capturedGen, committedOpIds, committedMaxSeqForTab, options),
     );
     this.commitQueue = task.then(
       () => {},
@@ -867,8 +974,9 @@ export class JournalStorageService {
     capturedGen: number,
     committedOpIds?: Iterable<string>,
     committedMaxSeqForTab?: number,
-    restore?: boolean,
+    options?: JournalCommitOptions,
   ): Promise<boolean> {
+    const restore = options?.restore;
     if (this.resetInProgress || capturedGen !== this.mutationGeneration) {
       return false;
     }
@@ -917,7 +1025,12 @@ export class JournalStorageService {
     const entryStore = tx.objectStore(STORE_ENTRIES);
     const metaStore = tx.objectStore(STORE_META);
 
+    const prepared: PreparedChanges = { replace: preparedReplace, upserts: preparedUpserts, deletes: preparedDeletes };
+    let checked: Awaited<ReturnType<JournalStorageService["checkOthers"]>>;
     try {
+      // A restore is meant to replace whatever is there.
+      checked = await this.checkOthers(entryStore, prepared, restore === true || this.loadedAt === null);
+
       if (committedMaxSeqForTab !== undefined && Number.isSafeInteger(committedMaxSeqForTab)) {
         const existingMeta = await idbRequestPromise<
           { key: string; value?: Record<string, number> } | undefined
@@ -931,7 +1044,7 @@ export class JournalStorageService {
         }
       }
 
-      if (preparedReplace !== null) {
+      if (checked.replace !== null) {
         if (replaced?.ok) {
           const applied: Record<string, number> = {};
           for (const op of replaced.allOps) {
@@ -942,14 +1055,14 @@ export class JournalStorageService {
           metaStore.delete(META_LAST_FLUSHED_SEQ_KEY);
         }
         entryStore.clear();
-        for (const rec of preparedReplace) {
+        for (const rec of checked.replace) {
           entryStore.put(rec);
         }
       } else {
-        for (const id of preparedDeletes) {
+        for (const id of checked.deletes) {
           entryStore.delete(id);
         }
-        for (const rec of preparedUpserts) {
+        for (const rec of checked.upserts) {
           entryStore.put(rec);
         }
       }
@@ -963,7 +1076,23 @@ export class JournalStorageService {
     }
 
     await idbTxDone(tx);
-    this.wal.updateGridFillIdsForChanges(changes);
+    for (const [id, record] of checked.seen) {
+      if (record) this.seen.set(id, record);
+      else this.seen.delete(id);
+    }
+    // Only what was written: a receipt for a kept-out fill would stop it being booked.
+    this.wal.updateGridFillIdsForChanges(
+      checked.conflicts.length === 0
+        ? changes
+        : preparedReplace !== null
+          ? {}
+          : {
+              upserts: (changes.upserts ?? []).filter((e) => !checked.keptOut.has(String(e.id))),
+              deletes: (changes.deletes ?? []).filter((id) => !checked.keptOut.has(String(id))),
+            },
+    );
+    if (checked.conflicts.length > 0) options?.onConflict?.(checked.conflicts);
+    if (checked.merged) options?.onMerged?.();
 
     if (committedOpIds) {
       this.wal.pruneWalOpsSync(new Set(committedOpIds));
@@ -981,6 +1110,124 @@ export class JournalStorageService {
     }
     this.notifyCommit();
     return true;
+  }
+
+  /**
+   * BUG-1081: what of `prepared` may be written over the records as they are
+   * now, read in the writing transaction. `unchecked` skips the comparison.
+   */
+  private async checkOthers(entryStore: IDBObjectStore, prepared: PreparedChanges, unchecked: boolean) {
+    const tabId = this.wal.tabId;
+    const conflicts: string[] = [];
+    const keptOut = new Set<string>();
+    /** Applied once the transaction committed; `null` forgets the id. */
+    const seen = new Map<string, SeenRecord | null>();
+    let merged = false;
+    const stamp = (record: StoredJournalRecord, marker = ""): StoredJournalRecord => ({
+      ...record,
+      [INTERNAL_REV_FIELD]: this.nextRev(marker),
+    });
+    const readAll = async () => {
+      const rows = await idbRequestPromise<unknown[]>(entryStore.getAll());
+      return new Map(rows.filter(isPlainObject).map((row) => [String(row.id), row]));
+    };
+
+    if (prepared.replace !== null) {
+      if (!unchecked) {
+        const stored = await readAll();
+        for (const [id, row] of stored) {
+          if (changedElsewhere(row, this.seen.get(id)?.rev, tabId)) conflicts.push(symbolOf(row));
+        }
+        // Deleted in another tab since it was read: it must not come back.
+        for (const record of prepared.replace) {
+          if (this.seen.has(record.id) && !stored.has(record.id)) conflicts.push(symbolOf(record));
+        }
+      }
+      if (conflicts.length > 0) {
+        return { replace: null, upserts: [], deletes: [], conflicts, keptOut, seen, merged };
+      }
+      const replace = prepared.replace.map((record) => {
+        const written = stamp(record);
+        seen.set(record.id, { rev: revOf(written), entry: stripInternalOrder(written).clean });
+        return written;
+      });
+      for (const id of this.seen.keys()) if (!seen.has(id)) seen.set(id, null);
+      return { replace, upserts: [], deletes: [], conflicts, keptOut, seen, merged };
+    }
+
+    const ids = [...prepared.deletes, ...prepared.upserts.map((record) => record.id)];
+    const rows = unchecked
+      ? []
+      : await Promise.all(ids.map((id) => idbRequestPromise<unknown>(entryStore.get(id))));
+    const stored = new Map(ids.map((id, i) => [id, rows[i]]));
+
+    const deletes = prepared.deletes.filter((id) => {
+      const row = stored.get(id);
+      if (row !== undefined && changedElsewhere(row, this.seen.get(id)?.rev, tabId)) {
+        conflicts.push(symbolOf(row));
+        keptOut.add(id);
+        return false;
+      }
+      seen.set(id, null);
+      return true;
+    });
+
+    // One exchange trade, synced by two tabs under two ids, is booked once.
+    const isNewSynced = (record: StoredJournalRecord) =>
+      record.isManual === false &&
+      typeof record.tradeId === "string" &&
+      !this.seen.has(record.id) &&
+      stored.get(record.id) === undefined;
+    const others = !unchecked && prepared.upserts.some(isNewSynced) ? await readAll() : null;
+    const unseenTrades = new Set(
+      [...(others ?? [])]
+        .filter(([id, row]) => !this.seen.has(id) && changedElsewhere(row, undefined, tabId))
+        .map(([, row]) => row.tradeId),
+    );
+
+    const upserts: StoredJournalRecord[] = [];
+    for (const record of prepared.upserts) {
+      const { id } = record;
+      const { clean: mine, order } = stripInternalOrder(record);
+      const before = this.seen.get(id);
+      const row = stored.get(id);
+      let verdict: ReturnType<typeof judgeUpsert> = { kind: "write" };
+      if (!unchecked) {
+        verdict =
+          isNewSynced(record) && unseenTrades.has(record.tradeId)
+            ? { kind: "conflict" }
+            : judgeUpsert({
+                stored: row,
+                theirs: cleanOf(row),
+                mine,
+                seen: before?.entry
+                  ? {
+                      rev: before.rev,
+                      record: stripInternalOrder(toStoredJournalRecord(before.entry as JournalEntry)).clean,
+                    }
+                  : undefined,
+                tabId,
+              });
+      }
+      if (verdict.kind === "conflict") {
+        conflicts.push(symbolOf(mine));
+        keptOut.add(id);
+        continue;
+      }
+      if (verdict.kind === "merged") {
+        merged = true;
+        const combined = verdict.record as StoredJournalRecord;
+        const written = toStoredJournalRecord(combined as unknown as JournalEntry, order);
+        upserts.push(stamp(written, "merged-"));
+        // Memory still holds `mine`: the next change is combined the same way.
+        seen.set(id, { rev: "behind", entry: mine });
+        continue;
+      }
+      const written = stamp(record);
+      upserts.push(written);
+      seen.set(id, { rev: revOf(written), entry: mine });
+    }
+    return { replace: null, upserts, deletes, conflicts, keptOut, seen, merged };
   }
 
   async exportAllRecords(): Promise<StoredJournalRecord[]> {
@@ -1032,6 +1279,7 @@ export class JournalStorageService {
 
     this.mutationGeneration++;
     const task = this.commitQueue.then(async () => {
+      this.seen.clear();
       this.knownOrderById.clear();
       this.nextOrder = 0;
 

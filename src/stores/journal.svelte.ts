@@ -15,6 +15,8 @@ import { calculator } from "../lib/calculator";
 import { uiState } from "./ui.svelte";
 import { settingsState } from "./settings.svelte";
 import { untrack } from "svelte";
+import { get } from "svelte/store";
+import { _ } from "../locales/i18n";
 import { registerJournalRepairPort } from "../services/journalRepairPort";
 import {
   clearAllRepairCooldowns,
@@ -79,6 +81,8 @@ export class JournalManager {
   /** The batch that was skipped, kept until a reload says whether it still applies. */
   private skippedBatch: DirtyBatch | null = null;
   private reloadCount = 0;
+  /** Changes kept out because another tab had written them (BUG-1081). */
+  private conflictCount = 0;
   /**
    * BUG-0892 (ADR-0032) — the stored text that could not be read as a journal.
    * Nothing is written over it until the trader has saved and replaced it:
@@ -157,11 +161,14 @@ export class JournalManager {
       this.saveTimer = null;
     }
     const reloadsBefore = this.reloadCount;
+    const conflictsBefore = this.conflictCount;
     // A change made during a write is saved in a further round. Three rounds,
     // so that steady changes end in `false`; a round itself goes on while
     // further saves are requested.
     for (let round = 0; round < 3; round++) {
       await this.save();
+      // Another tab's changes may be read in after that write.
+      await this.ready;
       // save() returns quietly when the store is torn down or must not write,
       // and a reload meanwhile resets what the failure count says.
       const writable =
@@ -170,7 +177,8 @@ export class JournalManager {
         this.mayWrite() &&
         !journalStorageService.isRestoreHeld &&
         this.saveRetryCount === 0 &&
-        reloadsBefore === this.reloadCount;
+        reloadsBefore === this.reloadCount &&
+        conflictsBefore === this.conflictCount;
       if (!writable) return false;
       // A batch taken by a running save is not pending, but not stored either.
       if (!this.inFlightSave && !this.buildCommitChanges()) return true;
@@ -191,7 +199,9 @@ export class JournalManager {
       return;
     }
     try {
-      const result = await journalStorageService.loadAll();
+      const result = await journalStorageService.loadAll({
+        pending: new Set([...this.dirtyUpserts.keys(), ...this.dirtyDeletes]),
+      });
       if (!this.effectActive || this.isResetting) return;
 
       if (result.status === "unreadable") {
@@ -207,6 +217,7 @@ export class JournalManager {
 
       this.unreadableText = null;
       this.hydratedOnce = true;
+      if (result.walConflicts.length > 0) this.notifyChangedElsewhere(result.walConflicts);
       if (this.dirtyReplaceAll) {
         this.hydrationState = "ready";
         if (result.gridReceiptCorrupt) {
@@ -444,6 +455,26 @@ export class JournalManager {
     return journalStorageService.isRestoreHeld;
   }
 
+  /** A factory reset, here or in another tab, is deleting the journal. */
+  get isDeviceResetting(): boolean {
+    return journalStorageService.isResetInProgress;
+  }
+
+  private notifyChangedElsewhere(symbols: readonly string[]): void {
+    this.conflictCount += 1;
+    try {
+      const names = [...new Set(symbols)].join(", ");
+      uiState.showError(get(_)("journal.changedElsewhere", { values: { symbols: names } }));
+    } catch (e) {
+      console.error("[Journal] Could not show a notice about another tab's change:", e);
+    }
+  }
+
+  /** A pending or running replacement writes the whole journal from memory. */
+  private replacementPending(): boolean {
+    return this.dirtyReplaceAll || this.inFlightCommitChanges?.replaceAll !== undefined;
+  }
+
   /** Shows an error; `false` if the notice itself failed, which must not change an outcome. */
   private notify(key: string): boolean {
     try {
@@ -616,11 +647,23 @@ export class JournalManager {
           this.inFlightCommitChanges = changes;
 
           try {
+            let behind = false;
             const committed = await journalStorageService.commitChanges(
               changes,
               opIdsToPrune.length > 0 ? opIdsToPrune : undefined,
               maxSeqToPrune > 0 ? maxSeqToPrune : undefined,
+              {
+                onConflict: (symbols) => {
+                  behind = true;
+                  this.notifyChangedElsewhere(symbols);
+                },
+                onMerged: () => {
+                  behind = true;
+                },
+              },
             );
+            // Read what the other tab wrote; unsaved changes are kept.
+            if (behind) this.ready = this.ready.then(() => this.load());
             this.inFlightCommitChanges = null;
             this.saveRetryCount = 0;
             this.saveErrorShown = false;
@@ -872,7 +915,7 @@ export class JournalManager {
     // A pending replacement would carry these out as a whole-journal write,
     // from a copy that a reload does not refresh. A running one may fail and
     // be queued again.
-    if (this.dirtyReplaceAll || this.inFlightCommitChanges?.replaceAll !== undefined) {
+    if (this.replacementPending()) {
       console.warn("[Journal] Refused importEntries() while a replaceAll is pending");
       return false;
     }
@@ -912,6 +955,10 @@ export class JournalManager {
       console.warn(
         `[Journal] Refused applySyncDiff() while hydrationState is '${this.hydrationState}'`,
       );
+      return false;
+    }
+    if (this.replacementPending()) {
+      console.warn("[Journal] Refused applySyncDiff() while a replaceAll is pending");
       return false;
     }
 

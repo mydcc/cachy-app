@@ -44,7 +44,7 @@ vi.mock("../stores/settings.svelte", async (importOriginal) => {
 });
 
 import { app } from "./app";
-import { emptyChoices } from "./csvImportReview";
+import { buildImportPlan, emptyChoices } from "./csvImportReview";
 import { journalState } from "../stores/journal.svelte";
 import { JournalStorageService, journalStorageService } from "./journalStorageService";
 
@@ -241,6 +241,53 @@ describe("BUG-1081 — CSV import beside another tab", () => {
     await vi.waitFor(() =>
       expect(mockShowToast).toHaveBeenCalledWith("journal.csvNotSaved", "error"),
     );
+  });
+
+  it("does not read the journal again while a restore is running", async () => {
+    const loadAll = vi.spyOn(journalStorageService, "loadAll");
+    journalStorageService.beginRestore();
+
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => emptyChoices());
+
+    await vi.waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith("journal.restoreInProgress", "error"),
+    );
+    expect(loadAll).not.toHaveBeenCalled();
+  });
+
+  it("imports nothing while a factory reset is deleting the journal", async () => {
+    vi.spyOn(journalState, "isDeviceResetting", "get").mockReturnValue(true);
+    const commit = vi.spyOn(journalStorageService, "commitChanges");
+
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => emptyChoices());
+
+    await vi.waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith("journal.csvJournalReloaded", "error"),
+    );
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("says that nothing was saved when the store refuses the import", async () => {
+    vi.spyOn(journalState, "importEntries").mockReturnValue(false);
+
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => emptyChoices());
+
+    await vi.waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith("journal.saveError", "error"),
+    );
+  });
+
+  it("does not warn about unsaved trades when the import writes none", async () => {
+    const flush = vi.spyOn(journalState, "flush").mockResolvedValue(false);
+    const [row] = buildImportPlan(CSV, [], emptyChoices(), { useUtcDateParsing: true }).writes;
+    // Known when the review began and gone now: deleted meanwhile, not written.
+    const choices = { ...emptyChoices(), known: new Set([String(row.id).toLowerCase()]) };
+
+    app.importFromCSV(new File([CSV], "other.csv", { type: "text/csv" }), async () => choices);
+
+    await vi.waitFor(() => expect(flush).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockShowToast).not.toHaveBeenCalledWith("journal.csvNotSaved", "error");
   });
 
   it("imports nothing when the journal cannot be read again", async () => {
