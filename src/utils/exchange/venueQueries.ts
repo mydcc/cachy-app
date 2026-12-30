@@ -108,8 +108,12 @@ export function buildSyncQueryParams(input: {
   return params;
 }
 
-/** The three order lists Bitunix keeps apart and a journal wants together. */
-export const SYNC_ORDER_SOURCES = ["trade", "tpsl", "plan"] as const;
+/**
+ * The order lists Bitunix keeps apart and a journal wants together. There is no
+ * list of trigger orders: the venue documents none and answered "Not Found"
+ * (BUG-1045).
+ */
+export const SYNC_ORDER_SOURCES = ["trade", "tpsl"] as const;
 export type SyncOrderSource = (typeof SYNC_ORDER_SOURCES)[number];
 
 /**

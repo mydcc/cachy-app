@@ -3990,8 +3990,7 @@
     "syncOrdersIncomplete": "Order history incomplete: {lists}. Closed trades imported now may lack their stop loss, and a later sync does not add it.",
     "syncOrderLists": {
       "trade": "orders",
-      "tpsl": "TP/SL orders",
-      "plan": "trigger orders"
+      "tpsl": "TP/SL orders"
     },
     "syncEntryStopUnknown": "The entry order's stop loss could not be assigned for {symbols}; R stays unknown.",
     "syncStopMovedToNotes": "The stop stored earlier for {symbols} is now in the trade's notes; it does not count for R.",

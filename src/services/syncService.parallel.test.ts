@@ -206,13 +206,12 @@ describe("syncBitunixPositions — concurrent dispatch", () => {
         // landed rather than guessing how many hops that takes; the property
         // under test is unchanged, because sequential code would still stop
         // after the first dispatch and wait for its response.
-        for (let attempt = 0; attempt < 50 && dispatched.length < 5; attempt++) {
+        for (let attempt = 0; attempt < 50 && dispatched.length < 4; attempt++) {
             await new Promise((resolve) => setTimeout(resolve, 0));
         }
 
-        // The three order lists are walked apart (BUG-1049).
+        // The order lists are walked apart (BUG-1049).
         expect(dispatched.map(([url]) => url).sort()).toEqual([
-            "/api/sync/orders",
             "/api/sync/orders",
             "/api/sync/orders",
             "/api/sync/positions-history",
@@ -255,7 +254,7 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
         expect(uiMocks.showError).toHaveBeenCalledWith("apiErrors.syncOrdersIncomplete");
     });
 
-    describe("one of the three order lists (BUG-1049)", () => {
+    describe("one of the order lists (BUG-1049)", () => {
         const position = historyPosition();
         const stop = { orderId: "SL-1", positionId: "POS-1", symbol: "BTCUSDT", side: "BUY", status: "FILLED", slPrice: "49000", ctime: position.ctime - 60_000, mtime: position.ctime };
         type Page = { ok: boolean; json?: () => Promise<unknown> };
@@ -298,7 +297,7 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
             const { stop: price, bodies } = await syncWith();
             expect(price).toBe("49000");
             expect(bodies.filter(({ source }) => source === "trade").map(({ endTime }) => endTime)).toEqual([undefined, stop.ctime + 1, stop.ctime, stop.ctime - 1]);
-            expect(bodies.filter(({ source }) => source !== "trade").map(({ endTime }) => endTime)).toEqual([undefined, undefined]);
+            expect(bodies.filter(({ source }) => source !== "trade").map(({ endTime }) => endTime)).toEqual([undefined]);
             expect(uiMocks.showError).not.toHaveBeenCalled();
         });
 
@@ -314,7 +313,7 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
                 url === "/api/sync/orders" ? { ok: false } : okResponse({ data: url === "/api/sync/positions-history" ? [position] : [] }),
             );
             await syncService.syncBitunixPositions();
-            expect(listNames()).toEqual(["apiErrors.syncOrderLists.trade, apiErrors.syncOrderLists.tpsl, apiErrors.syncOrderLists.plan"]);
+            expect(listNames()).toEqual(["apiErrors.syncOrderLists.trade, apiErrors.syncOrderLists.tpsl"]);
         });
 
         it.each([

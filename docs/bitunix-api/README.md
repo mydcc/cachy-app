@@ -84,7 +84,7 @@ it left out.
 
 | Area | Why |
 |---|---|
-| The plan-order family (`/api/v1/futures/plan/*`) | **Undocumented by the vendor.** No `plan` section in the sidebar, and `…/futures/plan/get_history_plan_orders.html` returns 404. Cachy calls one of these endpoints anyway — see `INTEGRATION_STATUS.md` |
+| The plan-order family (`/api/v1/futures/plan/*`) | **Undocumented by the vendor.** No `plan` section in the sidebar, and `…/futures/plan/get_history_plan_orders.html` returns 404. Cachy calls none of them (BUG-1045) — see `INTEGRATION_STATUS.md` |
 | Bitunix Spot, and the other product lines | Cachy trades futures only |
 | Announcement / notice endpoints | Bitunix publishes none for API consumers |
 

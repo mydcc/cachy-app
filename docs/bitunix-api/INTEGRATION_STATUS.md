@@ -107,38 +107,14 @@ exchange.
 
 ### Miscellaneous
 
-- **Plan orders (trigger orders): 🟡 called, but undocumented by the venue.**
-  Cachy reads `GET /api/v1/futures/plan/get_history_plan_orders` in the journal
-  sync
-  ([routes/api/sync/orders](../../src/routes/api/sync/orders/+server.ts), one of
-  three order lists, each read on its own). **The endpoint appears nowhere in Bitunix's
-  documentation.** Verified 2026-09-28: there is no `plan` section in the
-  Futures sidebar, and `…/api-docs/futures/plan/get_history_plan_orders.html`
-  returns **404**. The place/cancel/get_pending members of the family are
-  equally absent. So this is not a crawl that was missed — there is nothing on
-  the vendor side to crawl.
-
-  Two consequences worth knowing:
-
-  - **The wire format in this repository is unverified against any
-    documentation.** Whatever shape `fetchBitunixPage` expects for these orders
-    is inherited from the code, not from a spec. It is one of only a handful of
-    call sites in Cachy with no upstream source to check against.
-  - **A failure here is reported (BUG-1049).** The route answers one list per
-    call and fails when the venue does, or when the answer carries no readable
-    list. The sync then imports what the other two lists hold, names the
-    missing one to the trader, and takes no stop that a missing order could
-    replace. If this endpoint stops working, every sync that reads the
-    closed positions says so.
-
-  Bitunix's prehash does not include the request path
-  (`nonce + timestamp + apiKey + queryParams + body`), so the signature cannot
-  detect a wrong path: a typo here surfaces only as a venue-side error.
-
-  Whether the endpoint still works cannot be established from outside: Bitunix
-  answers an invalid credential with **HTTP 200 and `code: 404`**, so an
-  unauthenticated probe returns the same body as a missing route. This needs a
-  credentialed check.
+- **Plan orders (trigger orders): ⬜ not called — undocumented by the venue.**
+  There is no `plan` section in the Futures sidebar, and
+  `…/api-docs/futures/plan/get_history_plan_orders.html` returns **404**
+  (verified 2026-09-28). The place/cancel/get_pending members of the family are
+  equally absent. The journal sync read
+  `GET /api/v1/futures/plan/get_history_plan_orders` until BUG-1045: on a live
+  account it answered "Not Found" (2026-12-27), so every sync reported an
+  incomplete order history. It now reads the `trade` and `tpsl` lists only.
 - **CopyTrading** (`03_copytrading.md`): asset query + sub-account transfers —
   not integrated, currently out of scope.
 
