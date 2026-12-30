@@ -4599,7 +4599,7 @@
     "10006": "Request too frequently",
     "10007": "Sign signature error",
     "10008": "{value} does not comply with the rule",
-    "10009": "Ein anderer Order-Vorgang läuft noch. Prüfe deine Orders und versuche es gleich erneut.",
+    "10009": "Ein anderer Order-Vorgang läuft noch. Prüfe offene Orders und Positionen und versuche es erst erneut, wenn der Vorgang abgeschlossen ist oder dort erscheint.",
     "10010": "Die Börse hat die Anfrage abgelehnt, weil die Nonce zu lang ist. Bitte melde das.",
     "10011": "Der Zeitstempel der Anfrage weicht mehr als 60 Sekunden von der Börsenzeit ab. Prüfe die Uhr deines Geräts und versuche es erneut.",
     "20001": "Market not exists",
