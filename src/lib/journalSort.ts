@@ -128,7 +128,9 @@ export function sortJournalRows<T>(rows: T[], field: string, direction: SortDire
             }
 
             // BUG-1045: an unknown R stays behind the known ones in both directions.
-            const unknown = field === "totalRR" && isRiskUnknown(raw as Partial<JournalEntry>);
+            const unknown =
+                field === "totalRR" &&
+                ((row as { rrUnknown?: boolean }).rrUnknown === true || isRiskUnknown(raw as Partial<JournalEntry>));
             return { row, val, unknown };
         })
         .sort((a, b) => {

@@ -445,6 +445,35 @@ export async function readClosedPositions<T>(
   return { closed, complete: failed === 0 };
 }
 
+/** Risk and realized R of a position by its entry stop; both 0 where they cannot be measured. */
+export function riskFigures(
+  stop: Decimal,
+  entryPrice: Decimal | undefined,
+  qty: Decimal | undefined,
+  netPnl: Decimal,
+): { riskAmount: Decimal; totalRR: Decimal } {
+  const riskAmount =
+    stop.gt(0) && entryPrice !== undefined && qty !== undefined && qty.gt(0)
+      ? entryPrice.minus(stop).abs().times(qty)
+      : new Decimal(0);
+  return { riskAmount, totalRR: riskAmount.gt(0) ? netPnl.div(riskAmount) : new Decimal(0) };
+}
+
+/**
+ * A stop the open entry already holds is not the sync's to replace (BUG-1045):
+ * the closed trade is measured by it, without an R while the result is missing.
+ */
+function keptStop(open: JournalEntry, closed: JournalEntry) {
+  const stopLossPrice = new Decimal(open.stopLossPrice ?? 0);
+  if (!stopLossPrice.gt(0)) return {};
+  const figures = riskFigures(stopLossPrice, closed.entryPrice, closed.positionSize, new Decimal(closed.totalNetProfit ?? 0));
+  return {
+    stopLossPrice,
+    riskAmount: figures.riskAmount,
+    totalRR: closed.unresolvedSince === undefined ? figures.totalRR : new Decimal(0),
+  };
+}
+
 /**
  * The open entry as the closed trade: the venue's figures, the trader's own
  * words and settings. One still without a result keeps its opening and the later mark.
@@ -465,6 +494,7 @@ export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): Journa
     maxPotentialProfit: open.maxPotentialProfit,
     // An ATR belongs to its timeframe (ADR-0034): the sync's own is dropped with it.
     ...(ownTimeframe ? { timeframe: open.timeframe, atrValue: open.atrValue } : {}),
+    ...keptStop(open, closed),
     ...(closed.unresolvedSince === undefined
       ? { unresolvedSince: undefined }
       : {

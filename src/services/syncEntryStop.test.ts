@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import Decimal from "decimal.js";
 import { entryStopOf, type EntryOrder } from "./syncEntryStop";
 
@@ -80,5 +80,43 @@ describe("BUG-1045 — the stop used for R comes from the entry order only", () 
   it("trusts a match by looks only where no order can be missing", () => {
     expect(stop([order()], openedAt)).toBeUndefined();
     expect(stop([order({ positionId: "POS-1" })], openedAt)).toBe("49000");
+  });
+
+  it("matches a market order by the price it filled at", () => {
+    expect(stop([order({ price: undefined, avgPrice: "50000" })])).toBe("49000");
+    expect(stop([order({ price: "0", averagePrice: "50000" })])).toBe("49000");
+  });
+
+  it("goes by the fill price, not the limit price, where the order names both", () => {
+    expect(stop([order({ price: "50010", avgPrice: "50000" })])).toBe("49000");
+    expect(stop([order({ avgPrice: "49990" })])).toBeUndefined();
+  });
+
+  it("is unknown when an order without any price filled at the same moment", () => {
+    expect(stop([order(), order({ price: undefined, slPrice: undefined })])).toBeUndefined();
+  });
+
+  it("counts a partly filled and then canceled order", () => {
+    expect(stop([order({ status: "PART_FILLED_CANCELED" })])).toBe("49000");
+  });
+
+  it("reads the creation time under its other name", () => {
+    const named = order({ ctime: undefined, createTime: openedAt - 1_000 });
+    expect(stop([named], openedAt - 2_000)).toBe("49000");
+    expect(stop([named], openedAt)).toBeUndefined();
+  });
+
+  it("is unknown for a stop at the entry price", () => {
+    expect(stop([order({ slPrice: "50000" })])).toBeUndefined();
+  });
+
+  it("logs a stop it could not assign, and nothing for an order without one", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stop([order({ slPrice: undefined })]);
+    stop([order()]);
+    expect(warn).not.toHaveBeenCalled();
+    stop([order(), order({ slPrice: "48000" })]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

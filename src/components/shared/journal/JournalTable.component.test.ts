@@ -101,6 +101,20 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         calculatedTpDetails: [],
     };
 
+    it.each([
+        ["0", "—"],
+        ["59500", "59,500"],
+    ])("shows a stop of %s as %s (BUG-1045)", (stopLossPrice, shown) => {
+        component = mount(JournalTable, {
+            target,
+            props: { trades: [{ ...mockTrade, stopLossPrice: new Decimal(stopLossPrice) }], currency: "USDT" },
+        });
+        flushSync();
+        const column = [...target.querySelectorAll("thead th")].findIndex((th) => th.textContent?.trim().startsWith(en.journal.table.sl));
+        expect(column).toBeGreaterThan(-1);
+        expect(target.querySelectorAll("tbody tr td")[column]!.textContent?.trim()).toBe(shown);
+    });
+
     it("shows a missing result as missing, not as a gain (BUG-1047)", () => {
         component = mount(JournalTable, {
             target,

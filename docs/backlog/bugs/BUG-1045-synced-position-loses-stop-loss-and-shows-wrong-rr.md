@@ -4,6 +4,7 @@ title: "A synced position has no stop loss and a meaningless R/R"
 type: bug
 status: in-progress
 assignee: opencode
+branch: fix/synced-position-stop
 priority: P1
 milestone: none
 editions: [community, pro, private]

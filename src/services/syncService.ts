@@ -54,6 +54,7 @@ import type { Kline } from "./technicalsTypes";
 import {
   awaitsResult,
   closeOpenEntry,
+  riskFigures,
   closedElsewhere,
   entryOf,
   fundingCost,
@@ -757,12 +758,7 @@ export const syncService = {
             console.warn(`MAE/MFE failed for ${p.symbol}:`, err);
           }
 
-          let riskAmount = new Decimal(0),
-            totalRR = new Decimal(0);
-          if (stopLoss.gt(0) && entryPrice !== undefined && qty.gt(0)) {
-            riskAmount = entryPrice.minus(stopLoss).abs().times(qty);
-            if (riskAmount.gt(0)) totalRR = netPnl.div(riskAmount);
-          }
+          const { riskAmount, totalRR } = riskFigures(stopLoss, entryPrice, qty, netPnl);
 
           let entryFee = venueAmount(rawEntryFee)?.abs();
           let exitFee = venueAmount(rawExitFee)?.abs();

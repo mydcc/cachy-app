@@ -27,8 +27,7 @@ import {
   calculatePerformanceStats,
   getTagData,
   isOwnTrade,
-  getDisciplineData as getDisciplineStats,
-} from "./stats";
+  getDisciplineData as getDisciplineStats, isRiskUnknown } from "./stats";
 import type { JournalContext } from "./types";
 
 // Re-export getDisciplineData from stats for consumers who expect it here, or use the alias
@@ -742,6 +741,8 @@ export function getExecutionEfficiencyData(journal: JournalEntry[], context?: Jo
     .map((t) => {
       // We need MFE and MAE
       if (!t.mfe || !t.mae) return null;
+      // BUG-1045: without a known stop its prices would stand on the R axes.
+      if (isRiskUnknown(t)) return null;
 
       // audit: efficiency ratios feed the scatter directly — f64 edge per ADR-0021
       const mfe = new Decimal(t.mfe).toNumber();
@@ -759,13 +760,14 @@ export function getExecutionEfficiencyData(journal: JournalEntry[], context?: Jo
       const x = useR ? mae / risk : mae;
       const y = useR ? mfe / risk : mfe;
       const pnlR = useR ? pnl / risk : pnl;
+      const unit = useR ? "R" : "";
 
       return {
         x, // MAE
         y, // MFE
         r: 6,
         pnl: pnlR,
-        l: `${journalSymbol(t.symbol)}: MAE ${x.toFixed(2)}R, MFE ${y.toFixed(2)}R, PnL ${pnlR.toFixed(2)}R (Eff: ${efficiency.toFixed(0)}%)`,
+        l: `${journalSymbol(t.symbol)}: MAE ${x.toFixed(2)}${unit}, MFE ${y.toFixed(2)}${unit}, PnL ${pnlR.toFixed(2)}${unit} (Eff: ${efficiency.toFixed(0)}%)`,
         rawPnl: pnl, // Used for coloring
       };
     })
@@ -893,10 +895,6 @@ export function getSystemQualityData(journal: JournalEntry[], context?: JournalC
     journal.filter(
       (t) => t.status === "Won" || t.status === "Lost",
     );
-  const count = closedTrades.length;
-
-  if (count < 30) return null; // SQN needs sample size
-
   const rMultiples: number[] = [];
   closedTrades.forEach((t) => {
     if (t.riskAmount && new Decimal(t.riskAmount).gt(0)) {
@@ -905,7 +903,9 @@ export function getSystemQualityData(journal: JournalEntry[], context?: JournalC
     }
   });
 
-  if (rMultiples.length === 0) return null;
+  // SQN needs sample size, of the trades that have an R (BUG-1045).
+  const count = rMultiples.length;
+  if (count < 30) return null;
 
   const avgR = rMultiples.reduce((a, b) => a + b, 0) / rMultiples.length;
   const variance =

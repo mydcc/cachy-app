@@ -305,6 +305,27 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
             expect(listNames()).toEqual(["apiErrors.syncOrderLists.trade, apiErrors.syncOrderLists.tpsl, apiErrors.syncOrderLists.plan"]);
         });
 
+        it.each([
+            ["is read to its end", null, "49000"],
+            ["ends before the order was created", stop.ctime + 1, "0"],
+        ])("takes an order that names no position only where the trade list %s", async (_case, endsAt, expected) => {
+            const { positionId: _unnamed, ...alike } = stop;
+            const row = { ...alike, price: position.entryPrice };
+            appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url !== "/api/sync/orders") return okResponse({ data: [] });
+                const { source, endTime } = JSON.parse(init.body) as { source: string; endTime?: number };
+                if (source !== "trade") return okResponse({ data: [], nextEndTime: null });
+                // Where the list breaks off, the second page fails.
+                if (endsAt !== null) return endTime === undefined ? okResponse({ data: [row], nextEndTime: endsAt }) : { ok: false };
+                if ((endTime ?? Infinity) >= row.ctime) return okResponse({ data: [row], nextEndTime: row.ctime });
+                return okResponse({ data: [], nextEndTime: null });
+            });
+            await syncService.syncBitunixPositions();
+            const [entry] = lastJournalWrite() as Array<{ stopLossPrice: unknown }>;
+            expect(String(entry.stopLossPrice)).toBe(expected);
+        });
+
         it.each<[string, Record<string, unknown>]>([
             ["a resting stop of the same symbol", { type: "STOP_MARKET", stopPrice: "49000", createTime: position.ctime - 60_000 }],
             ["a take-profit", { type: "TAKE_PROFIT_MARKET", stopPrice: "52000", createTime: position.ctime - 60_000 }],

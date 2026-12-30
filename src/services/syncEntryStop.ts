@@ -29,6 +29,8 @@ export interface EntryOrder {
   status?: string;
   positionId?: string;
   price?: string | number;
+  avgPrice?: string | number;
+  averagePrice?: string | number;
   slPrice?: string | number;
   ctime?: number;
   createTime?: number;
@@ -73,19 +75,32 @@ export function entryStopOf(
       Math.abs(parseTimestamp(o.mtime) - openedAt) <= FILL_SLACK_MS,
   );
   const linked = opening.filter((o) => positionId && o.positionId && String(o.positionId) === String(positionId));
-  const alike = opening.filter(
-    (o) =>
-      !o.positionId &&
-      priceOf(o.price)?.eq(entryPrice) &&
-      // An order missing from the list could be the other candidate.
-      parseTimestamp(o.ctime ?? o.createTime) >= completeFrom,
-  );
+  // What it filled at; a market order names no other price.
+  const filledAt = (o: EntryOrder) => priceOf(o.avgPrice, o.averagePrice, o.price);
+  // One without any price could be the order as well as one that matches.
+  const rivals = opening.filter((o) => !o.positionId && (filledAt(o)?.eq(entryPrice) ?? true));
+  const [only] = rivals;
+  const alike =
+    rivals.length === 1 &&
+    filledAt(only) !== undefined &&
+    // An order missing from the list could be the other candidate.
+    parseTimestamp(only.ctime ?? only.createTime) >= completeFrom
+      ? rivals
+      : [];
   // Without a link only a single order that matches counts.
-  const candidates = linked.length > 0 ? linked : alike.length === 1 ? alike : [];
+  const candidates = linked.length > 0 ? linked : alike;
 
   const stops = candidates.map((o) => priceOf(o.slPrice));
   const [stop] = stops;
-  if (stop === undefined || !stops.every((other) => other?.eq(stop))) return undefined;
   // The venue takes no entry stop beyond the entry; one read so is not this trade's.
-  return (side === "long" ? stop.lt(entryPrice) : stop.gt(entryPrice)) ? stop : undefined;
+  const taken =
+    stop !== undefined &&
+    stops.every((other) => other?.eq(stop)) &&
+    (side === "long" ? stop.lt(entryPrice) : stop.gt(entryPrice));
+  if (taken) return stop;
+  // An order without a stop is no news; one whose stop could not be taken is.
+  if (opening.some((o) => priceOf(o.slPrice) !== undefined)) {
+    console.warn(`[Sync] ${position.symbol}: an entry order carries a stop that could not be assigned; R stays unknown`);
+  }
+  return undefined;
 }
