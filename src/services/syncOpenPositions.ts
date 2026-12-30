@@ -445,17 +445,47 @@ export async function readClosedPositions<T>(
   return { closed, complete: failed === 0 };
 }
 
+/** Risk and realized R of a position by its entry stop; both 0 where they cannot be measured. */
+export function riskFigures(
+  stop: Decimal,
+  entryPrice: Decimal | undefined,
+  qty: Decimal | undefined,
+  netPnl: Decimal,
+): { riskAmount: Decimal; totalRR: Decimal } {
+  const riskAmount =
+    stop.gt(0) && entryPrice !== undefined && qty !== undefined && qty.gt(0)
+      ? entryPrice.minus(stop).abs().times(qty)
+      : new Decimal(0);
+  return { riskAmount, totalRR: riskAmount.gt(0) ? netPnl.div(riskAmount) : new Decimal(0) };
+}
+
+/**
+ * A stop the open entry held that the closed trade does not carry (BUG-1045).
+ * Only the entry order's stop counts for R, so it is not taken over.
+ */
+export function replacedStop(open: JournalEntry, closed: JournalEntry): Decimal | undefined {
+  const held = new Decimal(open.stopLossPrice ?? 0);
+  return held.gt(0) && !held.eq(closed.stopLossPrice ?? 0) ? held : undefined;
+}
+
 /**
  * The open entry as the closed trade: the venue's figures, the trader's own
  * words and settings. One still without a result keeps its opening and the later mark.
  */
-export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): JournalEntry {
+export function closeOpenEntry(
+  open: JournalEntry,
+  closed: JournalEntry,
+  stopNote: (stop: string) => string,
+): JournalEntry {
   const ownTimeframe = open.timeframe !== undefined && open.timeframe !== closed.timeframe;
+  const notes = OPEN_POSITION_NOTE.test(open.notes ?? "") ? closed.notes : open.notes;
+  // Replaced is not lost: the trader can still read it.
+  const replaced = replacedStop(open, closed);
   return {
     ...open,
     ...closed,
     id: open.id,
-    notes: OPEN_POSITION_NOTE.test(open.notes ?? "") ? closed.notes : open.notes,
+    notes: replaced ? [notes, stopNote(replaced.toString())].filter(Boolean).join("\n") : notes,
     tags: open.tags,
     targets: open.targets,
     calculatedTpDetails: open.calculatedTpDetails,

@@ -1887,6 +1887,7 @@
     "accountUnknown": "Removed account",
     "saveFailed": "Failed to save journal. Storage might be full.",
     "saveError": "Error occurred while saving journal.",
+    "stopBeforeClose": "Stop before close: {stop}",
     "saveBlockedReload": "Not saved. Reload the page; unsaved changes may be lost.",
     "restoreInProgress": "A restore is running. The change was not applied.",
     "unreadableKept": "The stored journal cannot be read, so Cachy writes nothing over it. New entries stay in this session. Open Bots, choose Delete on a grid, save the journal text and reset the journal there.",
@@ -3992,6 +3993,10 @@
       "tpsl": "TP/SL orders",
       "plan": "trigger orders"
     },
+    "syncEntryStopUnknown": "The entry order's stop loss could not be assigned for {symbols}; R stays unknown.",
+    "syncStopMovedToNotes": "The stop stored earlier for {symbols} is now in the trade's notes; it does not count for R.",
+    "syncSizeUnknown": "The position size of {symbols} is missing; risk and R stay blank.",
+    "syncStopMovedUnsaved": "The stop stored earlier for {symbols} was moved to the trade's notes, but that is not saved yet; it does not count for R.",
     "syncNoNewData": "No new positions found.",
     "syncUnresolved": "Closed, but no result booked yet: {symbols}. Sync again later, or settle the result in the trade's details in the journal.",
     "syncFailed": "Sync failed: {error}",

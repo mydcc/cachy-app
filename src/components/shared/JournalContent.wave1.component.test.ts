@@ -137,6 +137,26 @@ afterAll(() => {
 });
 
 describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
+    it("sorts a symbol group without any known R after the one with a known R (BUG-1045)", () => {
+        journalState.entries = [
+            makeEntry({ id: "unknown", symbol: "ETHUSDT", isManual: false, stopLossPrice: new Decimal(0), riskAmount: new Decimal(0), totalRR: new Decimal(0) }),
+            makeEntry({ id: "known", symbol: "BTCUSDT", isManual: false, stopLossPrice: new Decimal(90), riskAmount: new Decimal(10), totalRR: new Decimal("1") }),
+        ];
+        render();
+        // Sort by R/R first: the column is hidden in grouped mode, the sort remains.
+        const header = [...host.querySelectorAll("thead th")].find((th) => th.textContent?.trim().startsWith("R/R"));
+        expect(header).toBeDefined();
+        // Twice, ascending: by its zero alone the unknown group would then come first.
+        header!.click();
+        flushSync();
+        header!.click();
+        flushSync();
+        host.querySelector<HTMLInputElement>('.pivot-toggle input[role="switch"]')!.click();
+        flushSync();
+        const order = [...host.querySelectorAll("tbody tr.group-header-row")].map((row) => row.querySelector(".col-symbol")?.textContent?.trim());
+        expect(order.at(-1)).toContain("ETHUSDT");
+    });
+
     it("renders zero native <select> elements in Tab I and keeps visible labels on filter dropdowns inside the filter popover", () => {
         render();
 

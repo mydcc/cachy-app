@@ -257,20 +257,20 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
 
     describe("one of the three order lists (BUG-1049)", () => {
         const position = historyPosition();
-        const stop = { orderId: "SL-1", symbol: "BTCUSDT", type: "STOP_MARKET", stopPrice: "49000", createTime: position.ctime - 60_000 };
+        const stop = { orderId: "SL-1", positionId: "POS-1", symbol: "BTCUSDT", side: "BUY", status: "FILLED", slPrice: "49000", ctime: position.ctime - 60_000, mtime: position.ctime };
         type Page = { ok: boolean; json?: () => Promise<unknown> };
         /** The trade list holds the stop; `tpsl` answers the calls of its own list in turn, then with nothing older. */
-        const syncWith = async (tpsl: Page[] = []) => {
+        const syncWith = async (tpsl: Page[] = [], closed: Record<string, unknown> = position) => {
             const bodies: Array<{ source: string; endTime?: number }> = [];
             const pages = [...tpsl];
             appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
-                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url === "/api/sync/positions-history") return okResponse({ data: [closed] });
                 if (url !== "/api/sync/orders") return okResponse({ data: [] });
                 const body = JSON.parse(init.body) as { source: string; endTime?: number };
                 bodies.push(body);
                 if (body.source === "tpsl") return pages.shift() ?? okResponse({ data: [], nextEndTime: null });
-                if (body.source === "trade" && (body.endTime ?? Infinity) >= stop.createTime) {
-                    return okResponse({ data: [stop], nextEndTime: stop.createTime });
+                if (body.source === "trade" && (body.endTime ?? Infinity) >= stop.ctime) {
+                    return okResponse({ data: [stop], nextEndTime: stop.ctime });
                 }
                 return okResponse({ data: [], nextEndTime: null });
             });
@@ -282,25 +282,31 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
         const listNames = () =>
             translateMock.mock.calls.filter(([key]) => key === "apiErrors.syncOrdersIncomplete").map(([, options]) => options?.values?.lists);
 
+        it("names a position whose size is missing, keeping its stop without an R (BUG-1045)", async () => {
+            const { maxQty: _absent, ...unsized } = position;
+
+            const { stop: price } = await syncWith([], unsized);
+
+            expect(price).toBe("49000");
+            const [entry] = journalEntriesMock.current as JournalEntry[];
+            expect([String(entry.riskAmount), String(entry.totalRR)]).toEqual(["0", "0"]);
+            expect(translateMock).toHaveBeenCalledWith("apiErrors.syncSizeUnknown", { values: { symbols: "BTCUSDT" } });
+            expect(uiMocks.showError).toHaveBeenLastCalledWith("apiErrors.syncSizeUnknown");
+        });
+
         it("is read to its end, each on its own, and nothing is reported", async () => {
             const { stop: price, bodies } = await syncWith();
             expect(price).toBe("49000");
-            expect(bodies.filter(({ source }) => source === "trade").map(({ endTime }) => endTime)).toEqual([undefined, stop.createTime + 1, stop.createTime, stop.createTime - 1]);
+            expect(bodies.filter(({ source }) => source === "trade").map(({ endTime }) => endTime)).toEqual([undefined, stop.ctime + 1, stop.ctime, stop.ctime - 1]);
             expect(bodies.filter(({ source }) => source !== "trade").map(({ endTime }) => endTime)).toEqual([undefined, undefined]);
             expect(uiMocks.showError).not.toHaveBeenCalled();
         });
 
-        it("is named when it fails, and no stop is taken that a missing order could replace", async () => {
+        it("is named when it fails, and the entry order's stop still counts", async () => {
             const { stop: price } = await syncWith([{ ok: false }]);
-            expect(price).toBe("0");
+            expect(price).toBe("49000");
             expect(listNames()).toEqual(["apiErrors.syncOrderLists.tpsl"]);
             expect(uiMocks.showError).toHaveBeenCalledWith("apiErrors.syncOrdersIncomplete");
-        });
-
-        it("gives no stop from before the time it was read back to", async () => {
-            const newer = stop.createTime + 1;
-            const { stop: price } = await syncWith([okResponse({ data: [{ id: "TP-1", symbol: "BTCUSDT", ctime: newer }], nextEndTime: newer }), { ok: false }]);
-            expect(price).toBe("0");
         });
 
         it("is named beside the others that fail", async () => {
@@ -311,11 +317,73 @@ describe("syncBitunixPositions — partial failure tolerance", () => {
             expect(listNames()).toEqual(["apiErrors.syncOrderLists.trade, apiErrors.syncOrderLists.tpsl, apiErrors.syncOrderLists.plan"]);
         });
 
-        it("still gives the stop where only older orders are missing", async () => {
-            const older = stop.createTime - 1;
-            const { stop: price } = await syncWith([okResponse({ data: [{ id: "TP-1", symbol: "BTCUSDT", ctime: older }], nextEndTime: older }), { ok: false }]);
-            expect(price).toBe("49000");
+        it.each([
+            ["is read to its end", null, "49000"],
+            ["ends before the order was created", stop.ctime + 1, "0"],
+        ])("takes an order that names no position only where the trade list %s", async (_case, endsAt, expected) => {
+            const { positionId: _unnamed, ...alike } = stop;
+            const row = { ...alike, price: position.entryPrice };
+            appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url !== "/api/sync/orders") return okResponse({ data: [] });
+                const { source, endTime } = JSON.parse(init.body) as { source: string; endTime?: number };
+                if (source !== "trade") return okResponse({ data: [], nextEndTime: null });
+                // Where the list breaks off, the second page fails.
+                if (endsAt !== null) return endTime === undefined ? okResponse({ data: [row], nextEndTime: endsAt }) : { ok: false };
+                if ((endTime ?? Infinity) >= row.ctime) return okResponse({ data: [row], nextEndTime: row.ctime });
+                return okResponse({ data: [], nextEndTime: null });
+            });
+            await syncService.syncBitunixPositions();
+            const [entry] = lastJournalWrite() as Array<{ stopLossPrice: unknown }>;
+            expect(String(entry.stopLossPrice)).toBe(expected);
+        });
+
+        it("keeps an alike order's stop and names the failed list when tpsl fails", async () => {
+            const { positionId: _unnamed, ...alike } = stop;
+            const row = { ...alike, price: position.entryPrice };
+            appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url !== "/api/sync/orders") return okResponse({ data: [] });
+                const { source, endTime } = JSON.parse(init.body) as { source: string; endTime?: number };
+                if (source === "tpsl") return { ok: false };
+                if (source !== "trade") return okResponse({ data: [], nextEndTime: null });
+                if ((endTime ?? Infinity) >= row.ctime) return okResponse({ data: [row], nextEndTime: row.ctime });
+                return okResponse({ data: [], nextEndTime: null });
+            });
+            await syncService.syncBitunixPositions();
+            const [entry] = lastJournalWrite() as Array<{ stopLossPrice: unknown }>;
+            expect(String(entry.stopLossPrice)).toBe("49000");
             expect(listNames()).toEqual(["apiErrors.syncOrderLists.tpsl"]);
+        });
+
+        it("tells the trader when an entry order's stop cannot be assigned", async () => {
+            const { slPrice: _unreadable, ...unreadable } = stop;
+            appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url !== "/api/sync/orders") return okResponse({ data: [] });
+                const { source, endTime } = JSON.parse(init.body) as { source: string; endTime?: number };
+                if (source !== "trade") return okResponse({ data: [], nextEndTime: null });
+                if ((endTime ?? Infinity) >= unreadable.ctime) return okResponse({ data: [{ ...unreadable, slPrice: "not-a-price" }], nextEndTime: unreadable.ctime });
+                return okResponse({ data: [], nextEndTime: null });
+            });
+            await syncService.syncBitunixPositions();
+            expect(uiMocks.showError).toHaveBeenCalledWith(expect.stringContaining("apiErrors.syncEntryStopUnknown"));
+        });
+
+        it.each<[string, Record<string, unknown>]>([
+            ["a resting stop of the same symbol", { type: "STOP_MARKET", stopPrice: "49000", createTime: position.ctime - 60_000 }],
+            ["a take-profit", { type: "TAKE_PROFIT_MARKET", stopPrice: "52000", createTime: position.ctime - 60_000 }],
+            ["another position's entry order", { ...stop, positionId: "POS-9" }],
+        ])("never takes %s for the stop", async (_case, row) => {
+            appFetchMock.mockImplementation(async (url: string, init: { body: string }) => {
+                if (url === "/api/sync/positions-history") return okResponse({ data: [position] });
+                if (url !== "/api/sync/orders") return okResponse({ data: [] });
+                const { endTime } = JSON.parse(init.body) as { endTime?: number };
+                return okResponse(endTime === undefined ? { data: [row], nextEndTime: position.ctime - 60_000 } : { data: [], nextEndTime: null });
+            });
+            await syncService.syncBitunixPositions();
+            const [entry] = lastJournalWrite() as Array<{ stopLossPrice: unknown; riskAmount: unknown; totalRR: unknown }>;
+            expect([entry.stopLossPrice, entry.riskAmount, entry.totalRR].map(String)).toEqual(["0", "0", "0"]);
         });
     });
 
@@ -645,6 +713,31 @@ describe("BUG-1047 — a position synced while open is closed by a later sync", 
         const day = rmsService.assessDailyLoss();
         expect(day).toMatchObject({ complete: true, cause: null });
         expect(day.loss.toString()).toBe("-20");
+    });
+
+    const hinted = () =>
+        translateMock.mock.calls
+            .filter(([key]) => String(key).startsWith("apiErrors.syncStopMoved"))
+            .map(([, options]) => options?.values?.symbols);
+
+    it.each([
+        ["stored", () => {}, "apiErrors.syncStopMovedToNotes"],
+        ["not stored", () => journalFlushMock.mockResolvedValueOnce(false), "journal.saveError apiErrors.syncStopMovedUnsaved"],
+    ])("moves an open entry's stop to the notes and names the symbol, %s (BUG-1045)", async (_case, arrange, message) => {
+        await sync({ pending: [pendingPos(), pendingPos({ positionId: "POS-2" })] });
+        for (const e of journal()) Object.assign(e, { stopLossPrice: "95" });
+        translateMock.mockClear();
+        arrange();
+
+        await sync({ history: [closedPos(), closedPos({ positionId: "POS-2" })] });
+
+        for (const e of journal()) {
+            expect(String(e.stopLossPrice)).toBe("0");
+            expect(e.notes).toContain("journal.stopBeforeClose");
+        }
+        expect(translateMock).toHaveBeenCalledWith("journal.stopBeforeClose", { values: { stop: "95" } });
+        expect(hinted()).toEqual(["BTCUSDT"]);
+        expect(uiMocks.showError).toHaveBeenLastCalledWith(message);
     });
 
     it("keeps what the trader entered, and replaces only the note the sync wrote", async () => {

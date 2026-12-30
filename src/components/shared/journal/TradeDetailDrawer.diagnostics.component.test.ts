@@ -128,6 +128,20 @@ describe("FEAT-0957 — TradeDetailDrawer repair diagnostics & single-trade ATR 
     expect(host.textContent).toContain("journal.drawer.repairDiagnostics.missingDirectionOrEntry");
   });
 
+  it.each([
+    ["synced without a stop", { isManual: false, stopLossPrice: new Decimal(0), riskAmount: new Decimal(0), totalRR: new Decimal(0) }, "—", "—"],
+    ["synced with a stop", { isManual: false }, "49,000 USDT", "100 USDT"],
+  ])("shows stop and risk of a trade %s (BUG-1045)", (_case, over, stopShown, riskShown) => {
+    repairMocks.getRepairDiagnostic.mockReturnValue({ atr: { status: "ok" }, mfeMae: { status: "ok" } });
+    mounted = mount(TradeDetailDrawer, { target: host, props: { trade: makeTrade(over), isOpen: true, onClose: vi.fn() } });
+    flushSync();
+
+    const beside = (label: string) =>
+      [...host.querySelectorAll("span")].find((span) => span.textContent?.trim() === label)?.nextElementSibling?.textContent?.trim();
+    expect(beside("journal.table.sl")).toBe(stopShown);
+    expect(beside("journal.riskAmount")).toBe(riskShown);
+  });
+
   // FEAT-0998 slice 2 — a German trader must not read 61.500,5 as 61.5005.
   it("writes English-format numbers in the German UI", () => {
     uiLocale.current = "de";

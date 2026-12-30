@@ -256,6 +256,8 @@ export interface JournalGroupSummary {
   entryPrice: Decimal;
   totalNetProfit: Decimal;
   totalRR: Decimal;
+  /** No trade of the group has a known R, so `totalRR` says nothing. */
+  rrUnknown?: boolean;
 }
 
 export type JournalTableRow = JournalEntry | JournalGroupSummary;

@@ -35,6 +35,8 @@ const NOW = Date.parse("2026-12-26T12:00:00.000Z");
 const entry = (tradeId: string, over: Partial<JournalEntry> = {}) =>
   ({ id: `e-${tradeId}`, tradeId, symbol: "BTCUSDT", accountId: "a-1", status: "Open", date: "2026-12-26T10:00:00.000Z", ...over }) as JournalEntry;
 
+const stopNote = (stop: string) => `Stop before close: ${stop}`;
+
 describe("readClosedPositions — bounded reads (BUG-1047)", () => {
   let limits: number[];
   beforeEach(() => {
@@ -236,7 +238,44 @@ describe("a closed position without a result (BUG-1014)", () => {
 
     it("keeps the opening of the entry that waited", () => {
         const open = { ...closed, id: "old", status: "Open", date: "2026-12-24T11:00:00.000Z", entryDate: undefined, notes: "mine" } as JournalEntry;
-        expect(closeOpenEntry(open, waiting)).toMatchObject({ id: "old", date: open.date, entryDate: undefined, notes: "mine" });
+        expect(closeOpenEntry(open, waiting, stopNote)).toMatchObject({ id: "old", date: open.date, entryDate: undefined, notes: "mine" });
+    });
+
+    const settled = {
+        ...closed, tradeType: "long", entryPrice: new Decimal("100"), positionSize: new Decimal("2"), totalNetProfit: new Decimal("-10"),
+        stopLossPrice: new Decimal(0), riskAmount: new Decimal(0), totalRR: new Decimal(0),
+    } as JournalEntry;
+    const held = { ...settled, id: "old", status: "Open", stopLossPrice: new Decimal("95") } as JournalEntry;
+    const figures = (entry: JournalEntry) => [entry.stopLossPrice, entry.riskAmount, entry.totalRR].map(String);
+
+    const found = { ...settled, stopLossPrice: new Decimal("90"), riskAmount: new Decimal("20"), totalRR: new Decimal("-0.5"), notes: "synced" };
+
+    it("takes the closed entry's stop and keeps a differing earlier one in the notes (BUG-1045)", () => {
+        const after = closeOpenEntry({ ...held, notes: "mine" }, found, stopNote);
+        expect(figures(after)).toEqual(["90", "20", "-0.5"]);
+        expect(after.notes).toBe("mine\nStop before close: 95");
+    });
+
+    it.each([
+        ["long", "95"], ["long", "101"], ["short", "105"], ["short", "99"],
+    ])("takes no R from a %s open stop of %s where the entry order's is unknown (BUG-1045)", (tradeType, openStop) => {
+        const after = closeOpenEntry(
+            { ...held, stopLossPrice: new Decimal(openStop), notes: "Open Position. Funding: 0.1000" },
+            { ...settled, tradeType, notes: "synced" },
+            stopNote,
+        );
+        expect(figures(after)).toEqual(["0", "0", "0"]);
+        expect(after.notes).toBe(`synced\nStop before close: ${openStop}`);
+    });
+
+    it("writes the replaced stop once, not again when the result arrives (BUG-1045)", () => {
+        const unread = { ...settled, unresolvedSince: "2026-12-26T09:00:00.000Z", notes: "synced" } as JournalEntry;
+        const waits = closeOpenEntry({ ...held, notes: "mine" }, unread, stopNote);
+        expect(closeOpenEntry(waits, { ...settled, notes: "synced" }, stopNote).notes).toBe("mine\nStop before close: 95");
+    });
+
+    it.each([["90"], ["0"]])("adds no note for an open stop of %s beside a closed stop of 90 (BUG-1045)", (openStop) => {
+        expect(closeOpenEntry({ ...held, stopLossPrice: new Decimal(openStop), notes: "mine" }, found, stopNote).notes).toBe("mine");
     });
 
     it.each([

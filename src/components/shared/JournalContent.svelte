@@ -871,6 +871,7 @@
                 entryPrice: new Decimal(0),
                 totalNetProfit: data.totalProfitLoss,
                 totalRR: rrCount > 0 ? rrSum.div(rrCount) : new Decimal(0),
+                rrUnknown: rrCount === 0,
                 totalFees,
                 status: "Group" as const,
                 trades: symbolTrades,

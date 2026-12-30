@@ -680,7 +680,7 @@
                             {/if}
                             {#if visibility.sl && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
-                                    {entryItem?.stopLossPrice ? formatDecimalDynamic(entryItem.stopLossPrice, 4) : "—"}
+                                    {entryItem?.stopLossPrice && !entryItem.stopLossPrice.isZero() ? formatDecimalDynamic(entryItem.stopLossPrice, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.slAtr && !groupBySymbol}
@@ -960,7 +960,7 @@
                                         <td class="font-mono text-xs text-right">{subTrade.exitPrice ? formatDecimalDynamic(subTrade.exitPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.sl && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right text-[var(--danger-ink)]">{subTrade.stopLossPrice ? formatDecimalDynamic(subTrade.stopLossPrice, 4) : "—"}</td>
+                                        <td class="font-mono text-xs text-right text-[var(--danger-ink)]">{subTrade.stopLossPrice && !subTrade.stopLossPrice.isZero() ? formatDecimalDynamic(subTrade.stopLossPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.slAtr && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--text-secondary)] whitespace-nowrap">

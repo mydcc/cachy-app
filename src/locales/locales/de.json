@@ -1887,6 +1887,7 @@
     "accountUnknown": "Entferntes Konto",
     "saveFailed": "Journal konnte nicht gespeichert werden. Speicher voll?",
     "saveError": "Fehler beim Speichern des Journals.",
+    "stopBeforeClose": "Stop vor dem Schließen: {stop}",
     "saveBlockedReload": "Nicht gespeichert. Bitte die Seite neu laden; ungespeicherte Änderungen können verloren gehen.",
     "restoreInProgress": "Die Wiederherstellung läuft. Die Änderung wurde nicht übernommen.",
     "unreadableKept": "Das gespeicherte Journal ist nicht lesbar, deshalb schreibt Cachy nichts darüber. Neue Einträge bleiben in dieser Sitzung. Öffne Bots, wähle bei einem Grid „Löschen“, speichere den Journaltext und setze das Journal dort zurück.",
@@ -4557,6 +4558,10 @@
       "tpsl": "TP/SL-Orders",
       "plan": "Trigger-Orders"
     },
+    "syncEntryStopUnknown": "Stop-Loss der Einstiegsorder konnte für {symbols} nicht zugeordnet werden; R bleibt unbekannt.",
+    "syncStopMovedToNotes": "Der zuvor gespeicherte Stop von {symbols} steht jetzt in den Notizen des Trades; für R zählt er nicht.",
+    "syncSizeUnknown": "Die Positionsgröße von {symbols} fehlt; Risiko und R bleiben leer.",
+    "syncStopMovedUnsaved": "Der zuvor gespeicherte Stop von {symbols} wurde in die Notizen übernommen, das ist aber noch nicht gespeichert; für R zählt er nicht.",
     "syncNoNewData": "No new positions found.",
     "syncUnresolved": "Geschlossen, aber noch ohne gebuchtes Ergebnis: {symbols}. Synchronisiere später erneut oder kläre das Ergebnis im Journal in den Details des Trades.",
     "syncFailed": "Sync failed: {error}",
