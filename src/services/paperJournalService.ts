@@ -220,20 +220,11 @@ class PaperJournalService {
     /** Positions whose entry a running restore refused, as last seen. */
     private owedOpenings = new Map<string, PaperPosition>();
 
-    /** Verdicts written this session, by entry id, in case a save keeps one out. */
-    private writtenVerdicts = new Map<string, string>();
-
     constructor() {
-        // BUG-1081: another tab's write can keep a verdict out; it is owed again.
-        journalStorageService.onKeptOut((ids) => {
-            for (const id of ids) {
-                const positionId = this.writtenVerdicts.get(id);
-                if (positionId === undefined) continue;
-                // A reset book reuses position ids: a later trade has its own exit.
-                const newest = this.newestBotEntry(positionId);
-                if (newest === undefined || String(newest.id) === id) this.recordBotExit(positionId);
-            }
-        });
+        // BUG-1081: a save can be kept out by another tab's write, or never
+        // happen because the tab closed. The book remembers the verdict.
+        journalStorageService.onKeptOut(() => this.applyBotVerdicts());
+        void journalState.ready.then(() => this.applyBotVerdicts());
         // A successful restore reloads the page; only a failed one leaves work.
         journalStorageService.onRestoreEnded((replaced) => {
             if (replaced) {
@@ -258,6 +249,7 @@ class PaperJournalService {
                 else this.owedOpenings.delete(positionId);
             }
             for (const positionId of [...this.owedBotExits]) this.recordBotExit(positionId);
+            this.applyBotVerdicts();
             this.completeBotShareEntries();
             this.openEntries();
             this.completeClosedEntries();
@@ -294,6 +286,7 @@ class PaperJournalService {
             this.owedBotExits.add(positionId);
             return;
         }
+        if (entry !== undefined) paperState.markBotExit(String(entry.id));
         if (entry === undefined || entry.exitOrigin === "bot") {
             this.owedBotExits.delete(positionId);
             return;
@@ -301,9 +294,19 @@ class PaperJournalService {
         // Refused during a restore: owed until it is taken.
         if (journalState.updateEntry({ ...entry, exitOrigin: "bot" })) {
             this.owedBotExits.delete(positionId);
-            this.writtenVerdicts.set(String(entry.id), positionId);
         } else {
             this.owedBotExits.add(positionId);
+        }
+    }
+
+    /** By entry id: a reset book reuses position ids, never entry ids. */
+    private applyBotVerdicts(): void {
+        const marked = new Set(paperState.botExitEntries);
+        if (marked.size === 0) return;
+        for (const entry of journalState.entries) {
+            if (entry.exitOrigin !== "bot" && marked.has(String(entry.id))) {
+                journalState.updateEntry({ ...entry, exitOrigin: "bot" });
+            }
         }
     }
 

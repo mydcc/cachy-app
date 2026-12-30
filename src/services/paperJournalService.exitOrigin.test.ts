@@ -141,6 +141,34 @@ describe("BUG-1081 — a paper change another tab's write kept out", () => {
         await other.close();
     });
 
+    it("applies the verdict again after the book is read from storage", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperJournalService.recordBotExit(positionId);
+        journalState.updateEntry({ ...entryFor(positionId)!, exitOrigin: "manual" });
+
+        paperState.reloadFromStorage();
+        paperJournalService.reconcile();
+
+        expect(entryFor(positionId)?.exitOrigin).toBe("bot");
+    });
+
+    it("applies the verdict once a new session has read the journal", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperJournalService.recordBotExit(positionId);
+        // What a tab closed before its save leaves behind.
+        journalState.updateEntry({ ...entryFor(positionId)!, exitOrigin: "manual" });
+        expect(await journalState.flush()).toBe(true);
+
+        vi.resetModules();
+        await import("./paperJournalService");
+        const fresh = (await import("../stores/journal.svelte")).journalState;
+        await fresh.ready;
+
+        await vi.waitFor(() => {
+            expect(fresh.entries.find((e) => e.tradeId === positionId)?.exitOrigin).toBe("bot");
+        });
+    });
+
     it("does not move a kept-out verdict onto a later trade of the same position id", async () => {
         const positionId = await open(BOT_STAMP);
         paperJournalService.recordBotExit(positionId);

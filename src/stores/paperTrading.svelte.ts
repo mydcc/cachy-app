@@ -455,9 +455,13 @@ const PaperStateSchema = z.object({
      * the open entry to complete instead of writing a second one.
      */
     journalLinks: z.record(z.string(), z.string()).catch({}),
+    /** Journal entry ids whose position a bot's exit lane closed (BUG-1081). */
+    botExitEntries: z.array(z.string()).catch([]),
     positionMetadata: z.record(z.string(), PositionMetadataSchema).catch({}),
     nextId: z.number().int().nonnegative().catch(1),
 });
+
+const MAX_BOT_EXIT_ENTRIES = 200;
 
 class PaperTradingManager {
     private _enabled = $state(false);
@@ -467,6 +471,7 @@ class PaperTradingManager {
     private _orders = $state<PaperOrder[]>([]);
     private _fills = $state<PaperFill[]>([]);
     private _journalLinks = $state<Record<string, string>>({});
+    private _botExitEntries: string[] = [];
     private _positionMetadata = $state<Record<string, PositionMetadata>>({});
     private _nextId = $state(1);
     /**
@@ -614,6 +619,21 @@ class PaperTradingManager {
         this.persist();
     }
 
+    /**
+     * Kept with the book because it is written at once: a journal save that
+     * never lands can then be repeated by a later session. Survives a reset,
+     * as the journal entries do.
+     */
+    public get botExitEntries(): readonly string[] {
+        return this._botExitEntries;
+    }
+
+    public markBotExit(entryId: string): void {
+        if (this._botExitEntries.includes(entryId)) return;
+        this._botExitEntries = [...this._botExitEntries, entryId].slice(-MAX_BOT_EXIT_ENTRIES);
+        this.persist();
+    }
+
     /** Monotonic identifier for simulated orders and positions. */
     public takeId(prefix: string): string {
         const id = `${prefix}-${this._nextId}`;
@@ -656,6 +676,7 @@ class PaperTradingManager {
                     orders: this._orders,
                     fills: this._fills,
                     journalLinks: this._journalLinks,
+                    botExitEntries: this._botExitEntries,
                     positionMetadata: this._positionMetadata,
                     nextId: this._nextId,
                 }),
@@ -690,6 +711,7 @@ class PaperTradingManager {
             this._orders = parsed.data.orders as PaperOrder[];
             this._fills = parsed.data.fills as PaperFill[];
             this._journalLinks = parsed.data.journalLinks;
+            this._botExitEntries = parsed.data.botExitEntries;
             this._positionMetadata = parsed.data.positionMetadata || {};
             this._nextId = parsed.data.nextId;
         } catch {
@@ -722,6 +744,7 @@ class PaperTradingManager {
         this._orders = [];
         this._fills = [];
         this._journalLinks = {};
+        this._botExitEntries = [];
         this._positionMetadata = {};
         this._nextId = 1;
         this._bookUnreadable = false;

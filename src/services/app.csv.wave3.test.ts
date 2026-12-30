@@ -55,6 +55,7 @@ vi.mock("../stores/settings.svelte", async (importOriginal) => {
 });
 vi.mock("../stores/journal.svelte", () => ({
     journalState: {
+        ready: Promise.resolve(),
         get entries() {
             return mockEntries;
         },
