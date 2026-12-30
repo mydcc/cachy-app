@@ -27,7 +27,7 @@
     import { Decimal } from "decimal.js";
     import InfoTip from "../../shared/InfoTip.svelte";
     import { gridRefusalKey } from "../../shared/gridRefusalKey";
-    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+    import { formatDecimalFixed, groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import { GRID_BACKTEST_PERIODS_DAYS } from "../../../services/alertEngine/gridCandleLoader";
@@ -186,14 +186,14 @@
                 {#if report.funding === null}
                     {t("settings.automation.grid.backtestFundingUnknown")}
                 {:else if fundingCostsOnly && !report.funding.paid.gt(0)}
-                    {t("settings.automation.grid.backtestFundingNoCost", { count: report.funding.settlements })}
+                    {t("settings.automation.grid.backtestFundingNoCost", { count: report.funding.settlements, shown: groupThousands(String(report.funding.settlements)) })}
                 {:else}
                     {t(
                         report.funding.paid.isNegative()
                             ? "settings.automation.grid.backtestFundingReceived"
                             : "settings.automation.grid.backtestFundingPaid",
                         // Four places: small amounts must not read as zero.
-                        { amount: formatDecimalFixed(report.funding.paid.abs(), 4), count: report.funding.settlements },
+                        { amount: formatDecimalFixed(report.funding.paid.abs(), 4), count: report.funding.settlements, shown: groupThousands(String(report.funding.settlements)) },
                     )}
                 {/if}
             </p>

@@ -473,14 +473,18 @@ describe("GridBacktestPanel — funding estimate (FEAT-0904)", () => {
 
   it("counts one settlement in the singular, in both languages", () => {
     for (const [bundle, plural] of [
-      [en, "{count, plural, one {# settlement} other {# settlements}}"],
-      [de, "{count, plural, one {{count} Abrechnung} other {{count} Abrechnungen}}"],
+      [en, "{count, plural, one {{shown} settlement} other {{shown} settlements}}"],
+      [de, "{count, plural, one {{shown} Abrechnung} other {{shown} Abrechnungen}}"],
     ] as const) {
       const g = bundle.settings.automation.grid;
       for (const key of ["backtestFundingPaid", "backtestFundingReceived", "backtestFundingNoCost"] as const) {
         expect(g[key]).toContain(plural);
       }
     }
+  });
+
+  it("groups a settlement count from 1,000 up in both languages (BUG-1074)", () => {
+    expect(line({ paid: D("1.234"), settlements: 1500 })).toContain("1,500 settlements");
   });
 
   it("renders the singular settlement line, resolved", () => {

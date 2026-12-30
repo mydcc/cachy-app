@@ -26,6 +26,7 @@
 
 <script lang="ts">
   import { _ } from "../../locales/i18n";
+  import { groupThousands } from "../../lib/i18n/formatDecimal";
   import {
     orderAuditService,
     MAX_AUDIT_ENTRIES,
@@ -147,7 +148,7 @@
       </p>
     {:else}
       <p class="text-[11px] mb-2 text-[var(--text-secondary)]">
-        {$_("settings.audit.count", { values: { count: String(entries.length) } })}
+        {$_("settings.audit.count", { values: { count: groupThousands(String(entries.length)) } })}
       </p>
 
       <div class="audit-list">

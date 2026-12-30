@@ -25,6 +25,7 @@
     import { untrack } from "svelte";
     import type { Decimal } from "decimal.js";
     import { _ } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { TranslationKey } from "../../../locales/schema";
     import type { GridDocument } from "../../../lib/rules/types";
     import type { GridActionResult, GridStartOptions } from "../../../services/alertEngine/gridRuntime";
@@ -160,7 +161,7 @@
         // BUG-1064 — a refusal may repeat the notice word for word; numbered,
         // every press visibly has its own answer.
         return $_("botsList.grid.runLive.refusedAttempt", {
-            values: { count: String(refusals), reason },
+            values: { count: groupThousands(String(refusals)), reason },
         });
     });
     /* A switch engaged after the refusal can be released too. */

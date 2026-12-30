@@ -91,7 +91,7 @@
   import { paperAccountFeed } from "../../services/paperAccountFeed";
   import type { OMSPosition } from "../../services/omsTypes";
   import { parseDecimal } from "../../utils/utils";
-  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
+  import { formatDecimalDynamic, groupThousands } from "../../lib/i18n/formatDecimal";
   import { Decimal } from "decimal.js";
 
   interface Props {
@@ -1526,7 +1526,7 @@
             {#if row.runPnl}
               {@const total = row.pnl !== null ? row.runPnl.realized.plus(row.pnl) : null}
               <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-run-pnl">
-                {$_("botsList.grid.gridProfit", { values: { cycles: row.runPnl.cycles } })}
+                {$_("botsList.grid.gridProfit", { values: { cycles: row.runPnl.cycles, shown: groupThousands(String(row.runPnl.cycles)) } })}
                 <span
                   class="font-mono"
                   class:text-[var(--success-ink)]={row.runPnl.gridProfit.gt(0)}
@@ -1731,6 +1731,7 @@
                 {$_("botsList.fired", {
                   values: {
                     count: row.firedCount,
+                    shown: groupThousands(String(row.firedCount)),
                     when: row.lastFiredMs !== null ? formatAt(row.lastFiredMs) : "—",
                   },
                 })}
@@ -1768,7 +1769,7 @@
                    vocabulary. -->
               <p class="text-[10px] text-[var(--warning-ink)]" data-testid="bot-guard-line">
                 {$_("botsList.guardLatest", {
-                  values: { reason: guardLabel(row.guard.reason), count: row.guard.count },
+                  values: { reason: guardLabel(row.guard.reason), count: groupThousands(String(row.guard.count)) },
                 })}
               </p>
             {/if}

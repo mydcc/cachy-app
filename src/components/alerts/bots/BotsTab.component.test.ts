@@ -1961,6 +1961,18 @@ describe("FEAT-0822 — stop-all and the guard history", () => {
     );
     expect(rows[1].textContent).toContain("×1");
   });
+
+  it("groups a repeat count from 1,000 up (BUG-1074)", () => {
+    localStorage.clear();
+    storedRules = [storedBot("bot-1")];
+    render();
+
+    for (let i = 0; i < 1001; i++) recordBotGuard("bot-1", "slot-reserved", i * 60_000);
+    alertState.guardsVersion += 1;
+    flushSync();
+
+    expect(host.querySelector('[data-testid="bot-guard-history-bot-1"] li')?.textContent).toContain("×1,001");
+  });
 });
 
 describe("FEAT-0822 review — the guard history renders every row", () => {

@@ -45,7 +45,7 @@ import type { RuleDocument } from "../../lib/rules/types";
 import { CONSTANTS } from "../../lib/constants";
 import { RULES_STORAGE_KEY } from "../../services/alertEngine/migrateAlertsToRules";
 import { paperExchange, setPaperPriceFeed } from "../../services/paperExchange";
-import { recordBotEntry } from "../../services/alertEngine/ruleStateStore";
+import { recordBotEntry, RULE_STATE_STORAGE_KEY } from "../../services/alertEngine/ruleStateStore";
 import { recordBotGuard } from "../../services/alertEngine/botGuardStore";
 
 const closeBotOwnedPositionsMock = vi.hoisted(() =>
@@ -749,6 +749,18 @@ describe("FEAT-0822 — firing limits and the kill switch", () => {
         expect(line?.textContent?.trim()).toBe(
             `Last guard: ${lookup(en, "botsList.guard.slotReserved")} ×2`,
         );
+    });
+
+    it("groups firing and guard counts from 1,000 up (BUG-1074)", () => {
+        seedBots(botDocument("bot-1"));
+        localStorage.setItem(RULE_STATE_STORAGE_KEY, JSON.stringify({ "bot-1": { fired_count: 1234, last_fired_ms: 1 } }));
+        for (let i = 0; i < 1001; i++) recordBotGuard("bot-1", "slot-reserved", i * 60_000);
+        alertState.guardsVersion += 1;
+        render();
+
+        const row = rowOf("bot-1")!;
+        expect(row.textContent).toContain("Fired 1,234 times");
+        expect(row.querySelector('[data-testid="bot-guard-line"]')?.textContent).toContain("×1,001");
     });
 
     it("shows awaiting confirmation while a signal waits for its candle", () => {

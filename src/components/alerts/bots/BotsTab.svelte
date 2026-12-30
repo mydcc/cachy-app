@@ -104,7 +104,7 @@
     import { marketState } from "../../../stores/market.svelte";
     import { journalState } from "../../../stores/journal.svelte";
     import { uiState } from "../../../stores/ui.svelte";
-    import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
+    import { formatDecimalDynamic, groupThousands } from "../../../lib/i18n/formatDecimal";
 
     import { botTrackRecords, entriesForTradeMode } from "../../../lib/botTrackRecord";
     import { logger } from "../../../services/logger";
@@ -1885,7 +1885,7 @@
                     {#if shownBots.length !== bots.length}
                         <span class="tab-count" data-testid="bots-shown">
                             {$_("dashboard.controlCenter.countShown", {
-                                values: { shown: shownBots.length, total: bots.length },
+                                values: { shown: groupThousands(String(shownBots.length)), total: groupThousands(String(bots.length)) },
                             })}
                         </span>
                     {/if}
@@ -2019,7 +2019,7 @@
                                                 <details data-testid="bot-guard-history-{bot.id}">
                                                     <summary>
                                                         {$_("settings.automation.guardHistory", {
-                                                            values: { count: guardRowsOf(bot.id).length },
+                                                            values: { count: guardRowsOf(bot.id).length, shown: groupThousands(String(guardRowsOf(bot.id).length)) },
                                                         })}
                                                     </summary>
                                                     <ul>
@@ -2027,7 +2027,7 @@
                                                             <li>
                                                                 <span>{guardLabel(guard.reason)}</span>
                                                                 <span class="control-table-mono">
-                                                                    ×{guard.count} · {formatAt(guard.lastAtMs)}
+                                                                    ×{groupThousands(String(guard.count))} · {formatAt(guard.lastAtMs)}
                                                                 </span>
                                                             </li>
                                                         {/each}
@@ -2058,7 +2058,7 @@
                     {#if shownGrids.length !== gridViews.length}
                         <span class="tab-count" data-testid="grids-shown">
                             {$_("dashboard.controlCenter.countShown", {
-                                values: { shown: shownGrids.length, total: gridViews.length },
+                                values: { shown: groupThousands(String(shownGrids.length)), total: groupThousands(String(gridViews.length)) },
                             })}
                         </span>
                     {/if}

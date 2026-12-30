@@ -42,6 +42,7 @@
     import { onDestroy, onMount, tick, untrack } from "svelte";
     import { on } from "svelte/events";
     import { _ } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import ManagePanel from "../manage/ManagePanel.svelte";
     import BotsTab from "../bots/BotsTab.svelte";
     import AlertFilters from "../manage/AlertFilters.svelte";
@@ -384,7 +385,7 @@
                 aria-label={logUnread > 0
                     ? $_("dashboard.controlCenter.logToggleUnread", {
                           values: {
-                              unread: $_("dashboard.controlCenter.logUnreadCount", { values: { count: logUnread } }),
+                              unread: $_("dashboard.controlCenter.logUnreadCount", { values: { count: logUnread, shown: groupThousands(String(logUnread)) } }),
                           },
                       })
                     : undefined}
@@ -446,10 +447,10 @@
                             –
                         {:else if counts.alerts !== counts.total}
                             {$_("dashboard.controlCenter.countShown", {
-                                values: { shown: counts.alerts, total: counts.total },
+                                values: { shown: groupThousands(String(counts.alerts)), total: groupThousands(String(counts.total)) },
                             })}
                         {:else}
-                            {counts.total}
+                            {groupThousands(String(counts.total))}
                         {/if}
                     </span>
                 </h2>
