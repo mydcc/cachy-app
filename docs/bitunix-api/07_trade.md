@@ -13,7 +13,7 @@ All endpoints are **private** interfaces and require a signature (see `01_sign.m
 
 Source: https://www.bitunix.com/api-docs/futures/trade/batch_order.html
 
-**Rate Limit**: 1 req/sec/uid
+**Rate Limit**: 2 req/sec/uid
 
 ### Description
 Places several orders in one request (max. 5).
@@ -80,7 +80,7 @@ curl -X 'POST' --location 'https://fapi.bitunix.com/api/v1/futures/trade/batch_o
 
 Source: https://www.bitunix.com/api-docs/futures/trade/cancel_all_orders.html
 
-**Rate Limit**: 10 req/sec/uid
+**Rate Limit**: 20 req/sec/uid
 
 ### Description
 Cancels all orders.
@@ -128,7 +128,7 @@ curl -X 'POST' --location 'https://fapi.bitunix.com/api/v1/futures/trade/cancel_
 
 Source: https://www.bitunix.com/api-docs/futures/trade/cancel_orders.html
 
-**Rate Limit**: 5 req/sec/uid
+**Rate Limit**: 10 req/sec/uid
 
 ### Description
 Cancels specific orders.
@@ -513,7 +513,7 @@ sub-parameters.
 
 Source: https://www.bitunix.com/api-docs/futures/trade/modify_order.html
 
-**Rate Limit**: 10 req/sec/uid
+**Rate Limit**: 20 req/sec/uid
 
 ### Description
 Interface for order modification, used to change an open order (e.g. TP/SL
@@ -567,7 +567,7 @@ curl -X 'POST' --location 'https://fapi.bitunix.com/api/v1/futures/trade/modify_
 
 Source: https://www.bitunix.com/api-docs/futures/trade/place_order.html
 
-**Rate Limit**: 10 req/sec/uid
+**Rate Limit**: 20 req/sec/uid
 
 ### Description
 Places an order.

@@ -2,7 +2,7 @@
 id: BUG-1089
 title: The Bitunix API mirror is behind the vendor on rate limits, nonce width, funding and kline parameters
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -42,8 +42,12 @@ Re-crawl the affected pages and update the mirror. No code change.
 
 ## Acceptance criteria
 
-- [ ] Each point above is confirmed against the vendor page or struck
-- [ ] The mirror matches, and the stale notes are removed
+- [x] Each point above is confirmed against the vendor page or struck
+- [x] The mirror matches, and the stale notes are removed
+
+**Done 2026-12-30.** Every point confirmed against the vendor pages; rate
+limits were compared endpoint by endpoint. The kline table and the change log
+note ship with BUG-1087.
 
 ## Out of scope
 

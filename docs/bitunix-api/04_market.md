@@ -125,16 +125,12 @@ Retrieves the historical funding rate of a contract.
 | Parameter | Type   | Required | Description |
 |-----------|--------|----------|-------------|
 | symbol    | string | true     | Trading pair, based on symbolName, e.g. BTCUSDT |
-| starTime  | int64  | false    | Start timestamp (funding settle time), Unix ms, e.g. 1597026383085 |
+| startTime | int64  | false    | Start timestamp (funding settle time), Unix ms, e.g. 1597026383085 |
 | endTime   | int64  | false    | End timestamp (funding settle time), Unix ms, e.g. 1597026383085 |
 | limit     | int32  | false    | Default: 100, Maximum: 200 |
 
-> ⚠️ **Vendor docs — `starTime`, not `startTime`.** Re-verified against the live
-> page: `starTime` is genuinely spelled without the `t`, it is a **request**
-> parameter name (not a response field), and it is still unfixed upstream. Keep
-> the vendor spelling — it is a wire parameter name, so "correcting" it breaks
-> the request. The page's own curl example never uses it (`?symbol=BTCUSDT&limit=10`
-> only), so there is no working example of it anywhere on the page.
+> The vendor page spelled this `starTime` until the comparison of 2026-12-30.
+> Cachy sends only `endTime` and `limit`.
 
 ### Request Example
 ```bash
