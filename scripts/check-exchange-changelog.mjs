@@ -22,11 +22,15 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const ENTITIES = { quot: '"', lt: "<", gt: ">", amp: "&", apos: "'", nbsp: " " };
 
-const text = (html) =>
+/** Drops every tag, including an unterminated one, so no "<" survives. */
+const stripTags = (html) =>
   html
-    .replace(/<a class="header-anchor".*?<\/a>/gs, "")
-    // The closing bracket is optional so that no "<" survives the pass.
-    .replace(/<[^>]*>?/g, "")
+    .split("<")
+    .map((part, i) => (i === 0 ? part : part.includes(">") ? part.slice(part.indexOf(">") + 1) : ""))
+    .join("");
+
+const text = (html) =>
+  stripTags(html)
     .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, name) => {
       if (name[0] !== "#") return ENTITIES[name] ?? whole;
       return String.fromCodePoint(Number(name[1] === "x" ? `0${name.slice(1)}` : name.slice(1)));
