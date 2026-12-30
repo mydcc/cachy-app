@@ -1887,6 +1887,7 @@
     "accountUnknown": "Removed account",
     "saveFailed": "Failed to save journal. Storage might be full.",
     "saveError": "Error occurred while saving journal.",
+    "currentStop": "Stop on the exchange",
     "stopBeforeClose": "Stop before close: {stop}",
     "saveBlockedReload": "Not saved. Reload the page; unsaved changes may be lost.",
     "restoreInProgress": "A restore is running. The change was not applied.",
@@ -3987,7 +3988,7 @@
     "missingCredentials": "API keys missing or incomplete",
     "invalidAmount": "Invalid order amount",
     "syncIncomplete": "Sync incomplete: some data from the exchange is missing or could not be read.",
-    "syncOrdersIncomplete": "Order history incomplete: {lists}. Closed trades imported now may lack their stop loss, and a later sync does not add it.",
+    "syncOrdersIncomplete": "Order history incomplete: {lists}. Closed trades imported now may lack their stop loss, and the next complete sync adds it.",
     "syncOrderLists": {
       "trade": "orders",
       "tpsl": "TP/SL orders"

@@ -14,18 +14,16 @@ depends_on: [BUG-1040]
 
 # BUG-1045 — A synced position has no stop loss and a meaningless R/R
 
-> **State note.** Split into two stages.
-> Stage 1 (branch `fix/synced-position-stop`): the stop for R comes from the entry
-> order only, nothing is guessed, and an unknown R is blank everywhere. A different
-> stop the open entry held is kept as a note line and does not count for R.
-> Stage 2a (#5266, merged): the `plan` list is no longer requested.
-> Stage 2, open: current stop from the TP/SL lists by position id, open positions,
-> backfill of entries imported while a list was incomplete, and the text of
-> `apiErrors.syncOrdersIncomplete`. Waits on a human decision: whether a stop of 0
-> keeps meaning unknown, or the field becomes optional as described under Fix.
+> **State note.** Done in three steps: #5265 (the stop for R comes from the entry
+> order only), #5266 (the `plan` list is no longer requested) and the current stop
+> in its own field `currentStopPrice`, apart from `stopLossPrice` (decision
+> 2026-12-30: 0 keeps meaning unknown).
 > Not yet observed live: which field links an entry order to its position. Cachy reads
 > `positionId` where the row names one and otherwise takes only a single order that
 > matches side, fill time and entry price.
+> Known limits, display of the current stop only: after a partial close several stops
+> can turn a known one into unknown; an ended row with an unlisted status keeps the
+> last stop without a notice; above 500 resting rows the list is not read.
 
 ## Symptom
 
@@ -133,23 +131,23 @@ trustworthy as the real one.
 
 ## Acceptance criteria
 
-- [ ] A synced position whose entry order carried a stop has that stop and its R; the test fails without the fix
-- [ ] A position whose entry order carried no stop has an unknown R, also with a resting or ended stop, which is shown; the test fails without the fix
-- [ ] A stop moved on the exchange shows the new price, and R stays as it was; the test fails without the fix
-- [ ] Two matching entry orders with different stops and no link give an unknown R; neither is picked
-- [ ] With several entry orders only the first fill's stop counts
-- [ ] Several stops and no position plan give an unknown current stop
-- [ ] A failed `plan` list does not remove the stops the TP/SL list carries; a failed TP/SL list does
-- [ ] A `plan` list that does not exist is not asked again and is not reported as incomplete
-- [ ] An open position with a resting stop is imported with that stop; moving or removing it is taken over by the next sync
-- [ ] An unreadable resting list clears no known stop
-- [ ] Closing the position keeps both stops
-- [ ] A take-profit, or a stop of another position, is never used as the stop
-- [ ] An unknown R is blank in the table, the drawer, the group rows and the CSV, sorts after the known ones, and is left out of averages
-- [ ] It survives CSV export and import as unknown, not as 0
-- [ ] The R of manual, paper and bot entries is unchanged, including manual ones with an ATR stop
-- [ ] An entry imported while an order list was incomplete gets its stop at the next complete read
-- [ ] New and changed texts, including `apiErrors.syncOrdersIncomplete`, exist in German and English
+- [x] A synced position whose entry order carried a stop has that stop and its R; the test fails without the fix
+- [x] A position whose entry order carried no stop has an unknown R, also with a resting or ended stop, which is shown; the test fails without the fix
+- [x] A stop moved on the exchange shows the new price, and R stays as it was; the test fails without the fix
+- [x] Two matching entry orders with different stops and no link give an unknown R; neither is picked
+- [x] With several entry orders only the first fill's stop counts
+- [x] Several stops and no position plan give an unknown current stop
+- [x] A failed `plan` list does not remove the stops the TP/SL list carries; a failed TP/SL list does
+- [x] A `plan` list that does not exist is not asked again and is not reported as incomplete
+- [x] An open position with a resting stop is imported with that stop; moving or removing it is taken over by the next sync
+- [x] An unreadable resting list clears no known stop
+- [x] Closing the position keeps both stops
+- [x] A take-profit, or a stop of another position, is never used as the stop
+- [x] An unknown R is blank in the table, the drawer, the group rows and the CSV, sorts after the known ones, and is left out of averages
+- [x] It survives CSV export and import as unknown, not as 0
+- [x] The R of manual, paper and bot entries is unchanged, including manual ones with an ATR stop
+- [x] An entry imported while an order list was incomplete gets its stop at the next complete read
+- [x] New and changed texts, including `apiErrors.syncOrdersIncomplete`, exist in German and English
 
 ## Out of scope
 

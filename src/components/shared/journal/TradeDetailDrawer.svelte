@@ -466,6 +466,12 @@
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.sl")}</span>
             <span class="font-mono font-bold text-[var(--danger-ink)]">{trade.stopLossPrice && !trade.stopLossPrice.isZero() ? `${formatDecimalDynamic(trade.stopLossPrice, 4)} ${currency}` : "—"}</span>
           </div>
+          {#if trade.currentStopPrice?.gt(0)}
+            <div>
+              <span class="text-[var(--text-secondary)] block">{$_("journal.currentStop")}</span>
+              <span class="font-mono font-bold" data-testid="trade-detail-current-stop">{formatDecimalDynamic(trade.currentStopPrice, 4)} {currency}</span>
+            </div>
+          {/if}
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.size")}</span>
             <span class="font-mono font-bold">{trade.positionSize ? formatDecimalDynamic(trade.positionSize, 4) : "—"}</span>

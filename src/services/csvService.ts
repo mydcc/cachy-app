@@ -331,6 +331,7 @@ const HEADER_MAP: { [key: string]: string } = {
     "Venue Position ID": "Venue Position ID",
     "Result In Close Row": "Result In Close Row",
     "Result Is Net": "Result Is Net",
+    "Current Stop": "Current Stop",
   };
 
 /** The internal key a CSV header is read under, if it is one the import knows. */
@@ -488,6 +489,7 @@ export const csvService = {
       "Venue Position ID",
       "Result In Close Row",
       "Result Is Net",
+      "Current Stop",
       ...Array.from({ length: 5 }, (_, i) => [
         `TP${i + 1} Preis`,
         `TP${i + 1} %`,
@@ -581,6 +583,7 @@ export const csvService = {
         this.quoteCSVField(trade.venuePositionId),
         trade.resultInCloseRow === true ? "true" : "",
         trade.resultIsNet === true ? "true" : "",
+        trade.currentStopPrice ? this.formatCsvDecimal(trade.currentStopPrice, 4) : "",
         ...tpData,
       ].join(",");
     });
@@ -824,6 +827,7 @@ export const csvService = {
             mfe: num("MFE"),
             efficiency: num("Efficiency"),
             stopLossPrice: numOr("Stop Loss", "0"),
+            currentStopPrice: num("Current Stop"),
             totalRR: numOr("Gewichtetes R/R", "0"),
             totalNetProfit: numOr("Gesamt Netto-Gewinn", "0"),
             riskAmount: numOr("Risiko pro Trade (Waehrung)", "0"),

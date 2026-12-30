@@ -133,6 +133,7 @@ export function normalizeJournalEntry(trade: any): JournalEntry {
     "entryPrice",
     "exitPrice",
     "stopLossPrice",
+    "currentStopPrice",
     "leverage",
     "fees",
     "atrValue",
@@ -156,6 +157,8 @@ export function normalizeJournalEntry(trade: any): JournalEntry {
 
   // An entry price nobody named stays unknown; parsed, it would become a zero.
   if (newTrade.entryPrice === undefined || newTrade.entryPrice === null) delete newTrade.entryPrice;
+  // BUG-1045 — and a current stop nobody read.
+  if (newTrade.currentStopPrice === undefined || newTrade.currentStopPrice === null || newTrade.currentStopPrice === "") delete newTrade.currentStopPrice;
   // BUG-1044 — likewise a funding fee that was not read.
   if (newTrade.fundingFee === undefined || newTrade.fundingFee === null || newTrade.fundingFee === "") delete newTrade.fundingFee;
 
@@ -164,6 +167,8 @@ export function normalizeJournalEntry(trade: any): JournalEntry {
       newTrade[key] = parseDecimal(newTrade[key]);
     }
   });
+  // No stop rests at 0: that is a cell for "none".
+  if (newTrade.currentStopPrice?.isZero()) delete newTrade.currentStopPrice;
 
   // Handle nested targets array
   if (newTrade.targets && Array.isArray(newTrade.targets)) {

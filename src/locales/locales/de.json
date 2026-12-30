@@ -1887,6 +1887,7 @@
     "accountUnknown": "Entferntes Konto",
     "saveFailed": "Journal konnte nicht gespeichert werden. Speicher voll?",
     "saveError": "Fehler beim Speichern des Journals.",
+    "currentStop": "Stop an der Börse",
     "stopBeforeClose": "Stop vor dem Schließen: {stop}",
     "saveBlockedReload": "Nicht gespeichert. Bitte die Seite neu laden; ungespeicherte Änderungen können verloren gehen.",
     "restoreInProgress": "Die Wiederherstellung läuft. Die Änderung wurde nicht übernommen.",
@@ -4552,7 +4553,7 @@
     "missingCredentials": "API keys missing or incomplete",
     "invalidAmount": "Invalid order amount",
     "syncIncomplete": "Synchronisierung unvollständig: Einige Daten der Börse fehlen oder waren nicht lesbar.",
-    "syncOrdersIncomplete": "Orderverlauf unvollständig: {lists}. Bei jetzt importierten geschlossenen Trades kann der Stop-Loss fehlen, eine spätere Synchronisierung ergänzt ihn nicht.",
+    "syncOrdersIncomplete": "Orderverlauf unvollständig: {lists}. Bei jetzt importierten geschlossenen Trades kann der Stop-Loss fehlen, die nächste vollständige Synchronisierung ergänzt ihn.",
     "syncOrderLists": {
       "trade": "Orders",
       "tpsl": "TP/SL-Orders"
