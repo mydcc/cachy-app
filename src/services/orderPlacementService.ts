@@ -54,6 +54,7 @@ import { OrderRefusedError, type OrderRefusal, type OrderOrigin, type BotAttribu
 // Shared with the resting-stop read (review on PR #3551) so the two cannot drift.
 import { planSideMatchesEntry as sideCompatible } from "./tpslNormalize";
 import { extractEntryErrorDetail, getDisplayMessage } from "../utils/errorUtils";
+import { BitunixApiError } from "./trade/tradeErrors";
 import { isTradeDirection, normalizeTradeDirection } from "../lib/tradeDirection";
 
 export type ProtectionState =
@@ -101,6 +102,8 @@ export interface PlacementResult {
     refusal?: OrderRefusal;
     /** Untranslated detail from the exchange, for the error surface. */
     errorDetail?: string;
+    /** Translation key of the venue code behind `errorDetail` (BUG-1091). */
+    errorDetailKey?: string;
 }
 
 export interface EntryPlan {
@@ -362,6 +365,7 @@ class OrderPlacementService {
                 // the i18n key "apiErrors.generic" in `message` and the exchange's
                 // own text — or code — in `rawMessage` / `code` (BUG-0953).
                 errorDetail: isStatusUnknown ? undefined : extractEntryErrorDetail(e),
+                errorDetailKey: e instanceof BitunixApiError ? e.messageKey : undefined,
             };
         }
 

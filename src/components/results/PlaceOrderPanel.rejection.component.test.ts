@@ -251,6 +251,43 @@ describe("BUG-0953 — entry rejection detail surfacing in toast and banner", ()
         expect(alert?.textContent ?? "").toContain("Bitunix Error: 10002 Parameter error");
     });
 
+    it("shows the translation of a venue code with the venue message (BUG-1091)", async () => {
+        placeEntryGroupMock.mockResolvedValueOnce({
+            entryPlaced: false,
+            stopLoss: "none",
+            takeProfit: "none",
+            unprotected: false,
+            errorKey: "orderEntry.errors.entryRejected",
+            errorDetail: "Another order operation",
+            errorDetailKey: "bitunixErrors.10009",
+        });
+
+        await submit();
+
+        const expected = `${lookup("bitunixErrors.10009")!} (Another order operation)`;
+        expect(toastErrorMock).toHaveBeenCalledWith(`The order was not placed: ${expected}`);
+        expect(host.querySelector('[role="alert"]')?.textContent ?? "").toContain(expected);
+    });
+
+    it.each(["bitunixErrors.10008", "bitunixErrors.99999"])(
+        "keeps the venue message alone for %s (BUG-1091)",
+        async (errorDetailKey) => {
+            placeEntryGroupMock.mockResolvedValueOnce({
+                entryPlaced: false,
+                stopLoss: "none",
+                takeProfit: "none",
+                unprotected: false,
+                errorKey: "orderEntry.errors.entryRejected",
+                errorDetail: "qty is wrong",
+                errorDetailKey,
+            });
+
+            await submit();
+
+            expect(toastErrorMock).toHaveBeenCalledWith("The order was not placed: qty is wrong");
+        },
+    );
+
     it("masks SIGNING_* codes in both toast and alert banner", async () => {
         placeEntryGroupMock.mockResolvedValueOnce({
             entryPlaced: false,

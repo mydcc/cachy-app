@@ -69,6 +69,7 @@
   import { OrderStatusUnknownError, TradeError } from "../../services/trade/tradeErrors";
   import { logger } from "../../services/logger";
   import { extractEntryErrorDetail, formatVenueActionError } from "../../utils/errorUtils";
+  import { BitunixApiError, venueCodeText } from "../../services/trade/tradeErrors";
   import ActiveAccountChip from "../shared/ActiveAccountChip.svelte";
   import { translateRefusal, isAccountStateCurrent } from "../../services/orderGate";
   import { marketState, META_FETCH_RETRY_MS } from "../../stores/market.svelte";
@@ -509,6 +510,16 @@
     });
   }
 
+  /** The venue's detail, led by the translation of its code when one exists. */
+  function venueDetail(r: PlacementResult): string {
+    const detail = detailText(r.errorDetail);
+    if (!detail) return detail;
+    return (
+      venueCodeText(r.errorDetailKey, detail, (key) => $_(key as TranslationKey)) ??
+      detail
+    );
+  }
+
   function rejectionToastText(r: PlacementResult): string {
     const base = errorText(r);
     if (
@@ -518,7 +529,7 @@
     ) {
       return base;
     }
-    const detail = detailText(r.errorDetail);
+    const detail = venueDetail(r);
     if (!detail || detail === base) {
       return base;
     }
@@ -769,6 +780,7 @@
         unprotected: false,
         errorKey: isStatusUnknown ? "orderEntry.errors.statusUnknown" : "orderEntry.errors.entryRejected",
         errorDetail: isStatusUnknown ? undefined : extractEntryErrorDetail(e),
+        errorDetailKey: e instanceof BitunixApiError ? e.messageKey : undefined,
       };
     } finally {
       submitting = false;
@@ -984,7 +996,7 @@
         result.errorDetail &&
         !result.refusal &&
         result.errorKey !== "orderEntry.errors.statusUnknown"
-          ? detailText(result.errorDetail)
+          ? venueDetail(result)
           : ""}
       <div class="outcome danger" role="alert">
         {errorText(result)}
