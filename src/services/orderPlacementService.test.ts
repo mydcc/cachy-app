@@ -968,6 +968,17 @@ describe("BUG-0953 — entry rejection errorDetail preservation", () => {
         expect(result.errorDetail).toBe("Bitunix Error: 10002 Parameter error");
     });
 
+    it("hands the translation key of a venue code to the panel (BUG-1091)", async () => {
+        const failure = new BitunixApiError("10009", "apiErrors.generic", "Another order operation");
+        failure.messageKey = "bitunixErrors.10009";
+        placeOrder.mockRejectedValueOnce(failure);
+
+        const result = await orderPlacementService.placeEntryGroup(plan());
+
+        expect(result.errorDetail).toBe("Another order operation");
+        expect(result.errorDetailKey).toBe("bitunixErrors.10009");
+    });
+
     it("falls back to the Bitunix error code when rawMessage is generic", async () => {
         placeOrder.mockRejectedValueOnce(
             new BitunixApiError("10002", "apiErrors.generic"),

@@ -14,10 +14,24 @@
 export class BitunixApiError extends Error {
     /** Raw API message for internal classification (not for display) */
     public rawMessage: string;
+    /** Translation key of a Bitunix venue code; unset for Bitget and HTTP statuses (BUG-1091). */
+    public messageKey?: string;
     constructor(public code: number | string, message?: string, rawMessage?: string) {
         super(message || `Bitunix API Error ${code}`);
         this.name = "BitunixApiError";
         this.rawMessage = rawMessage || message || "";
+    }
+
+    /**
+     * The translated code text with the venue message in brackets. `null` keeps
+     * the venue message alone: no key, no translation, or an unfilled
+     * `{placeholder}` that would hide the values the venue named.
+     */
+    formatDisplayMessage(t: (key: never) => string): string | null {
+        if (!this.messageKey) return null;
+        const text = t(this.messageKey as never);
+        if (!text || text === this.messageKey || /\{[a-zA-Z0-9_]+\}/.test(text)) return null;
+        return `${text} (${this.rawMessage})`;
     }
 }
 
@@ -83,7 +97,11 @@ export function venueEnvelopeFailure(input: VenueEnvelopeInput): BitunixApiError
         : !input.ok
           ? input.status || -1
           : -1;
-    return new BitunixApiError(errCode, "apiErrors.generic", rawMsg);
+    const failure = new BitunixApiError(errCode, "apiErrors.generic", rawMsg);
+    if (hasVenueCode && input.venueLabel === "Bitunix") {
+        failure.messageKey = `bitunixErrors.${codeStr}`;
+    }
+    return failure;
 }
 
 /**
