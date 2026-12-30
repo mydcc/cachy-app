@@ -27,6 +27,7 @@ import { mount, unmount, flushSync } from "svelte";
 import { accountState } from "../../stores/account.svelte";
 import { accountVerification } from "../../stores/accountVerification.svelte";
 import { BALANCE_POLL_MS, liveBalanceSync } from "../../stores/liveBalanceSync.svelte";
+import { uiState } from "../../stores/ui.svelte";
 import { resetAccountFetchSingleflightForTest } from "../../services/accountFetchSingleflight";
 import en from "../../locales/locales/en.json";
 
@@ -35,6 +36,8 @@ vi.mock("../../services/logger", () => ({
 }));
 
 const KEY = "test-key-0123456789";
+const ECHOED = "a1".repeat(32);
+let venueText = "Token invalid";
 vi.mock("../../stores/settings.svelte", () => ({
     settingsState: {
         apiProvider: "bitunix",
@@ -66,8 +69,9 @@ vi.mock("../../stores/tpsl.svelte", () => ({
 }));
 
 const { venueCapabilities, resetVenueCapabilities } = await import("../../tests/helpers/venueCapabilities.svelte");
+const cancelOrder = vi.fn();
 vi.mock("../../services/exchange", () => ({
-    activeExchange: () => ({ capabilities: venueCapabilities, supports: {} }),
+    activeExchange: () => ({ capabilities: venueCapabilities, supports: {}, trading: { cancelOrder } }),
 }));
 
 vi.mock("../../lib/appAuth", () => ({ appFetch: vi.fn() }));
@@ -82,6 +86,9 @@ vi.mock("./PositionsList.svelte", async () => ({
     default: (await import("../../tests/helpers/PositionsListTrigger.svelte")).default,
 }));
 vi.mock("./OrderHistoryList.svelte", stubComponent);
+vi.mock("./OpenOrdersList.svelte", async () => ({
+    default: (await import("../../tests/helpers/OpenOrdersTrigger.svelte")).default,
+}));
 vi.mock("./TpSlList.svelte", stubComponent);
 
 vi.mock("../../locales/i18n", async () => {
@@ -126,7 +133,7 @@ function answer(url: string) {
             success: false,
             error: {
                 code: "UPSTREAM_REJECTED",
-                message: "Token invalid",
+                message: venueText,
                 details: { venueCode: "10003", venueMessage: "Token invalid" },
             },
         };
@@ -156,6 +163,7 @@ const poll = () => vi.advanceTimersByTime(BALANCE_POLL_MS);
 beforeEach(async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     venue = "accepts";
+    venueText = "Token invalid";
     appFetchMock.mockImplementation((async (url: string) => {
         const body = answer(String(url));
         return { ok: true, json: async () => body };
@@ -223,6 +231,28 @@ describe("BUG-1020 — a rejected key after a successful load", { timeout: 20_00
         poll();
         await until(() => notice() === "");
         await until(() => !host.textContent!.includes("Token invalid"));
+    });
+
+    it("masks a venue message that echoes a secret in the panel's error line (BUG-1092)", async () => {
+        venue = "rejects-account";
+        venueText = `bad signature ${ECHOED}`;
+        await until(() => {
+            if (host.textContent!.includes(en.apiErrors.generic)) return true;
+            accountState.requestSync("all");
+            return false;
+        });
+        expect(host.textContent).not.toContain(ECHOED);
+    });
+
+    it("masks a secret in a cancel refusal that is returned, not thrown (BUG-1092)", async () => {
+        const showError = vi.spyOn(uiState, "showError");
+        cancelOrder.mockResolvedValueOnce({ error: `bad signature ${ECHOED}` });
+        host.querySelector<HTMLElement>('[data-testid="tab-orders"]')!.click();
+        flushSync();
+        host.querySelector<HTMLElement>('[data-testid="cancel-order"]')!.click();
+        await until(() => showError.mock.calls.length > 0);
+        expect(showError.mock.calls[0][0]).toContain(en.apiErrors.generic);
+        expect(showError.mock.calls[0][0]).not.toContain(ECHOED);
     });
 
     it("marks orders and stops too, but neither history nor bots", async () => {

@@ -32,13 +32,16 @@ Masking sits in two wrapper functions, not in the functions every surface uses.
 ## Fix
 
 Both functions replace a message that carries a sensitive token with the generic
-error label.
+error label. The positions panel does the same for its error banners and for a
+cancel refusal that is returned instead of thrown (found in review).
 
 ## Acceptance criteria
 
 - [x] A test fails without the fix for `getDisplayMessage`, with and without a translator
 - [x] A test fails without the fix for `mapApiErrorToLabel`
 - [x] Messages without a sensitive token, and the outputs of the two wrapper functions, are unchanged
+
+- [x] The positions panel's banners and returned cancel refusal are masked, each with a failing test first
 
 ## Out of scope
 
