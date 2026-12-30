@@ -2,9 +2,7 @@
 id: BUG-1045
 title: "A synced position has no stop loss and a meaningless R/R"
 type: bug
-status: in-progress
-assignee: opencode
-branch: fix/synced-current-stop
+status: ready
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -20,9 +18,11 @@ depends_on: [BUG-1040]
 > Stage 1 (branch `fix/synced-position-stop`): the stop for R comes from the entry
 > order only, nothing is guessed, and an unknown R is blank everywhere. A different
 > stop the open entry held is kept as a note line and does not count for R.
+> Stage 2a (#5266, merged): the `plan` list is no longer requested.
 > Stage 2, open: current stop from the TP/SL lists by position id, open positions,
-> backfill of entries imported while a list was incomplete, the `plan` list, and the
-> text of `apiErrors.syncOrdersIncomplete`.
+> backfill of entries imported while a list was incomplete, and the text of
+> `apiErrors.syncOrdersIncomplete`. Waits on a human decision: whether a stop of 0
+> keeps meaning unknown, or the field becomes optional as described under Fix.
 > Not yet observed live: which field links an entry order to its position. Cachy reads
 > `positionId` where the row names one and otherwise takes only a single order that
 > matches side, fill time and entry price.
