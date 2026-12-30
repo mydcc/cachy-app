@@ -635,7 +635,7 @@ describe("backupService", () => {
 
       const backup = JSON.stringify({
         appName: backupService.APP_NAME,
-        backupVersion: backupService.BACKUP_VERSION - 1,
+        backupVersion: 4,
         timestamp: new Date().toISOString(),
         isEncrypted: false,
         data: { settings: JSON.stringify({ theme: "dark" }) },
@@ -742,6 +742,24 @@ describe("backupService", () => {
 
       expect(result.success).toBe(false);
       expect(result.rejectedSections).toEqual(["grids"]);
+    });
+
+    it("refuses builds that do not know the hold, and still replaces from version 5 (BUG-1086)", async () => {
+      expect(backupService.BACKUP_VERSION).toBe(6);
+      for (const [key, value] of Object.values(stores)) localStorage.setItem(key, value);
+
+      const result = await backupService.restoreFromBackup(
+        JSON.stringify({
+          appName: backupService.APP_NAME,
+          backupVersion: 5,
+          timestamp: new Date().toISOString(),
+          isEncrypted: false,
+          data: {},
+        }),
+      );
+
+      expect(result.success).toBe(true);
+      expect(localStorage.getItem(stores.grids[0])).toBeNull();
     });
 
     it("leaves the bot stores alone when an older backup predates them", async () => {

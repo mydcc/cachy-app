@@ -490,3 +490,15 @@ describe("CSV import review: rows that did not reach the journal (FEAT-1079)", (
     expect(result.unresolved.map((r) => r.row)).toEqual(rows);
   });
 });
+
+describe("BUG-1086 — a colliding import holds what it would have booked", () => {
+  it("lists every row of the file as unresolved and settles none", () => {
+    const choices = emptyChoices();
+    choices.conflicts.set("1", "all");
+    const split = plan(file(row("1", "Won"), row("1", "Lost")), [], choices).writes[1].id;
+    const result = plan(file(row("1", "Won"), row("1", "Lost"), row(String(split), "Won", "9"), row("7", "Lost")), [], choices);
+    expect(result.collision).toBe(true);
+    expect(result.unresolved.map((r) => r.row).sort()).toEqual([2, 3, 4, 5]);
+    expect(result.settles).toEqual([]);
+  });
+});

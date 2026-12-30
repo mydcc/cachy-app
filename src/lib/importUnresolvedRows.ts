@@ -95,6 +95,11 @@ export function parseRows(raw: string | null): { rows: CsvRowFacts[]; damaged: b
   }
 }
 
+// The key is a hash of the line, so two lines may share it: a row is told apart
+// by what it says as well. `row` and `column` change between two files.
+const lineOf = (r: CsvRowFacts) =>
+  JSON.stringify([r.key.split("~")[0], r.id, r.symbol, r.status, r.amount, r.paper, r.open, r.exitAt ?? ""]);
+
 const listeners = new Set<() => void>();
 export const onUnresolvedChange = (listener: () => void) => {
   listeners.add(listener);
@@ -139,14 +144,21 @@ function write(rows: readonly CsvRowFacts[]): boolean {
 
 /**
  * The stored rows plus the new ones; null if they cannot be kept. A stored row
- * wins over one with its key, so nothing can rewrite it into a harmless one.
+ * is never overwritten, so nothing can rewrite it into a harmless one.
  */
 function withAdded(rows: readonly CsvRowFacts[]): CsvRowFacts[] | null {
   const stored = readUnresolved();
   // Overwriting unreadable text would lose what it held.
   if (stored.damaged) return null;
   const merged = new Map(stored.rows.map((row) => [row.key, row]));
-  for (const row of rows) if (!merged.has(row.key)) merged.set(row.key, row);
+  const lines = new Set(stored.rows.map(lineOf));
+  for (const row of rows) {
+    if (lines.has(lineOf(row))) continue;
+    lines.add(lineOf(row));
+    let key = row.key;
+    for (let n = 2; merged.has(key); n++) key = `${row.key}~${n}`;
+    merged.set(key, { ...row, key });
+  }
   return merged.size <= MAX_ROWS ? [...merged.values()] : null;
 }
 
@@ -194,12 +206,12 @@ export function exportUnresolved(): string | null {
  * finished. Paper entries count for nothing, so they release nothing.
  */
 export function releasedBy(
-  plan: { unresolved: readonly CsvRowFacts[]; settles: readonly { key: string; id: string }[] },
+  plan: { unresolved: readonly CsvRowFacts[]; settles: readonly { row: CsvRowFacts; id: string }[] },
   journal: readonly { id: unknown; status: JournalStatus; isPaper?: boolean; unresolvedSince?: string }[],
 ): (row: CsvRowFacts) => boolean {
-  const held = new Set(plan.unresolved.map((row) => row.key));
+  const held = new Set(plan.unresolved.map(lineOf));
   const real = new Map(journal.filter((e) => e.isPaper !== true).map((e) => [String(e.id).toLowerCase(), e]));
-  const sameLine = new Set(plan.settles.filter((s) => real.has(s.id)).map((s) => s.key));
+  const sameLine = new Set(plan.settles.filter((s) => real.has(s.id)).map((s) => lineOf(s.row)));
   const finished = new Set(
     plan.settles
       .map((s) => s.id)
@@ -208,5 +220,5 @@ export function releasedBy(
         return !!entry && CLOSED_JOURNAL_STATUSES.has(entry.status) && !entry.unresolvedSince;
       }),
   );
-  return (row) => !held.has(row.key) && (sameLine.has(row.key) || finished.has(row.id));
+  return (row) => !held.has(lineOf(row)) && (sameLine.has(lineOf(row)) || finished.has(row.id));
 }

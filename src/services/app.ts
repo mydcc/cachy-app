@@ -510,8 +510,8 @@ export const app = {
         };
 
         // Before anything is booked: a row left out has to hold the daily limit.
-        const keepUnresolved = (plan: ImportPlan) => {
-          if (addUnresolved(plan.unresolved)) return true;
+        const keepUnresolved = (rows: ImportPlan["unresolved"]) => {
+          if (addUnresolved(rows)) return true;
           uiState.showToast(t("journal.csvUnresolvedNotStored"), "error");
           return false;
         };
@@ -544,7 +544,7 @@ export const app = {
           found.conflicts.length === 0
         ) {
           const nothing = buildImportPlan(text, journalState.entries, emptyChoices(), options);
-          if (keepUnresolved(nothing)) warnSkipped(nothing);
+          if (keepUnresolved(nothing.unresolved)) warnSkipped(nothing);
           return;
         }
         if (unreadable()) {
@@ -554,10 +554,19 @@ export const app = {
         if (!(await readDevice())) return;
         const choices = await review(text, options);
         if (!choices) return;
-        if (!(await readDevice())) return;
+        if (choices.heldOnCancel) {
+          if (keepUnresolved(choices.heldOnCancel)) uiState.showToast(t("journal.csvIdCollision"), "error");
+          return;
+        }
+        if (!(await readDevice())) {
+          // Given up after the trader said yes: what it would have booked holds.
+          const given = buildImportPlan(text, journalState.entries, choices, options);
+          keepUnresolved([...given.unresolved, ...given.booking]);
+          return;
+        }
         // Planned again from the journal as it is now.
         const plan = buildImportPlan(text, journalState.entries, choices, options);
-        if (!keepUnresolved(plan)) return;
+        if (!keepUnresolved(plan.unresolved)) return;
         warnSkipped(plan);
         if (plan.collision) {
           uiState.showToast(t("journal.csvIdCollision"), "error");
@@ -570,6 +579,7 @@ export const app = {
             if (!journalState.isRestoring) {
               uiState.showToast(t(unreadable() ? "journal.unreadableKept" : "journal.saveError"), "error");
             }
+            keepUnresolved(plan.booking);
             return;
           }
         }
@@ -586,6 +596,7 @@ export const app = {
         }
         if (!durable && plan.writes.length > 0) {
           uiState.showToast(t("journal.csvNotSaved"), "error");
+          keepUnresolved(plan.booking);
         }
       } catch (err) {
         const msg =
