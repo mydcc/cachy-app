@@ -64,7 +64,7 @@ files with other status words are skipped, and so is every row of a foreign file
 that reuses one id for differing rows. The `unreadable:` marker is read from any
 file.
 
-The line splitter reads a line once. A file over 5 MB is refused before it is
+The line splitter runs in linear time. A file over 5 MB is refused before it is
 read (already in place).
 
 Open, each needs a decision because it changes booked values: a percent cell
