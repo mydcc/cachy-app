@@ -265,6 +265,9 @@
 
       {#if plan.unresolved.length > 0}
         <p class="text-[var(--warning-ink)]">{$_("modals.import.unresolvedNote", count(plan.unresolved.length))}</p>
+        {#if !plan.collision}
+          <p class="text-[var(--text-secondary)]">{$_("modals.import.cancelStoresNothing")}</p>
+        {/if}
       {/if}
       {#if plan.vanished > 0}
         <p class="text-[var(--warning-ink)]">{$_("modals.import.vanished", count(plan.vanished))}</p>

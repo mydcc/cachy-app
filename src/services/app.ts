@@ -482,6 +482,8 @@ export const app = {
     };
     reader.onload = async (e) => {
       const t = get(_);
+      // Rows that hold the daily limit if something throws before they are saved.
+      let atRisk: ImportPlan["unresolved"] = [];
       try {
         const text = typeof e.target?.result === "string" ? e.target.result : "";
         const options = {
@@ -509,6 +511,7 @@ export const app = {
           return hydration === "loading" || hydration === "unreadable" || hydration === "error";
         };
 
+        atRisk = [...found.unresolved, ...found.booking];
         // Before anything is booked: a row left out has to hold the daily limit.
         const keepUnresolved = (rows: ImportPlan["unresolved"]) => {
           if (addUnresolved(rows)) return true;
@@ -547,11 +550,16 @@ export const app = {
           if (keepUnresolved(nothing.unresolved)) warnSkipped(nothing);
           return;
         }
+        // Given up by the app, not by the trader: the file's rows hold.
         if (unreadable()) {
           uiState.showToast(t("journal.unreadableKept"), "error");
+          keepUnresolved(atRisk);
           return;
         }
-        if (!(await readDevice())) return;
+        if (!(await readDevice())) {
+          keepUnresolved(atRisk);
+          return;
+        }
         const choices = await review(text, options);
         if (!choices) return;
         if (choices.heldOnCancel) {
@@ -566,6 +574,7 @@ export const app = {
         }
         // Planned again from the journal as it is now.
         const plan = buildImportPlan(text, journalState.entries, choices, options);
+        atRisk = plan.booking;
         if (!keepUnresolved(plan.unresolved)) return;
         warnSkipped(plan);
         if (plan.collision) {
@@ -588,6 +597,7 @@ export const app = {
         const durable = (await journalState.flush()) && !unreadable();
         // A trade added or replaced while saving may not be on the device yet.
         const saved = journalState.allStoredEntries().filter((entry) => beforeSave.has(entry));
+        if (durable) atRisk = [];
         const stored = !durable || removeUnresolved(releasedBy(plan, saved));
         // Say so when a row that should be free by now stays held.
         const due = releasedBy(plan, journalState.allStoredEntries());
@@ -596,7 +606,8 @@ export const app = {
         }
         if (!durable && plan.writes.length > 0) {
           uiState.showToast(t("journal.csvNotSaved"), "error");
-          keepUnresolved(plan.booking);
+          // The trades are in the journal here, so "nothing imported" would be wrong.
+          if (!addUnresolved(plan.booking)) uiState.showToast(t("journal.csvNotSavedNotHeld"), "error");
         }
       } catch (err) {
         const msg =
@@ -604,6 +615,7 @@ export const app = {
             ? err.message
             : t("journal.csvReadError");
         uiState.showToast(msg, "error");
+        if (!addUnresolved(atRisk)) uiState.showToast(t("journal.csvNotSavedNotHeld"), "error");
       }
     };
     reader.readAsText(file);

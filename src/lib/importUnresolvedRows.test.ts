@@ -37,3 +37,42 @@ describe("unresolved rows with one hash", () => {
     expect(release(held)).toBe(true);
   });
 });
+
+describe("every field tells two lines apart", () => {
+  beforeEach(() => localStorage.clear());
+
+  const open: CsvRowFacts = { ...held, status: "Open" };
+  const cases: [string, CsvRowFacts, Partial<CsvRowFacts>][] = [
+    ["id", held, { id: "2" }],
+    ["symbol", held, { symbol: "ETHUSDT" }],
+    ["status", held, { status: "Won" }],
+    ["amount", held, { amount: "-500" }],
+    ["paper", held, { paper: true }],
+    ["open", open, { open: true }],
+    ["exitAt", held, { exitAt: "2026-02-01T11:00:00.000Z" }],
+  ];
+
+  it.each(cases)("%s", (_, base, change) => {
+    const variant = { ...base, ...change };
+    addUnresolved([base]);
+    addUnresolved([variant]);
+    expect(readUnresolved().rows).toHaveLength(2);
+    const release = releasedBy({ unresolved: [], settles: [{ row: variant, id: "9" }] }, booked);
+    expect(release(base)).toBe(false);
+    expect(release(variant)).toBe(true);
+  });
+
+  it("but not the column that kept it out", () => {
+    addUnresolved([{ ...held, column: "Status" }]);
+    addUnresolved([{ ...held, column: "ID", row: 7 }]);
+    expect(readUnresolved().rows).toHaveLength(1);
+    const release = releasedBy({ unresolved: [], settles: [{ row: held, id: "9" }] }, booked);
+    expect(release(readUnresolved().rows[0])).toBe(true);
+  });
+
+  it("releases a booked line while another under its hash stays held", () => {
+    const release = releasedBy({ unresolved: [held], settles: [{ row: other, id: "9" }] }, booked);
+    expect(release(other)).toBe(true);
+    expect(release(held)).toBe(false);
+  });
+});

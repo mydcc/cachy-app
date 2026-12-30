@@ -390,3 +390,78 @@ describe("BUG-1086 — an import the app gives up holds what it would have booke
     expect(heldIds()).toEqual([]);
   });
 });
+
+describe("BUG-1086 — every abort holds, and says what happened", () => {
+  const HEAD = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Is Paper";
+  const MIXED = [HEAD, "1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000,", "2,2026-02-01,10:00:00,ETHUSDT,Short,WIN,3000,"].join("\n");
+  const PAPER = [HEAD, "1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000,true"].join("\n");
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    await journalStorageService.close();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase(CONSTANTS.INDEXED_DB_JOURNAL_NAME);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    await journalState.reload({ discardPending: true });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const heldIds = (): string[] =>
+    JSON.parse(localStorage.getItem(CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY) ?? "[]")
+      .map((r: { id: string }) => r.id)
+      .sort();
+  const run = async (text: string, toast: string, duringReview: () => unknown = () => {}) => {
+    app.importFromCSV(new File([text], "m.csv", { type: "text/csv" }), async () => {
+      duringReview();
+      return emptyChoices();
+    });
+    await vi.waitFor(() => expect(mockShowToast).toHaveBeenCalledWith(toast, "error"), { timeout: 5000 });
+  };
+  const refuseHold = () => {
+    const set = localStorage.setItem.bind(localStorage);
+    vi.spyOn(localStorage, "setItem").mockImplementation((key: string, value: string) => {
+      if (key === CONSTANTS.LOCAL_STORAGE_IMPORT_UNRESOLVED_KEY) throw new Error("quota");
+      set(key, value);
+    });
+  };
+
+  it("holds booked and skipped rows of an import given up after the review", async () => {
+    await run(MIXED, "journal.csvJournalReloaded", () => vi.spyOn(journalState, "reload").mockResolvedValue(false));
+    expect(heldIds()).toEqual(["1", "2"]);
+  });
+
+  it("holds the file's rows when given up before the review", async () => {
+    vi.spyOn(journalState, "reload").mockResolvedValue(false);
+    await run(MIXED, "journal.csvJournalReloaded");
+    expect(heldIds()).toEqual(["1", "2"]);
+  });
+
+  it("holds the file's rows when the journal cannot be read", async () => {
+    vi.spyOn(journalState, "hydrationState", "get").mockReturnValue("error");
+    await run(MIXED, "journal.unreadableKept");
+    expect(heldIds()).toEqual(["1", "2"]);
+  });
+
+  it("holds after an error thrown while booking", async () => {
+    vi.spyOn(journalState, "importEntries").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    await run(CSV, "boom");
+    expect(heldIds()).toEqual(["csv-1"]);
+  });
+
+  it("never holds a paper row", async () => {
+    vi.spyOn(journalStorageService, "commitChanges").mockRejectedValue(new Error("disk full"));
+    await run(PAPER, "journal.csvNotSaved");
+    expect(heldIds()).toEqual([]);
+  });
+
+  it("does not claim nothing was imported when only the hold fails after booking", async () => {
+    vi.spyOn(journalStorageService, "commitChanges").mockRejectedValue(new Error("disk full"));
+    refuseHold();
+    await run(CSV, "journal.csvNotSavedNotHeld");
+    expect(mockShowToast).not.toHaveBeenCalledWith("journal.csvUnresolvedNotStored", "error");
+  });
+});

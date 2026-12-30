@@ -2,7 +2,7 @@
 id: BUG-1086
 title: The hold for unresolved import rows can be missed or released too early
 type: bug
-status: in-progress
+status: done
 assignee: opencode
 priority: P2
 milestone: none
@@ -14,8 +14,6 @@ depends_on: []
 ---
 
 # BUG-1086 — The hold for unresolved import rows can be missed or released too early
-
-Branch: `fix/csv-hold-hardening`.
 
 ## Symptom
 
@@ -43,8 +41,8 @@ orders being held.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces each defect and fails without the fix
-- [ ] The tests pass with the fix
+- [x] A test reproduces each defect and fails without the fix
+- [x] The tests pass with the fix
 
 ## Out of scope
 
