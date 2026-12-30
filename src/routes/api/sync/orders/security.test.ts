@@ -99,7 +99,6 @@ describe('POST /api/sync/orders', () => {
   it.each([
     ['trade', '/api/v1/futures/trade/get_history_orders'],
     ['tpsl', '/api/v1/futures/tpsl/get_history_orders'],
-    ['plan', '/api/v1/futures/plan/get_history_plan_orders'],
   ])('reads only the %s list', async (source, path) => {
     expect((await answer({ source, limit: 10 }, '{"code":0,"data":{"orderList":[]}}')).status).toBe(200);
     expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([path]);
@@ -116,7 +115,7 @@ describe('POST /api/sync/orders', () => {
     ['a list that is no list', '{"code":0,"data":{"orderList":{"items":[{"id":"1"}]}}}'],
     ['a missing list beside a count', '{"code":0,"data":{"orderList":null,"total":5}}'],
   ])('reports %s as a failure', async (_case, upstream) => {
-    const response = await answer({ source: 'plan', limit: 10 }, upstream);
+    const response = await answer({ source: 'tpsl', limit: 10 }, upstream);
     expect(response.ok).toBe(false);
     expect((await response.json()).error).toMatch(/^Signature Error$|without an order list/);
   });
@@ -127,7 +126,7 @@ describe('POST /api/sync/orders', () => {
     expect(await response.json()).toEqual({ data: [], nextEndTime: null });
   });
 
-  it.each([undefined, 'other', '../trade'])('refuses the list %s', async (source) => {
+  it.each([undefined, 'other', '../trade', 'plan'])('refuses the list %s', async (source) => {
     expect((await answer({ source, limit: 10 }, '{"code":0,"data":[]}')).status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });

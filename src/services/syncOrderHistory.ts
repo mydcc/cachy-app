@@ -94,7 +94,7 @@ async function readList<T extends object>(source: SyncOrderSource, readPage: Rea
 }
 
 /**
- * The account's order history from the venue's three lists (BUG-1049). Each is
+ * The account's order history from the venue's order lists (BUG-1049). Each is
  * walked by its own times, as one cursor for all would follow the densest list
  * and skip orders of the others. A list that cannot be read to its end is named.
  */

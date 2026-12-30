@@ -4555,8 +4555,7 @@
     "syncOrdersIncomplete": "Orderverlauf unvollständig: {lists}. Bei jetzt importierten geschlossenen Trades kann der Stop-Loss fehlen, eine spätere Synchronisierung ergänzt ihn nicht.",
     "syncOrderLists": {
       "trade": "Orders",
-      "tpsl": "TP/SL-Orders",
-      "plan": "Trigger-Orders"
+      "tpsl": "TP/SL-Orders"
     },
     "syncEntryStopUnknown": "Stop-Loss der Einstiegsorder konnte für {symbols} nicht zugeordnet werden; R bleibt unbekannt.",
     "syncStopMovedToNotes": "Der zuvor gespeicherte Stop von {symbols} steht jetzt in den Notizen des Trades; für R zählt er nicht.",
