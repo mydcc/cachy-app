@@ -30,6 +30,7 @@
  * last consumer moves.
  */
 
+import { getDisplayMessage } from "../../utils/errorUtils";
 import { Decimal } from "decimal.js";
 import { omsService } from "../omsService";
 import { logger } from "../logger";
@@ -336,7 +337,7 @@ async function flashClosePosition(
         // is already translatable, so it wins over both.
         const msg = e instanceof OrderRefusedError
             ? translateRefusal(e.refusal, ports.t)
-            : (e instanceof BitunixApiError && e.rawMessage) ? (e.formatDisplayMessage(ports.t) ?? e.rawMessage) : (e instanceof Error ? e.message : String(e));
+            : (e instanceof BitunixApiError && e.rawMessage) ? getDisplayMessage(e, ports.t) : (e instanceof Error ? e.message : String(e));
 
         // Handle Optimistic Order Rollback/Recovery
         if (clientOrderId) {

@@ -196,6 +196,22 @@ describe("flashClose lane", () => {
         expect(notified[0]).toBe((result as { error: string }).error);
     });
 
+    it("reports a refused close translated, with the venue message (BUG-1091)", async () => {
+        const failure = new BitunixApiError("10009", "apiErrors.generic", "Another order operation");
+        failure.messageKey = "bitunixErrors.10009";
+        const svc = createFlashCloseService(
+            ports({
+                gatedRequest: vi.fn().mockRejectedValue(failure),
+                cancelAllOrders: async () => {},
+                t: (key) => (key === "bitunixErrors.10009" ? "Still in progress." : key),
+            }),
+        );
+
+        const result = await svc.flashClosePosition("BTCUSDT", "long");
+
+        expect(result).toEqual({ success: false, error: "Still in progress. (Another order operation)" });
+    });
+
     it("parks the optimistic order and syncs on an indeterminate failure", async () => {
         const refreshPositionsForProvider = vi.fn().mockResolvedValue(undefined);
         const gatedRequest = vi.fn().mockRejectedValue(new Error("socket hang up"));

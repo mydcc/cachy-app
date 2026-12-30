@@ -128,6 +128,15 @@ describe("tradeErrors", () => {
       expect(venueEnvelopeFailure({ ...base, ok: false, status: 403 })?.messageKey).toBeUndefined();
     });
 
+    it("sets no translation key for Cachy's own proxy codes (BUG-1091)", () => {
+      expect(venueEnvelopeFailure({ ...base, code: "VALIDATION_ERROR" })?.messageKey).toBeUndefined();
+    });
+
+    it("keeps the venue message when the translator throws (BUG-1091)", () => {
+      const failure = venueEnvelopeFailure({ ...base, code: "10009", msg: "busy" });
+      expect(failure?.formatDisplayMessage(() => { throw new Error("broken"); })).toBeNull();
+    });
+
     it("keeps a non-JSON response's status in code and rawMessage", () => {
       const err = invalidVenueResponseError(502, "Bitunix");
       expect(err.code).toBe(502);

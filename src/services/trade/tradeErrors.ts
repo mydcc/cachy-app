@@ -22,17 +22,31 @@ export class BitunixApiError extends Error {
         this.rawMessage = rawMessage || message || "";
     }
 
-    /**
-     * The translated code text with the venue message in brackets. `null` keeps
-     * the venue message alone: no key, no translation, or an unfilled
-     * `{placeholder}` that would hide the values the venue named.
-     */
     formatDisplayMessage(t: (key: never) => string): string | null {
-        if (!this.messageKey) return null;
-        const text = t(this.messageKey as never);
-        if (!text || text === this.messageKey || /\{[a-zA-Z0-9_]+\}/.test(text)) return null;
-        return `${text} (${this.rawMessage})`;
+        return venueCodeText(this.messageKey, this.rawMessage, t);
     }
+}
+
+/**
+ * The translated code text with the venue message in brackets. `null` keeps the
+ * venue message alone: no key, no translation, or an unfilled `{placeholder}`
+ * that would hide the values the venue named (BUG-1091).
+ */
+export function venueCodeText(
+    key: string | undefined,
+    detail: string,
+    t: (key: never) => string,
+): string | null {
+    if (!key) return null;
+    let text: string;
+    try {
+        text = t(key as never);
+    } catch {
+        // A broken translator must not hide the venue message.
+        return null;
+    }
+    if (!text || text === key || /\{[a-zA-Z0-9_]+\}/.test(text)) return null;
+    return `${text} (${detail})`;
 }
 
 /**
@@ -98,7 +112,7 @@ export function venueEnvelopeFailure(input: VenueEnvelopeInput): BitunixApiError
           ? input.status || -1
           : -1;
     const failure = new BitunixApiError(errCode, "apiErrors.generic", rawMsg);
-    if (hasVenueCode && input.venueLabel === "Bitunix") {
+    if (input.venueLabel === "Bitunix" && hasVenueCode && /^\d+$/.test(codeStr)) {
         failure.messageKey = `bitunixErrors.${codeStr}`;
     }
     return failure;

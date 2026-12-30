@@ -69,7 +69,7 @@
   import { OrderStatusUnknownError, TradeError } from "../../services/trade/tradeErrors";
   import { logger } from "../../services/logger";
   import { extractEntryErrorDetail, formatVenueActionError } from "../../utils/errorUtils";
-  import { BitunixApiError } from "../../services/trade/tradeErrors";
+  import { BitunixApiError, venueCodeText } from "../../services/trade/tradeErrors";
   import ActiveAccountChip from "../shared/ActiveAccountChip.svelte";
   import { translateRefusal, isAccountStateCurrent } from "../../services/orderGate";
   import { marketState, META_FETCH_RETRY_MS } from "../../stores/market.svelte";
@@ -513,11 +513,11 @@
   /** The venue's detail, led by the translation of its code when one exists. */
   function venueDetail(r: PlacementResult): string {
     const detail = detailText(r.errorDetail);
-    const key = r.errorDetailKey as TranslationKey | undefined;
-    if (!detail || !key) return detail;
-    const text = $_(key);
-    if (text === key || /\{[a-zA-Z0-9_]+\}/.test(text)) return detail;
-    return `${text} (${detail})`;
+    if (!detail) return detail;
+    return (
+      venueCodeText(r.errorDetailKey, detail, (key) => $_(key as TranslationKey)) ??
+      detail
+    );
   }
 
   function rejectionToastText(r: PlacementResult): string {

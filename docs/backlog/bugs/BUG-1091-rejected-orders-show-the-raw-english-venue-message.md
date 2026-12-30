@@ -42,6 +42,11 @@ they are.
 - [x] Display paths using `getDisplayMessage` with a translator, and flash close, show the same
 - [x] Bitget errors, HTTP statuses, unknown codes and placeholder texts are unchanged
 
+**Limits found in review, 2026-12-30.** The TP/SL proxy route returns no venue
+code and the account settings route drops it for venue rejections, so both keep
+showing the venue message. Close-all cuts a reason at 140 characters: the check
+advice survives, the venue message in brackets may not.
+
 ## Out of scope
 
 Retry behaviour. Grid engine reason texts. Bitget translations.
