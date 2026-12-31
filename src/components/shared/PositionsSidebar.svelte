@@ -1725,7 +1725,7 @@
               <button
                 type="button"
                 class={[
-                  "min-h-6 px-2 py-0.5 text-[11px] font-medium rounded",
+                  "min-h-6 px-2 py-0.5 text-11px font-medium rounded",
                   historyView === view
                     ? "bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)]"
                     : "text-[var(--text-secondary)]",

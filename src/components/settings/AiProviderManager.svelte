@@ -250,7 +250,7 @@
                 >
               </label>
               <div class="flex items-start gap-1.5">
-                <span class="text-[10px] text-[var(--text-secondary)]">
+                <span class="text-10px text-[var(--text-secondary)]">
                   {$_("settings.ai.customProviders.relayNote")}
                 </span>
                 <InfoTip text={$_("settings.ai.customProviders.relayDesc")} />

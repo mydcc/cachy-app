@@ -159,7 +159,7 @@
           {disabled}
           tabindex="-1"
           onclick={() => onChange(mark.at)}
-          class="absolute top-0 -translate-x-1/2 text-[9px] leading-none px-1 py-0.5 rounded
+          class="absolute top-0 -translate-x-1/2 text-9px leading-none px-1 py-0.5 rounded
                  text-[var(--text-secondary)] hover:text-[var(--text-primary)]
                  disabled:cursor-not-allowed disabled:hover:text-[var(--text-secondary)]"
           style="left: {markPercent(mark)}%;"

@@ -223,7 +223,7 @@
   <div class="flex items-center gap-2">
     <label
       for="add-position-qty"
-      class="text-[10px] font-bold text-[var(--text-secondary)] shrink-0 w-20"
+      class="text-10px font-bold text-[var(--text-secondary)] shrink-0 w-20"
     >
       {$_("positionsList.addQuantity")}
     </label>
@@ -243,7 +243,7 @@
     />
   </div>
   {#if draftErrorKey}
-    <p role="alert" class="text-[10px] text-[var(--danger-ink)]">{$_(draftErrorKey)}</p>
+    <p role="alert" class="text-10px text-[var(--danger-ink)]">{$_(draftErrorKey)}</p>
   {/if}
 
   <RangeSlider
@@ -261,7 +261,7 @@
   />
 
   <!-- What the position becomes. An estimate, and labelled as one. -->
-  <div class="text-[10px] font-mono flex flex-col gap-0.5">
+  <div class="text-10px font-mono flex flex-col gap-0.5">
     <p class="text-[var(--text-secondary)]">
       {$_("positionsList.resultingSize")}: {resultingSizeText}
     </p>

@@ -282,7 +282,7 @@
       <div class="flex items-baseline justify-between gap-1 mb-1">
         <label
           for="account-size"
-          class="text-[11px] font-medium text-[var(--text-secondary)] whitespace-nowrap truncate block min-w-0"
+          class="text-11px font-medium text-[var(--text-secondary)] whitespace-nowrap truncate block min-w-0"
           title={$_("dashboard.portfolioInputs.accountSizeLabel")}
           >{$_("dashboard.portfolioInputs.accountSizeLabel")}</label
         >
@@ -293,7 +293,7 @@
             title={unconfirmed
               ? $_("dashboard.portfolioInputs.balanceUnconfirmed")
               : $_("dashboard.portfolioInputs.balanceManual")}
-            class="text-[10px] leading-none text-[var(--text-secondary)] whitespace-nowrap shrink-0"
+            class="text-10px leading-none text-[var(--text-secondary)] whitespace-nowrap shrink-0"
           >
             {unconfirmed
               ? $_("dashboard.portfolioInputs.balanceUnconfirmed")
@@ -345,7 +345,7 @@
     <div class="flex-[0.75] min-w-0">
       <label
         for="risk-percentage"
-        class="text-[11px] font-medium text-[var(--text-secondary)] whitespace-nowrap truncate block mb-1"
+        class="text-11px font-medium text-[var(--text-secondary)] whitespace-nowrap truncate block mb-1"
         title={$_("dashboard.portfolioInputs.riskPerTradeLabel")}
         >{$_("dashboard.portfolioInputs.riskPerTradeLabel")}</label
       >
@@ -382,7 +382,7 @@
     <div class="flex-[1.0] min-w-0">
       <label
         for="risk-amount"
-        class="text-[11px] font-medium text-[var(--text-secondary)] whitespace-nowrap truncate block mb-1"
+        class="text-11px font-medium text-[var(--text-secondary)] whitespace-nowrap truncate block mb-1"
         title={$_("dashboard.portfolioInputs.riskAmountLabel")}
         >{$_("dashboard.portfolioInputs.riskAmountLabel")}</label
       >

@@ -195,7 +195,7 @@
               onclick={() => toggleGroup(entry.gridId)}
             >
               <div class="flex items-center gap-2 min-w-0">
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-accent-paired">
+                <span class="px-1.5 py-0.5 rounded text-10px font-bold uppercase tracking-wider bg-accent-paired">
                   {$_("botsList.grid.badge")}
                 </span>
                 <span class="text-xs font-semibold text-[var(--text-primary)] truncate">
@@ -230,7 +230,7 @@
                           values: { price: formatDecimalDynamic(order.price, 4) },
                         })}
                       </span>
-                      <span class="text-[10px] text-[var(--text-secondary)] truncate">
+                      <span class="text-10px text-[var(--text-secondary)] truncate">
                         {$_("dashboard.openOrders.gridGroup.owner", {
                           values: { name: entry.gridName },
                         })}
@@ -239,7 +239,7 @@
 
                     <div class="flex items-center gap-1.5">
                       <span
-                        class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase"
+                        class="px-1.5 py-0.5 rounded text-10px font-bold uppercase"
                         class:bg-success-paired={order.side === "BUY"}
                         class:bg-danger-paired={order.side === "SELL"}
                       >
@@ -249,7 +249,7 @@
                           ? $_("dashboard.openOrders.gridGroup.legClose")
                           : $_("dashboard.openOrders.gridGroup.legOpen")}
                       </span>
-                      <span class="font-mono text-[11px] text-[var(--text-primary)]">
+                      <span class="font-mono text-11px text-[var(--text-primary)]">
                         {formatDecimalDynamic(order.amount, 4)}
                       </span>
                     </div>
@@ -277,7 +277,7 @@
                   class="font-bold text-sm text-[var(--text-primary)] leading-tight underline decoration-dotted decoration-[var(--text-tertiary)] underline-offset-2"
                   >{order.symbol}</span
                 >
-                <span class="text-[10px] text-[var(--text-secondary)] mt-1"
+                <span class="text-10px text-[var(--text-secondary)] mt-1"
                   >{formatDate(order.time)}</span
                 >
               </OrderDetailsDisclosure>
@@ -289,7 +289,7 @@
             >
               <div class="flex items-center gap-1 mb-1">
                 <span
-                  class="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1"
+                  class="text-10px font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1"
                   class:bg-success-paired={order.side === "BUY"}
                   class:bg-danger-paired={order.side === "SELL"}
                   title={$_("common.orderType", { values: { type: order.type || $_("common.unknown") } })}
@@ -301,12 +301,12 @@
 
               <div class="flex flex-col items-center">
                 <span
-                  class="text-[11px] text-[var(--text-primary)] font-mono font-medium"
+                  class="text-11px text-[var(--text-primary)] font-mono font-medium"
                 >
                   {formatDecimalDynamic(order.amount, 4)}
                 </span>
                 {#if Number(order.filled) /* audit: safe — zero test to decide whether the filled row is shown; the value is rendered as Decimal */ > 0}
-                  <span class="text-[9px] text-[var(--text-secondary)]">
+                  <span class="text-9px text-[var(--text-secondary)]">
                     ({formatDecimalDynamic(order.filled, 4)})
                   </span>
                 {/if}
@@ -321,7 +321,7 @@
 
               <div class="flex items-center gap-2">
                  <span
-                    class="text-[9px] text-[var(--text-tertiary)] uppercase whitespace-nowrap mt-0.5"
+                    class="text-9px text-[var(--text-tertiary)] uppercase whitespace-nowrap mt-0.5"
                   >
                     {order.status}
                   </span>

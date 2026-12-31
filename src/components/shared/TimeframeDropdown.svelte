@@ -142,7 +142,7 @@
         aria-label="{label}: {value}"
         aria-haspopup="true"
         aria-expanded={showPopup}
-        class="text-[10px] bg-[var(--bg-tertiary)] px-1.5 py-0.5 rounded text-[var(--text-primary)] cursor-pointer hover:bg-[var(--btn-accent-hover-bg)] hover:text-[var(--btn-accent-text)] border-none outline-none font-mono flex items-center justify-center"
+        class="text-10px bg-[var(--bg-tertiary)] px-1.5 py-0.5 rounded text-[var(--text-primary)] cursor-pointer hover:bg-[var(--btn-accent-hover-bg)] hover:text-[var(--btn-accent-text)] border-none outline-none font-mono flex items-center justify-center"
         onclick={() => (showPopup = !showPopup)}
     >
         {value}

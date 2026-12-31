@@ -468,7 +468,7 @@
                                     )}>{preset.name}</span
                                 >
                                 <span
-                                    class="text-[10px] text-[var(--text-secondary)]"
+                                    class="text-10px text-[var(--text-secondary)]"
                                     >{preset.url}</span
                                 >
                             </div>

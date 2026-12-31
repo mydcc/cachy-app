@@ -398,7 +398,7 @@
     }
 
     .metric dt {
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         color: var(--text-secondary);
         white-space: nowrap;
         overflow: hidden;
@@ -446,7 +446,7 @@
         flex-wrap: wrap;
         align-items: baseline;
         gap: 0.35rem;
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         color: var(--text-secondary);
         border-top: 1px solid var(--border-color);
         padding-top: 0.4rem;

@@ -352,7 +352,7 @@
                     >{$_("settings.showSidebars")}</span
                 >
                 <span
-                    class="text-[10px] text-[var(--text-secondary)]"
+                    class="text-10px text-[var(--text-secondary)]"
                     >{$_("settings.sidePanelDesc")}</span
                 >
             </div>
@@ -365,7 +365,7 @@
                     >{$_("settings.enableSidePanel")}</span
                 >
                 <span
-                    class="text-[10px] text-[var(--text-secondary)]"
+                    class="text-10px text-[var(--text-secondary)]"
                     >{$_("settings.workspace.aiAssistant")} / {$_(
                         "settings.workspace.privateNotes",
                     )} / {$_("settings.workspace.marketChat")}</span
@@ -474,7 +474,7 @@
                     <option value="default">{$_("settings.densityDefault")}</option>
                     <option value="wide">{$_("settings.densityWide")}</option>
                 </select>
-                <p id="density-mode-hint" class="text-[10px] text-[var(--text-secondary)]">
+                <p id="density-mode-hint" class="text-10px text-[var(--text-secondary)]">
                     {$_("settings.densityHint")}
                 </p>
             </div>
@@ -488,7 +488,7 @@
             <label data-setting-id="visuals.layout.dockingCentered" class="toggle-card mb-4 gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium">{$_("settings.dockingCentered")}</span>
-                    <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.dockingCenteredDesc")}</span>
+                    <span class="text-10px text-[var(--text-secondary)]">{$_("settings.dockingCenteredDesc")}</span>
                 </div>
                 <Toggle
                     id="docking-centered"
@@ -501,7 +501,7 @@
                     <option value="top">{$_("settings.dockingTop")}</option>
                     <option value="bottom">{$_("settings.dockingBottom")}</option>
                 </select>
-                <p class="text-[10px] text-[var(--text-secondary)]">{$_("settings.dockingPositionDesc")}</p>
+                <p class="text-10px text-[var(--text-secondary)]">{$_("settings.dockingPositionDesc")}</p>
             </div>
         </div>
 
@@ -513,7 +513,7 @@
             <label data-setting-id="visuals.layout.focusFollowsMouse" class="toggle-card gap-3">
                 <div class="flex flex-col min-w-0 flex-1">
                     <span class="text-sm font-medium">{$_("settings.focusFollowsMouse")}</span>
-                    <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.focusFollowsMouseDesc")}</span>
+                    <span class="text-10px text-[var(--text-secondary)]">{$_("settings.focusFollowsMouseDesc")}</span>
                 </div>
                 <Toggle
                     id="focus-follows-mouse"
@@ -544,13 +544,13 @@
                 <div
                     class="flex items-start gap-2 mb-3 rounded border border-[var(--border-color)] px-2 py-1.5"
                 >
-                    <p class="flex-1 min-w-0 break-words text-[10px] text-[var(--text-secondary)]">
+                    <p class="flex-1 min-w-0 break-words text-10px text-[var(--text-secondary)]">
                         {droppedRuleNotice}
                     </p>
                     <!-- FEAT-0611 escape: one-line dismiss on a transient notice; the button primitive does not fit this row. -->
                     <button
                         type="button"
-                        class="text-[10px] text-[var(--text-secondary)] underline hover:text-[var(--text-primary)]"
+                        class="text-10px text-[var(--text-secondary)] underline hover:text-[var(--text-primary)]"
                         onclick={dismissDroppedWindowRules}
                     >
                         {$_("settings.windowRulesDroppedDismiss")}
@@ -584,7 +584,7 @@
                             </span>
                             <div class="flex items-center gap-3">
                                 <span
-                                    class="text-[10px] text-[var(--text-secondary)]"
+                                    class="text-10px text-[var(--text-secondary)]"
                                     aria-hidden="true"
                                 >
                                     {$_(
@@ -649,25 +649,25 @@
                                             id={`${ruleDomId(rule)}-symbol-error`}
                                             role="status"
                                             aria-live="polite"
-                                            class="text-[10px] text-[var(--danger-ink)]"
+                                            class="text-10px text-[var(--danger-ink)]"
                                         >
                                             {$_(symbolRefusal.message)}
                                         </p>
                                     {/if}
                                 </label>
                             {:else}
-                                <p class="text-[10px] text-[var(--text-secondary)] mt-2">
+                                <p class="text-10px text-[var(--text-secondary)] mt-2">
                                     {$_("settings.windowRulesScope")}:
                                     {$_("settings.windowRulesScopeAll")}
                                 </p>
                             {/if}
                         {/if}
 
-                        <p class="text-[10px] text-[var(--text-secondary)] mt-2">
+                        <p class="text-10px text-[var(--text-secondary)] mt-2">
                             {$_("settings.windowRulesGeometryHint")}
                         </p>
                         {#if typeHasFixedAspect(rule.windowType)}
-                            <p class="text-[10px] text-[var(--text-secondary)]">
+                            <p class="text-10px text-[var(--text-secondary)]">
                                 {$_("settings.windowRulesAspectHint")}
                             </p>
                         {/if}
@@ -838,7 +838,7 @@
                                 <span
                                     id={`${ruleDomId(rule)}-apply-reason`}
                                     aria-live="polite"
-                                    class="text-[10px] text-[var(--text-secondary)]"
+                                    class="text-10px text-[var(--text-secondary)]"
                                 >
                                     {$_(applyReason)}
                                 </span>
@@ -899,7 +899,7 @@
             {#if nextRuleType === "chart"}
                 <p
                     id="window-rule-add-symbol-hint"
-                    class="text-[10px] text-[var(--text-secondary)] mt-1"
+                    class="text-10px text-[var(--text-secondary)] mt-1"
                 >
                     {$_("settings.windowRulesSymbolHint")}
                 </p>
@@ -907,7 +907,7 @@
                     <p
                         id="window-rule-add-symbol-error"
                         role="alert"
-                        class="text-[10px] text-[var(--danger-ink)] mt-1"
+                        class="text-10px text-[var(--danger-ink)] mt-1"
                     >
                         {$_("settings.windowRulesDuplicateSymbol")}
                     </p>
@@ -915,7 +915,7 @@
                     <p
                         id="window-rule-add-symbol-error"
                         role="alert"
-                        class="text-[10px] text-[var(--danger-ink)] mt-1"
+                        class="text-10px text-[var(--danger-ink)] mt-1"
                     >
                         {$_("settings.windowRulesSymbolInvalid")}
                     </p>
@@ -923,7 +923,7 @@
                     <p
                         id="window-rule-add-symbol-error"
                         role="alert"
-                        class="text-[10px] text-[var(--danger-ink)] mt-1"
+                        class="text-10px text-[var(--danger-ink)] mt-1"
                     >
                         {$_("settings.windowRulesTypeWideExists")}
                     </p>

@@ -243,10 +243,10 @@
               class="flex flex-col gap-1 bg-[var(--bg-tertiary)] p-2 rounded border border-[var(--border-color)]"
             >
               <div class="flex justify-between items-center">
-                <span class="text-[10px] text-[var(--text-secondary)]"
+                <span class="text-10px text-[var(--text-secondary)]"
                   >{$_("news.regime")}</span
                 >
-                <span class="text-[10px] font-bold" style:color={sentimentColor}
+                <span class="text-10px font-bold" style:color={sentimentColor}
                   >{analysis.regime} ({(analysis.score * 100).toFixed(
                     0,
                   )}%)</span
@@ -277,15 +277,15 @@
               >
                 <div class="flex-1 pr-1">
                   <div
-                    class="text-[11px] font-medium group-hover:text-[var(--accent-ink)] leading-snug"
+                    class="text-11px font-medium group-hover:text-[var(--accent-ink)] leading-snug"
                   >
                     {item.title}
                   </div>
                   <div class="flex justify-between items-center mt-1">
-                    <span class="text-[9px] text-[var(--text-tertiary)]"
+                    <span class="text-9px text-[var(--text-tertiary)]"
                       >{item.source}</span
                     >
-                    <span class="text-[9px] text-[var(--text-tertiary)]"
+                    <span class="text-9px text-[var(--text-tertiary)]"
                       >{new Date(item.published_at).toLocaleTimeString([], {
                         hour: "2-digit",
                         minute: "2-digit",
@@ -346,7 +346,7 @@
             <span class="text-xs font-bold block" style:color={sentimentColor}>
               {analysis.regime}
             </span>
-            <span class="text-[10px] text-[var(--text-secondary)]">
+            <span class="text-10px text-[var(--text-secondary)]">
               {$_("news.scoreLabel")} {(analysis.score * 100).toFixed(0)}%
             </span>
           </div>
@@ -428,7 +428,7 @@
                     >{item.title}</span
                   >
                   <span
-                    class="text-[10px] text-[var(--text-secondary)] mt-1 block"
+                    class="text-10px text-[var(--text-secondary)] mt-1 block"
                     >{item.source} • {new Date(
                       item.published_at,
                     ).toLocaleTimeString([], {

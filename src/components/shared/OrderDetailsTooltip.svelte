@@ -166,7 +166,7 @@
       aria-controls={ORDER_MORE_DETAILS_ID}
       onclick={toggleDetails}
     >
-      <span class="text-[10px] font-bold">{$_("dashboard.orderHistory.details.more")}</span>
+      <span class="text-10px font-bold">{$_("dashboard.orderHistory.details.more")}</span>
       <span
         class="transform transition-transform duration-200"
         class:rotate-180={isDetailsOpen}
@@ -181,7 +181,7 @@
         id={ORDER_MORE_DETAILS_ID}
         role="region"
         aria-labelledby={ORDER_MORE_BUTTON_ID}
-        class="col-span-2 flex flex-col gap-1 text-[10px] text-[var(--text-tertiary)] bg-[var(--bg-primary)] p-2 rounded mt-1"
+        class="col-span-2 flex flex-col gap-1 text-10px text-[var(--text-tertiary)] bg-[var(--bg-primary)] p-2 rounded mt-1"
       >
         <div class="flex justify-between">
           <span>{$_("dashboard.orderHistory.details.created")}:</span>
@@ -211,11 +211,11 @@
       class="col-span-2 flex justify-between items-center mt-2 border-t border-[var(--border-color)] pt-2"
     >
       <span
-        class="font-bold px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] text-[10px] uppercase border border-[var(--border-color)]"
+        class="font-bold px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] text-10px uppercase border border-[var(--border-color)]"
         >{order.status}</span
       >
       {#if order.reduceOnly}
-        <span class="text-[10px] text-[var(--warning-ink)] font-bold"
+        <span class="text-10px text-[var(--warning-ink)] font-bold"
           >{$_("dashboard.orderHistory.details.reduceOnly")}</span
         >
       {/if}

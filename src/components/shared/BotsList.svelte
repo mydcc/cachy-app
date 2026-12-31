@@ -1213,14 +1213,14 @@
           >
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="flex items-center gap-1.5 min-w-0">
-                <span class="px-1 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-accent-paired">
+                <span class="px-1 py-0.5 rounded text-9px font-bold uppercase tracking-wider bg-accent-paired">
                   {$_("botsList.grid.badge")}
                 </span>
                 <span class="font-bold text-sm text-[var(--text-primary)] truncate">
                   {row.name}
                 </span>
                 <span
-                  class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border"
+                  class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider border"
                   class:border-[var(--warning-color)]={row.live}
                   class:border-[var(--border-color)]={!row.live}
                   data-testid="grid-mode-{row.id}"
@@ -1232,7 +1232,7 @@
                   {row.side === "long" ? $_("botsList.grid.sideLong") : row.side === "short" ? $_("botsList.grid.sideShort") : $_("botsList.grid.sideNeutral")}
                 </span>
                 <span
-                  class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
+                  class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
                   class:bg-success-paired={row.life.status === "active"}
                   class:bg-warning-paired={row.life.status === "stopping"}
                   class:bg-accent-paired={row.life.status === "armed" || row.life.status === "waiting"}
@@ -1250,7 +1250,7 @@
                     <!-- A live start needs the control centre's confirmation. -->
                     <button
                       type="button"
-                      class="py-1 px-2 text-[10px] bg-accent-paired hover-bg-accent-paired rounded transition-colors"
+                      class="py-1 px-2 text-10px bg-accent-paired hover-bg-accent-paired rounded transition-colors"
                       data-testid="grid-start"
                       aria-label={row.hasStartTrigger
                         ? $_("botsList.grid.armNamed", { values: { name: row.name } })
@@ -1264,7 +1264,7 @@
                   {#if row.life.status === "waiting"}
                     <button
                       type="button"
-                      class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                      class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                       data-testid="grid-disarm"
                       aria-label={$_("botsList.grid.disarmNamed", { values: { name: row.name } })}
                       onclick={() => void handleDisarmGrid(row)}
@@ -1276,7 +1276,7 @@
                   {#if row.life.status === "active" || row.life.status === "paused"}
                     <button
                       type="button"
-                      class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                      class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                       data-testid="grid-pause-toggle"
                       aria-label={row.life.status === "paused"
                         ? $_("botsList.resumeNamed", { values: { name: row.name } })
@@ -1293,7 +1293,7 @@
                   {#if row.life.status === "active" || row.life.status === "paused" || row.restingOrderCount > 0 || row.positions.length > 0}
                     <button
                       type="button"
-                      class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                      class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                       data-testid="grid-stop"
                       aria-label={$_("botsList.stopNamed", { values: { name: row.name } })}
                       onclick={(event) => requestStopGrid(row, event.currentTarget)}
@@ -1604,7 +1604,7 @@
                 {#if onshowposition}
                   <button
                     type="button"
-                    class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                    class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                     data-testid="bot-view-position"
                     aria-label={$_("botsList.viewPositionNamed", { values: { name: row.name } })}
                     title={$_("botsList.viewPositionHint")}
@@ -1629,7 +1629,7 @@
                 </span>
                 <span class="text-xs text-[var(--text-secondary)]">{row.symbol}</span>
                 <span
-                  class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
+                  class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
                   class:bg-success-paired={row.life.state === "in_position"}
                   class:bg-warning-paired={row.life.state === "submitting" ||
                     row.life.state === "closing" || row.life.state === "limit_reached" ||
@@ -1650,7 +1650,7 @@
                      the label alone. -->
                 <button
                   type="button"
-                  class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                  class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                   data-testid="bot-pause-toggle"
                   aria-label={row.paused
                     ? $_("botsList.resumeNamed", { values: { name: row.name } })
@@ -1665,7 +1665,7 @@
                      contract as the pause beside it. -->
                 <button
                   type="button"
-                  class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                  class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                   data-testid="bot-kill"
                   aria-label={$_("botsList.stopNamed", { values: { name: row.name } })}
                   onclick={() => killBot(row)}
@@ -1687,7 +1687,7 @@
                 {$_("botsList.killAsk", { values: { symbol: row.symbol } })}
                 <button
                   type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)]"
+                  class="py-0.5 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)]"
                   data-testid="bot-kill-confirm-keep"
                   onclick={cancelKill}
                 >
@@ -1695,7 +1695,7 @@
                 </button>
                 <button
                   type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
+                  class="py-0.5 px-2 text-10px bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
                   data-testid="bot-kill-confirm-close"
                   onclick={() => confirmKill(row)}
                 >
@@ -1710,7 +1710,7 @@
             <p class="text-xs text-[var(--text-secondary)]" data-testid="bot-condition">
               {row.condition}
               <span
-                class="text-[9px] px-1 py-0.5 rounded font-bold border border-[var(--border-color)] text-[var(--text-secondary)]"
+                class="text-9px px-1 py-0.5 rounded font-bold border border-[var(--border-color)] text-[var(--text-secondary)]"
                 data-testid="bot-timeframe"
               >
                 {$_("botsList.timeframe")} {row.timeframe}
@@ -1722,7 +1722,7 @@
 
             <!-- Lifecycle with timestamps: created, fired, and — when the
                  state itself cannot say why — one localized sentence. -->
-            <p class="text-[10px] text-[var(--text-secondary)]">
+            <p class="text-10px text-[var(--text-secondary)]">
               {$_("botsList.created", { values: { when: formatAt(row.createdAtMs) } })}
               ·
               {#if row.firedCount === 0}
@@ -1767,7 +1767,7 @@
                    ledger holds it durable and reload-safe; this row names
                    the bound in the trader's words, never the lane's
                    vocabulary. -->
-              <p class="text-[10px] text-[var(--warning-ink)]" data-testid="bot-guard-line">
+              <p class="text-10px text-[var(--warning-ink)]" data-testid="bot-guard-line">
                 {$_("botsList.guardLatest", {
                   values: { reason: guardLabel(row.guard.reason), count: groupThousands(String(row.guard.count)) },
                 })}
@@ -1788,7 +1788,7 @@
                 {#if onshowposition}
                   <button
                     type="button"
-                    class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                    class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                     data-testid="bot-view-position"
                     aria-label={$_("botsList.viewPositionNamed", { values: { name: row.name } })}
                     title={$_("botsList.viewPositionHint")}
@@ -1821,7 +1821,7 @@
               {#if onshowposition}
                 <button
                   type="button"
-                  class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                  class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                   data-testid="bot-view-position"
                   aria-label={$_("botsList.viewPositionSymbol", {
                     values: { symbol: row.position.symbol },
@@ -1839,7 +1839,7 @@
               ·
               {$_("botsList.holding", { values: { duration: holdingTime(row.position.openedAt) } })}
             </p>
-            <p class="text-[10px] text-[var(--text-secondary)]">
+            <p class="text-10px text-[var(--text-secondary)]">
               {$_("botsList.lingeringHint")}
             </p>
           </li>

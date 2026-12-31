@@ -323,7 +323,7 @@
           >
         </div>
         <p
-          class="text-[11px]"
+          class="text-11px"
           class:text-[var(--danger-ink)]={projection.tighter}
           class:text-[var(--success-ink)]={!projection.tighter}
         >
@@ -333,7 +333,7 @@
         </p>
         {#if requiresConfirmation}
           <label
-            class="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer"
+            class="flex items-start gap-2 text-11px text-[var(--text-secondary)] cursor-pointer"
           >
             <input
               type="checkbox"
@@ -354,11 +354,11 @@
           </label>
         {/if}
       {:else if projection.state === "closing"}
-        <p class="text-[11px] text-[var(--danger-ink)]">
+        <p class="text-11px text-[var(--danger-ink)]">
           {$_("modals.adjustMargin.closingText")}
         </p>
         <label
-          class="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer"
+          class="flex items-start gap-2 text-11px text-[var(--text-secondary)] cursor-pointer"
         >
           <input
             type="checkbox"
@@ -376,12 +376,12 @@
           >
         </label>
       {:else if projection.state === "unmeasurable"}
-        <p class="text-[11px] text-[var(--warning-ink)]">
+        <p class="text-11px text-[var(--warning-ink)]">
           {$_("modals.adjustMargin.unmeasurable")}
         </p>
       {/if}
 
-      <p class="text-[10px] text-[var(--text-tertiary)]">
+      <p class="text-10px text-[var(--text-tertiary)]">
         {$_("modals.adjustMargin.hint")}
       </p>
     {/if}

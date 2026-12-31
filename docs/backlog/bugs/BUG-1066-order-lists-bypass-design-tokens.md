@@ -97,6 +97,10 @@ Open at that point: literal colours in chart or canvas code, including fallbacks
   come from `--z-*` tokens, or are named one-offs in
   `layerTokens.structure.test.ts`. Values are unchanged. Open: font sizes (5b),
   widths, heights and radii (5c).
+- Step 5b (branch `refactor/font-size-tokens`): 9, 10 and 11 px have fixed
+  tokens, and CSS sizes equal to a `--type-*` step use it. Values are
+  unchanged. Sizes between the steps have no token; their uses are counted in
+  `fontSizeTokens.structure.test.ts`.
 
 ## Out of scope
 

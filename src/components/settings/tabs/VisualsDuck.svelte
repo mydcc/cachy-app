@@ -104,7 +104,7 @@
                 <div class="font-bold text-sm">
                     {$_("settings.visuals.duck.reset")}
                 </div>
-                <div class="text-[10px] text-[var(--text-secondary)] mt-1">
+                <div class="text-10px text-[var(--text-secondary)] mt-1">
                     {$_("settings.visuals.duck.resetDesc")}
                 </div>
             </div>

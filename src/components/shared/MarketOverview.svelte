@@ -667,7 +667,7 @@
       </div>
       {#if quote.stale}
         <div
-          class="text-[10px] font-semibold text-[var(--warning-ink)]"
+          class="text-10px font-semibold text-[var(--warning-ink)]"
           role="status"
         >
           {$_("marketOverview.staleQuote", {
@@ -808,7 +808,7 @@
             {#if settingsState.showTvLink}
               <a
                 href={tvLink}
-                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--accent-ink)] transition-colors"
+                class="text-10px uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--accent-ink)] transition-colors"
                 title={$_("marketOverview.tooltips.tradingViewChart")}
                 onclick={(e) => {
                   e.preventDefault();
@@ -820,7 +820,7 @@
             {#if settingsState.showCgHeatLink}
               <a
                 href={cgHeatmapLink}
-                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--danger-ink)] transition-colors"
+                class="text-10px uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--danger-ink)] transition-colors"
                 title={$_("marketOverview.tooltips.liquidationHeatmap")}
                 onclick={handleHeatmapClick}
                 >{$_("marketOverview.heatmapShort")}</a
@@ -829,7 +829,7 @@
             {#if settingsState.showBrokerLink}
               <a
                 href={brokerLink}
-                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--success-ink)] transition-colors"
+                class="text-10px uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--success-ink)] transition-colors"
                 title={$_("marketOverview.tooltips.openOnProvider", {
                   values: { provider: provider.toUpperCase() },
                 })}

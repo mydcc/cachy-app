@@ -222,7 +222,7 @@
     >
       <div class="flex items-center justify-between border-b border-[var(--border-color)] pb-1.5 mb-2">
         <span class="font-bold text-xs">{$_("marketOverview.fundingRateHistory")}</span>
-        <span class="font-mono text-[10px] text-[var(--text-secondary)]">{symbol}</span>
+        <span class="font-mono text-10px text-[var(--text-secondary)]">{symbol}</span>
       </div>
 
       {#if historyData?.isLoading && (!historyData.items || historyData.items.length === 0)}
@@ -237,7 +237,7 @@
         <!-- Current rate and average of up to 7 days -->
         <div class="grid grid-cols-2 gap-2 mb-2">
           <div class="flex flex-col">
-            <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRate")}</span>
+            <span class="text-10px text-[var(--text-secondary)]">{$_("marketOverview.fundingRate")}</span>
             <span
               class="font-medium text-xs"
               class:text-[var(--success-ink)]={currentFundingRate && currentFundingRate.gt(0)}
@@ -249,7 +249,7 @@
 
           {#if averageDays > 0}
             <div class="flex flex-col text-right">
-              <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRateAvg", { values: { days: averageDays } })}</span>
+              <span class="text-10px text-[var(--text-secondary)]">{$_("marketOverview.fundingRateAvg", { values: { days: averageDays } })}</span>
               <span
                 class="font-medium text-xs"
                 class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
@@ -300,7 +300,7 @@
                 />
               {/if}
             </svg>
-            <div class="flex justify-between text-[9px] text-[var(--text-secondary)] px-1 mt-0.5">
+            <div class="flex justify-between text-9px text-[var(--text-secondary)] px-1 mt-0.5">
               <span>{$_("marketOverview.fundingRateSparklineStart", { values: { days: averageDays } })}</span>
               <span>{$_("marketOverview.fundingRateSparklineEnd")}</span>
             </div>
@@ -308,7 +308,7 @@
         {/if}
 
         <!-- Next Settlement & Interval -->
-        <div class="pt-1.5 border-t border-[var(--border-color)] grid grid-cols-2 gap-1 text-[10px]">
+        <div class="pt-1.5 border-t border-[var(--border-color)] grid grid-cols-2 gap-1 text-10px">
           <div>
             <span class="text-[var(--text-secondary)]">{$_("marketOverview.fundingRateNextSettlement")}: </span>
             <span class="font-mono">{countdownText || "-"}</span>
@@ -319,7 +319,7 @@
           </div>
         </div>
 
-        <div class="mt-1.5 text-[9px] text-[var(--text-secondary)] italic">
+        <div class="mt-1.5 text-9px text-[var(--text-secondary)] italic">
           {$_("marketOverview.fundingRatePredictedHint")}
         </div>
       {/if}

@@ -909,7 +909,7 @@
         <ul class="flex flex-wrap items-center gap-3">
             {#each computed.lines as line, index (line.name)}
                 <li
-                    class="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-[var(--text-secondary)]"
+                    class="flex items-center gap-1.5 text-10px uppercase tracking-wide text-[var(--text-secondary)]"
                 >
                     <span
                         class="inline-block w-3 h-0.5 rounded-full"

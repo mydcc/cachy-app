@@ -169,7 +169,7 @@
   .sl-badge {
     background: var(--bg-primary);
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--text-11px);
     font-weight: 900;
     padding: 2px 6px;
     border-radius: var(--radius-sm);
@@ -179,7 +179,7 @@
 
   .title {
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--text-11px);
     font-weight: var(--font-bold);
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -212,7 +212,7 @@
   }
 
   .tp-rr {
-    font-size: 10px;
+    font-size: var(--text-10px);
     font-weight: var(--font-bold);
     color: var(--text-secondary);
     line-height: 1;
@@ -279,7 +279,7 @@
   .entry-label {
     position: absolute;
     transform: translateX(-50%);
-    font-size: 10px;
+    font-size: var(--text-10px);
     font-weight: var(--font-bold);
     color: var(--text-secondary);
     background: var(--bg-primary);

@@ -527,7 +527,7 @@
             role="status"
         >
             <span
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-bold"
+                class="rounded border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-10px font-bold"
                 >{$_("journal.deepDive.simBadge")}</span
             >
             <span>{$_("journal.deepDive.paperBanner")}</span>
@@ -828,7 +828,7 @@
                     {$_("journal.deepDive.charts.labels.confluence")}
                 </div>
                 <div
-                    class="grid grid-cols-[auto_repeat(24,1fr)] gap-1 text-[10px] overflow-x-auto pb-2 min-w-[560px]"
+                    class="grid grid-cols-[auto_repeat(24,1fr)] gap-1 text-10px overflow-x-auto pb-2 min-w-[560px]"
                 >
                     <div class="h-6"></div>
                     {#each hoursOfDay as hour}
@@ -857,7 +857,7 @@
                             >
                                 {#if cell.count > 0}
                                     <span
-                                        class="text-[9px] font-mono px-1 rounded bg-[var(--bg-secondary)] text-[var(--text-primary)] {Math.abs(
+                                        class="text-9px font-mono px-1 rounded bg-[var(--bg-secondary)] text-[var(--text-primary)] {Math.abs(
                                             cell.pnl,
                                         ) > 50
                                             ? 'font-bold'

@@ -1741,7 +1741,7 @@
         background: color-mix(in srgb, var(--text-primary), transparent 95%);
         border: 1px solid var(--border-color);
         color: var(--text-secondary);
-        font-size: 10px;
+        font-size: var(--text-10px);
         font-weight: var(--font-bold);
         padding: var(--space-1) var(--space-2); /* Increased padding */
         border-radius: var(--radius-md); /* Smoother corners */
@@ -1842,7 +1842,7 @@
         gap: 2px;
     }
     .zoom-text {
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         min-width: 35px;
         text-align: center;
         color: var(--text-secondary);

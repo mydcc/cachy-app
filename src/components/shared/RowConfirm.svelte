@@ -186,6 +186,6 @@
         border: 1px solid var(--warning-ink);
         border-radius: var(--radius-sm);
         color: var(--warning-ink);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 </style>

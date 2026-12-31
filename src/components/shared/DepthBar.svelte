@@ -68,7 +68,7 @@
   </div>
 
   <!-- Text Labels -->
-  <div class="flex justify-between text-[10px] text-[var(--text-secondary)]">
+  <div class="flex justify-between text-10px text-[var(--text-secondary)]">
     <span class="text-[var(--success-ink)]"
       >{formatDecimalDynamic(bidVol, 0)} {$_("depthBar.bids")}</span
     >

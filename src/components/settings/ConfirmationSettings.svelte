@@ -67,18 +67,18 @@
 <section class="settings-section" data-setting-id="trading.risk.confirmations">
   <h3 class="section-title mb-3">{$_("settings.confirmations.title")}</h3>
 
-  <p class="text-[11px] mb-2 text-[var(--text-secondary)]">
+  <p class="text-11px mb-2 text-[var(--text-secondary)]">
     {$_("settings.confirmations.intro")}
   </p>
 
   <p
-    class="text-[11px] mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 text-[var(--text-secondary)]"
+    class="text-11px mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 text-[var(--text-secondary)]"
   >
     {$_("settings.confirmations.verificationNote")}
   </p>
 
   {#if confirmationPolicyStore.persistFailed}
-    <p class="text-[11px] mb-3 font-semibold text-[var(--danger-ink)]">
+    <p class="text-11px mb-3 font-semibold text-[var(--danger-ink)]">
       {$_("settings.confirmations.persistFailed")}
     </p>
   {/if}
@@ -91,9 +91,9 @@
       >
         <label class="min-w-0 flex-1 cursor-pointer" for="confirm-{row.action}">
           <span class="block text-sm font-semibold text-[var(--text-primary)]">{row.label}</span>
-          <span class="block text-[11px] mt-0.5 text-[var(--text-secondary)]">{row.hint}</span>
+          <span class="block text-11px mt-0.5 text-[var(--text-secondary)]">{row.hint}</span>
           {#if row.blocked}
-            <span class="block text-[11px] mt-1 text-[var(--warning-ink)]">
+            <span class="block text-11px mt-1 text-[var(--warning-ink)]">
               {$_("settings.confirmations.notWired")}
             </span>
           {/if}

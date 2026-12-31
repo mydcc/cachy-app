@@ -657,7 +657,7 @@
       />
       {#if priceDeviation > 1}
         <div
-          class="absolute -top-6 left-0 text-[10px] text-[var(--orange-500)] font-bold animate-pulse flex items-center gap-1"
+          class="absolute -top-6 left-0 text-10px text-[var(--orange-500)] font-bold animate-pulse flex items-center gap-1"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -700,7 +700,7 @@
 
   {#if symbolMeta}
     <div
-      class="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2 mb-4 text-[10px] text-[var(--text-secondary)]"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2 mb-4 text-10px text-[var(--text-secondary)]"
     >
       {#if symbolMeta.basePrecision !== undefined}
         <span>{$_("dashboard.symbolInfo.precision")}: {symbolMeta.basePrecision}</span>
@@ -737,7 +737,7 @@
     </div>
   {:else if estimatedHoldingCost24h !== null}
     <div
-      class="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2 mb-4 text-[10px] text-[var(--text-secondary)]"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2 mb-4 text-10px text-[var(--text-secondary)]"
     >
       {@render fundingEstimate()}
     </div>
@@ -866,7 +866,7 @@
       {:else}
         <div class="grid grid-cols-3 gap-2 mt-2 items-end">
           <div>
-            <label for="atr-timeframe" class="text-[11px] font-medium text-[var(--text-secondary)] mb-1 block"
+            <label for="atr-timeframe" class="text-11px font-medium text-[var(--text-secondary)] mb-1 block"
               >{$_("dashboard.tradeSetupInputs.atrTimeframeLabel")}</label
             >
             <!-- Dynamic Dropdown based on Favorites -->
@@ -899,7 +899,7 @@
             </div>
           </div>
           <div>
-            <label for="atr-value-input-auto" class="text-[11px] font-medium text-[var(--text-secondary)] mb-1 block"
+            <label for="atr-value-input-auto" class="text-11px font-medium text-[var(--text-secondary)] mb-1 block"
               >{$_("dashboard.tradeSetupInputs.atrLabel")}</label
             >
             <div class="relative">
@@ -951,7 +951,7 @@
           <div>
             <label
               for="atr-multiplier-input-auto"
-              class="text-[11px] font-medium text-[var(--text-secondary)] mb-1 block"
+              class="text-11px font-medium text-[var(--text-secondary)] mb-1 block"
               >{$_("dashboard.tradeSetupInputs.atrMultiplierLabel")}</label
             >
             <div class="relative">
