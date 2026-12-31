@@ -87,6 +87,9 @@ Open at that point: literal colours in chart or canvas code, including fallbacks
   requires every chart token in `:root`. Existing price lines now take new
   colours. Journal, lesson and pattern charts are still open.
 
+- The live chart recolours only when a value in `CHART_TOKENS` changes; a new
+  colour it reads has to be listed in `chartColors.ts`.
+
 ## Out of scope
 
 Changing how anything looks. This item moves values into tokens.

@@ -442,6 +442,45 @@ describe("BUG-0248 — CandleChartView live tick reactivity (fast path)", () => 
         }
     });
 
+    it("recolours only when a chart colour changed, not on any style change (BUG-1066)", async () => {
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const root = document.documentElement;
+        // The observer reports in a microtask and recolours in the next frame.
+        const frame = async () => {
+            // Let the observer request its frame first, so ours runs after it.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            await settle();
+        };
+        try {
+            root.classList.add("theme-test");
+            await frame();
+            chart.chart.applyOptions.mockClear();
+            chart.candleSeries.applyOptions.mockClear();
+
+            root.style.setProperty("--bg-blur", "4px");
+            await frame();
+
+            expect(chart.chart.applyOptions).not.toHaveBeenCalled();
+            expect(chart.candleSeries.applyOptions).not.toHaveBeenCalled();
+
+            root.style.setProperty("--info-color", "#010203");
+            await frame();
+
+            expect(chart.candleSeries.applyOptions).toHaveBeenCalled();
+        } finally {
+            root.style.removeProperty("--bg-blur");
+            root.style.removeProperty("--info-color");
+            root.classList.remove("theme-test");
+        }
+    });
+
     it("triggers candleSeries.update() on in-place updates to the forming candle", async () => {
         component = mount(CandleChartView, {
             target: host,
