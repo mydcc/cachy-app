@@ -84,6 +84,15 @@ describe("groupRefusalFigures (BUG-1074)", () => {
     ).toEqual({ field: "price", actual: "65,000", referencePrice: "—", side: "LONG", symbol: "1000PEPEUSDT" });
     expect(groupRefusalFigures({ field: "orderId", actual: "12345678" }).actual).toBe("12345678");
   });
+
+  it("groups the entry price, tolerance and age of a refusal", () => {
+    expect(groupRefusalFigures({ entryPrice: "65000.5", tolerance: "1500", age: "4200" })).toEqual({
+      entryPrice: "65,000.5",
+      tolerance: "1,500",
+      age: "4,200",
+    });
+    expect(groupRefusalFigures({ age: "∞" }).age).toBe("∞");
+  });
 });
 
 describe("groupThousands (BUG-1074)", () => {

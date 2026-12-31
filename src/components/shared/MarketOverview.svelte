@@ -38,7 +38,7 @@
   import { icons } from "../../lib/constants";
   import DOMPurify from "dompurify";
   import { _ } from "../../locales/i18n";
-  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
+  import { formatDecimalDynamic, groupThousands } from "../../lib/i18n/formatDecimal";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { getCoinglassUrl, getCoinankUrl } from "../../utils/heatmapUtils";
   import { Decimal } from "decimal.js";
@@ -139,7 +139,7 @@
   );
 
   // Performance Optimization: Memoize string conversion to prevent downstream re-calcs
-  let currentPriceStr = $derived(currentPrice ? currentPrice.toString() : "0.0000");
+  let currentPriceStr = $derived(currentPrice ? groupThousands(currentPrice.toString()) : "0.0000");
 
   // Helper to get changed parts of price
   // Now depends on the primitive string rather than the Decimal object

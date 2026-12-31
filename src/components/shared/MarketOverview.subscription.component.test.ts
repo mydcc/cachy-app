@@ -124,4 +124,12 @@ describe("MarketOverview subscription lifecycle", () => {
     // The market data names no interval yet.
     expect(popover).toContain("marketOverview.fundingRateInterval: -");
   });
+
+  it("writes the header price with comma thousands (BUG-1074)", () => {
+    vi.spyOn(HTMLElement.prototype, "animate").mockReturnValue({ cancel() {}, finished: Promise.resolve() } as unknown as Animation);
+    Object.assign(marketState.getOrCreateSymbol("BTCUSDT"), { lastPrice: new Decimal("65000.5") });
+    mounted = mount(MarketOverview, { target: document.body, props: { customSymbol: "BTCUSDT" } });
+    flushSync();
+    expect(document.querySelector('[aria-live="off"]')!.textContent!.replace(/\s/g, "")).toContain("65,000.5");
+  });
 });

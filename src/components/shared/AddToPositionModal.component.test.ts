@@ -190,6 +190,28 @@ describe("BUG-0510 — AddToPositionModal states the risk under the resting stop
         expect(host.textContent).toContain("50 (0.5%)");
     });
 
+    it("groups size, entry, shift and risk from 1,000 up (BUG-1074)", () => {
+        // 4000 @ 40000 plus the seeded 1000 @ 50000 → 5000 @ 42000, stop at 39000.
+        restingStopPrice.mockReturnValue(new Decimal(39000));
+        component = mount(AddToPositionLiveWrapper, {
+            target: host,
+            props: {
+                initialPosition: {
+                    ...POSITION,
+                    amount: new Decimal(4000),
+                    entryPrice: new Decimal(40000),
+                    markPrice: new Decimal(50000),
+                },
+            },
+        }) as never;
+        settle();
+
+        expect(host.textContent).toContain("5,000");
+        expect(host.textContent).toContain("42,000");
+        expect(host.textContent).toContain("(+2,000)");
+        expect(host.textContent).toContain("15,000,000 (150,000%)");
+    });
+
     it("states plainly when no stop is attached", () => {
         restingStopPrice.mockReturnValue(null);
         component = mount(AddToPositionLiveWrapper, {

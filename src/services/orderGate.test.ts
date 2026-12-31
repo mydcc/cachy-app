@@ -1832,15 +1832,15 @@ describe("orderGate — invalidTpSl article", () => {
     }
 
     it.each([
-        ["takeProfit", "Order refused: the take profit price -5 is not valid for this long position with entry price 50000. The order was not sent."],
-        ["stopLoss", "Order refused: the stop loss price -5 is not valid for this long position with entry price 50000. The order was not sent."],
+        ["takeProfit", "Order refused: the take profit price -5 is not valid for this long position with entry price 50,000. The order was not sent."],
+        ["stopLoss", "Order refused: the stop loss price -5 is not valid for this long position with entry price 50,000. The order was not sent."],
     ])("renders the English %s refusal without a doubled article", (field, expected) => {
         expect(translateRefusal(invalidTpSlRefusal(field), catalogueT(enCatalogue))).toBe(expected);
     });
 
     it.each([
-        ["takeProfit", "Order abgelehnt: Der Take-Profit-Preis -5 ist für diese long-Position mit Einstiegskurs 50000 ungültig. Die Order wurde nicht gesendet."],
-        ["stopLoss", "Order abgelehnt: Der Stop-Loss-Preis -5 ist für diese long-Position mit Einstiegskurs 50000 ungültig. Die Order wurde nicht gesendet."],
+        ["takeProfit", "Order abgelehnt: Der Take-Profit-Preis -5 ist für diese long-Position mit Einstiegskurs 50,000 ungültig. Die Order wurde nicht gesendet."],
+        ["stopLoss", "Order abgelehnt: Der Stop-Loss-Preis -5 ist für diese long-Position mit Einstiegskurs 50,000 ungültig. Die Order wurde nicht gesendet."],
     ])("renders the German %s refusal without a doubled article", (field, expected) => {
         expect(translateRefusal(invalidTpSlRefusal(field), catalogueT(deCatalogue))).toBe(expected);
     });

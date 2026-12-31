@@ -81,7 +81,7 @@ export function groupThousands(text: string): string {
   );
 }
 
-const REFUSAL_FIGURES = ["limit", "actual", "expected", "step", "referencePrice"];
+const REFUSAL_FIGURES = ["limit", "actual", "expected", "step", "referencePrice", "entryPrice", "tolerance", "age"];
 
 /**
  * The amounts of an order refusal, grouped for reading. The raw values stay

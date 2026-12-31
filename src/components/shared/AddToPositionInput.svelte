@@ -40,6 +40,7 @@
 <script lang="ts">
   import { Decimal } from "decimal.js";
   import { _ } from "../../locales/i18n";
+  import { groupThousands } from "../../lib/i18n/formatDecimal";
   import type { TranslationKey } from "../../locales/schema";
   import RangeSlider from "./RangeSlider.svelte";
   import {
@@ -108,13 +109,13 @@
    * that keeps computation out of an `{#each}` body applies to a line that
    * recomputes on every drag frame.
    */
-  const resultingSizeText = $derived(preview ? preview.resultingAmount.toString() : "—");
+  const resultingSizeText = $derived(preview ? groupThousands(preview.resultingAmount.toString()) : "—");
   const newEntryText = $derived(
-    preview ? preview.resultingEntryPrice.toDecimalPlaces(entryDecimals).toString() : "—",
+    preview ? groupThousands(preview.resultingEntryPrice.toDecimalPlaces(entryDecimals).toString()) : "—",
   );
   const shiftText = $derived(
     preview
-      ? `${preview.entryShift.gt(0) ? "+" : ""}${preview.entryShift.toDecimalPlaces(entryDecimals)}`
+      ? groupThousands(`${preview.entryShift.gt(0) ? "+" : ""}${preview.entryShift.toDecimalPlaces(entryDecimals)}`)
       : "",
   );
 
@@ -125,11 +126,11 @@
    * the note below says the add is unprotected instead.
    */
   const riskText = $derived(
-    preview?.riskUnderStop ? preview.riskUnderStop.toDecimalPlaces(2).toString() : null,
+    preview?.riskUnderStop ? groupThousands(preview.riskUnderStop.toDecimalPlaces(2).toString()) : null,
   );
   const riskPctText = $derived(
     preview?.riskUnderStop && accountSize && accountSize.gt(0)
-      ? preview.riskUnderStop.div(accountSize).times(100).toDecimalPlaces(2).toString()
+      ? groupThousands(preview.riskUnderStop.div(accountSize).times(100).toDecimalPlaces(2).toString())
       : null,
   );
 
