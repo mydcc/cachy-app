@@ -412,7 +412,7 @@
     }
 
     .symbol-item:hover {
-        background: rgba(var(--accent-color-rgb), 0.1);
+        background: color-mix(in srgb, var(--accent-color) 10%, transparent);
         transform: translateY(-2px);
     }
 

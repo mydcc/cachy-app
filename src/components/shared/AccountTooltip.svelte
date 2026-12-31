@@ -134,7 +134,7 @@
     </div>
 
     <div
-      class="pl-2 border-l-2 border-[var(--border-primary)] ml-1 flex flex-col gap-0.5 my-1"
+      class="pl-2 border-l-2 border-[var(--border-color)] ml-1 flex flex-col gap-0.5 my-1"
     >
       <div class="flex justify-between">
         <span class="text-[var(--text-secondary)] text-[10px]"

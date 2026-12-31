@@ -912,9 +912,9 @@
         background: var(--bg-secondary);
     }
     .mode-chip.active {
-        background: rgba(var(--accent-color-rgb, 79, 70, 229), 0.1);
-        border-color: var(--accent-ink);
-        color: var(--accent-ink);
+        background: var(--btn-accent-bg);
+        border-color: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
     
     .context-panel-wrapper {

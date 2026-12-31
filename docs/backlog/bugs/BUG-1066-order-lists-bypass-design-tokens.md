@@ -70,14 +70,11 @@ BUG-1046 moved the order panel size and close delay into
 Open: literal colours in styles and in chart or canvas code, including fallbacks
 in script; sizes, font sizes and layers; and a check for each of those.
 
-Found on the way, not fixed because fixing changes how things look:
-
-- `--success-color-rgb` and `--danger-color-rgb` are declared nowhere, so
-  `CandlestickChart.svelte` always draws its pattern zones in a fixed green and
-  red.
-- `--accent-color-rgb` is declared nowhere, so the hover background in
-  `SymbolPickerView.svelte` and a shadow in `WindowFrame.svelte` are not drawn,
-  and `AssistantView.svelte` always uses its fallback.
+- Step 3 (branch `fix/undeclared-theme-vars`): 17 variables were read but
+  declared nowhere, so their styles never applied. They now use declared tokens,
+  and the test fails on a new one. Borders, the onboarding highlight, the news
+  sentiment colour, the journal heatmap, hover and shadow effects and the chart
+  pattern zones can look different.
 
 ## Out of scope
 

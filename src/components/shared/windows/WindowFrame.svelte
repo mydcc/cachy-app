@@ -1762,7 +1762,7 @@
         background: var(--btn-accent-bg) !important;
         color: var(--btn-accent-text) !important;
         border-color: var(--btn-accent-bg);
-        box-shadow: 0 0 10px rgba(var(--accent-color-rgb), 0.3);
+        box-shadow: 0 0 10px color-mix(in srgb, var(--accent-color) 30%, transparent);
         font-weight: var(--font-bold);
         opacity: 1;
     }

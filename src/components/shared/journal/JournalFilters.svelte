@@ -577,7 +577,7 @@
     .journal-filters {
         position: relative;
         background: var(--bg-tertiary);
-        border-radius: var(--border-radius);
+        border-radius: var(--radius-lg);
         padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
         margin-bottom: var(--space-3);
         box-shadow: var(--shadow-sm);
