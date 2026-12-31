@@ -140,3 +140,24 @@ describe("Cachy's own export comes back whole (BUG-1075)", () => {
     expect(result.entries[0].symbol).toBe("UNKNOWN");
   });
 });
+
+describe("BUG-1075 — the line splitter", () => {
+    // A separator splits when an even number of quotes follows it.
+    it.each([
+        ["a,b,c", ",", ["a", "b", "c"]],
+        ['a,"b,c",d', ",", ["a", '"b,c"', "d"]],
+        ['"say ""hi"", then",x', ",", ['"say ""hi"", then"', "x"]],
+        ['a,"b,c', ",", ['a,"b', "c"]],
+        ["a;b,c;", ";", ["a", "b,c", ""]],
+        ["", ",", [""]],
+    ] as const)("splits %s as before", (line, separator, cells) => {
+        expect(csvService.splitCSV(line, separator)).toEqual(cells);
+    });
+
+    it("stays fast on a very long line", () => {
+        const started = performance.now();
+
+        expect(csvService.splitCSV("a,".repeat(40_000))).toHaveLength(40_001);
+        expect(performance.now() - started).toBeLessThan(1_000);
+    });
+});
