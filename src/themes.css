@@ -284,6 +284,8 @@
      in every theme. */
   --shade: #000;
   --on-shade: #fff;
+  /* A plain rgba: the dim behind a window must not depend on color-mix(). */
+  --window-scrim: rgba(0, 0, 0, 0.7);
 
   /* The assistant's terminal mode is black and green in every theme. */
   --terminal-bg: #000;

@@ -498,7 +498,7 @@
                   ></div>
                   <!-- Marker -->
                   <div
-                    class="absolute top-0 bottom-0 w-1 bg-[var(--text-primary)] shadow-[0_0_4px_rgba(0,0,0,0.5)] transform -translate-x-1/2 transition-all duration-500"
+                    class="absolute top-0 bottom-0 w-1 bg-[var(--text-primary)] shadow-[0_0_4px_color-mix(in_srgb,var(--shade)_50%,transparent)] transform -translate-x-1/2 transition-all duration-500"
                     style="left: {data.confluence.score}%"
                   ></div>
                 </div>
