@@ -1507,6 +1507,8 @@
     "import": "Import",
     "csvTooManyLines": "Too many lines ({count} trades). Maximum: {max} trades per import. Please split the CSV file.",
     "csvEmpty": "CSV is empty or has only a header.",
+    "csvBadQuote": "Line {line}: unclosed quoted field, or text after its closing quote. Nothing was imported.",
+    "csvTooManyColumns": "Too many columns ({count}). Maximum: {max}. Nothing was imported.",
     "csvMissingColumns": "CSV file missing required columns (or unknown language): {columns}",
     "csvReadError": "Failed to read the CSV file.",
     "csvTooLarge": "The CSV file is larger than 5 MB.",

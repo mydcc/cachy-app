@@ -1507,6 +1507,8 @@
     "import": "Importieren",
     "csvTooManyLines": "Zu viele Zeilen ({count} Trades). Maximum: {max} Trades pro Import. Bitte teilen Sie die CSV-Datei auf.",
     "csvEmpty": "CSV ist leer oder hat nur eine Kopfzeile.",
+    "csvBadQuote": "Zeile {line}: Ein Feld in Anführungszeichen ist nicht geschlossen oder hat Text dahinter. Nichts wurde importiert.",
+    "csvTooManyColumns": "Zu viele Spalten ({count}). Maximum: {max}. Nichts wurde importiert.",
     "csvMissingColumns": "CSV-Datei fehlen benötigte Spalten (oder unbekannte Sprache): {columns}",
     "csvReadError": "CSV-Datei konnte nicht gelesen werden.",
     "csvTooLarge": "Die CSV-Datei ist größer als 5 MB.",

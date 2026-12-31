@@ -1306,6 +1306,8 @@ export type TranslationKey =
   | "journal.import"
   | "journal.csvTooManyLines"
   | "journal.csvEmpty"
+  | "journal.csvBadQuote"
+  | "journal.csvTooManyColumns"
   | "journal.csvMissingColumns"
   | "journal.csvReadError"
   | "journal.csvTooLarge"

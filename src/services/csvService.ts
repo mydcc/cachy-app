@@ -35,6 +35,59 @@ import { symbolKey } from "../lib/symbolInputs";
 import { isRiskUnknown } from "../lib/calculators/stats";
 import { UNKNOWN_DIRECTION } from "../lib/tradeDirection";
 
+const MAX_IMPORT_COLUMNS = 200;
+
+/** German spreadsheets save with semicolons; no known header contains either. */
+function detectSeparator(text: string): "," | ";" {
+  const header = (/^.*\S.*$/m.exec(text)?.[0] ?? "").replace(/"[^"]*"/g, "");
+  return !header.includes(",") && header.includes(";") ? ";" : ",";
+}
+
+/**
+ * Walks CSV text and reports every separator and line break outside quotes.
+ * A quote opens a quoted field only as the field's first character; anywhere
+ * else it is text. Returns where the first badly closed field opened.
+ */
+function scanCSV(
+  text: string,
+  separator: "," | ";",
+  onBreak: (at: number, length: number, endsRecord: boolean) => void,
+): number | null {
+  let quoted = false;
+  let closed = false;
+  let fieldStart = true;
+  let openedAt = 0;
+  let badAt: number | null = null;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') continue;
+      if (text[i + 1] === '"') {
+        i++;
+      } else {
+        quoted = false;
+        closed = true;
+      }
+    } else if (ch === separator || ch === "\n" || ch === "\r") {
+      const length = ch === "\r" && text[i + 1] === "\n" ? 2 : 1;
+      onBreak(i, length, ch !== separator);
+      i += length - 1;
+      fieldStart = true;
+      closed = false;
+    } else if (/\S/.test(ch)) {
+      if (closed) badAt ??= openedAt;
+      if (fieldStart && ch === '"') {
+        quoted = true;
+        openedAt = i;
+      }
+      fieldStart = false;
+    }
+  }
+
+  return quoted ? (badAt ?? openedAt) : badAt;
+}
+
 /**
  * CSV import validation (BUG-0727).
  *
@@ -395,42 +448,30 @@ export const csvService = {
 
   /**
    * Splits CSV text into logical records on newlines outside quoted fields.
+   * A quoted field that is not closed properly refuses the whole text, so two
+   * rows are never read as one (BUG-1093).
    */
   splitCSVRecords(text: string): string[] {
     const records: string[] = [];
-    let current = "";
-    let inQuotes = false;
+    let start = 0;
+    const take = (end: number) => {
+      const record = text.slice(start, end);
+      if (record.trim() !== "") records.push(record);
+    };
+    const badQuote = scanCSV(text, detectSeparator(text), (at, length, endsRecord) => {
+      if (!endsRecord) return;
+      take(at);
+      start = at + length;
+    });
 
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === '"') {
-        if (inQuotes && text[i + 1] === '"') {
-          current += '""';
-          i++;
-        } else {
-          inQuotes = !inQuotes;
-          current += ch;
-        }
-      } else if ((ch === "\n" || ch === "\r") && !inQuotes) {
-        if (ch === "\r" && text[i + 1] === "\n") {
-          i++;
-        }
-        if (current.trim() !== "") {
-          records.push(current);
-        }
-        current = "";
-      } else {
-        current += ch;
-      }
+    if (badQuote !== null) {
+      const line = text.slice(0, badQuote).split(/\r\n|\r|\n/).length;
+      throw new Error(
+        get(_)("journal.csvBadQuote", { values: { line: groupThousands(String(line)) } }),
+      );
     }
 
-    if (inQuotes) {
-      throw new Error("CSV contains an unclosed quoted field");
-    }
-
-    if (current.trim() !== "") {
-      records.push(current);
-    }
+    take(text.length);
     return records;
   },
 
@@ -608,22 +649,13 @@ export const csvService = {
    * Robustly splits a CSV line handling separators inside quotes.
    */
   splitCSV(str: string, separator: "," | ";" = ","): string[] {
-    // A separator splits only if an even number of quotes (or 0) follows it.
-    // Counted in one pass: a lookahead per separator is quadratic (BUG-1075).
-    let quotesAfter = 0;
-    for (let i = 0; i < str.length; i++) {
-      if (str[i] === '"') quotesAfter++;
-    }
     const cells: string[] = [];
     let start = 0;
-    for (let i = 0; i < str.length; i++) {
-      if (str[i] === '"') {
-        quotesAfter--;
-      } else if (str[i] === separator && quotesAfter % 2 === 0) {
-        cells.push(str.slice(start, i));
-        start = i + 1;
-      }
-    }
+    scanCSV(str, separator, (at, length, endsRecord) => {
+      if (endsRecord) return;
+      cells.push(str.slice(start, at));
+      start = at + length;
+    });
     cells.push(str.slice(start));
     return cells;
   },
@@ -676,13 +708,22 @@ export const csvService = {
       throw new Error(translate("journal.csvEmpty"));
     }
 
-    // German spreadsheets save with semicolons; no known header contains either.
-    const separator =
-      this.splitCSV(lines[0]).length === 1 && this.splitCSV(lines[0], ";").length > 1 ? ";" : ",";
+    const separator = detectSeparator(lines[0]);
 
-    const headers = this.splitCSV(lines[0], separator).map((h) =>
-      this.cleanCSVValue(h.replace(/^\uFEFF/, "")),
-    );
+    const headerCells = this.splitCSV(lines[0], separator);
+    // Every row is read once per column; an export has far fewer (BUG-1094).
+    if (headerCells.length > MAX_IMPORT_COLUMNS) {
+      throw new Error(
+        get(_)("journal.csvTooManyColumns", {
+          values: {
+            count: groupThousands(String(headerCells.length)),
+            max: String(MAX_IMPORT_COLUMNS),
+          },
+        }),
+      );
+    }
+
+    const headers = headerCells.map((h) => this.cleanCSVValue(h.replace(/^\uFEFF/, "")));
 
     const headerMap = HEADER_MAP;
 

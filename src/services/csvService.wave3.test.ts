@@ -26,7 +26,12 @@ vi.mock("../stores/settings.svelte", () => ({
 }));
 
 vi.mock("../locales/i18n", () => ({
-    _: { subscribe: () => () => {} },
+    _: {
+        subscribe: (run: (translate: (key: string) => string) => void) => {
+            run((key) => key);
+            return () => {};
+        },
+    },
     get: () => (key: string) => key,
 }));
 
@@ -136,7 +141,7 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
 
         expect(() =>
             csvService.parseCSVContentDetailed(unclosedCsv),
-        ).toThrow(/unclosed quoted field/i);
+        ).toThrow("journal.csvBadQuote");
     });
 
     it("BUG-1047: keeps the mark of a trade without a result through a round trip", () => {
