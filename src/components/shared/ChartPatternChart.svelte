@@ -211,7 +211,7 @@
   });
 </script>
 
-<div bind:this={container} class="w-full relative" style="min-height: 200px;">
+<div bind:this={container} class="w-full relative" style="min-height: var(--chart-min-height);">
   <canvas
     bind:this={canvas}
     onmousemove={handleMouseMove}

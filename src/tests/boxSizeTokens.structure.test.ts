@@ -23,6 +23,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { compile } from "tailwindcss";
 
 const SRC = join(process.cwd(), "src");
 
@@ -36,6 +37,19 @@ const SIZE_TOKENS: Record<string, string> = {
   "--chart-min-height-tall": "250px",
   "--library-nav-min-width": "200px",
   "--library-nav-max-height": "35vh",
+};
+
+// Every class that reads a size token, and the declaration it has to produce.
+const SIZE_CLASSES: Record<string, string> = {
+  "@md:min-w-[var(--library-nav-min-width)]":
+    "min-width: var(--library-nav-min-width)",
+  "max-h-[var(--library-nav-max-height)]":
+    "max-height: var(--library-nav-max-height)",
+  "max-h-[var(--list-max-height)]": "max-height: var(--list-max-height)",
+  "min-h-[var(--chart-min-height-tall)]":
+    "min-height: var(--chart-min-height-tall)",
+  "min-h-[var(--chart-min-height)]": "min-height: var(--chart-min-height)",
+  "min-w-[var(--dialog-min-width)]": "min-width: var(--dialog-min-width)",
 };
 
 // The values the written-out radii had before they used these tokens.
@@ -153,6 +167,7 @@ const CSS_SIZE_REST: Record<string, number> = {
   "height: 24px": 2,
   "height: 28px": 1,
   "height: 30px": 1,
+  "height: 34px": 1,
   "height: 36px": 1,
   "height: 4px": 3,
   "height: 6px": 4,
@@ -170,7 +185,6 @@ const CSS_SIZE_REST: Record<string, number> = {
   "max-width: 400px": 2,
   "max-width: 8rem": 1,
   "min-height: 2.25rem": 2,
-  "min-height: 200px": 1,
   "min-height: 28px": 1,
   "min-height: 32px": 1,
   "min-height: 4.5rem": 1,
@@ -206,6 +220,7 @@ const CSS_SIZE_REST: Record<string, number> = {
   "width: 2.25rem": 1,
   "width: 2.5rem": 1,
   "width: 20px": 5,
+  "width: 210px": 1,
   "width: 240px": 1,
   "width: 24px": 1,
   "width: 30px": 1,
@@ -219,10 +234,15 @@ const CSS_SIZE_REST: Record<string, number> = {
 
 const RADIUS_DECL =
   /(?<![\w-])border(?:-(?:top|bottom|start|end)(?:-(?:left|right|start|end))?)?-radius\s*:\s*([^;}"\n]+)/g;
+const RADIUS_CLASS = /(?<![\w-])(rounded(?:-[a-z]{1,2})?-\[\d[^\]]*\])/g;
+const TOKEN_CLASS = new RegExp(
+  `(?<![\\w:@-])((?:@?[a-z0-9]+:)*[a-z-]+-\\[var\\((?:${Object.keys(SIZE_TOKENS).join("|")})\\)\\])`,
+  "g",
+);
 const CLASS_SIZE =
   /(?<![\w-])((?:min-|max-)?(?:w|h)|size)-\[(\d[\d.]*(?:px|rem|em|vh|vw))\]/g;
 const CSS_SIZE =
-  /(?<![\w-])((?:min-|max-)?(?:width|height))\s*:\s*(\d[\d.]*(?:px|rem|em))\s*(?=[;}"])/g;
+  /(?<![\w-])((?:min-|max-)?(?:width|height))\s*:\s*(\d[\d.]*(?:px|rem|em))\s*(?=[;}"!])/g;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -269,6 +289,28 @@ describe("BUG-1066 — radii and recurring sizes come from tokens", () => {
 
     expect(parts.filter((part) => TOKENED_RADII.includes(part))).toEqual([]);
     expect(found).toEqual(RADIUS_REST);
+  });
+
+  it("writes no literal radius in a class", () => {
+    expect(count(RADIUS_CLASS, (m) => m[1])).toEqual({});
+  });
+
+  it("turns every size token class into the declaration it means", async () => {
+    const used = Object.keys(count(TOKEN_CLASS, (m) => m[1]));
+    expect(used.sort()).toEqual(Object.keys(SIZE_CLASSES).sort());
+
+    const { build } = await compile(
+      "@theme { --container-md: 28rem; } @tailwind utilities;",
+    );
+    const css = build(used);
+
+    for (const [name, declaration] of Object.entries(SIZE_CLASSES)) {
+      const rule = `.${name.replace(/[^\w-]/g, "\\$&")} {`;
+      const start = css.indexOf(rule);
+      expect(start, name).toBeGreaterThanOrEqual(0);
+      const body = css.slice(start + rule.length, css.indexOf("}", start));
+      expect(body.trim(), name).toBe(`${declaration};`);
+    }
   });
 
   it("writes no new literal size in a class", () => {
