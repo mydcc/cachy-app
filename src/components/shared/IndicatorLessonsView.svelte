@@ -247,7 +247,7 @@
         >
             {#each visibleGroups as group (group.group)}
                 <h3
-                    class="px-3 pt-2 pb-1 text-[10px] font-black uppercase tracking-widest text-[var(--text-tertiary)]"
+                    class="px-3 pt-2 pb-1 text-10px font-black uppercase tracking-widest text-[var(--text-tertiary)]"
                 >
                     {groupLabel(group.group)}
                 </h3>

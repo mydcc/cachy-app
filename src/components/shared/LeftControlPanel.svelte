@@ -247,7 +247,7 @@
     min-width: 16px;
     padding: 0 3px;
     border-radius: 999px;
-    font-size: 9px;
+    font-size: var(--text-9px);
     line-height: 16px;
     text-align: center;
     font-weight: 600;

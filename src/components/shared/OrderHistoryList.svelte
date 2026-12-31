@@ -209,7 +209,7 @@
         ] as preset}
           <button
             type="button"
-            class="px-2 py-0.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0"
+            class="px-2 py-0.5 text-11px font-medium rounded transition-colors whitespace-nowrap shrink-0"
             class:bg-[var(--btn-accent-bg)]={activePreset === preset.id}
             class:text-[var(--btn-accent-text)]={activePreset === preset.id}
             class:bg-[var(--bg-secondary)]={activePreset !== preset.id}
@@ -242,19 +242,19 @@
     <!-- Custom Date Range Row -->
     {#if activePreset === "custom"}
       <div class="flex flex-nowrap items-center gap-1 overflow-x-auto scrollbar-thin pt-1 border-t border-[var(--border-color)]">
-        <label class="flex items-center gap-1 text-[10px] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
+        <label class="flex items-center gap-1 text-10px text-[var(--text-secondary)] whitespace-nowrap shrink-0">
           <span>{$_("dashboard.orderHistory.startDate")}:</span>
           <input
             type="date"
-            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-[10px] focus:border-[var(--focus-ring-color)] outline-none"
+            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-10px focus:border-[var(--focus-ring-color)] outline-none"
             bind:value={customStartDate}
           />
         </label>
-        <label class="flex items-center gap-1 text-[10px] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
+        <label class="flex items-center gap-1 text-10px text-[var(--text-secondary)] whitespace-nowrap shrink-0">
           <span>{$_("dashboard.orderHistory.endDate")}:</span>
           <input
             type="date"
-            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-[10px] focus:border-[var(--focus-ring-color)] outline-none"
+            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-10px focus:border-[var(--focus-ring-color)] outline-none"
             bind:value={customEndDate}
           />
         </label>
@@ -315,7 +315,7 @@
                 class="font-bold text-sm text-[var(--text-primary)] leading-tight underline decoration-dotted decoration-[var(--text-tertiary)] underline-offset-2"
                 >{order.symbol}</span
               >
-              <span class="text-[10px] text-[var(--text-secondary)] mt-1"
+              <span class="text-10px text-[var(--text-secondary)] mt-1"
                 >{formatDate(order.time)}</span
               >
             </OrderDetailsDisclosure>
@@ -328,7 +328,7 @@
               <div class="flex items-center gap-1 mb-1 max-w-full">
                 <span
                   class={[
-                    "text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1 whitespace-nowrap",
+                    "text-10px font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1 whitespace-nowrap",
                     outcome.notExecuted && "bg-[var(--bg-tertiary)] text-[var(--text-secondary)]",
                   ]}
                   class:bg-success-paired={order.side === "BUY" && !outcome.notExecuted}
@@ -340,7 +340,7 @@
                 </span>
                 {#if order.reduceOnly}
                   <span
-                    class="text-[9px] font-bold px-1 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-tertiary)] uppercase tracking-tight"
+                    class="text-9px font-bold px-1 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-tertiary)] uppercase tracking-tight"
                     title={$_("dashboard.orderHistory.reduceOnly")}
                   >
                     {$_("dashboard.orderHistory.reduceOnlyShort")}
@@ -349,7 +349,7 @@
               </div>
 
               <span
-                class="text-[11px] text-[var(--text-primary)] font-mono font-medium text-center break-all"
+                class="text-11px text-[var(--text-primary)] font-mono font-medium text-center break-all"
                 data-testid="order-quantity"
               >
                 {#if differs}
@@ -362,7 +362,7 @@
               </span>
               {#if !outcome.complete}
                 <span
-                  class="text-[10px] font-bold text-[var(--text-primary)] text-center leading-tight mt-0.5 max-w-full break-words [overflow-wrap:anywhere]"
+                  class="text-10px font-bold text-[var(--text-primary)] text-center leading-tight mt-0.5 max-w-full break-words [overflow-wrap:anywhere]"
                   data-testid="order-status"
                 >
                   {outcome.labelKey === null ? outcome.venueStatus : $_(outcome.labelKey)}
@@ -384,7 +384,7 @@
               <!-- PnL -->
               {#if order.realizedPNL && !(new Decimal(order.realizedPNL || 0).isZero())}
                 <span
-                  class="text-[10px] font-bold"
+                  class="text-10px font-bold"
                   class:text-[var(--success-ink)]={new Decimal(order.realizedPNL || 0).gt(0)}
                   class:text-[var(--danger-ink)]={new Decimal(order.realizedPNL || 0).lt(0)}
                 >
@@ -396,7 +396,7 @@
 
               <!-- Fee -->
               <span
-                class="text-[9px] text-[var(--text-tertiary)] whitespace-nowrap mt-0.5"
+                class="text-9px text-[var(--text-tertiary)] whitespace-nowrap mt-0.5"
               >
                 {$_("dashboard.orderHistory.fee")}: {getFeeDisplay(order)}
               </span>

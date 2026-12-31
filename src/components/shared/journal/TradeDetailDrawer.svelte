@@ -353,7 +353,7 @@
                 : $_("journal.labels.short")}
           </span>
           {#if trade.isPaper}
-            <span class="text-[10px] px-1.5 py-0.5 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
+            <span class="text-10px px-1.5 py-0.5 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
               SIM
             </span>
           {/if}
@@ -405,7 +405,7 @@
       <!-- PnL Summary Banner -->
       <div class="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
         <div>
-          <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
+          <span class="text-11px text-[var(--text-secondary)] font-medium block">
             {$_("journal.drawer.netPnL")}
           </span>
           <span
@@ -418,7 +418,7 @@
           </span>
         </div>
         <div>
-          <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
+          <span class="text-11px text-[var(--text-secondary)] font-medium block">
             {$_("journal.table.rr")}
           </span>
           <span
@@ -431,7 +431,7 @@
           </span>
         </div>
         <div>
-          <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
+          <span class="text-11px text-[var(--text-secondary)] font-medium block">
             {$_("journal.drawer.totalFees")}
           </span>
           <span class="text-base font-bold font-mono text-[var(--warning-ink)]">
@@ -439,7 +439,7 @@
           </span>
         </div>
         <div>
-          <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
+          <span class="text-11px text-[var(--text-secondary)] font-medium block">
             {$_("journal.drawer.grossPnL")}
           </span>
           <span class="text-base font-bold font-mono text-[var(--text-secondary)]" data-testid="trade-detail-gross-pnl">
@@ -525,7 +525,7 @@
             <span class="font-mono font-bold">{trade.atrValue ? formatDecimalDynamic(trade.atrValue, 4) : "—"}</span>
             {#if !trade.atrValue}
               {#if atrRepairStatus === "loading"}
-                <span class="block text-[10px] text-[var(--accent-ink)] mt-0.5" aria-live="polite">
+                <span class="block text-10px text-[var(--accent-ink)] mt-0.5" aria-live="polite">
                   {$_("journal.drawer.repairDiagnostics.loadingAtr")}
                 </span>
               {:else if repairDiagnostic}
@@ -539,7 +539,7 @@
                 {#if atrDiagText}
                   <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                     <span
-                      class="text-[10px] {effectiveAtrDiag.status === 'failed' || atrRepairStatus === 'error'
+                      class="text-10px {effectiveAtrDiag.status === 'failed' || atrRepairStatus === 'error'
                         ? 'text-[var(--danger-ink)]'
                         : 'text-[var(--text-secondary)]'}"
                     >
@@ -549,7 +549,7 @@
                       <!-- FEAT-0613 escape: inline text link beside the ATR value, not a control-height button -->
                       <button
                         type="button"
-                        class="text-[10px] underline text-[var(--accent-ink)] cursor-pointer"
+                        class="text-10px underline text-[var(--accent-ink)] cursor-pointer"
                         onclick={() => triggerSingleTradeAtrRepair(trade.id)}
                       >
                         {$_("journal.drawer.repairDiagnostics.retryAtr")}
@@ -566,7 +566,7 @@
             {#if !trade.mae && repairDiagnostic}
               {@const maeDiagText = diagnosticLabel(repairDiagnostic.mfeMae)}
               {#if maeDiagText}
-                <span class="block text-[10px] text-[var(--text-secondary)] mt-0.5">
+                <span class="block text-10px text-[var(--text-secondary)] mt-0.5">
                   {maeDiagText}
                 </span>
               {/if}
@@ -578,7 +578,7 @@
             {#if !trade.mfe && repairDiagnostic}
               {@const mfeDiagText = diagnosticLabel(repairDiagnostic.mfeMae)}
               {#if mfeDiagText}
-                <span class="block text-[10px] text-[var(--text-secondary)] mt-0.5">
+                <span class="block text-10px text-[var(--text-secondary)] mt-0.5">
                   {mfeDiagText}
                 </span>
               {/if}
@@ -607,13 +607,13 @@
       <section class="space-y-2">
         <h4 class="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider flex items-center justify-between">
           <span>{$_("journal.drawer.feeBreakdown")}</span>
-          <span class="text-[10px] font-normal text-[var(--text-secondary)]">{$_("journal.makerTakerRates")}</span>
+          <span class="text-10px font-normal text-[var(--text-secondary)]">{$_("journal.makerTakerRates")}</span>
         </h4>
         <div class="p-4 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] space-y-2.5 text-xs">
           <div class="flex items-center justify-between">
             <span class="flex items-center gap-2">
               <span>{$_("journal.drawer.entryFee")}</span>
-              <span class="text-[9px] px-1.5 py-0.2 rounded font-bold uppercase bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+              <span class="text-9px px-1.5 py-0.2 rounded font-bold uppercase bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                 {trade.entryFeeType === "maker" || (!trade.entryFeeType && trade.feeMode?.startsWith("maker")) ? $_("journal.table.maker") : $_("journal.table.taker")}
               </span>
             </span>
@@ -629,7 +629,7 @@
           <div class="flex items-center justify-between">
             <span class="flex items-center gap-2">
               <span>{$_("journal.drawer.exitFee")}</span>
-              <span class="text-[9px] px-1.5 py-0.2 rounded font-bold uppercase bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+              <span class="text-9px px-1.5 py-0.2 rounded font-bold uppercase bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                 {trade.exitFeeType === "maker" || (!trade.exitFeeType && trade.feeMode?.endsWith("maker")) ? $_("journal.table.maker") : $_("journal.table.taker")}
               </span>
             </span>

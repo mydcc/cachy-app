@@ -284,7 +284,7 @@
         gap: 0.35rem;
     }
     .cache-line {
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         color: var(--text-secondary);
     }
     .cap {
@@ -314,7 +314,7 @@
     .stats-table {
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
     }
     .usage-badge {
         font-size: 0.6rem;

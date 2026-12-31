@@ -176,7 +176,7 @@
                                     class="input-field w-full pr-8"
                                 />
                                 <span
-                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] uppercase text-[var(--text-secondary)]"
+                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-10px uppercase text-[var(--text-secondary)]"
                                     >{$_("settings.feeRatesMaker")}</span
                                 >
                             </div>
@@ -199,12 +199,12 @@
                                     class="input-field w-full pr-8"
                                 />
                                 <span
-                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] uppercase text-[var(--text-secondary)]"
+                                    class="absolute right-3 top-1/2 -translate-y-1/2 text-10px uppercase text-[var(--text-secondary)]"
                                     >{$_("settings.feeRatesTaker")}</span
                                 >
                             </div>
                         </div>
-                        <p class="text-[10px] text-[var(--text-secondary)]">
+                        <p class="text-10px text-[var(--text-secondary)]">
                             {$_("settings.feeRatesNote")}
                         </p>
                     </div>
@@ -310,7 +310,7 @@
                                 >{$_("settings.autoUpdatePriceInput")}</span
                             >
                             <span
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                                 >{$_("settings.trading.syncPrice")}</span
                             >
                         </div>
@@ -326,7 +326,7 @@
                                 >{$_("settings.trading.confirmDelete")}</span
                             >
                             <span
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                                 >{$_("settings.trading.confirmDeleteDesc")}</span
                             >
                         </div>
@@ -341,7 +341,7 @@
                                 >{$_("settings.trading.confirmBulkDelete")}</span
                             >
                             <span
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                                 >{$_("settings.trading.confirmBulkDeleteDesc")}</span
                             >
                         </div>
@@ -379,7 +379,7 @@
                                 >{$_("settings.hideUnfilledOrders")}</span
                             >
                             <span
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                                 >{$_("settings.hideUnfilledOrdersDesc")}</span
                             >
                         </div>
@@ -426,7 +426,7 @@
                         <label data-setting-id="trading.autoTrading" class="toggle-card mb-4 gap-3">
                             <div class="flex flex-col min-w-0 flex-1">
                                 <span class="text-sm font-medium">{$_("settings.trading.autoTrading")}</span>
-                                <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.trading.autoTradingDesc")}</span>
+                                <span class="text-10px text-[var(--text-secondary)]">{$_("settings.trading.autoTradingDesc")}</span>
                             </div>
                             <Toggle bind:checked={settingsState.autoTrading} />
                         </label>
@@ -434,7 +434,7 @@
                         <label data-setting-id="trading.multiAccount" class="toggle-card gap-3">
                             <div class="flex flex-col min-w-0 flex-1">
                                 <span class="text-sm font-medium">{$_("settings.trading.multiAccount")}</span>
-                                <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.trading.multiAccountDesc")}</span>
+                                <span class="text-10px text-[var(--text-secondary)]">{$_("settings.trading.multiAccountDesc")}</span>
                             </div>
                             <Toggle bind:checked={settingsState.multiAccount} />
                         </label>
@@ -484,7 +484,7 @@
                             class="w-full accent-[var(--accent-color)] cursor-pointer"
                         />
                         <p
-                            class="text-[10px] text-[var(--text-secondary)] mt-1"
+                            class="text-10px text-[var(--text-secondary)] mt-1"
                         >
                             {$_("settings.trading.moreHistoryDesc")}
                         </p>
@@ -507,7 +507,7 @@
                             <option value={200}>{$_("settings.trading.renderNormal")}</option>
                             <option value={500}>{$_("settings.trading.renderEco")}</option>
                         </select>
-                        <p class="text-[10px] text-[var(--text-secondary)] mt-1">
+                        <p class="text-10px text-[var(--text-secondary)] mt-1">
                             {$_("settings.trading.chartUpdateIntervalDesc")}
                         </p>
                     </div>
@@ -524,7 +524,7 @@
                                 >{$_("settings.trading.marketTiles")}</span
                             >
                             <span
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                                 >{$_("settings.trading.marketTilesDesc")}</span
                             >
                         </div>
@@ -639,7 +639,7 @@
                                                     >
                                                 </select>
                                                 <p
-                                                    class="text-[10px] text-[var(--text-secondary)]"
+                                                    class="text-10px text-[var(--text-secondary)]"
                                                 >
                                                     {#if settingsState.heatmapMode && settingsState.heatmapMode.includes("coinank")}
                                                         {$_("settings.trading.coinankDesc")}
@@ -662,7 +662,7 @@
                                 >{$_("settings.trading.marketSentiment")}</span
                             >
                             <span
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                                 >{$_("settings.trading.showSentimentAnalysis")}</span
                             >
                         </div>
@@ -677,7 +677,7 @@
                                 >{$_("dashboard.marketActivity")}</span
                             >
                             <span
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                                 >{$_("settings.showSidebarActivity")}</span
                             >
                         </div>
@@ -692,7 +692,7 @@
                                 >{$_("settings.showTechnicals")}</span
                             >
                             <span
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                                 >{$_("settings.trading.showTechnicalAnalysis")}</span
                             >
                         </div>

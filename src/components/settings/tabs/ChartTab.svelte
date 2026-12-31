@@ -98,7 +98,7 @@
                 </SettingsGrid>
 
                 <!-- Hint Text -->
-            <p class="text-[10px] text-[var(--text-secondary)]">
+            <p class="text-10px text-[var(--text-secondary)]">
                 {$_("settings.chart.scaleHint")}
             </p>
 
@@ -131,7 +131,7 @@
                             >{$_("settings.chart.autoScale")}</span
                         >
                         <span
-                            class="text-[10px] text-[var(--text-secondary)]"
+                            class="text-10px text-[var(--text-secondary)]"
                             >{$_("settings.chart.autoScaleDesc")}</span
                         >
                     </div>
@@ -144,7 +144,7 @@
                             >{$_("settings.chart.invertScale")}</span
                         >
                         <span
-                            class="text-[10px] text-[var(--text-secondary)]"
+                            class="text-10px text-[var(--text-secondary)]"
                             >{$_("settings.chart.invertScaleDesc")}</span
                         >
                     </div>
@@ -167,7 +167,7 @@
                         >{$_("settings.chart.showGrid")}</span
                     >
                     <span
-                        class="text-[10px] text-[var(--text-secondary)]"
+                        class="text-10px text-[var(--text-secondary)]"
                         >{$_("settings.chart.showGridDesc")}</span
                     >
                 </div>
@@ -180,7 +180,7 @@
                         >{$_("settings.chart.candleBorders")}</span
                     >
                     <span
-                        class="text-[10px] text-[var(--text-secondary)]"
+                        class="text-10px text-[var(--text-secondary)]"
                         >{$_("settings.chart.candleBordersDesc")}</span
                     >
                 </div>
@@ -193,7 +193,7 @@
                         >{$_("settings.chart.lastValueVisible")}</span
                     >
                     <span
-                        class="text-[10px] text-[var(--text-secondary)]"
+                        class="text-10px text-[var(--text-secondary)]"
                         >{$_("settings.chart.lastValueDesc")}</span
                     >
                 </div>
@@ -206,7 +206,7 @@
                         >{$_("settings.chart.watermark")}</span
                     >
                     <span
-                        class="text-[10px] text-[var(--text-secondary)]"
+                        class="text-10px text-[var(--text-secondary)]"
                         >{$_("settings.chart.watermarkDesc")}</span
                     >
                 </div>
@@ -271,7 +271,7 @@
                         >{$_("settings.chart.fixEdges")}</span
                     >
                     <span
-                        class="text-[10px] text-[var(--text-secondary)]"
+                        class="text-10px text-[var(--text-secondary)]"
                         >{$_("settings.chart.fixEdgesDesc")}</span
                     >
                 </div>
@@ -284,7 +284,7 @@
                         >{$_("settings.chart.countdownEnabled")}</span
                     >
                     <span
-                        class="text-[10px] text-[var(--text-secondary)]"
+                        class="text-10px text-[var(--text-secondary)]"
                         >{$_("settings.chart.countdownDesc")}</span
                     >
                 </div>

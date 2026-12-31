@@ -184,7 +184,7 @@
         border-radius: var(--radius-sm);
         background: var(--bg-primary);
         color: var(--text-secondary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         cursor: pointer;
     }
     .chip.selected {
@@ -224,7 +224,7 @@
     }
     .badge {
         flex: none;
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         color: var(--text-secondary);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
@@ -234,7 +234,7 @@
     .card-uses,
     .replace-hint {
         margin: 0;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         line-height: 1.4;
         color: var(--text-secondary);
     }
@@ -254,7 +254,7 @@
         border-radius: var(--radius-sm);
         background: var(--bg-secondary);
         color: var(--text-primary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         cursor: pointer;
     }
     .actions button.primary {

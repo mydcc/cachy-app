@@ -735,7 +735,7 @@ import { Decimal } from "decimal.js";
 
   <!-- Leverage column. Gated by nothing; see the header comment. -->
   <div class="flex flex-col gap-1 min-w-0">
-    <span class="text-[11px] font-medium text-[var(--text-secondary)]"
+    <span class="text-11px font-medium text-[var(--text-secondary)]"
       >{$_("dashboard.generalInputs.leverage")}</span
     >
     <!-- FEAT-0612 escape: chip trigger for the leverage dialog (aria-haspopup, FEAT-0328 sync state) — not a plain action -->
@@ -765,7 +765,7 @@ import { Decimal } from "decimal.js";
             liquidation estimate (BUG-0668).
           -->
           <span
-            class="ml-1 text-[11px] font-medium text-[var(--text-secondary)]"
+            class="ml-1 text-11px font-medium text-[var(--text-secondary)]"
             title={$_("exchange.accountSettings.leverageLocalOnly")}
             >{$_("exchange.accountSettings.leverageLocal")}</span
           >
@@ -779,7 +779,7 @@ import { Decimal } from "decimal.js";
     holds positions, the way the venue's own dialog presents them.
   -->
   <div class="flex min-w-0 flex-1 flex-col gap-1">
-    <span class="text-[11px] font-medium text-[var(--text-secondary)]"
+    <span class="text-11px font-medium text-[var(--text-secondary)]"
       >{$_("dashboard.generalInputs.marginMode")}</span
     >
     <!-- FEAT-0612 escape: chip trigger for the margin/position-mode dialog (aria-haspopup, FEAT-0328) — not a plain action -->

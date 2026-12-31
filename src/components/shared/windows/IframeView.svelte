@@ -209,7 +209,7 @@
                     <div class="flex flex-col gap-3.5 mt-1">
                         {#if win.description}
                             <div class="p-3.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs md:text-sm text-[var(--text-primary)] leading-relaxed">
-                                <span class="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider block mb-1">{$_("iframe.summary")}</span>
+                                <span class="text-11px font-semibold text-[var(--text-tertiary)] uppercase tracking-wider block mb-1">{$_("iframe.summary")}</span>
                                 {cleanSnippet(win.description)}
                             </div>
                         {/if}
@@ -219,7 +219,7 @@
                                 <span class="text-xs font-medium text-[var(--text-primary)]">
                                     {$_("iframe.fullArticleOn", { values: { source: win.source || 'Website' } })}
                                 </span>
-                                <span class="text-[11px] text-[var(--text-tertiary)]">
+                                <span class="text-11px text-[var(--text-tertiary)]">
                                     {$_("iframe.providerProtection")}
                                 </span>
                             </div>

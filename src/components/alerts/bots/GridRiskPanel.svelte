@@ -488,14 +488,14 @@
     }
 
     .tile-side {
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         font-weight: 500;
         color: var(--text-secondary);
     }
 
     .tile-unit {
         color: var(--text-secondary);
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
     }
 
     .risk-notes {

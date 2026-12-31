@@ -288,7 +288,7 @@
         grid-template-columns: max-content 1fr;
         gap: var(--space-1) var(--space-3);
         margin: 0;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     dt {

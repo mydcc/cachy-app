@@ -282,7 +282,7 @@
     }
     .field-label {
         color: var(--text-secondary);
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         text-transform: uppercase;
         letter-spacing: 0.04em;
     }

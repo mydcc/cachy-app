@@ -290,7 +290,7 @@
                             {$_("settings.ai.customProviders.title")}
                         </button>
                     </div>
-                    <p class="text-[10px] text-[var(--text-secondary)] mt-1">
+                    <p class="text-10px text-[var(--text-secondary)] mt-1">
                         {$_("settings.ai.providerDesc")}
                     </p>
                 </div>

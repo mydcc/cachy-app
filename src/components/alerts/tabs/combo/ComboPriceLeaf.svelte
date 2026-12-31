@@ -193,6 +193,6 @@
     }
     .field .invalid-hint {
         color: var(--danger-ink);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 </style>

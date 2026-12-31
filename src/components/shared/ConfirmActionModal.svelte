@@ -87,7 +87,7 @@
         <div
           class="flex items-baseline justify-between gap-4 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2"
         >
-          <dt class="text-[11px] text-[var(--text-secondary)]">{fact.label}</dt>
+          <dt class="text-11px text-[var(--text-secondary)]">{fact.label}</dt>
           <dd
             class="font-mono text-sm font-bold tabular-nums"
             style:color={fact.tone === "danger"
@@ -103,7 +103,7 @@
     </dl>
 
     {#if irreversible}
-      <p class="text-[11px] font-semibold text-[var(--danger-ink)]">
+      <p class="text-11px font-semibold text-[var(--danger-ink)]">
         {$_("settings.confirmations.dialog.irreversible")}
       </p>
     {/if}

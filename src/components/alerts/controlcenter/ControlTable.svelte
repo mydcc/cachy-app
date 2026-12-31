@@ -187,7 +187,7 @@
     .control-table-wrap :global(.control-table-details) {
         white-space: normal;
         color: var(--text-secondary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .control-table-wrap :global(.col-narrow) {

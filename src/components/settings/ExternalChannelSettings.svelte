@@ -90,7 +90,7 @@
   </div>
 
   <p
-    class="text-[11px] mb-3 rounded-lg border border-[var(--warning-ink)] bg-[var(--bg-secondary)] p-3 font-semibold text-[var(--warning-ink)]"
+    class="text-11px mb-3 rounded-lg border border-[var(--warning-ink)] bg-[var(--bg-secondary)] p-3 font-semibold text-[var(--warning-ink)]"
     data-testid="external-storage-warning"
   >
     {$_("settings.externalChannels.storageWarningShort")}
@@ -98,7 +98,7 @@
   </p>
 
   {#if externalChannelsStore.persistFailed}
-    <p class="text-[11px] mb-3 font-semibold text-[var(--danger-ink)]">
+    <p class="text-11px mb-3 font-semibold text-[var(--danger-ink)]">
       {$_("settings.notifications.persistFailed")}
     </p>
   {/if}
@@ -113,7 +113,7 @@
     onClear={() => externalChannelsStore.clear("email")}
   >
     {#snippet fields()}
-      <label class="block text-[11px] text-[var(--text-secondary)]">
+      <label class="block text-11px text-[var(--text-secondary)]">
         {$_("settings.externalChannels.email.domain")}
         <input
           class={FIELD_CLASS}
@@ -126,7 +126,7 @@
             })}
         />
       </label>
-      <label class="block text-[11px] text-[var(--text-secondary)]">
+      <label class="block text-11px text-[var(--text-secondary)]">
         {$_("settings.externalChannels.email.apiKey")}
         <input
           class={FIELD_CLASS}
@@ -139,7 +139,7 @@
             })}
         />
       </label>
-      <label class="block text-[11px] text-[var(--text-secondary)]">
+      <label class="block text-11px text-[var(--text-secondary)]">
         {$_("settings.externalChannels.email.from")}
         <input
           class={FIELD_CLASS}
@@ -150,7 +150,7 @@
             externalChannelsStore.setEmail({ from: (e.currentTarget as HTMLInputElement).value })}
         />
       </label>
-      <label class="block text-[11px] text-[var(--text-secondary)]">
+      <label class="block text-11px text-[var(--text-secondary)]">
         {$_("settings.externalChannels.email.to")}
         <input
           class={FIELD_CLASS}
@@ -174,7 +174,7 @@
     onClear={() => externalChannelsStore.clear("discord")}
   >
     {#snippet fields()}
-      <label class="block text-[11px] text-[var(--text-secondary)] col-span-full">
+      <label class="block text-11px text-[var(--text-secondary)] col-span-full">
         {$_("settings.externalChannels.discord.webhookUrl")}
         <input
           class={FIELD_CLASS}
@@ -187,7 +187,7 @@
             })}
         />
       </label>
-      <label class="block text-[11px] text-[var(--text-secondary)]">
+      <label class="block text-11px text-[var(--text-secondary)]">
         {$_("settings.externalChannels.discord.format")}
         <select
           class={FIELD_CLASS}
@@ -217,7 +217,7 @@
     onClear={() => externalChannelsStore.clear("telegram")}
   >
     {#snippet fields()}
-      <label class="block text-[11px] text-[var(--text-secondary)]">
+      <label class="block text-11px text-[var(--text-secondary)]">
         {$_("settings.externalChannels.telegram.botToken")}
         <input
           class={FIELD_CLASS}
@@ -230,7 +230,7 @@
             })}
         />
       </label>
-      <label class="block text-[11px] text-[var(--text-secondary)]">
+      <label class="block text-11px text-[var(--text-secondary)]">
         {$_("settings.externalChannels.telegram.chatId")}
         <input
           class={FIELD_CLASS}
@@ -245,7 +245,7 @@
       </label>
 
       <div class="col-span-full">
-        <p class="text-[11px] text-[var(--text-secondary)]">
+        <p class="text-11px text-[var(--text-secondary)]">
           {$_("settings.externalChannels.telegram.lookupChatsHint")}
         </p>
         <div class="mt-1 flex flex-wrap items-end gap-2">
@@ -262,7 +262,7 @@
           </Button>
 
           {#if config.telegram.knownChats.length > 0}
-            <label class="block text-[11px] text-[var(--text-secondary)]">
+            <label class="block text-11px text-[var(--text-secondary)]">
               {$_("settings.externalChannels.telegram.chatPick")}
               <select
                 class={FIELD_CLASS}
@@ -281,7 +281,7 @@
         </div>
 
         {#if chatLookupNote}
-          <p class="mt-1 text-[11px] font-semibold text-[var(--warning-ink)]">{chatLookupNote}</p>
+          <p class="mt-1 text-11px font-semibold text-[var(--warning-ink)]">{chatLookupNote}</p>
         {/if}
       </div>
     {/snippet}
@@ -309,7 +309,7 @@
       </div>
       <ul class="mt-2 space-y-1" data-testid="external-delivery-log">
         {#each externalDeliveryLog.entries as entry, i (`${entry.channel}-${entry.atMs}-${i}`)}
-          <li class="text-[11px] text-[var(--text-secondary)]">
+          <li class="text-11px text-[var(--text-secondary)]">
             <span class="font-semibold text-[var(--text-primary)]">
               {$_(CHANNEL_LABEL_KEYS[entry.channel])}
             </span>

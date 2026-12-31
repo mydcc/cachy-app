@@ -291,7 +291,7 @@
 <div class="flex flex-col gap-2 w-full">
   <!-- Mode selector -->
   <div
-    class="flex gap-1 text-[10px] font-bold"
+    class="flex gap-1 text-10px font-bold"
     role="tablist"
     aria-label={$_("dashboard.tpslManager.calcMode")}
   >
@@ -319,7 +319,7 @@
   <div class="flex items-center gap-2">
     <label
       for="tpsl-target-{kind}"
-      class="text-[10px] font-bold text-[var(--text-secondary)] shrink-0 w-20"
+      class="text-10px font-bold text-[var(--text-secondary)] shrink-0 w-20"
     >
       {kind === "TP"
         ? $_("dashboard.tpslManager.targetProfit")
@@ -343,7 +343,7 @@
                p-1.5 pr-12 text-xs text-[var(--text-primary)] disabled:opacity-75"
       />
       <span
-        class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-[var(--text-secondary)]"
+        class="absolute right-2 top-1/2 -translate-y-1/2 text-10px text-[var(--text-secondary)]"
       >
         {modeUnit}
       </span>
@@ -370,7 +370,7 @@
   <div class="flex items-center gap-2">
     <label
       for="tpsl-trigger-{kind}"
-      class="text-[10px] font-bold text-[var(--text-secondary)] shrink-0 w-20"
+      class="text-10px font-bold text-[var(--text-secondary)] shrink-0 w-20"
     >
       {$_("dashboard.tpslManager.triggerPrice")}
     </label>
@@ -392,7 +392,7 @@
     />
   </div>
   {#if draftError}
-    <p class="text-[10px] text-[var(--danger-ink)]">{$_("dashboard.tpslManager.invalidPrice")}</p>
+    <p class="text-10px text-[var(--danger-ink)]">{$_("dashboard.tpslManager.invalidPrice")}</p>
   {/if}
 
   <!--
@@ -408,7 +408,7 @@
     an estimated fee rate move the order itself.
   -->
   {#if isSet}
-    <div class="text-[10px] font-mono flex flex-col gap-0.5">
+    <div class="text-10px font-mono flex flex-col gap-0.5">
       <p class="text-[var(--text-secondary)]">
         {$_("dashboard.tpslManager.grossBeforeFees")}: {grossRoi}% {$_("common.roi")} ·
         {grossChange}% · {grossPnl} USDT

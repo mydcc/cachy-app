@@ -147,7 +147,7 @@
 <section class="settings-section" data-setting-id="trading.risk.notifications">
   <h3 class="section-title mb-3">{$_("settings.notifications.title")}</h3>
 
-  <p class="text-[11px] mb-2 text-[var(--text-secondary)]">
+  <p class="text-11px mb-2 text-[var(--text-secondary)]">
     {$_("settings.notifications.intro")}
   </p>
 
@@ -156,17 +156,17 @@
     below. An absence cannot be discovered by hovering over its explanation.
   -->
   <p
-    class="text-[11px] mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 text-[var(--text-secondary)]"
+    class="text-11px mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 text-[var(--text-secondary)]"
   >
     {$_("settings.notifications.connectionNote")}
   </p>
 
   {#if permissionNote}
-    <p class="text-[11px] mb-3 font-semibold text-[var(--warning-ink)]">{permissionNote}</p>
+    <p class="text-11px mb-3 font-semibold text-[var(--warning-ink)]">{permissionNote}</p>
   {/if}
 
   {#if notificationPolicyStore.persistFailed}
-    <p class="text-[11px] mb-3 font-semibold text-[var(--danger-ink)]">
+    <p class="text-11px mb-3 font-semibold text-[var(--danger-ink)]">
       {$_("settings.notifications.persistFailed")}
     </p>
   {/if}
@@ -181,7 +181,7 @@
               class="flex items-center gap-2"
             >
               <label
-                class="text-[11px] cursor-pointer {ch.needsSetup || ch.paused
+                class="text-11px cursor-pointer {ch.needsSetup || ch.paused
                   ? 'text-[var(--text-tertiary)] italic'
                   : 'text-[var(--text-secondary)]'}"
                 for="notify-{row.category}-{ch.channel}"
@@ -194,7 +194,7 @@
                   focused, so a tooltip is the one place a screen-reader user
                   will never look.
                 -->
-                <span class="text-[10px] italic text-[var(--text-tertiary)]">
+                <span class="text-10px italic text-[var(--text-tertiary)]">
                   {ch.paused
                     ? $_("settings.notifications.channelPaused")
                     : $_("settings.notifications.channelNeedsSetup")}
@@ -227,7 +227,7 @@
       toggles above read as an armed channel.
     -->
     <p
-      class="mt-2 text-[11px] font-semibold {soundAvailability === 'ready'
+      class="mt-2 text-11px font-semibold {soundAvailability === 'ready'
         ? 'text-[var(--text-secondary)]'
         : 'text-[var(--warning-ink)]'}"
       data-testid="sound-availability"
@@ -237,14 +237,14 @@
     </p>
 
     {#if notificationSoundStore.persistFailed}
-      <p class="mt-2 text-[11px] font-semibold text-[var(--danger-ink)]">
+      <p class="mt-2 text-11px font-semibold text-[var(--danger-ink)]">
         {$_("settings.notifications.persistFailed")}
       </p>
     {/if}
 
     <div class="mt-3 flex flex-wrap items-center gap-4">
       <div class="flex items-center gap-2">
-        <label class="text-[11px] text-[var(--text-secondary)]" for="notify-sound-volume">
+        <label class="text-11px text-[var(--text-secondary)]" for="notify-sound-volume">
           {$_("settings.notifications.soundVolume")}
         </label>
         <input
@@ -258,13 +258,13 @@
           oninput={(e) =>
             notificationSoundStore.setVolume(Number((e.currentTarget as HTMLInputElement).value)/* audit: safe — UI volume in 0..1, not a financial value */)}
         />
-        <span class="w-8 text-right text-[11px] text-[var(--text-secondary)]">
+        <span class="w-8 text-right text-11px text-[var(--text-secondary)]">
           {Math.round(notificationSoundStore.volume * 100)}%
         </span>
       </div>
 
       <div class="flex items-center gap-2">
-        <label class="text-[11px] text-[var(--text-secondary)] cursor-pointer" for="notify-sound-mute">
+        <label class="text-11px text-[var(--text-secondary)] cursor-pointer" for="notify-sound-mute">
           {$_("settings.notifications.soundMute")}
         </label>
         <Toggle

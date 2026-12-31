@@ -114,7 +114,7 @@
                 placeholder={baseUrlPlaceholder}
             />
             {#if baseUrlHint}
-                <span class="text-[10px] text-[var(--text-secondary)]">
+                <span class="text-10px text-[var(--text-secondary)]">
                     {baseUrlHint}
                 </span>
             {/if}

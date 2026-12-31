@@ -117,7 +117,7 @@
   </SettingsGrid>
 
   <div class="mt-2 flex flex-wrap items-center gap-3">
-    <label class="text-[11px] text-[var(--text-secondary)] cursor-pointer" for="ext-{channel}-enabled">
+    <label class="text-11px text-[var(--text-secondary)] cursor-pointer" for="ext-{channel}-enabled">
       {$_("settings.externalChannels.enable")}
     </label>
     <Toggle
@@ -146,11 +146,11 @@
   </div>
 
   {#if problemText}
-    <p class="mt-2 text-[11px] font-semibold text-[var(--warning-ink)]">{problemText}</p>
+    <p class="mt-2 text-11px font-semibold text-[var(--warning-ink)]">{problemText}</p>
   {/if}
 
   <p
-    class="mt-1 text-[11px] {last && !last.ok
+    class="mt-1 text-11px {last && !last.ok
       ? 'font-semibold text-[var(--danger-ink)]'
       : 'text-[var(--text-secondary)]'}"
     data-testid="outcome-{channel}"
