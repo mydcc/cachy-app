@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CHART_TOKENS } from "../lib/chart/chartColors";
 
 const PALETTE_CLASS =
   /(?<![\w-])(?:bg|text|border|ring|fill|stroke|from|to|via|outline|shadow|divide|decoration|accent|caret|placeholder)(?:-[trblxy])?-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}(?![\w-])/g;
@@ -254,6 +255,15 @@ describe("BUG-1066 — live chart colours", () => {
       .filter((file) => /\.ts$/.test(file) && !/\.test\.ts$/.test(file) && file !== "chartColors.ts")
       .map((file) => `${dir}/${file}`),
   );
+
+  // The fallbacks are a safety net; a shipped theme must never need them.
+  it("declares every chart token for all themes", () => {
+    const css = code(readFileSync(join(src, "themes.css"), "utf-8"));
+    const root = [...css.matchAll(/(?<![\w-]):root[^{}]*\{([^{}]*)\}/g)].map((m) => m[1]).join("");
+
+    expect(CHART_TOKENS).toHaveLength(8);
+    expect(CHART_TOKENS.filter((token) => !new RegExp(`${token}\\s*:`).test(root))).toEqual([]);
+  });
 
   it.each(["components/shared/windows/CandleChartView.svelte", ...files])(
     "%s holds no literal colour",

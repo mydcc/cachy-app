@@ -7,7 +7,7 @@ import type {
 import { LineSeries, HistogramSeries } from "lightweight-charts";
 import { JSIndicators, calculatePivotsFromValues } from "../../utils/indicators";
 import type { indicatorState } from "../../stores/indicator.svelte";
-import { chartColor, type ChartToken } from "./chartColors";
+import { chartColor, type ChartColorUse, type ChartToken } from "./chartColors";
 
 /** Reactive indicator settings object injected from the store layer. */
 export type IndicatorLayerSettings = typeof indicatorState;
@@ -331,8 +331,8 @@ export class IndicatorLayer {
         return "";
     }
 
-    private color(key: ChartToken): string {
-        return chartColor(key, (name) => this.getColor(name));
+    private color(key: ChartToken, use?: ChartColorUse): string {
+        return chartColor(key, (name) => this.getColor(name), use);
     }
 
     /**
@@ -495,11 +495,12 @@ export class IndicatorLayer {
         values: ArrayLike<number>,
         paneIndex: number,
         colorKey: ChartToken,
+        use?: ChartColorUse,
     ): void {
         const series = this.chart.addSeries(
             LineSeries,
             {
-                color: this.color(colorKey),
+                color: this.color(colorKey, use),
                 lineWidth: this.indicatorLineWidth(),
                 priceLineVisible: false,
                 crosshairMarkerVisible: false,
@@ -614,6 +615,7 @@ export class IndicatorLayer {
                 JSIndicators.vwma(a.closes, a.volume, s.vwma.length),
                 P0,
                 "--text-secondary",
+                "chartText",
             );
 
         // Bollinger Bands

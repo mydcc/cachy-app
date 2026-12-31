@@ -33,9 +33,23 @@ const FALLBACKS = {
 } as const;
 
 export type ChartToken = keyof typeof FALLBACKS;
+export const CHART_TOKENS = Object.keys(FALLBACKS) as ChartToken[];
 
-export function chartColor(token: ChartToken, read: (name: string) => string | null): string {
-  return read(token) || FALLBACKS[token];
+// Uses whose fallback differs from the usual one of their token.
+const USE_FALLBACKS = {
+  chartText: "#d1d4dc",
+  initialGrid: "rgba(255, 255, 255, 0.05)",
+  crosshair: "rgba(255, 255, 255, 0.2)",
+} as const;
+
+export type ChartColorUse = keyof typeof USE_FALLBACKS;
+
+export function chartColor(
+  token: ChartToken,
+  read: (name: string) => string | null,
+  use?: ChartColorUse,
+): string {
+  return read(token) || (use ? USE_FALLBACKS[use] : FALLBACKS[token]);
 }
 
 /** Used for a price line whose caller passes no colour. */

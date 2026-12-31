@@ -406,6 +406,42 @@ describe("BUG-0248 — CandleChartView live tick reactivity (fast path)", () => 
         }
     });
 
+    // No theme is loaded here, so every token is unreadable.
+    it("draws with the earlier colours when no theme colour can be read (BUG-1066)", async () => {
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const crosshair = { color: "rgba(255, 255, 255, 0.2)" };
+        const grid = { color: "rgba(255, 255, 255, 0.05)" };
+        expect(vi.mocked(createChart).mock.calls[0]?.[1]).toMatchObject({
+            layout: { textColor: "#d1d4dc" },
+            grid: { vertLines: grid, horzLines: grid },
+            rightPriceScale: { borderColor: "rgba(255, 255, 255, 0.1)" },
+            crosshair: { vertLine: crosshair, horzLine: crosshair },
+        });
+
+        const root = document.documentElement;
+        chart.chart.applyOptions.mockClear();
+        try {
+            root.classList.add("theme-test");
+            await settleUntil(() => chart.chart.applyOptions.mock.calls.length > 0);
+            expect(chart.chart.applyOptions).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    layout: expect.objectContaining({ textColor: "#d1d4dc" }),
+                    crosshair: {
+                        vertLine: expect.objectContaining(crosshair),
+                        horzLine: expect.objectContaining(crosshair),
+                    },
+                }),
+            );
+        } finally {
+            root.classList.remove("theme-test");
+        }
+    });
+
     it("triggers candleSeries.update() on in-place updates to the forming candle", async () => {
         component = mount(CandleChartView, {
             target: host,
