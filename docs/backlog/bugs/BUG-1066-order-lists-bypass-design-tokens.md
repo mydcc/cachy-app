@@ -83,9 +83,9 @@ Open at that point: literal colours in chart or canvas code, including fallbacks
 
 - Step 4b (branch `refactor/live-chart-theme`): the live chart sets candle
   border colours and the pane separator from the theme; its fallback colours
-  live in `src/lib/chart/chartColors.ts`, one value per token, so a few
-  fallbacks for unreadable tokens differ from before. Existing price lines now
-  take new colours. Journal, lesson and pattern charts are still open.
+  live in `src/lib/chart/chartColors.ts` with their earlier values, and a test
+  requires every chart token in `:root`. Existing price lines now take new
+  colours. Journal, lesson and pattern charts are still open.
 
 ## Out of scope
 

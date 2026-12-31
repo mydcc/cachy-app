@@ -579,6 +579,18 @@ describe("IndicatorLayer", () => {
         for (const opts of wideOpts) expect(opts).toMatchObject({ lineWidth: 2 });
     });
 
+    it("draws the VWMA line in the chart text colour when the theme has none (BUG-1066)", () => {
+        const layer = new IndicatorLayer(env.chart, getColor, indicatorState);
+        layer.setAvailableHeight(1000);
+        Object.assign(indicatorState, makeState({ vwma: on({ length: 20 }) }));
+        layer.render(makeRows(60));
+
+        const addSeries = env.chart.addSeries as ReturnType<typeof vi.fn>;
+        expect(addSeries.mock.calls.map((c) => c[1])).toContainEqual(
+            expect.objectContaining({ color: "#d1d4dc" }),
+        );
+    });
+
     it("draws a sub-pane when disabled for Technicals but enabled for the chart", () => {
         const onPanesChanged = vi.fn();
         const layer = new IndicatorLayer(env.chart, getColor, indicatorState, null, onPanesChanged);

@@ -32,7 +32,7 @@
     import { Decimal } from "decimal.js";
     import { get } from "svelte/store";
     import { IndicatorLayer, type IndicatorPaneInfo } from "../../../lib/chart/indicatorLayer";
-    import { chartColor, type ChartToken } from "../../../lib/chart/chartColors";
+    import { chartColor, type ChartColorUse, type ChartToken } from "../../../lib/chart/chartColors";
     import type { DrawingChartBridge } from "../../../lib/chart/drawings/geometry";
     import type { DrawingKind } from "../../../lib/chart/drawings/types";
     import { drawingStore } from "../../../stores/drawings.svelte";
@@ -541,7 +541,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         if (!chartContainer) return;
 
         // Initial Colors (Fallback)
-        const textColor = themed("--text-secondary");
+        const textColor = themed("--text-secondary", "chartText");
         chart = createChart(chartContainer, {
             layout: {
                 background: { type: ColorType.Solid, color: "transparent" },
@@ -552,11 +552,11 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             grid: {
                 vertLines: {
                     color:
-                        themed("--border-color"),
+                        themed("--border-color", "initialGrid"),
                 },
                 horzLines: {
                     color:
-                        themed("--border-color"),
+                        themed("--border-color", "initialGrid"),
                 },
             },
             rightPriceScale: {
@@ -580,12 +580,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                 mode: 0,
                 vertLine: {
                     color:
-                        themed("--text-tertiary"),
+                        themed("--text-tertiary", "crosshair"),
                     labelBackgroundColor: getVar("--accent-color"),
                 },
                 horzLine: {
                     color:
-                        themed("--text-tertiary"),
+                        themed("--text-tertiary", "crosshair"),
                     labelBackgroundColor: getVar("--accent-color"),
                 },
             },
@@ -1224,7 +1224,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     });
 
     // Helper to resolve CSS variables
-    const themed = (token: ChartToken) => chartColor(token, getVar);
+    const themed = (token: ChartToken, use?: ChartColorUse) => chartColor(token, getVar, use);
 
     function getVar(name: string): string {
         if (typeof window === "undefined") return "";
@@ -1296,7 +1296,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
 
         const success = themed("--success-color");
         const danger = themed("--danger-color");
-        const text = themed("--text-secondary");
+        const text = themed("--text-secondary", "chartText");
         const accent = themed("--accent-color");
         const border = themed("--border-color");
 
@@ -1314,12 +1314,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             crosshair: {
                 vertLine: {
                     color:
-                        themed("--text-tertiary"),
+                        themed("--text-tertiary", "crosshair"),
                     labelBackgroundColor: accent,
                 },
                 horzLine: {
                     color:
-                        themed("--text-tertiary"),
+                        themed("--text-tertiary", "crosshair"),
                     labelBackgroundColor: accent,
                 },
             },
