@@ -338,7 +338,7 @@
   .funding-popover-content {
     width: 240px;
     position: absolute;
-    z-index: 100;
+    z-index: var(--z-anchored);
     left: 0;
     top: 0;
     pointer-events: auto;

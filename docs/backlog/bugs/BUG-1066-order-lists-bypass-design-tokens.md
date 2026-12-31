@@ -93,6 +93,10 @@ Open at that point: literal colours in chart or canvas code, including fallbacks
 - Step 4c (branch `refactor/journal-lesson-chart-theme`): the journal charts
   take text, grid and data colours from the theme. Lesson, candle and pattern
   charts already did; their literals are fallbacks or mapped to tokens.
+- Step 5a (branch `refactor/layer-size-tokens`): z-index values from 100 up
+  come from `--z-*` tokens, or are named one-offs in
+  `layerTokens.structure.test.ts`. Values are unchanged. Open: font sizes (5b),
+  widths, heights and radii (5c).
 
 ## Out of scope
 

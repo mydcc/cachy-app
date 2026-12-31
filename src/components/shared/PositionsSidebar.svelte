@@ -1760,7 +1760,7 @@
 
 {#if showContextMenu}
   <div
-    class="fixed z-[10000] bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded py-1 w-40 text-xs"
+    class="fixed z-[var(--z-popover)] bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded py-1 w-40 text-xs"
     style="top: {contextMenuY}px; left: {contextMenuX}px;"
   >
     <div
