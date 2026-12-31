@@ -19,16 +19,16 @@
  * BUG-1066. A colour written in a script, a shader or markup does not follow the
  * theme. Every file that writes one in a form below is listed with the number of
  * uses and the reason. Style blocks and class names are covered by
- * themeColors.structure.test.ts.
+ * themeColors.structure.test.ts, except in themes.css, which neither test reads.
  *
- * Not seen: a colour name in a ternary, a list or a return, a colour as a
- * decimal number or put together from variables, and one literal swapped for
- * another, which keeps the count.
+ * Not seen: a colour name in a ternary, a list, a return, a gradient or a var()
+ * fallback, a colour as a decimal or eight-digit number or put together from
+ * variables, and one literal swapped for another, which keeps the count.
  */
 
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { CSS_COLOUR_NAMES } from "./cssColourNames";
 
 const SRC = join(process.cwd(), "src");
@@ -40,24 +40,25 @@ const ART = "3D art, the same in every theme";
 const ZERO_SUMS = "theme fallbacks, fixed tints, and black start values of shader sums";
 const ALLOWED: Record<string, [uses: number, reason: string]> = {
   "actions/burn.ts": [2, "sentinel the fire shader ignores, and the colour for an unknown mode"],
+  "assets/favicon.svg": [17, "brand mark, the same in every theme"],
   "app.html": [30, "theme backgrounds painted before any stylesheet loads, and the browser theme colour"],
   "components/shared/AmbientTopline.svelte": [2, "transparent clear colour, and the white core of the line"],
   "components/shared/CandlestickChart.svelte": [6, FALLBACK],
   "components/shared/FXOverlay.svelte": [4, "white scene lights and material base, and one view direction, not a colour"],
   "components/shared/FireOverlay.svelte": [1, "transparent clear colour of a canvas"],
-  "components/shared/FireShader.ts": [5, "white highlights, and the fixed orange and yellow of the classic fire"],
+  "components/shared/FireShader.ts": [5, "white highlights, a black start value, and the fixed orange and yellow of the classic fire"],
   "components/shared/IndicatorLessonChart.svelte": [33, FALLBACK],
   "components/shared/JournalContent.svelte": [5, FALLBACK],
   "components/shared/ThreeBackground.svelte": [5, FALLBACK],
   "components/shared/backgrounds/TradeFlowBackground.svelte": [8, FALLBACK],
   "components/shared/backgrounds/engines/BlockEngine.ts": [10, ENGINE],
-  "components/shared/backgrounds/engines/CityEngine.ts": [5, "theme fallbacks, fixed tints, and the light direction of the shader"],
-  "components/shared/backgrounds/engines/EqualizerEngine.ts": [6, ZERO_SUMS],
+  "components/shared/backgrounds/engines/CityEngine.ts": [5, "theme fallbacks, and the light direction of the shader"],
+  "components/shared/backgrounds/engines/EqualizerEngine.ts": [6, "theme fallbacks, and the black start value of a shader sum"],
   "components/shared/backgrounds/engines/GalaxyFlowEngine.ts": [5, ENGINE],
   "components/shared/backgrounds/engines/RaindropsEngine.ts": [7, ZERO_SUMS],
   "components/shared/backgrounds/engines/SonarEngine.ts": [6, ENGINE],
   "components/shared/backgrounds/engines/StarDustEngine.ts": [1, "start value, replaced by the theme colour"],
-  "components/shared/backgrounds/shaders/noise.ts": [9, "coordinates of the noise function, not colours"],
+  "components/shared/backgrounds/shaders/noise.ts": [10, "coordinates of the noise function, not colours"],
   "components/shared/backgrounds/tradeFlow.worker.ts": [12, "start values of the scene colours, black where the theme background is not a plain colour, and fixed scene lights"],
   "lib/chart/chartColors.ts": [11, "theme fallbacks, and the colours of a price line whose caller passes none"],
   "lib/chart/chartJsTheme.ts": [8, FALLBACK],
@@ -81,52 +82,60 @@ const LITERALS: RegExp[] = [
   // colour functions with a written-out channel
   /(?<![\w-])(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(\s*[-\d.]/gi,
   /(?<![\w-])color\(\s*(?:srgb|display-p3|a98-rgb|prophoto-rgb|rec2020|xyz)/gi,
-  // numbers as three.js takes them
-  /\b0x[0-9a-fA-F]{6}\b/g,
+  // six-digit numbers as three.js takes them
+  /\b0x[0-9a-fA-F]{6}\b/gi,
   // vectors written out in shaders
-  /\bvec[34]\(\s*\d[\d.]*(?:\s*,\s*\d[\d.]*)*\s*\)/g,
+  /\bvec[34]\(\s*-?\d[\d.]*(?:\s*,\s*-?\d[\d.]*)*\s*\)/g,
   // colour names assigned to a colour
   new RegExp(
-    `(?:fillStyle|strokeStyle|shadowColor|[cC]olor\\w*|background|\\bfill|\\bstroke)["']?\\s*(?:[:=]|\\?\\?|\\|\\|)\\s*["'\`](?:${CSS_COLOUR_NAMES})["'\`]`,
+    `(?:fillStyle|strokeStyle|shadowColor|[cC]olou?r\\w*|background|\\bfill|\\bstroke)["']?\\s*(?:[:=]|\\?\\?|\\|\\|)\\s*["'\`](?:${CSS_COLOUR_NAMES})["'\`]`,
     "gi",
   ),
   // colour names passed as a colour
   new RegExp(
-    `(?:addColorStop|Color|\\.set)\\(\\s*(?:[\\d.]+,\\s*)?["'\`](?:${CSS_COLOUR_NAMES})["'\`]`,
+    `(?:addColorStop|Colou?r|\\.set)\\(\\s*(?:[\\d.]+,\\s*)?["'\`](?:${CSS_COLOUR_NAMES})["'\`]`,
+    "gi",
+  ),
+  // colour names in a CSS declaration inside a string or an attribute
+  new RegExp(
+    `(?<![\\w-])(?:color|background(?:-color)?|border(?:-[a-z]+)?|outline|fill|stroke)\\s*:\\s*(?:[\\w.]+\\s+)*(?:${CSS_COLOUR_NAMES})(?![\\w(-])`,
+    "gi",
+  ),
+  new RegExp(
+    `setAttribute\\(\\s*["'](?:fill|stroke|color)["']\\s*,\\s*["'](?:${CSS_COLOUR_NAMES})["']`,
     "gi",
   ),
 ];
 
-const COMMENT_STARTS = ["//", "*", "/*", "<!--"];
+// A comment may name a colour. A slash-star counts as one only after space or
+// punctuation, so that "image/*" in a string hides nothing.
+const COMMENTS =
+  /(?<=^|[\s{};(,])\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|(?<=^|\s)\/\/.*$/gm;
 
 function uses(source: string): number {
-  return source
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => !COMMENT_STARTS.some((start) => line.startsWith(start)))
-    .reduce(
-      (total, line) =>
-        total +
-        LITERALS.reduce((n, pattern) => n + (line.match(pattern)?.length ?? 0), 0),
-      0,
-    );
+  const code = source.replace(COMMENTS, "");
+  return LITERALS.reduce((n, pattern) => n + (code.match(pattern)?.length ?? 0), 0);
 }
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return path === join(SRC, "tests") ? [] : sourceFiles(path);
-    return /\.(svelte|ts|js|html)$/.test(entry.name) && !entry.name.includes(".test.")
+    return entry.isFile() && /(?<!\.d)\.(svelte|ts|js|html|svg)$/.test(entry.name) && !entry.name.includes(".test.")
       ? [path]
       : [];
   });
 }
 
 describe("BUG-1066 — colours written outside the stylesheets", () => {
+  it("keeps a colour that follows a slash-star inside a string", () => {
+    expect(uses('<input accept="image/*" />\n<p fill="#ff8800" />\n<style>/* x */</style>')).toBe(1);
+  });
+
   it("lists every file that writes one, with the number of uses", () => {
     const found = Object.fromEntries(
       sourceFiles(SRC)
-        .map((path) => [relative(SRC, path), uses(readFileSync(path, "utf-8"))] as const)
+        .map((path) => [relative(SRC, path).split(sep).join("/"), uses(readFileSync(path, "utf-8"))] as const)
         .filter(([, n]) => n > 0),
     );
     const allowed = Object.fromEntries(
@@ -149,6 +158,13 @@ describe("BUG-1066 — colours written outside the stylesheets", () => {
     'const c = colour.color ?? "red";',
     'gradient.addColorStop(0, "black");',
     '<path fill="white" />',
+    "new THREE.Color(0XFF8800)",
+    'const colour = "red";',
+    '<p style="color: red">',
+    'el.style.cssText = "border: 1px solid red";',
+    'node.setAttribute("fill", "red");',
+    'ctx.fillStyle =\n  "red";',
+    "gl = vec4(\n  -0.5, 0.36,\n  -0.57, 0.02);",
   ])("sees the colour in %s", (line) => {
     expect(uses(line)).toBe(1);
   });
@@ -162,6 +178,10 @@ describe("BUG-1066 — colours written outside the stylesheets", () => {
     "const price = color(d.value);",
     "const offsetBasis = 0x811c9dc5;",
     "{#each rows as row}",
+    "const x = 1; // was #ff8800",
+    "const x = 1; /* was #ff8800 */",
+    "/*\n   was #ff8800\n*/",
+    "<!--\n  was #ff8800\n-->",
   ])("leaves %s alone", (line) => {
     expect(uses(line)).toBe(0);
   });
