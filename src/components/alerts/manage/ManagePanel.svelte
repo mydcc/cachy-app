@@ -640,7 +640,7 @@
     }
     .engine-info ul {
         margin: 0;
-        padding-left: 1.25rem;
+        padding-left: var(--space-5);
         color: var(--text-secondary);
     }
     .cutover-notice h3 {

@@ -287,7 +287,7 @@
   .cloud-panel {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: var(--space-3);
     padding: var(--space-4);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
@@ -297,7 +297,7 @@
   .cloud-toggle {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     color: var(--text-primary);
     cursor: pointer;
   }
@@ -314,7 +314,7 @@
   .cloud-field {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: var(--space-1);
     font-size: var(--text-xs);
     color: var(--text-secondary);
   }

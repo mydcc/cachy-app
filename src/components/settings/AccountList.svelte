@@ -232,19 +232,19 @@
     .account-row {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .controls {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.75rem;
+        gap: var(--space-3);
         align-items: flex-end;
     }
     .api-input {
         width: 100%;
         background: var(--bg-primary);
         border: 1px solid var(--border-color);
-        padding: 0.5rem;
+        padding: var(--space-2);
         border-radius: var(--radius-sm);
         font-size: var(--text-sm);
         color: var(--text-primary);
@@ -257,7 +257,7 @@
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
         color: var(--text-secondary);
-        margin-bottom: 0.25rem;
+        margin-bottom: var(--space-1);
         display: block;
     }
 </style>

@@ -394,7 +394,7 @@
     .performance-monitor {
         display: flex;
         flex-direction: column;
-        gap: 1.5rem;
+        gap: var(--space-6);
     }
 
     .monitor-header {
@@ -419,7 +419,7 @@
     .metrics-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-        gap: 1rem;
+        gap: var(--space-4);
     }
 
     .metric-card {
@@ -429,7 +429,7 @@
         border-radius: var(--radius-xl);
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: var(--space-3);
         transition: all 0.2s;
     }
 
@@ -441,7 +441,7 @@
     .metric-header {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     .metric-icon {
@@ -501,13 +501,13 @@
     .tips-list {
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: var(--space-3);
     }
 
     .tip {
         display: flex;
         align-items: flex-start;
-        gap: 0.75rem;
+        gap: var(--space-3);
         padding: var(--space-3);
         border-radius: var(--radius-lg);
         font-size: 0.85rem;

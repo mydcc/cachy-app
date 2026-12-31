@@ -310,14 +310,14 @@
     .bot-cards {
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: var(--space-3);
     }
 
     .cards-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     .cards-title {
@@ -336,14 +336,14 @@
     .cards-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-        gap: 0.75rem;
+        gap: var(--space-3);
     }
 
     .bot-card {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
-        padding: 0.75rem;
+        gap: var(--space-2);
+        padding: var(--space-3);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-lg);
         background: var(--bg-secondary);
@@ -385,7 +385,7 @@
     .metrics {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.35rem 0.75rem;
+        gap: 0.35rem var(--space-3);
         margin: 0;
     }
 
@@ -393,7 +393,7 @@
         display: flex;
         align-items: baseline;
         justify-content: space-between;
-        gap: 0.5rem;
+        gap: var(--space-2);
         min-width: 0;
     }
 

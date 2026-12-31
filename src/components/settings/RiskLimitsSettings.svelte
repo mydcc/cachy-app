@@ -812,7 +812,7 @@
   .field-group {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
   .field-group label {
     font-size: var(--text-xs);
@@ -820,7 +820,7 @@
     color: var(--text-secondary);
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
   .input-field {
     background-color: var(--bg-secondary);

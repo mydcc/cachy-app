@@ -258,7 +258,7 @@
         justify-content: flex-end;
         align-items: center;
         width: 100%;
-        gap: 1.25rem;
+        gap: var(--space-5);
     }
 
     .stat-mini {
@@ -288,7 +288,7 @@
     .stats-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-        gap: 1rem;
+        gap: var(--space-4);
     }
 
     @media (max-width: 768px) {
@@ -304,7 +304,7 @@
         padding: var(--space-4);
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
         transition:
             transform 0.2s ease,
             box-shadow 0.2s ease;

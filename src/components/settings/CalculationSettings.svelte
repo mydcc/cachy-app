@@ -389,14 +389,14 @@
     .calculation-settings {
         display: flex;
         flex-direction: column;
-        gap: 2rem;
+        gap: var(--space-8);
         padding: var(--space-6);
     }
 
     section {
         display: flex;
         flex-direction: column;
-        gap: 1rem;
+        gap: var(--space-4);
     }
 
     h3 {
@@ -416,7 +416,7 @@
     .preset-buttons {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-        gap: 1rem;
+        gap: var(--space-4);
     }
 
     .preset-btn {
@@ -429,7 +429,7 @@
         text-align: left;
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     .preset-btn:hover {
@@ -475,7 +475,7 @@
     .setting-group {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     label {
@@ -484,7 +484,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     .label-text {
@@ -500,7 +500,7 @@
     .checkbox-label {
         display: flex;
         align-items: center;
-        gap: 0.75rem;
+        gap: var(--space-3);
         cursor: pointer;
     }
 
@@ -530,7 +530,7 @@
     .slider-container {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     .slider {
@@ -570,13 +570,13 @@
     .info-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-        gap: 1rem;
+        gap: var(--space-4);
     }
 
     .info-item {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
     }
 
     .info-item .label {
@@ -596,7 +596,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.5rem;
+        gap: var(--space-2);
         font-weight: var(--font-medium);
         color: var(--text-primary);
     }
@@ -605,7 +605,7 @@
     .timeframe-grid {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     .timeframe-btn {

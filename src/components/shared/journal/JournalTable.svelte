@@ -1329,8 +1329,8 @@
         z-index: 11;
         width: 2.25rem;
         min-width: 2.25rem;
-        padding-left: 0.5rem;
-        padding-right: 0.5rem;
+        padding-left: var(--space-2);
+        padding-right: var(--space-2);
     }
 
     .sticky-col.col-date {

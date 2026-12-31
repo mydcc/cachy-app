@@ -269,7 +269,7 @@
         font-size: var(--text-xs);
     }
     .remove {
-        padding: 0.15rem 0.5rem;
+        padding: 0.15rem var(--space-2);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
         background: transparent;

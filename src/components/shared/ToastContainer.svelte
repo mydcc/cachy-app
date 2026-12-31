@@ -47,7 +47,7 @@
         z-index: var(--z-toast);
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: var(--space-3);
         pointer-events: none; /* Let clicks pass through empty areas */
         max-height: 100vh;
         overflow: hidden;

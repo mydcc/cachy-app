@@ -726,7 +726,7 @@
     .field {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
         min-width: 0;
     }
     .field-label {
@@ -768,7 +768,7 @@
     .payload-list {
         display: grid;
         grid-template-columns: auto 1fr;
-        gap: 0.25rem var(--space-3);
+        gap: var(--space-1) var(--space-3);
         margin: 0;
         font-size: 0.8rem;
     }
@@ -802,7 +802,7 @@
     .banner {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
         padding: var(--space-3);
         background: var(--bg-secondary);
         border-left: 3px solid var(--warning-color, var(--border-color));

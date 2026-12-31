@@ -278,7 +278,7 @@
     .field {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
     }
     .field-label {
         color: var(--text-secondary);

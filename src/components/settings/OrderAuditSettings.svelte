@@ -216,7 +216,7 @@
   .audit-head {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     width: 100%;
     padding: var(--space-2);
     text-align: left;

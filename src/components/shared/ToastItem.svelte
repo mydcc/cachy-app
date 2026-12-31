@@ -83,7 +83,7 @@
     .toast-item {
         display: flex;
         align-items: flex-start;
-        gap: 12px;
+        gap: var(--space-3);
         padding: var(--space-4);
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
