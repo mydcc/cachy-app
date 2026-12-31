@@ -73,3 +73,39 @@ describe("BUG-1066 — colour classes", () => {
     expect(found).toEqual([]);
   });
 });
+
+// An undeclared variable drops the whole declaration without any error.
+describe("BUG-1066 — theme variables", () => {
+  // Declared by Tailwind's default theme, not in this repository.
+  const BUILT_IN = new Set(["--font-mono"]);
+  const DECLARED = /(?<![\w-])(--[\w-]+)\s*:(?!:)|style:(--[\w-]+)|setProperty\(\s*["'`](--[\w-]+)/g;
+  const USED =
+    /(?:var\(\s*|(?:getVar|readCssColor|resolveColor|getComputedColor|getPropertyValue)\(\s*["'`])(--[\w-]+)(?![\w${-])/g;
+
+  it("recognises a declaration and a use", () => {
+    const sample = '--a: 1; style:--b={x} setProperty("--c", y) var(--d) readCssColor("--e") var(--f-${g})';
+
+    expect([...sample.matchAll(DECLARED)].map((m) => m[1] ?? m[2] ?? m[3])).toEqual(["--a", "--b", "--c"]);
+    expect([...sample.matchAll(USED)].map((m) => m[1])).toEqual(["--d", "--e"]);
+  });
+
+  it("reads no variable that is declared nowhere", () => {
+    const src = join(process.cwd(), "src");
+    const sources = readdirSync(src, { recursive: true, encoding: "utf-8" })
+      .filter((file) => /\.(svelte|ts|css|html)$/.test(file) && !/\.test\.ts$/.test(file))
+      .map((file) => [file, code(readFileSync(join(src, file), "utf-8"))] as const);
+    expect(sources.length).toBeGreaterThan(500);
+
+    const declared = new Set(
+      sources.flatMap(([, text]) => [...text.matchAll(DECLARED)].map((m) => m[1] ?? m[2] ?? m[3])),
+    );
+    const missing = sources.flatMap(([file, text]) =>
+      [...text.matchAll(USED)]
+        .map((m) => m[1])
+        .filter((name) => !declared.has(name) && !BUILT_IN.has(name))
+        .map((name) => `${file}: ${name}`),
+    );
+
+    expect(missing).toEqual([]);
+  });
+});

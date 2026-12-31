@@ -681,7 +681,7 @@
                 </h3>
 
                 <div
-                    class="p-4 border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] rounded-lg flex items-center justify-between gap-4"
+                    class="p-4 border border-[var(--border-color)] bg-[var(--bg-tertiary)] rounded-lg flex items-center justify-between gap-4"
                 >
                     <div class="flex items-center gap-2">
                         <span aria-hidden="true">🧭</span>

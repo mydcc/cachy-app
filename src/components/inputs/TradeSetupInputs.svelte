@@ -1030,7 +1030,7 @@
     position: fixed;
     font-size: var(--text-2xl);
     pointer-events: none;
-    z-index: var(--z-feedback);
+    z-index: var(--z-toast);
     animation: fadeOut 1s ease-out forwards;
   }
 

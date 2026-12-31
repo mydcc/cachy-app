@@ -1264,7 +1264,7 @@
         flex-direction: column;
         width: 100%;
         background: var(--bg-primary);
-        border-radius: var(--border-radius);
+        border-radius: var(--radius-lg);
         overflow: hidden;
     }
 

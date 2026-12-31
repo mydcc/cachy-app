@@ -186,7 +186,7 @@
 {/snippet}
 
 <div
-  class="p-3 bg-[var(--bg-tertiary)] border-b border-[var(--border-primary)] flex flex-col gap-2 relative"
+  class="p-3 bg-[var(--bg-tertiary)] border-b border-[var(--border-color)] flex flex-col gap-2 relative"
 >
   {#if notice}
     <div
@@ -277,7 +277,7 @@
   </div>
 
   <div
-    class="flex justify-between items-center pt-1 border-t border-[var(--border-primary)] border-dashed"
+    class="flex justify-between items-center pt-1 border-t border-[var(--border-color)] border-dashed"
   >
     <span class="text-xs text-[var(--text-secondary)]"
       >{$_("dashboard.account.pnl")}</span

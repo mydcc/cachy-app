@@ -64,8 +64,8 @@
   // Color mapping based on score
   let sentimentColor = $derived.by(() => {
     if (!analysis) return "var(--text-secondary)";
-    if (analysis.score > 0.15) return "var(--color-long)";
-    if (analysis.score < -0.15) return "var(--color-short)";
+    if (analysis.score > 0.15) return "var(--success-ink)";
+    if (analysis.score < -0.15) return "var(--danger-ink)";
     return "var(--text-secondary)";
   });
 

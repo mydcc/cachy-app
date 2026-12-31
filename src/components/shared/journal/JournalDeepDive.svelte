@@ -848,28 +848,20 @@
                         {#each row.hours as cell}
                             <div
                                 class="h-8 rounded w-full flex items-center justify-center relative group"
-                                style="background-color: {cell.pnl > 0
-                                    ? `rgba(var(--success-rgb), ${Math.min(
-                                          cell.pnl / 100,
-                                          1,
-                                      )})`
-                                    : cell.pnl < 0
-                                      ? `rgba(var(--danger-rgb), ${Math.min(
-                                            Math.abs(cell.pnl) / 100,
-                                            1,
-                                        )})`
-                                      : 'var(--bg-tertiary)'};
+                                style="background-color: {cell.pnl === 0
+                                    ? 'var(--bg-tertiary)'
+                                    : `color-mix(in srgb, var(${cell.pnl > 0 ? '--success-color' : '--danger-color'}) ${Math.min(Math.abs(cell.pnl), 100) * 0.4}%, transparent)`};
                                             border: 1px solid {cell.count > 0
                                     ? 'transparent'
                                     : 'var(--border-color)'}"
                             >
                                 {#if cell.count > 0}
                                     <span
-                                        class="text-[9px] font-mono {Math.abs(
+                                        class="text-[9px] font-mono px-1 rounded bg-[var(--bg-secondary)] text-[var(--text-primary)] {Math.abs(
                                             cell.pnl,
                                         ) > 50
-                                            ? 'text-on-shade font-bold'
-                                            : 'text-[var(--text-primary)]'}"
+                                            ? 'font-bold'
+                                            : ''}"
                                     >
                                         {cell.count}
                                     </span>

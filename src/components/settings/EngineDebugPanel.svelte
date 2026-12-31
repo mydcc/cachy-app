@@ -359,7 +359,7 @@
     }
     .engine-name {
         font-weight: var(--font-semibold);
-        color: var(--accent-primary);
+        color: var(--accent-ink);
         display: flex;
         align-items: center;
     }

@@ -239,7 +239,7 @@
 <style>
     .journal-statistics {
         background: var(--bg-tertiary);
-        border-radius: var(--border-radius);
+        border-radius: var(--radius-lg);
         padding: var(--space-6);
         margin-bottom: var(--space-6);
         box-shadow: var(--shadow-sm);
@@ -300,7 +300,7 @@
     .stat-card {
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
-        border-radius: var(--border-radius);
+        border-radius: var(--radius-lg);
         padding: var(--space-4);
         display: flex;
         flex-direction: column;

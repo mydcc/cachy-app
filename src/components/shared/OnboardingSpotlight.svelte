@@ -281,7 +281,7 @@
           width: {targetRect.width}px;
           height: {targetRect.height}px;
           box-shadow: 0 0 0 9999px var(--scrim);
-          border: 2px solid var(--accent);
+          border: 2px solid var(--focus-ring-color);
         "
       ></div>
     {:else}
@@ -300,17 +300,17 @@
       aria-labelledby="onboarding-title"
       aria-describedby="onboarding-desc"
       tabindex="-1"
-      class="glass-panel z-10 bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] shadow-2xl rounded-2xl p-5 flex flex-col gap-4 onboard-card-in outline-none"
+      class="glass-panel z-10 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-primary)] shadow-2xl rounded-2xl p-5 flex flex-col gap-4 onboard-card-in outline-none"
       class:fixed={isMobile}
       class:bottom-4={isMobile}
       class:inset-x-4={isMobile}
       style={cardStyle}
     >
       <!-- Card Header -->
-      <div class="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+      <div class="flex items-center justify-between gap-2 border-b border-[var(--border-color)] pb-3">
         <div class="flex items-center gap-2">
           <span class="text-base select-none">🦆</span>
-          <span class="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+          <span class="text-xs font-semibold uppercase tracking-wider text-[var(--accent-ink)]">
             {$_("onboarding.badge" as TranslationKey)}
           </span>
           <span class="text-xs font-medium text-[var(--text-secondary)]">
@@ -347,8 +347,8 @@
               class="h-1.5 rounded-full transition-all duration-200"
               class:w-5={idx === onboardingState.currentStep}
               class:w-1.5={idx !== onboardingState.currentStep}
-              class:bg-[var(--accent)]={idx === onboardingState.currentStep}
-              class:bg-[var(--border-subtle)]={idx !== onboardingState.currentStep}
+              class:bg-[var(--accent-color)]={idx === onboardingState.currentStep}
+              class:bg-[var(--text-tertiary)]={idx !== onboardingState.currentStep}
             ></div>
           {/each}
         </div>
