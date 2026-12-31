@@ -112,6 +112,12 @@ Open at that point: literal colours in chart or canvas code, including fallbacks
   look and is not decided.
   Spacing that a script sets is not covered. The minimized window chip keeps
   `4px` because its height is fixed.
+- Step 7 (branch `refactor/script-colour-guard`): colours written in scripts,
+  markup and shaders were read. Those drawn regardless of the theme are so on
+  purpose (white highlights and scene lights, 3D tints, the classic fire, user
+  defaults); no accidental one was found. Not checked in a browser. Each file is
+  listed with its count and reason in `scriptColours.structure.test.ts`, and a
+  new file or a different count fails. That test names the forms it cannot see.
 
 ## Out of scope
 
