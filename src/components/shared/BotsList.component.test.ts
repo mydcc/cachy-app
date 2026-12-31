@@ -109,16 +109,8 @@ function lookup(bundle: Record<string, unknown>, key: string): string {
 }
 
 vi.mock("../../locales/i18n", async () => {
-    const { readable } = await import("svelte/store");
-    const { resolvePlurals } = await import("../../tests/helpers/i18nMessages");
-    const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
-        const template = resolvePlurals(lookup(en, key) ?? key, options?.values);
-        return Object.entries(options?.values ?? {}).reduce(
-            (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
-            template,
-        );
-    };
-    return { _: readable(translate), locale: readable("en"), setLocale: vi.fn() };
+    const { i18nModule } = await import("../../tests/helpers/i18nMessages");
+    return i18nModule();
 });
 
 import BotsList from "./BotsList.svelte";
@@ -878,7 +870,7 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
 
         const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
         // 90000–100000 in five steps of 2000, moved up two.
-        expect(row.textContent).toContain("94000 – 104000");
+        expect(row.textContent).toContain("94,000 – 104,000");
         expect(row.querySelector('[data-testid="grid-trail-shifts"]')!.textContent).toContain("trailed 2/5");
     });
 

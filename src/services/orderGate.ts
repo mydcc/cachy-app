@@ -49,6 +49,7 @@
  * for why the DOM variant was rejected.
  */
 
+import { groupRefusalFigures } from "../lib/i18n/formatDecimal";
 import { Decimal } from "decimal.js";
 import {
     normalizePositionSide,
@@ -2935,7 +2936,8 @@ export function translateRefusal(
     refusal: Pick<OrderRefusal, "messageKey" | "values">,
     t: (key: string, options?: { values?: Record<string, string> }) => string,
 ): string {
-    const values = { ...refusal.values };
+    // BUG-1074 — grouped here, for reading; before the field name is translated.
+    const values = groupRefusalFigures(refusal.values);
     if (values.field) {
         // The TP/SL templates supply their own article ("the {field} price"),
         // so they take the bare label while every other template keeps the

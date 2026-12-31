@@ -77,7 +77,7 @@
   import { isSameSymbol } from "../../lib/symbolInputs";
   import { normalizeMarginMode } from "../../utils/marginMode";
   import { parseDecimal } from "../../utils/utils";
-  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
+  import { formatDecimalDynamic, groupThousands } from "../../lib/i18n/formatDecimal";
   import { describeStaleness } from "../../lib/tradeStaleness";
   import { tradeCalculator } from "../../services/tradeCalculator.svelte";
   import type { TranslationKey } from "../../locales/schema";
@@ -933,15 +933,15 @@
       <p class="note warn">
         {$_("orderEntry.notes.liveMarginShortfall", {
           values: {
-            actual: data.requiredMargin.toString(),
-            limit: liveAvailable.toString(),
+            actual: groupThousands(data.requiredMargin.toString()),
+            limit: groupThousands(liveAvailable.toString()),
           },
         })}
       </p>
     {:else if isBelowMinVolume}
-      <p class="note warn">{$_("orderEntry.errors.belowMinTradeVolume", { values: { min: meta?.minTradeVolume ?? "" } })}</p>
+      <p class="note warn">{$_("orderEntry.errors.belowMinTradeVolume", { values: { min: groupThousands(String(meta?.minTradeVolume ?? "")) } })}</p>
     {:else if isAboveMaxVolume}
-      <p class="note warn">{$_("orderEntry.errors.exceedsMaxOrderVolume", { values: { max: (entryType === "market" ? meta?.maxMarketOrderVolume : meta?.maxLimitOrderVolume) ?? "" } })}</p>
+      <p class="note warn">{$_("orderEntry.errors.exceedsMaxOrderVolume", { values: { max: groupThousands(String((entryType === "market" ? meta?.maxMarketOrderVolume : meta?.maxLimitOrderVolume) ?? "")) } })}</p>
     {/if}
   {:else}
     <p class="note">{$_("orderEntry.notReady")}</p>

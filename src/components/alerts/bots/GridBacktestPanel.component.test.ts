@@ -22,7 +22,7 @@ import { Decimal } from "decimal.js";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
 import GridBacktestPanel from "./GridBacktestPanel.svelte";
-import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
+import { translateFrom } from "../../../tests/helpers/i18nMessages";
 import { makeReactiveProps } from "../../shared/windows/reactiveProps.helper.svelte";
 import GridBotEditor from "./GridBotEditor.svelte";
 import type { GridDocument } from "../../../lib/rules/types";
@@ -34,20 +34,9 @@ import type {
 
 const D = (v: string | number) => new Decimal(v);
 
-function lookup(bundle: Record<string, unknown>, key: string): string {
-    return key
-        .split(".")
-        .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], bundle) as string;
-}
-
+/** Throws on a missing key or placeholder value instead of rendering it. */
 function makeTranslator(bundle: Record<string, unknown>) {
-    return (key: string, values?: Record<string, unknown>) => {
-        const template = resolvePlurals(lookup(bundle, key) ?? key, values);
-        return Object.entries(values ?? {}).reduce(
-            (text, [name, val]) => text.replaceAll(`{${name}}`, String(val)),
-            template,
-        );
-    };
+    return (key: string, values?: Record<string, unknown>) => translateFrom(key, bundle, values);
 }
 
 function report(overrides: Partial<GridBacktestReport> = {}): GridBacktestReport {
@@ -512,6 +501,10 @@ describe("GridBacktestPanel — funding estimate (FEAT-0904)", () => {
 
   it("groups a settlement count from 1,000 up in both languages (BUG-1074)", () => {
     expect(line({ paid: D("1.234"), settlements: 1500 })).toContain("1,500 settlements");
+  });
+
+  it("groups the count on the line without funding costs too (BUG-1074)", () => {
+    expect(line({ paid: D("0"), settlements: 1500 })).toContain("1,500 settlements");
   });
 
   it("renders the singular settlement line, resolved", () => {

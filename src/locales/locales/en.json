@@ -3763,7 +3763,7 @@
         "trailingMaxShiftsInvalid": "Steps must be a whole number from 1 to {max}.",
         "trailingLimitInvalidLong": "The highest top line must be a price above the range's upper bound.",
         "trailingLimitInvalidShort": "The lowest bottom line must be a positive price below the range's lower bound.",
-        "trailingReach": "At most {shifts, plural, one {# step} other {# steps}}; the range then spans about {lower} – {upper}.",
+        "trailingReach": "At most {shifts, plural, one {{shown} step} other {{shown} steps}}; the range then spans about {lower} – {upper}.",
         "trailingReachNone": "With this limit the range cannot move a single step.",
         "openOnStart": "Open position on start",
         "openOnStartTitle": "Position on start",

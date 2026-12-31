@@ -369,7 +369,7 @@
                     onkeydown={onFilterKeydown}
                 >
                     {$_(FILTER_KEYS[option])}
-                    <span class="cc-count">{filterCounts[option] ?? "–"}</span>
+                    <span class="cc-count">{groupThousands(String(filterCounts[option] ?? "–"))}</span>
                 </button>
             {/each}
         </div>

@@ -647,8 +647,8 @@ describe("BUG-1040 — a plan set on Bitunix is not replaced", () => {
         });
         const { onsuccess } = await saveTakeProfit();
 
-        expect(alertText()).toContain("the stop at 45000 no longer rests");
-        expect(alertText().indexOf("the stop at 45000")).toBeLessThan(alertText().indexOf("the take-profit at 80000"));
+        expect(alertText()).toContain("the stop at 45,000 no longer rests");
+        expect(alertText().indexOf("the stop at 45,000")).toBeLessThan(alertText().indexOf("the take-profit at 80,000"));
         expect(field("tpsl-create-tp-price").disabled).toBe(true);
         expect(field("tpsl-create-sl-price").disabled).toBe(true);
         expect(buttonSaying(lookup("modals.createTpSl.submit")).disabled).toBe(true);
@@ -658,7 +658,7 @@ describe("BUG-1040 — a plan set on Bitunix is not replaced", () => {
     it("names a lost take-profit", async () => {
         savePositionTpSl.mockResolvedValue({ lost: [{ leg: "takeProfit", price: new Decimal(80000) }] });
         await saveTakeProfit();
-        expect(alertText()).toContain("the take-profit at 80000 no longer rests");
+        expect(alertText()).toContain("the take-profit at 80,000 no longer rests");
     });
 
     it("says when the other levels could not be read afterwards", async () => {

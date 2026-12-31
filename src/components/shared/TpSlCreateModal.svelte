@@ -32,6 +32,7 @@
 -->
 
 <script lang="ts">
+  import { groupRefusalFigures, groupThousands } from "../../lib/i18n/formatDecimal";
   import { untrack } from "svelte";
   import { get } from "svelte/store";
 import { Decimal } from "decimal.js";
@@ -208,7 +209,7 @@ import { Decimal } from "decimal.js";
       if (!raw) continue;
       const refusal = checkPositionTpSlPrice(field, toDecimalOrZero(raw), tpSlContext.side, reference, tick);
       if (refusal) {
-        setError(get(_)(refusal.messageKey, { values: refusal.values }));
+        setError(get(_)(refusal.messageKey, { values: groupRefusalFigures(refusal.values) }));
         return true;
       }
     }
@@ -264,7 +265,7 @@ import { Decimal } from "decimal.js";
         positionWideError = [...lost.filter((l) => l.leg === "stopLoss"), ...lost.filter((l) => l.leg !== "stopLoss")]
           .map(({ leg, price }) =>
             $_(leg === "stopLoss" ? "modals.createTpSl.stopLost" : "modals.createTpSl.takeProfitLost", {
-              values: { price: price.toString() },
+              values: { price: groupThousands(price.toString()) },
             }),
           )
           .join(" ");

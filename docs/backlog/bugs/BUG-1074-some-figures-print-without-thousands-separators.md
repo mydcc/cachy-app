@@ -37,6 +37,10 @@ guard repeats, grid cycles, funding settlements, unread and shown rows, audit
 entries, refused attempts, articles and pairs), and the backtest panel's candle
 counts, indices, trail shifts and stop or liquidation prices. Plural texts receive the grouped
 figure as `{shown}`, because `#` follows the app language.
+Also grouped: figures in order-gate refusals and calculator messages, the
+TP/SL windows and chart toast, the margin and volume hints at order entry and
+partial close, the close-all notional, grid ranges, budgets and venue stops,
+calculation lag toasts and the alert filter badges.
 
 ## Out of scope
 

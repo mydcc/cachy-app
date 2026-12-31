@@ -102,20 +102,8 @@ vi.mock("../../../services/logger", () => ({
 }));
 
 vi.mock("../../../locales/i18n", async () => {
-  const { readable } = await import("svelte/store");
-  const { resolvePlurals } = await import("../../../tests/helpers/i18nMessages");
-  const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
-    let value: unknown = en;
-    for (const part of key.split(".")) {
-      value = (value as Record<string, unknown>)?.[part];
-    }
-    if (typeof value !== "string") return key;
-    return Object.entries(options?.values ?? {}).reduce(
-      (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
-      resolvePlurals(value, options?.values),
-    );
-  };
-  return { _: readable(translate), locale: readable("en") };
+  const { i18nModule } = await import("../../../tests/helpers/i18nMessages");
+  return i18nModule();
 });
 
 import BotsTabTestHost, { botsTabHost } from "./BotsTabTestHost.svelte";
@@ -1972,6 +1960,7 @@ describe("FEAT-0822 — stop-all and the guard history", () => {
     flushSync();
 
     expect(host.querySelector('[data-testid="bot-guard-history-bot-1"] li')?.textContent).toContain("×1,001");
+    expect(host.querySelector('[data-testid="bot-guard-history-bot-1"] summary')?.textContent).toContain("Guard history (1 ");
   });
 });
 

@@ -147,7 +147,7 @@ describe("errorUtils", () => {
       const t = (key: string, options?: { values?: Record<string, unknown> }) =>
         `${key}:${JSON.stringify(options?.values ?? {})}`;
       expect(getDisplayMessage(err, t as never)).toBe(
-        'orderGate.stopLossMismatch:{"actual":"50000"}',
+        'orderGate.stopLossMismatch:{"actual":"50,000"}',
       );
     });
 

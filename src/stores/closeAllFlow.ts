@@ -40,6 +40,7 @@
  * non-success path and never toasts twice.
  */
 
+import { groupThousands } from "../lib/i18n/formatDecimal";
 import { get } from "svelte/store";
 import { Decimal } from "decimal.js";
 import { _ } from "../locales/i18n";
@@ -82,7 +83,7 @@ function confirmMessage(
         if (!marked) atEntry++;
         notional = notional.plus(p.size.mul(marked ? p.markPrice! : p.entryPrice));
     }
-    const values = { count: String(positions.length), notional: notional.toFixed(2) };
+    const values = { count: String(positions.length), notional: groupThousands(notional.toFixed(2)) };
     const body = scopedSymbol
         ? t("trade.closeAllConfirmMessage", values)
         : t("trade.closeAllConfirmAccountWideMessage", values);

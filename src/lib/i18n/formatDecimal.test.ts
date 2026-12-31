@@ -15,6 +15,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { groupRefusalFigures } from "./formatDecimal";
 import { describe, expect, it } from "vitest";
 import { Decimal } from "decimal.js";
 import { formatDecimalDynamic, formatDecimalFixed , groupThousands } from "./formatDecimal";
@@ -73,6 +74,15 @@ describe("formatDecimalDynamic", () => {
   it("leaves a value that cannot be read as the dash", () => {
     expect(formatDecimalDynamic("limit", 2)).toBe("-");
     expect(formatDecimalDynamic(null, 2)).toBe("-");
+  });
+});
+
+describe("groupRefusalFigures (BUG-1074)", () => {
+  it("groups amounts and keeps ids, names and dashes", () => {
+    expect(
+      groupRefusalFigures({ field: "price", actual: "65000", referencePrice: "—", side: "LONG", symbol: "1000PEPEUSDT" }),
+    ).toEqual({ field: "price", actual: "65,000", referencePrice: "—", side: "LONG", symbol: "1000PEPEUSDT" });
+    expect(groupRefusalFigures({ field: "orderId", actual: "12345678" }).actual).toBe("12345678");
   });
 });
 

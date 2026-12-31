@@ -2837,3 +2837,31 @@ describe("orderGate — BUG-0971 Bitunix close guards", () => {
         expect(verdict.refusal).toBeNull();
     });
 });
+
+describe("BUG-1074 — figures in a refusal", () => {
+    const echo = (_key: string, options?: { values?: Record<string, string> }) => JSON.stringify(options?.values ?? {});
+
+    it("groups the amounts from 1,000 up", () => {
+        const values = { field: "availableMargin", limit: "65000.5", actual: "<= 1500" };
+        const text = translateRefusal({ messageKey: "orderGate.insufficientMargin", values }, echo);
+
+        expect(text).toContain('"limit":"65,000.5"');
+        expect(text).toContain('"actual":"<= 1,500"');
+        // What the audit log keeps stays unformatted.
+        expect(values.limit).toBe("65000.5");
+    });
+
+    it("leaves an id and a name as they are", () => {
+        const id = translateRefusal(
+            { messageKey: "orderGate.mismatch", values: { field: "positionId", expected: "12345678", actual: "87654321" } },
+            echo,
+        );
+        const name = translateRefusal(
+            { messageKey: "orderGate.mismatch", values: { field: "symbol", expected: "1000PEPEUSDT", actual: "BTCUSDT" } },
+            echo,
+        );
+
+        expect(id).toContain('"expected":"12345678"');
+        expect(name).toContain('"expected":"1000PEPEUSDT"');
+    });
+});

@@ -3763,7 +3763,7 @@
         "trailingMaxShiftsInvalid": "Die Schritte müssen eine ganze Zahl von 1 bis {max} sein.",
         "trailingLimitInvalidLong": "Die höchste obere Linie muss ein Preis über der Obergrenze der Spanne sein.",
         "trailingLimitInvalidShort": "Die tiefste untere Linie muss ein positiver Preis unter der Untergrenze der Spanne sein.",
-        "trailingReach": "Höchstens {shifts, plural, one {{shifts} Schritt} other {{shifts} Schritte}}; die Spanne reicht dann etwa von {lower} bis {upper}.",
+        "trailingReach": "Höchstens {shifts, plural, one {{shown} Schritt} other {{shown} Schritte}}; die Spanne reicht dann etwa von {lower} bis {upper}.",
         "trailingReachNone": "Mit dieser Grenze kann die Spanne keinen einzigen Schritt nachziehen.",
         "openOnStart": "Position beim Start eröffnen",
         "openOnStartTitle": "Position beim Start",

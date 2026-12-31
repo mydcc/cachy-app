@@ -38,7 +38,7 @@
 <script lang="ts">
   import { Decimal } from "decimal.js";
   import { _ } from "../../locales/i18n";
-  import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
+  import { formatDecimalFixed, groupThousands } from "../../lib/i18n/formatDecimal";
   // FEAT-0998 - figures are written in the app's language.
   import type { TranslationKey } from "../../locales/schema";
   import RangeSlider from "./RangeSlider.svelte";
@@ -249,7 +249,7 @@
     </p>
     {#if ctx.minTradeVolume !== undefined}
       <p class="text-[var(--text-secondary)]">
-        {$_("positionsList.minimumTradeVolume", { values: { min: ctx.minTradeVolume.toString() } })}
+        {$_("positionsList.minimumTradeVolume", { values: { min: groupThousands(ctx.minTradeVolume.toString()) } })}
       </p>
     {/if}
     {#if closesEverything}
