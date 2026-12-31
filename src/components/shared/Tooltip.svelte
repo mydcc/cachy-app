@@ -185,7 +185,7 @@
     border-radius: var(--radius-md);
     padding: 0.4rem 0.65rem;
     position: absolute;
-    z-index: 100;
+    z-index: var(--z-anchored);
     left: 0;
     top: 0;
     font-size: var(--text-xs);

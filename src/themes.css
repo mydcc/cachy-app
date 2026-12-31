@@ -298,6 +298,8 @@
 
   /* Anchored to its row, below every floating layer; not part of the window stack. */
   --z-popover: 10000;
+  /* Tooltips and panels opened next to their trigger. */
+  --z-anchored: 100;
 
   /* --- Floating Surface Stacking (ADR-0006 / FEAT-0041) ---
      One ordered source for every floating surface's z-index. No component

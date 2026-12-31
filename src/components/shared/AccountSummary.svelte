@@ -241,7 +241,7 @@
         id={ACCOUNT_DETAILS_PANEL_ID}
         bind:this={panelEl}
         role="group"
-        class="absolute z-[100] left-0 top-full pt-2"
+        class="absolute z-[var(--z-anchored)] left-0 top-full pt-2"
         onmouseenter={() => (pointerOverPanel = true)}
         onmouseleave={() => (pointerOverPanel = false)}
       >
