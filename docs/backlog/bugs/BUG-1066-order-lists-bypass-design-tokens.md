@@ -101,6 +101,11 @@ Open at that point: literal colours in chart or canvas code, including fallbacks
   tokens, and CSS sizes equal to a `--type-*` step use it. Values are
   unchanged. Sizes between the steps have no token; their uses are counted in
   `fontSizeTokens.structure.test.ts`.
+- Step 5c (branch `refactor/box-size-tokens`): corner radii that equal a radius
+  token use it, and sizes that recur with one role (scrollbars, status dots,
+  dialog, list, chart and library sizes) have tokens in `themes.css`. One-off
+  measures and radii without a token stay, counted in
+  `boxSizeTokens.structure.test.ts`.
 
 ## Out of scope
 

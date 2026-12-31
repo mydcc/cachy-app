@@ -713,7 +713,7 @@
         font-size: var(--text-xs);
         color: var(--text-secondary);
         border: 1px solid var(--border-color);
-        border-radius: 0.25rem;
+        border-radius: var(--radius-sm);
         padding: 0 0.35rem;
     }
 </style>

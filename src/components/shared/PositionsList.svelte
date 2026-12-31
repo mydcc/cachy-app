@@ -334,7 +334,7 @@
 </script>
 
 <div
-  class="relative p-2 overflow-y-auto max-h-[500px] scrollbar-thin"
+  class="relative p-2 overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin"
   bind:this={listHost}
 >
   {#if loading && safePositions.length === 0}

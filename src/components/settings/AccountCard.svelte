@@ -298,8 +298,8 @@
         padding: 1rem;
     }
     .status-dot {
-        width: 8px;
-        height: 8px;
+        width: var(--dot-size);
+        height: var(--dot-size);
         border-radius: 50%;
         background: var(--text-secondary);
         opacity: 0.3;

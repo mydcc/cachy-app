@@ -158,7 +158,7 @@
 <div class="flex flex-col @md:flex-row h-full gap-4 min-h-0 min-w-0">
     <!-- Sidebar -->
     <div
-        class="w-full @md:w-1/4 @lg:w-1/5 @md:min-w-[200px] flex flex-col gap-4 max-h-[35vh] shrink-0 @md:max-h-none @md:shrink min-w-0 border-b border-[var(--border-color)] pb-4 @md:border-b-0 @md:border-r @md:pr-4"
+        class="w-full @md:w-1/4 @lg:w-1/5 @md:min-w-[var(--library-nav-min-width)] flex flex-col gap-4 max-h-[var(--library-nav-max-height)] shrink-0 @md:max-h-none @md:shrink min-w-0 border-b border-[var(--border-color)] pb-4 @md:border-b-0 @md:border-r @md:pr-4"
     >
         <!-- Search & Filter -->
         <div
@@ -409,7 +409,7 @@
         transition: all 0.2s;
     }
     .custom-scrollbar::-webkit-scrollbar {
-        width: 6px;
+        width: var(--scrollbar-size);
     }
     .custom-scrollbar::-webkit-scrollbar-thumb {
         background: var(--border-color);

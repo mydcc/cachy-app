@@ -152,7 +152,7 @@
   <span class="font-mono">{label} {amount(price)}{qty ? ` × ${amount(qty)}` : ""}</span>
 {/snippet}
 
-<div class="p-2 overflow-y-auto max-h-[500px] scrollbar-thin">
+<div class="p-2 overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin">
   <div class="flex justify-end mb-1">
     <button
       type="button"

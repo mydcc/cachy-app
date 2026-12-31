@@ -209,7 +209,7 @@
     <ActiveAccountChip />
   {/snippet}
 
-  <div class="flex flex-col gap-3 p-4 min-w-[300px]">
+  <div class="flex flex-col gap-3 p-4 min-w-[var(--dialog-min-width)]">
     <!-- A verified fact, not reassurance — see the header comment. -->
     <p class="note-info" data-track-id="note-leverage-anytime">
       {$_("exchange.accountSettings.leverageAnytime")}

@@ -435,8 +435,8 @@
 
     .dot {
         display: inline-block;
-        width: 8px;
-        height: 8px;
+        width: var(--dot-size);
+        height: var(--dot-size);
         border-radius: 50%;
     }
 

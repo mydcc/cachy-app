@@ -246,7 +246,7 @@
     right: -4px;
     min-width: 16px;
     padding: 0 3px;
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     font-size: var(--text-9px);
     line-height: 16px;
     text-align: center;

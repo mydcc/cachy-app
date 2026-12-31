@@ -260,7 +260,7 @@
 
 <style>
     .custom-scrollbar::-webkit-scrollbar {
-        width: 6px;
+        width: var(--scrollbar-size);
     }
     .custom-scrollbar::-webkit-scrollbar-thumb {
         background: var(--border-color);

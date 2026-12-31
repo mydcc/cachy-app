@@ -2127,7 +2127,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     }
 
     .chart-container :global(.tv-lightweight-charts) {
-        border-radius: 0 0 12px 12px;
+        border-radius: 0 0 var(--radius-xl) var(--radius-xl);
         /* Pin the chart above the optional watermark overlay: when the
            watermark {#if} block mounts later than the chart, Svelte inserts
            it before the template anchors - i.e. after the chart's appended
