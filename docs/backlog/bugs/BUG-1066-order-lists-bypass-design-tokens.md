@@ -2,7 +2,7 @@
 id: BUG-1066
 title: UI styling uses fixed values instead of design tokens
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -51,9 +51,15 @@ BUG-1046 moved the order panel size and close delay into
 ## Acceptance criteria
 
 - [x] Every component under `src/` was checked and the findings are listed
-- [ ] No raw palette colour classes or hardcoded colours remain
-- [ ] Spacing, size, font-size and layer values come from tokens, or carry a reason
-- [ ] A check fails when a new fixed value is added
+- [x] No raw palette colour classes or hardcoded colours remain, apart from
+      those listed with a reason in the colour tests and two rules in
+      `themes.css` (BUG-1097)
+- [x] Spacing, size, font-size and layer values come from tokens, or carry a
+      reason: the remaining literals are counted in the token tests, which the
+      product owner accepted as their reason (2026-12-31). Sizes set by scripts
+      moved to BUG-1097
+- [x] A check fails when a new fixed value is added, in the forms the tests
+      name. Sizes and spacing set by scripts are not covered (BUG-1097)
 
 ## Progress
 
@@ -120,6 +126,12 @@ Open at that point: literal colours in chart or canvas code, including fallbacks
   `scriptColours.structure.test.ts` lists the files with count and reason and
   names the forms it does not see. `themes.css` is read by neither colour test;
   two rules in it still hold a literal. Not checked in a browser.
+- Visual comparison before closing: steps 5a to 6 were compared in Chromium,
+  the build before step 5a against `develop`. 120 views in the dark, light and
+  VIP themes showed no different pixel, computed style or element. Not covered:
+  WebGL effects (switched off), the Market Activity panel, dialogs that need
+  account data, mobile widths other than the calculator, a changed browser font
+  size. The earlier colour steps were meant to change looks and were not compared.
 
 ## Out of scope
 
@@ -127,7 +139,7 @@ Changing how anything looks. This item moves values into tokens.
 
 ## Links
 
-- FEAT-0336, BUG-1046
+- FEAT-0336, BUG-1046, BUG-1097
 
 ## Findings
 
