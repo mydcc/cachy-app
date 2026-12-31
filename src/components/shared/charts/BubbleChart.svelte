@@ -27,7 +27,7 @@
   } from "chart.js";
   import InfoTip from "../InfoTip.svelte";
   import { throttle } from "lodash-es";
-  import { themedChartColors } from "../../../lib/chart/chartJsTheme";
+  import { applyChartDefaults, themedChartColors } from "../../../lib/chart/chartJsTheme";
   import { uiState } from "../../../stores/ui.svelte";
 
   Chart.register(LinearScale, PointElement, ChartTooltip, Legend);
@@ -56,6 +56,7 @@
   let chart: Chart | null = null;
 
   let theme = $derived(themedChartColors(uiState.currentTheme));
+  $effect.pre(() => applyChartDefaults(theme));
 
   let options = $derived({
     responsive: true,

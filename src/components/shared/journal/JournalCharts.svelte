@@ -22,7 +22,6 @@
     import DoughnutChart from "../charts/DoughnutChart.svelte";
     import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
     import { hexToRgba } from "../../../utils/colors";
-    import { readCssColor } from "../../../lib/themeColors";
     import { themedChartColors } from "../../../lib/chart/chartJsTheme";
     import { uiState } from "../../../stores/ui.svelte";
     import { journalState } from "../../../stores/journal.svelte";
@@ -556,7 +555,7 @@
                         <span
                             style="color: {themeColors
                                 ? hexToRgba(themeColors.success, 1)
-                                : readCssColor("--success-color", "#10b981")}"
+                                : "var(--success-ink)"}"
                             >{$_("journal.labels.long")}: {qualData
                                 ?.detailedStats?.winRateLong
                                 ? formatDecimalDynamic(
@@ -568,7 +567,7 @@
                         <span
                             style="color: {themeColors
                                 ? hexToRgba(themeColors.success, 0.6)
-                                : readCssColor("--success-color", "#10b981")}"
+                                : "var(--success-ink)"}"
                             >{$_("journal.labels.short")}: {qualData
                                 ?.detailedStats?.winRateShort
                                 ? formatDecimalDynamic(

@@ -235,14 +235,14 @@ describe("BUG-1066 — literal colours in styles", () => {
   });
 });
 
+// A string that is nothing but a colour.
+const QUOTED = new RegExp(
+  String.raw`["'\`](?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\([^"'\`]*|(?:${NAMED}))["'\`]`,
+  "gi",
+);
+
 // The live chart draws on a canvas: its colours come from chartColors.ts.
 describe("BUG-1066 — live chart colours", () => {
-  // A string that is nothing but a colour.
-  const QUOTED = new RegExp(
-    String.raw`["'\`](?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\([^"'\`]*|(?:${NAMED}))["'\`]`,
-    "gi",
-  );
-
   it("recognises a quoted colour", () => {
     const sample = `a("#fff"); b('rgba(0, 0, 0, 0.5)'); c(\`oklch(0.5 0.1 20)\`); d("Red"); e("transparent", "red-line")`;
 
@@ -287,13 +287,19 @@ describe("BUG-1066 — live chart colours", () => {
 
 describe("BUG-1066 — journal chart colours", () => {
   const src = join(process.cwd(), "src");
-  const files = readdirSync(join(src, "components/shared/charts"), { encoding: "utf-8" })
-    .filter((file) => /Chart\.svelte$/.test(file))
+  const files = readdirSync(join(src, "components/shared/charts"), {
+    recursive: true,
+    encoding: "utf-8",
+  })
+    .filter((file) => file.endsWith(".svelte"))
     .map((file) => `components/shared/charts/${file}`);
 
-  it.each(["lib/chartSetup.ts", ...files])("%s holds no literal colour", (file) => {
-    const text = code(readFileSync(join(src, file), "utf-8"));
-
-    expect(text.match(/["'`](?:#[0-9a-f]{3,8}|(?:rgba?|hsla?)\([^"'`]*)["'`]/gi) ?? []).toEqual([]);
+  it.each([
+    "lib/chartSetup.ts",
+    "components/shared/journal/JournalCharts.svelte",
+    "components/shared/journal/JournalDeepDive.svelte",
+    ...files,
+  ])("%s holds no literal colour", (file) => {
+    expect(code(readFileSync(join(src, file), "utf-8")).match(QUOTED) ?? []).toEqual([]);
   });
 });

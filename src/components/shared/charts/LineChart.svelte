@@ -19,7 +19,7 @@
   import { untrack } from "svelte";
   import { Chart } from "chart.js";
   import "../../../lib/chartSetup";
-  import { themedChartColors } from "../../../lib/chart/chartJsTheme";
+  import { applyChartDefaults, themedChartColors } from "../../../lib/chart/chartJsTheme";
   import { uiState } from "../../../stores/ui.svelte";
   import InfoTip from "../InfoTip.svelte";
   import type { ChartOptions } from "chart.js";
@@ -41,8 +41,11 @@
   let canvas: HTMLCanvasElement;
   let chart: Chart | null = null;
 
+  let theme = $derived(themedChartColors(uiState.currentTheme));
+  $effect.pre(() => applyChartDefaults(theme));
+
   let options = $derived<ChartOptions<"line">>({
-    color: themedChartColors(uiState.currentTheme).text,
+    color: theme.text,
     responsive: true,
     maintainAspectRatio: false,
     plugins: {

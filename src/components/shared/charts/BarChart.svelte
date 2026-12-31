@@ -19,7 +19,7 @@
   import { untrack } from "svelte";
   import { Chart } from "chart.js";
   import "../../../lib/chartSetup";
-  import { themedChartColors } from "../../../lib/chart/chartJsTheme";
+  import { applyChartDefaults, themedChartColors } from "../../../lib/chart/chartJsTheme";
   import { uiState } from "../../../stores/ui.svelte";
   import InfoTip from "../InfoTip.svelte";
   import { throttle } from "lodash-es";
@@ -49,9 +49,12 @@
   let canvas: HTMLCanvasElement;
   let chart: Chart | null = null;
 
+  let theme = $derived(themedChartColors(uiState.currentTheme));
+  $effect.pre(() => applyChartDefaults(theme));
+
   let defaultOptions = $derived({
-    // Caller options carry no colours; re-reading the theme redraws both.
-    color: themedChartColors(uiState.currentTheme).text,
+    // Caller options replace these defaults and then own their colours.
+    color: theme.text,
     responsive: true,
     maintainAspectRatio: false,
     indexAxis: horizontal ? ("y" as const) : ("x" as const),

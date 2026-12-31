@@ -28,17 +28,24 @@ function withAlpha(color: string, alpha: number): string {
 }
 
 export function chartJsColors() {
-  const text = readCssColor("--text-secondary", "#94a3b8");
-  const success = readCssColor("--success-color", "#22c55e");
-  const danger = readCssColor("--danger-color", "#ef4444");
-  const card = readCssColor("--bg-tertiary", "#1e293b");
-  const accent = readCssColor("--accent-color", "#36a2eb");
+  // One style object for all tokens instead of one per read.
+  const style =
+    typeof document === "undefined" ? undefined : getComputedStyle(document.documentElement);
+  const read = (token: string, fallback: string) => readCssColor(token, fallback, style);
+  const text = read("--text-secondary", "#94a3b8");
+  const success = read("--success-color", "#22c55e");
+  const danger = read("--danger-color", "#ef4444");
+  const card = read("--bg-tertiary", "#1e293b");
+  const accent = read("--accent-color", "#36a2eb");
+  const tile = read("--bg-secondary", "#0f172a");
+  // Faint: these lines sit behind the data.
+  const faint = withAlpha(text, 0.2);
   return {
     text,
-    muted: readCssColor("--text-tertiary", "#64748b"),
-    // Several themes wire the border to the card itself, which hides the grid.
-    grid: ensureContrast(readCssColor("--border-color", "#334155"), card, text, 1.5),
-    guide: withAlpha(text, 0.4),
+    muted: read("--text-tertiary", "#64748b"),
+    // Several themes wire the border to a surface colour, which hides the grid.
+    grid: ensureContrast(read("--border-color", "#334155"), tile, faint, 1.5),
+    guide: faint,
     success,
     successFill: withAlpha(success, 0.6),
     danger,
@@ -49,11 +56,10 @@ export function chartJsColors() {
   };
 }
 
-export function applyChartDefaults(): void {
-  const { text, grid } = chartJsColors();
-  Chart.defaults.color = text;
-  Chart.defaults.borderColor = grid;
-  Chart.defaults.scale.grid.color = grid;
+export function applyChartDefaults(colors = chartJsColors()): void {
+  Chart.defaults.color = colors.text;
+  Chart.defaults.borderColor = colors.grid;
+  Chart.defaults.scale.grid.color = colors.grid;
 }
 
 /**
@@ -61,6 +67,5 @@ export function applyChartDefaults(): void {
  * rebuilds the value on a theme switch.
  */
 export function themedChartColors(_theme: string) {
-  applyChartDefaults();
   return chartJsColors();
 }
