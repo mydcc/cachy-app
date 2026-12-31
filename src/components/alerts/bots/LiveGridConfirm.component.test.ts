@@ -121,12 +121,12 @@ describe("LiveGridConfirm — ADR-0031 decision 11", () => {
     render();
 
     expect(fact("account")).toBe("Main account");
-    expect(fact("budget")).toBe("4000 USDT");
-    expect(fact("venueStop")).toBe("38000");
+    expect(fact("budget")).toBe("4,000 USDT");
+    expect(fact("venueStop")).toBe("38,000");
     expect(fact("maxLeverage")).toBe("20x");
     expect(fact("maxDailyLossUsdt")).toBe("300 USDT");
     expect(fact("autoEngageDailyLossUsdt")).toBe("250 USDT");
-    expect(fact("maxLiveGridBudgetUsdt")).toBe("5000 USDT");
+    expect(fact("maxLiveGridBudgetUsdt")).toBe("5,000 USDT");
     expect(fact("maxLiveGridsTotalBudgetUsdt")).toBe(en.botsList.grid.runLive.unset);
   });
 

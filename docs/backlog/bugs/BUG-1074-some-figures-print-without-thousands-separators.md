@@ -2,7 +2,7 @@
 id: BUG-1074
 title: "Some figures print without thousands separators"
 type: bug
-status: ready
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -28,13 +28,19 @@ result strings ungrouped, because other code may parse them.
 
 ## Acceptance criteria
 
-- [ ] Displayed figures and counts from 1000 up carry comma thousands.
+- [x] Displayed figures and counts from 1000 up carry comma thousands.
 - [x] No value that is parsed, copied into an input or sent to a venue changes.
 
-Done (PR 5241): the listed figures, and the trade, import
-and journal counts. Open: the remaining counters that can pass 1000, such as how
-often a bot or an alert fired, grid cycles, funding settlements and analysed
-articles.
+Done (PR 5241): the listed figures, and the trade, import and journal counts.
+Done in the follow-up: the counters that can pass 1000 (bot and alert firings,
+guard repeats, grid cycles, funding settlements, unread and shown rows, audit
+entries, refused attempts, articles and pairs), and the backtest panel's candle
+counts, indices, trail shifts and stop or liquidation prices. Plural texts receive the grouped
+figure as `{shown}`, because `#` follows the app language.
+Also grouped: figures in order-gate refusals and calculator messages, the
+TP/SL windows and chart toast, the margin and volume hints at order entry and
+partial close, the close-all notional, grid ranges, budgets and venue stops,
+calculation lag toasts and the alert filter badges.
 
 ## Out of scope
 

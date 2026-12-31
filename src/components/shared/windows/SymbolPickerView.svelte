@@ -20,7 +20,7 @@
     import { CONSTANTS, icons } from "../../../lib/constants";
     const majorsSet = new Set(CONSTANTS.MAJORS);
     import { _ } from "../../../locales/i18n";
-    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+    import { formatDecimalFixed, groupThousands } from "../../../lib/i18n/formatDecimal";
     import { Decimal } from "decimal.js";
     // FEAT-0998 - figures are written in the app's language.
     import { tradeState } from "../../../stores/trade.svelte";
@@ -266,7 +266,7 @@
             </div>
 
             <div class="text-xs text-[var(--text-secondary)] font-mono">
-                {$_("symbolPicker.pairsCount", { values: { count: sortedAndFilteredSymbols.length } })}
+                {$_("symbolPicker.pairsCount", { values: { count: groupThousands(String(sortedAndFilteredSymbols.length)) } })}
             </div>
         </div>
 

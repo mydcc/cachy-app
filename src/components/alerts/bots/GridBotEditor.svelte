@@ -33,7 +33,7 @@
     import GridBacktestPanel from "./GridBacktestPanel.svelte";
     import GridRiskPanel from "./GridRiskPanel.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
-    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+    import { formatDecimalFixed, groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import {
         GRID_BACKTEST_DEFAULT_DAYS,
@@ -722,7 +722,7 @@
             if (!trailMaxShiftsValid) {
                 refusalField = `${idPrefix}-trail-max`;
                 refusalMessage = t("settings.automation.grid.trailingMaxShiftsInvalid", {
-                    max: MAX_TRAIL_SHIFTS,
+                    max: groupThousands(String(MAX_TRAIL_SHIFTS)),
                 });
                 return null;
             }
@@ -1508,8 +1508,9 @@
                     {:else}
                         {t("settings.automation.grid.trailingReach", {
                             shifts: trailReach.shifts,
-                            lower: trailReach.lower.toSignificantDigits(8).toString(),
-                            upper: trailReach.upper.toSignificantDigits(8).toString(),
+                            shown: groupThousands(String(trailReach.shifts)),
+                            lower: groupThousands(trailReach.lower.toSignificantDigits(8).toString()),
+                            upper: groupThousands(trailReach.upper.toSignificantDigits(8).toString()),
                         })}
                     {/if}
                 </p>
@@ -1822,7 +1823,7 @@
                           })}
                 </dd>
                 <dt>{t("settings.automation.grid.tileBudget")}</dt>
-                <dd data-testid="grid-start-fact-budget">{doc.sizing.amount} USDT</dd>
+                <dd data-testid="grid-start-fact-budget">{groupThousands(doc.sizing.amount)} USDT</dd>
                 <dt>{t("settings.automation.grid.leverage")}</dt>
                 <dd data-testid="grid-start-fact-leverage">{doc.leverage ? `${doc.leverage}x` : "—"}</dd>
             </dl>

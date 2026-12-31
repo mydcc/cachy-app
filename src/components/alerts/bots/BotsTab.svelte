@@ -104,7 +104,7 @@
     import { marketState } from "../../../stores/market.svelte";
     import { journalState } from "../../../stores/journal.svelte";
     import { uiState } from "../../../stores/ui.svelte";
-    import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
+    import { formatDecimalDynamic, groupThousands } from "../../../lib/i18n/formatDecimal";
 
     import { botTrackRecords, entriesForTradeMode } from "../../../lib/botTrackRecord";
     import { logger } from "../../../services/logger";
@@ -1881,11 +1881,11 @@
             <div class="section-head">
                 <h2 id="bot-section-{instanceId}-signals" class="section-title">
                     {$_("settings.automation.botView.signals")}
-                    <span class="tab-count">{activeBotCount}/{bots.length}</span>
+                    <span class="tab-count">{groupThousands(String(activeBotCount))}/{groupThousands(String(bots.length))}</span>
                     {#if shownBots.length !== bots.length}
                         <span class="tab-count" data-testid="bots-shown">
                             {$_("dashboard.controlCenter.countShown", {
-                                values: { shown: shownBots.length, total: bots.length },
+                                values: { shown: groupThousands(String(shownBots.length)), total: groupThousands(String(bots.length)) },
                             })}
                         </span>
                     {/if}
@@ -2019,7 +2019,7 @@
                                                 <details data-testid="bot-guard-history-{bot.id}">
                                                     <summary>
                                                         {$_("settings.automation.guardHistory", {
-                                                            values: { count: guardRowsOf(bot.id).length },
+                                                            values: { count: guardRowsOf(bot.id).length, shown: groupThousands(String(guardRowsOf(bot.id).length)) },
                                                         })}
                                                     </summary>
                                                     <ul>
@@ -2027,7 +2027,7 @@
                                                             <li>
                                                                 <span>{guardLabel(guard.reason)}</span>
                                                                 <span class="control-table-mono">
-                                                                    ×{guard.count} · {formatAt(guard.lastAtMs)}
+                                                                    ×{groupThousands(String(guard.count))} · {formatAt(guard.lastAtMs)}
                                                                 </span>
                                                             </li>
                                                         {/each}
@@ -2054,11 +2054,11 @@
             <div class="section-head">
                 <h2 id="bot-section-{instanceId}-grids" class="section-title">
                     {$_("settings.automation.botView.grids")}
-                    <span class="tab-count">{activeGridCount}/{gridViews.length}</span>
+                    <span class="tab-count">{groupThousands(String(activeGridCount))}/{groupThousands(String(gridViews.length))}</span>
                     {#if shownGrids.length !== gridViews.length}
                         <span class="tab-count" data-testid="grids-shown">
                             {$_("dashboard.controlCenter.countShown", {
-                                values: { shown: shownGrids.length, total: gridViews.length },
+                                values: { shown: groupThousands(String(shownGrids.length)), total: groupThousands(String(gridViews.length)) },
                             })}
                         </span>
                     {/if}
@@ -2198,7 +2198,7 @@
                                     {#if view.trail}
                                         <span class="grid-spacing-label" data-testid={`control-grid-trail-${g.id}`}>
                                             {$_("botsList.grid.trailShifts", {
-                                                values: { shifts: view.trail.shifts, max: view.trail.max },
+                                                values: { shifts: groupThousands(String(view.trail.shifts)), max: groupThousands(String(view.trail.max)) },
                                             })}
                                         </span>
                                     {/if}

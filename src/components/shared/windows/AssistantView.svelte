@@ -24,6 +24,7 @@
     import { settingsState } from "../../../stores/settings.svelte";
     import { tradeState } from "../../../stores/trade.svelte";
     import { _ } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { TranslationKey } from "../../../locales/schema";
     import { assistantMarkdown } from "../../../actions/assistantMarkdown";
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
@@ -471,9 +472,9 @@
             {#if contextSummary}
                 <div class="context-panel-wrapper">
                     <button class="context-toggle" onclick={() => showContextPanel = !showContextPanel}>
-                        {$_("assistant.contextDuration", { values: { ms: contextSummary.durationMs } })}
+                        {$_("assistant.contextDuration", { values: { ms: groupThousands(String(contextSummary.durationMs)) } })}
                         <span class="divider">|</span>
-                        {$_("assistant.contextNews", { values: { count: contextSummary.newsCount } })}
+                        {$_("assistant.contextNews", { values: { count: groupThousands(String(contextSummary.newsCount)) } })}
                         <span class="divider">|</span>
                         {$_("assistant.contextTech", { values: { status: contextSummary.hasTechnicals ? "✅" : "❌" } })}
                         <span class="chevron" class:open={showContextPanel}>▼</span>
@@ -498,7 +499,7 @@
                                         </td>
                                     </tr>
                                     <tr><td>{$_("assistant.columnTechnicals")}</td><td>{contextSummary.hasTechnicals ? $_("assistant.valueLoaded") : $_("assistant.valueNone")}</td></tr>
-                                    <tr><td>{$_("assistant.columnNews")}</td><td>{contextSummary.newsCount > 0 ? $_("assistant.articlesCount", { values: { count: contextSummary.newsCount } }) : $_("assistant.valueNone")}</td></tr>
+                                    <tr><td>{$_("assistant.columnNews")}</td><td>{contextSummary.newsCount > 0 ? $_("assistant.articlesCount", { values: { count: groupThousands(String(contextSummary.newsCount)) } }) : $_("assistant.valueNone")}</td></tr>
                                     <tr><td>{$_("assistant.columnCmc")}</td><td>{contextSummary.hasCmc ? $_("assistant.valueLoaded") : $_("assistant.valueNoApiKey")}</td></tr>
                                     {#if contextSummary.timedOut}
                                         <tr><td colspan="2" class="warning-text">{$_("assistant.contextTimedOut")}</td></tr>

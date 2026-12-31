@@ -80,3 +80,20 @@ export function groupThousands(text: string): string {
     integer.replace(/\B(?=(\d{3})+$)/g, ","),
   );
 }
+
+const REFUSAL_FIGURES = ["limit", "actual", "expected", "step", "referencePrice", "entryPrice", "tolerance", "age"];
+
+/**
+ * The amounts of an order refusal, grouped for reading. The raw values stay
+ * what the gate and the audit log hold. An id is not an amount.
+ *
+ * Display only. Never parse the result back into a number.
+ */
+export function groupRefusalFigures(values: Record<string, string>): Record<string, string> {
+  const out = { ...values };
+  if (/id$/i.test(out.field ?? "")) return out;
+  for (const key of REFUSAL_FIGURES) {
+    if (/^(?:[<>]=? )?-?\d+(?:\.\d+)?$/.test(out[key] ?? "")) out[key] = groupThousands(out[key]);
+  }
+  return out;
+}

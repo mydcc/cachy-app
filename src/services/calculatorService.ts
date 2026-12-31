@@ -7,6 +7,7 @@
  * (at your option) any later version.
  */
 
+import { groupThousands } from "../lib/i18n/formatDecimal";
 import Decimal from "decimal.js";
 import { parseDecimal, formatDynamicDecimal } from "../utils/utils";
 import { CONSTANTS } from "../lib/constants";
@@ -341,12 +342,12 @@ export class CalculatorService {
         const $t = get(_);
         if (meta.minTradeVolume !== undefined && meta.minTradeVolume !== null &&
             baseMetrics.positionSize.lt(meta.minTradeVolume)) {
-            const size = baseMetrics.positionSize.toString();
-            const minimum = meta.minTradeVolume.toString();
+            const size = groupThousands(baseMetrics.positionSize.toString());
+            const minimum = groupThousands(meta.minTradeVolume.toString());
             // The size grows in proportion to the risk, so this is the risk
             // that reaches the minimum. Rounded up: rounding down would refuse again.
             const needed = (risk: Decimal) =>
-                risk.times(meta.minTradeVolume!).div(unroundedSize).toSignificantDigits(3, Decimal.ROUND_UP).toFixed();
+                groupThousands(risk.times(meta.minTradeVolume!).div(unroundedSize).toSignificantDigits(3, Decimal.ROUND_UP).toFixed());
             // An amount of 0 drove nothing: the percentage sized this.
             if (currentTradeState.isRiskAmountLocked && parseDecimal(currentTradeState.riskAmount).gt(0)) {
                 this.refuse($t("calculator.errors.sizeBelowMinimumAmount", {
@@ -364,7 +365,7 @@ export class CalculatorService {
         if (meta.maxMarketOrderVolume !== undefined && meta.maxMarketOrderVolume !== null &&
             baseMetrics.positionSize.gt(meta.maxMarketOrderVolume)) {
             this.refuse($t("calculator.errors.sizeAboveMaximum", {
-                values: { size: baseMetrics.positionSize.toString(), maximum: meta.maxMarketOrderVolume.toString() },
+                values: { size: groupThousands(baseMetrics.positionSize.toString()), maximum: groupThousands(meta.maxMarketOrderVolume.toString()) },
             }));
             return;
         }
@@ -729,26 +730,26 @@ export class CalculatorService {
           if (tp.price.lte(values.stopLossPrice))
             return {
               status: CONSTANTS.STATUS_INVALID,
-              message: $t("calculator.errors.tpBelowSl", { values: { price: tp.price.toFixed(4) } }),
+              message: $t("calculator.errors.tpBelowSl", { values: { price: groupThousands(tp.price.toFixed(4)) } }),
               fields: ["targets"],
             };
           if (tp.price.lte(values.entryPrice))
             return {
               status: CONSTANTS.STATUS_INVALID,
-              message: $t("calculator.errors.tpAboveEntry", { values: { price: tp.price.toFixed(4) } }),
+              message: $t("calculator.errors.tpAboveEntry", { values: { price: groupThousands(tp.price.toFixed(4)) } }),
               fields: ["targets"],
             };
         } else {
           if (tp.price.gte(values.stopLossPrice))
             return {
               status: CONSTANTS.STATUS_INVALID,
-              message: $t("calculator.errors.tpAboveSl", { values: { price: tp.price.toFixed(4) } }),
+              message: $t("calculator.errors.tpAboveSl", { values: { price: groupThousands(tp.price.toFixed(4)) } }),
               fields: ["targets"],
             };
           if (tp.price.gte(values.entryPrice))
             return {
               status: CONSTANTS.STATUS_INVALID,
-              message: $t("calculator.errors.tpBelowEntry", { values: { price: tp.price.toFixed(4) } }),
+              message: $t("calculator.errors.tpBelowEntry", { values: { price: groupThousands(tp.price.toFixed(4)) } }),
               fields: ["targets"],
             };
         }

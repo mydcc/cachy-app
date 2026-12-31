@@ -24,6 +24,7 @@
 -->
 <script lang="ts">
     import { _ } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import ControlTable from "../controlcenter/ControlTable.svelte";
     import { SHADOW_LEDGER_MAX_RECORDS } from "../../../services/alertEngine/shadowLedger";
     import type { FiringEntry } from "./manageView";
@@ -66,14 +67,14 @@
         </select>
     </label>
     <span class="log-cap">
-        {$_("dashboard.alerts.manageList.logCap", { values: { count: SHADOW_LEDGER_MAX_RECORDS } })}
+        {$_("dashboard.alerts.manageList.logCap", { values: { count: groupThousands(String(SHADOW_LEDGER_MAX_RECORDS)) } })}
     </span>
 </div>
 
 {#if shown.length === 0}
     <div class="empty-state">{$_("dashboard.alerts.manageList.logEmpty")}</div>
 {:else}
-    <ControlTable label={$_("dashboard.alerts.manageList.tabLog", { values: { count: shown.length } })} wide>
+    <ControlTable label={$_("dashboard.alerts.manageList.tabLog", { values: { count: groupThousands(String(shown.length)) } })} wide>
         <thead>
             <tr>
                 <th scope="col">{$_("dashboard.alerts.manageList.colSymbol")}</th>

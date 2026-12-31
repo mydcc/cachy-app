@@ -95,7 +95,7 @@ describe("closeAllFlow", () => {
         const message = render();
         expect(title).toBe("trade.closeAllConfirmTitle");
         expect(message).toBe(
-            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmAccountWideMessage {"count":"2","notional":"102000.00"}<br><br>trade.closeAllNotionalAtMark',
+            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmAccountWideMessage {"count":"2","notional":"102,000.00"}<br><br>trade.closeAllNotionalAtMark',
         );
         expect(closeAllMock).toHaveBeenCalledTimes(1);
         expect(closeAllMock).toHaveBeenCalledWith(
@@ -122,7 +122,7 @@ describe("closeAllFlow", () => {
         const message = render();
         expect(title).toBe("trade.closeAllConfirmTitle");
         expect(message).toBe(
-            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmMessage {"count":"1","notional":"51000.00"}<br><br>trade.closeAllNotionalAtMark',
+            'common.accountLine {"account":"Bitunix"}<br><br>trade.closeAllConfirmMessage {"count":"1","notional":"51,000.00"}<br><br>trade.closeAllNotionalAtMark',
         );
         expect(type).toBe("confirm");
         expect(closeAllMock).toHaveBeenCalledWith(
@@ -258,7 +258,7 @@ describe("closeAllFlow", () => {
 
         const message = (showMock.mock.calls[0][1] as () => string)();
         // 2 × 50000 entry, not 2 × 0 mark.
-        expect(message).toContain("100000");
+        expect(message).toContain("100,000");
     });
 
     it("surfaces exact multi-symbol close progress counts and symbols via info toasts and manages beforeunload", async () => {
@@ -321,18 +321,18 @@ describe("closeAllFlow dialog figures (BUG-1023, BUG-1018)", () => {
 
         const pending = confirmAndCloseAllPositions();
         const render = showMock.mock.calls[0][1] as () => string;
-        expect(render()).toContain('"count":"2","notional":"102000.00"');
+        expect(render()).toContain('"count":"2","notional":"102,000.00"');
 
         positionsMock.list = [position("ETHUSDT")] as never[];
-        expect(render()).toContain('"count":"1","notional":"51000.00"');
+        expect(render()).toContain('"count":"1","notional":"51,000.00"');
 
         answer(true);
         await expect(pending).resolves.toEqual({ confirmed: 1 });
     });
 
     it.each([
-        ["a mark price", new Decimal(51000), "trade.closeAllNotionalAtMark", "51000.00"],
-        ["no mark price", new Decimal(0), 'trade.closeAllNotionalAtEntry {"count":"1"}', "50000.00"],
+        ["a mark price", new Decimal(51000), "trade.closeAllNotionalAtMark", "51,000.00"],
+        ["no mark price", new Decimal(0), 'trade.closeAllNotionalAtEntry {"count":"1"}', "50,000.00"],
     ])("says which price the notional stands on with %s", async (_name, markPrice, basis, notional) => {
         positionsMock.list = [{ ...position("BTCUSDT"), markPrice }] as never[];
         showMock.mockResolvedValue(false);

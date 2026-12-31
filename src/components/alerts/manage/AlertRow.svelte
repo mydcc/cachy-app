@@ -29,6 +29,7 @@
 -->
 <script lang="ts">
     import { _ } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { TranslationKey } from "../../../locales/schema";
     import {
         EVALUATION_KEYS,
@@ -129,7 +130,7 @@
     */
     let firedTimes = $derived(
         row.firedCount > 0 && row.status !== "fired"
-            ? $_("dashboard.alerts.manageList.firedTimes", { values: { count: row.firedCount } })
+            ? $_("dashboard.alerts.manageList.firedTimes", { values: { count: groupThousands(String(row.firedCount)) } })
             : "",
     );
 

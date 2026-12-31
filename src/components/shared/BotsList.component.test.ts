@@ -45,7 +45,7 @@ import type { RuleDocument } from "../../lib/rules/types";
 import { CONSTANTS } from "../../lib/constants";
 import { RULES_STORAGE_KEY } from "../../services/alertEngine/migrateAlertsToRules";
 import { paperExchange, setPaperPriceFeed } from "../../services/paperExchange";
-import { recordBotEntry } from "../../services/alertEngine/ruleStateStore";
+import { recordBotEntry, RULE_STATE_STORAGE_KEY } from "../../services/alertEngine/ruleStateStore";
 import { recordBotGuard } from "../../services/alertEngine/botGuardStore";
 
 const closeBotOwnedPositionsMock = vi.hoisted(() =>
@@ -109,16 +109,8 @@ function lookup(bundle: Record<string, unknown>, key: string): string {
 }
 
 vi.mock("../../locales/i18n", async () => {
-    const { readable } = await import("svelte/store");
-    const { resolvePlurals } = await import("../../tests/helpers/i18nMessages");
-    const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
-        const template = resolvePlurals(lookup(en, key) ?? key, options?.values);
-        return Object.entries(options?.values ?? {}).reduce(
-            (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
-            template,
-        );
-    };
-    return { _: readable(translate), locale: readable("en"), setLocale: vi.fn() };
+    const { i18nModule } = await import("../../tests/helpers/i18nMessages");
+    return i18nModule();
 });
 
 import BotsList from "./BotsList.svelte";
@@ -751,6 +743,18 @@ describe("FEAT-0822 — firing limits and the kill switch", () => {
         );
     });
 
+    it("groups firing and guard counts from 1,000 up (BUG-1074)", () => {
+        seedBots(botDocument("bot-1"));
+        localStorage.setItem(RULE_STATE_STORAGE_KEY, JSON.stringify({ "bot-1": { fired_count: 1234, last_fired_ms: 1 } }));
+        for (let i = 0; i < 1001; i++) recordBotGuard("bot-1", "slot-reserved", i * 60_000);
+        alertState.guardsVersion += 1;
+        render();
+
+        const row = rowOf("bot-1")!;
+        expect(row.textContent).toContain("Fired 1,234 times");
+        expect(row.querySelector('[data-testid="bot-guard-line"]')?.textContent).toContain("×1,001");
+    });
+
     it("shows awaiting confirmation while a signal waits for its candle", () => {
         seedBots(botDocument("bot-1", { entry_trigger: "confirmation" }));
 
@@ -866,7 +870,7 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
 
         const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
         // 90000–100000 in five steps of 2000, moved up two.
-        expect(row.textContent).toContain("94000 – 104000");
+        expect(row.textContent).toContain("94,000 – 104,000");
         expect(row.querySelector('[data-testid="grid-trail-shifts"]')!.textContent).toContain("trailed 2/5");
     });
 

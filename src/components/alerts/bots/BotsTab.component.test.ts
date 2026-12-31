@@ -102,20 +102,8 @@ vi.mock("../../../services/logger", () => ({
 }));
 
 vi.mock("../../../locales/i18n", async () => {
-  const { readable } = await import("svelte/store");
-  const { resolvePlurals } = await import("../../../tests/helpers/i18nMessages");
-  const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
-    let value: unknown = en;
-    for (const part of key.split(".")) {
-      value = (value as Record<string, unknown>)?.[part];
-    }
-    if (typeof value !== "string") return key;
-    return Object.entries(options?.values ?? {}).reduce(
-      (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
-      resolvePlurals(value, options?.values),
-    );
-  };
-  return { _: readable(translate), locale: readable("en") };
+  const { i18nModule } = await import("../../../tests/helpers/i18nMessages");
+  return i18nModule();
 });
 
 import BotsTabTestHost, { botsTabHost } from "./BotsTabTestHost.svelte";
@@ -1960,6 +1948,19 @@ describe("FEAT-0822 — stop-all and the guard history", () => {
       translation(en as Record<string, unknown>, "botsList.guard.slotReserved"),
     );
     expect(rows[1].textContent).toContain("×1");
+  });
+
+  it("groups a repeat count from 1,000 up (BUG-1074)", () => {
+    localStorage.clear();
+    storedRules = [storedBot("bot-1")];
+    render();
+
+    for (let i = 0; i < 1001; i++) recordBotGuard("bot-1", "slot-reserved", i * 60_000);
+    alertState.guardsVersion += 1;
+    flushSync();
+
+    expect(host.querySelector('[data-testid="bot-guard-history-bot-1"] li')?.textContent).toContain("×1,001");
+    expect(host.querySelector('[data-testid="bot-guard-history-bot-1"] summary')?.textContent).toContain("Guard history (1 ");
   });
 });
 

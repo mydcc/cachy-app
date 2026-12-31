@@ -14,6 +14,7 @@
   import { newsStore } from "../../stores/news.svelte";
   import { windowManager } from "../../lib/windows/WindowManager.svelte";
   import { _ } from "../../locales/i18n";
+  import { groupThousands } from "../../lib/i18n/formatDecimal";
   import { slide } from "svelte/transition";
   import type { NewsItem } from "../../services/newsTypes";
   import { frameSupportService } from "../../services/frameSupportService";
@@ -367,7 +368,7 @@
       >
         <div class="flex justify-between items-center">
           <span class="text-xs text-[var(--text-secondary)] font-medium">
-            {$_("news.articlesAnalyzed", { values: { count: news.length } })}
+            {$_("news.articlesAnalyzed", { values: { count: groupThousands(String(news.length)) } })}
           </span>
           <button
             type="button"

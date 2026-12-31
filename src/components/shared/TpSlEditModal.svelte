@@ -16,6 +16,7 @@
 -->
 
 <script lang="ts">
+  import { groupRefusalFigures } from "../../lib/i18n/formatDecimal";
   import { Decimal } from "decimal.js";
   import { get } from "svelte/store";
   import { activeExchange, type TpSlOrder } from "../../services/exchange";
@@ -200,7 +201,7 @@
         )
       : null;
     if (refusal) {
-      error = get(_)(refusal.messageKey, { values: refusal.values });
+      error = get(_)(refusal.messageKey, { values: groupRefusalFigures(refusal.values) });
       return;
     }
 

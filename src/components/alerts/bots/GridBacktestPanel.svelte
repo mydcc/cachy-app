@@ -27,7 +27,7 @@
     import { Decimal } from "decimal.js";
     import InfoTip from "../../shared/InfoTip.svelte";
     import { gridRefusalKey } from "../../shared/gridRefusalKey";
-    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+    import { formatDecimalFixed, groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { SentenceTranslator } from "../../../lib/rules/ruleSentence";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import { GRID_BACKTEST_PERIODS_DAYS } from "../../../services/alertEngine/gridCandleLoader";
@@ -167,9 +167,9 @@
     {#if report !== null}
         <p class="text-[var(--text-primary)]" data-testid="grid-backtest-summary">
             {t("settings.automation.grid.backtestSummary", {
-                candles: report.replay.candlesRead,
-                available: report.replay.candlesAvailable,
-                fills: report.replay.fills.length,
+                candles: groupThousands(String(report.replay.candlesRead)),
+                available: groupThousands(String(report.replay.candlesAvailable)),
+                fills: groupThousands(String(report.replay.fills.length)),
                 realised: money(report.replay.realisedPnl),
                 unrealised: money(report.replay.unrealisedPnl),
                 equity: money(report.replay.equity),
@@ -186,14 +186,14 @@
                 {#if report.funding === null}
                     {t("settings.automation.grid.backtestFundingUnknown")}
                 {:else if fundingCostsOnly && !report.funding.paid.gt(0)}
-                    {t("settings.automation.grid.backtestFundingNoCost", { count: report.funding.settlements })}
+                    {t("settings.automation.grid.backtestFundingNoCost", { count: report.funding.settlements, shown: groupThousands(String(report.funding.settlements)) })}
                 {:else}
                     {t(
                         report.funding.paid.isNegative()
                             ? "settings.automation.grid.backtestFundingReceived"
                             : "settings.automation.grid.backtestFundingPaid",
                         // Four places: small amounts must not read as zero.
-                        { amount: formatDecimalFixed(report.funding.paid.abs(), 4), count: report.funding.settlements },
+                        { amount: formatDecimalFixed(report.funding.paid.abs(), 4), count: report.funding.settlements, shown: groupThousands(String(report.funding.settlements)) },
                     )}
                 {/if}
             </p>
@@ -220,19 +220,19 @@
         <p class="text-[var(--text-secondary)]" data-testid="grid-backtest-stop">
             {#if report.replay.stopped?.candleIndex === 0}
                 {t("settings.automation.grid.backtestStoppedAtOnce", {
-                    level: report.replay.stopped.level.toFixed(),
-                    reached: report.replay.stopped.reached.toFixed(),
+                    level: groupThousands(report.replay.stopped.level.toFixed()),
+                    reached: groupThousands(report.replay.stopped.reached.toFixed()),
                 })}
             {:else if report.replay.stopped !== null}
                 {t("settings.automation.grid.backtestStopped", {
-                    index: report.replay.stopped.candleIndex,
-                    price: report.replay.stopped.price.toFixed(),
+                    index: groupThousands(String(report.replay.stopped.candleIndex)),
+                    price: groupThousands(report.replay.stopped.price.toFixed()),
                 })}
             {:else}
                 {t("settings.automation.grid.backtestNotStopped")}
             {/if}
             {#if report.replay.trailShifts > 0}
-                {t("settings.automation.grid.backtestTrail", { shifts: report.replay.trailShifts })}
+                {t("settings.automation.grid.backtestTrail", { shifts: report.replay.trailShifts, shown: groupThousands(String(report.replay.trailShifts)) })}
             {/if}
         </p>
 
@@ -254,8 +254,8 @@
                                 ? "settings.automation.grid.directionLong"
                                 : "settings.automation.grid.directionShort",
                         ),
-                        price: reach.price.toSignificantDigits(8).toFixed(),
-                        index: reach.candleIndex,
+                        price: groupThousands(reach.price.toSignificantDigits(8).toFixed()),
+                        index: groupThousands(String(reach.candleIndex)),
                     })}
                 </p>
             {/each}

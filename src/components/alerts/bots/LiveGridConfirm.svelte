@@ -25,6 +25,7 @@
     import { untrack } from "svelte";
     import type { Decimal } from "decimal.js";
     import { _ } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { TranslationKey } from "../../../locales/schema";
     import type { GridDocument } from "../../../lib/rules/types";
     import type { GridActionResult, GridStartOptions } from "../../../services/alertEngine/gridRuntime";
@@ -118,7 +119,7 @@
         }
         const stops = protectiveStopPrices(gridPriceStops(grid));
         const prices = [stops.long, stops.short].filter((p): p is Decimal => p !== null);
-        return prices.length === 0 ? "—" : prices.map((p) => p.toString()).join(" / ");
+        return prices.length === 0 ? "—" : prices.map((p) => groupThousands(p.toString())).join(" / ");
     });
 
     /* BUG-1033 — the mode the start will check, named before the button is pressed. */
@@ -160,7 +161,7 @@
         // BUG-1064 — a refusal may repeat the notice word for word; numbered,
         // every press visibly has its own answer.
         return $_("botsList.grid.runLive.refusedAttempt", {
-            values: { count: String(refusals), reason },
+            values: { count: groupThousands(String(refusals)), reason },
         });
     });
     /* A switch engaged after the refusal can be released too. */
@@ -182,7 +183,7 @@
     function limitText(key: LiveGridLimitKey): string {
         const value = limits[key];
         if (value === null) return $_("botsList.grid.runLive.unset");
-        return key === "maxLeverage" ? `${value.toString()}x` : `${value.toString()} USDT`;
+        return key === "maxLeverage" ? `${value.toString()}x` : `${groupThousands(value.toString())} USDT`;
     }
 
     async function run(): Promise<void> {
@@ -227,7 +228,7 @@
         <dt>{$_("botsList.grid.runLive.market")}</dt>
         <dd data-testid="live-fact-market">{grid.symbol}</dd>
         <dt>{$_("botsList.grid.runLive.budget")}</dt>
-        <dd data-testid="live-fact-budget">{grid.sizing.amount} USDT</dd>
+        <dd data-testid="live-fact-budget">{groupThousands(grid.sizing.amount)} USDT</dd>
         <dt>{$_("botsList.grid.runLive.leverage")}</dt>
         <dd data-testid="live-fact-leverage">{grid.leverage ? `${grid.leverage}x` : "—"}</dd>
         <dt>{$_("botsList.grid.runLive.positionMode")}</dt>

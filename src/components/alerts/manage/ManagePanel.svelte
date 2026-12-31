@@ -34,6 +34,7 @@
 <script lang="ts">
     import { alertState } from "../../../stores/alerts.svelte";
     import { _, locale } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import { intlTagFor } from "../../../lib/i18n/intlTag";
     import {
         acknowledgeCutoverNotice,
@@ -565,7 +566,7 @@
             {$_("dashboard.alerts.manageList.noMatches")}
         </div>
     {:else}
-        <ControlTable label={$_("dashboard.alerts.manageList.tabAlerts", { values: { count: visibleRows.length } })} wide>
+        <ControlTable label={$_("dashboard.alerts.manageList.tabAlerts", { values: { count: groupThousands(String(visibleRows.length)) } })} wide>
             <thead>
                 <tr>
                     <th scope="col">{$_("dashboard.alerts.manageList.colName")}</th>

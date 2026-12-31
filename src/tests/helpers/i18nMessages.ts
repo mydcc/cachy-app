@@ -56,7 +56,7 @@ export function messageFrom(
  */
 export function resolvePlurals(template: string, values?: Record<string, unknown>): string {
     const resolved = template.replace(
-        /\{(\w+), plural, one \{([^}]*)\} other \{([^}]*)\}\}/g,
+        /\{(\w+), plural, one \{((?:[^{}]|\{\w+\})*)\} other \{((?:[^{}]|\{\w+\})*)\}\}/g,
         (_match, name: string, one: string, other: string) => {
             if (!values || !(name in values)) {
                 throw new Error(`resolvePlurals: no value for {${name}, plural, …}`);

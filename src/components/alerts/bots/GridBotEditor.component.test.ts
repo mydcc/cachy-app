@@ -316,7 +316,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(fact("symbol")).toBe("BTCUSDT");
             expect(fact("side")).toBe(lookup(en as Record<string, unknown>, "settings.automation.grid.sideLong"));
             expect(fact("range")).toBe("40000 – 44000 · 4 levels");
-            expect(fact("budget")).toBe("4000 USDT");
+            expect(fact("budget")).toBe("4,000 USDT");
             expect(fact("leverage")).toBe("10x");
             expect(dialog.textContent).not.toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterHint"),
@@ -1006,7 +1006,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
             // 40000–44000 in steps of 1000: the limit allows six, max_shifts five.
             expect(host.querySelector('[data-testid="grid-trail-reach"]')!.textContent).toContain(
-                "At most 5 steps; the range then spans about 45000 – 49000",
+                "At most 5 steps; the range then spans about 45,000 – 49,000",
             );
             save();
             const saved = onsave.mock.calls[0][0] as GridDocument;
@@ -1033,7 +1033,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
             save();
             expect(onsave).not.toHaveBeenCalled();
-            expect(host.querySelector('[data-testid="grid-editor-refusal"]')?.textContent).toContain("1 to 1000");
+            expect(host.querySelector('[data-testid="grid-editor-refusal"]')?.textContent).toContain("1 to 1,000");
         });
 
         it("drops trailing when the grid becomes neutral", () => {

@@ -256,6 +256,14 @@ describe("FEAT-0389: ManagePanel keeps the old modal's list behaviour", () => {
     expect(counts.alerts).toBe(2);
   });
 
+  it("groups how often an alert fired from 1,000 up (BUG-1074)", () => {
+    seedRules([rule({ id: "busy", frequency: "every_time" })], { busy: 1234 });
+
+    const el = render();
+
+    expect(el.querySelector(".fired-count")?.textContent).toContain("1,234");
+  });
+
   it("keeps a once rule that fired visible with its Fired status", () => {
     seedRules([rule({ id: "spent", symbol: "SOLUSDT", enabled: false })], { spent: 1 });
 

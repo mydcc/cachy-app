@@ -82,7 +82,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         buildPositionsQueryParams,
     } from "../../../utils/exchange/venueQueries";
     import { unwrapApiEnvelope, deriveTickSizeFromPrice } from "../../../utils/utils";
-    import { formatDecimalDynamic, formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+    import { formatDecimalDynamic, formatDecimalFixed, groupRefusalFigures, groupThousands } from "../../../lib/i18n/formatDecimal";
     import {
         buildAxisFormatters,
         formatCountdown,
@@ -880,9 +880,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         if (side !== null && refusal === null) return true;
         toastService.error(
             refusal
-                ? get(_)(refusal.messageKey, { values: refusal.values })
+                ? get(_)(refusal.messageKey, { values: groupRefusalFigures(refusal.values) })
                 : get(_)("orderGate.invalidTpSlLevel", {
-                      values: { field, actual: price.toString() },
+                      values: { field, actual: groupThousands(price.toString()) },
                   }),
         );
         priceLineManager?.restoreLine(kind);

@@ -22,7 +22,7 @@ import { Decimal } from "decimal.js";
 import en from "../../../locales/locales/en.json";
 import de from "../../../locales/locales/de.json";
 import GridBacktestPanel from "./GridBacktestPanel.svelte";
-import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
+import { translateFrom } from "../../../tests/helpers/i18nMessages";
 import { makeReactiveProps } from "../../shared/windows/reactiveProps.helper.svelte";
 import GridBotEditor from "./GridBotEditor.svelte";
 import type { GridDocument } from "../../../lib/rules/types";
@@ -34,20 +34,9 @@ import type {
 
 const D = (v: string | number) => new Decimal(v);
 
-function lookup(bundle: Record<string, unknown>, key: string): string {
-    return key
-        .split(".")
-        .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)?.[part], bundle) as string;
-}
-
+/** Throws on a missing key or placeholder value instead of rendering it. */
 function makeTranslator(bundle: Record<string, unknown>) {
-    return (key: string, values?: Record<string, unknown>) => {
-        const template = resolvePlurals(lookup(bundle, key) ?? key, values);
-        return Object.entries(values ?? {}).reduce(
-            (text, [name, val]) => text.replaceAll(`{${name}}`, String(val)),
-            template,
-        );
-    };
+    return (key: string, values?: Record<string, unknown>) => translateFrom(key, bundle, values);
 }
 
 function report(overrides: Partial<GridBacktestReport> = {}): GridBacktestReport {
@@ -177,7 +166,34 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
         expect(text("grid-backtest-unmodelled")).toContain("something-new");
     });
 
-    it("says where the stop fired", () => {
+    it("groups candle counts, shifts and prices from 1,000 up (BUG-1074)", () => {
+    const base = report();
+    show({
+      ok: true,
+      source,
+      report: report({
+        replay: {
+          ...base.replay,
+          candlesRead: 2160,
+          candlesAvailable: 2161,
+          trailShifts: 1000,
+          stopped: { candleIndex: 1500, price: D("65000.5"), level: D("64000"), reached: D("63000") },
+        },
+        liquidation: {
+          gate: { verdict: "clear", checks: [] },
+          reached: [{ direction: "long", price: D("61000.25"), candleIndex: 1600 }],
+        },
+      }),
+    });
+
+    expect(text("grid-backtest-summary")).toContain("Read 2,160 of 2,161 candles");
+    expect(text("grid-backtest-stop")).toContain("candle 1,500 (price 65,000.5)");
+    expect(text("grid-backtest-stop")).toContain("1,000 times");
+    expect(text("grid-backtest-reached")).toContain("61,000.25");
+    expect(text("grid-backtest-reached")).toContain("candle 1,600");
+  });
+
+  it("says where the stop fired", () => {
         show({
             ok: true,
             source,
@@ -187,7 +203,7 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
         });
 
         expect(text("grid-backtest-stop")).toContain("candle 7");
-        expect(text("grid-backtest-stop")).toContain("38000");
+        expect(text("grid-backtest-stop")).toContain("38,000");
     });
 
     it("raises an alert when a read candle reached a liquidation price", () => {
@@ -204,7 +220,7 @@ describe("GridBacktestPanel — FEAT-0880 report", () => {
 
         const reached = host.querySelector('[data-testid="grid-backtest-reached"]')!;
         expect(reached.getAttribute("role")).toBe("alert");
-        expect(reached.textContent).toContain("39000");
+        expect(reached.textContent).toContain("39,000");
         expect(reached.textContent).toContain("candle 3");
     });
 
@@ -473,14 +489,22 @@ describe("GridBacktestPanel — funding estimate (FEAT-0904)", () => {
 
   it("counts one settlement in the singular, in both languages", () => {
     for (const [bundle, plural] of [
-      [en, "{count, plural, one {# settlement} other {# settlements}}"],
-      [de, "{count, plural, one {{count} Abrechnung} other {{count} Abrechnungen}}"],
+      [en, "{count, plural, one {{shown} settlement} other {{shown} settlements}}"],
+      [de, "{count, plural, one {{shown} Abrechnung} other {{shown} Abrechnungen}}"],
     ] as const) {
       const g = bundle.settings.automation.grid;
       for (const key of ["backtestFundingPaid", "backtestFundingReceived", "backtestFundingNoCost"] as const) {
         expect(g[key]).toContain(plural);
       }
     }
+  });
+
+  it("groups a settlement count from 1,000 up in both languages (BUG-1074)", () => {
+    expect(line({ paid: D("1.234"), settlements: 1500 })).toContain("1,500 settlements");
+  });
+
+  it("groups the count on the line without funding costs too (BUG-1074)", () => {
+    expect(line({ paid: D("0"), settlements: 1500 })).toContain("1,500 settlements");
   });
 
   it("renders the singular settlement line, resolved", () => {
@@ -577,7 +601,7 @@ describe("GridBacktestPanel — what a run could and could not do (BUG-1029, BUG
 
             const shown = show({ ok: true, report: report({ replay }), source }, bundle);
 
-            expect(shown).toContain("43200");
+            expect(shown).toContain("43,200");
             expect(shown).toContain(
                 makeTranslator(bundle)("settings.automation.grid.backtestStoppedAtOnce", {
                     level: "68",
