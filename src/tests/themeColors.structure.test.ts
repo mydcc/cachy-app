@@ -232,3 +232,16 @@ describe("BUG-1066 — literal colours in styles", () => {
     ).toEqual([]);
   });
 });
+
+// The live chart draws on a canvas: its colours come from chartColors.ts.
+describe("BUG-1066 — live chart colours", () => {
+  it.each([
+    "components/shared/windows/CandleChartView.svelte",
+    "services/chart/priceLineManager.ts",
+    "lib/chart/indicatorLayer.ts",
+  ])("%s holds no literal colour", (file) => {
+    const text = code(readFileSync(join(process.cwd(), "src", file), "utf-8"));
+
+    expect(text.match(/["'`](?:#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([^"'`]*)["'`]/gi) ?? []).toEqual([]);
+  });
+});

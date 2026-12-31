@@ -376,6 +376,32 @@ describe("BUG-0248 — CandleChartView live tick reactivity (fast path)", () => 
         expect(chart.candleSeries.setData).toHaveBeenCalled();
     });
 
+    it("takes the candle colours, borders included, from the theme (BUG-1066)", async () => {
+        const root = document.documentElement.style;
+        root.setProperty("--success-color", "#010203");
+        root.setProperty("--danger-color", "#040506");
+        try {
+            component = mount(CandleChartView, {
+                target: host,
+                props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+            }) as never;
+            await settle();
+
+            const [, options] = chart.chart.addSeries.mock.calls[0] as unknown as [unknown, object];
+            expect(options).toMatchObject({
+                upColor: "#010203",
+                borderUpColor: "#010203",
+                wickUpColor: "#010203",
+                downColor: "#040506",
+                borderDownColor: "#040506",
+                wickDownColor: "#040506",
+            });
+        } finally {
+            root.removeProperty("--success-color");
+            root.removeProperty("--danger-color");
+        }
+    });
+
     it("triggers candleSeries.update() on in-place updates to the forming candle", async () => {
         component = mount(CandleChartView, {
             target: host,
@@ -906,6 +932,44 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
             ([opts]) => opts.title === "Einstieg",
         );
         expect(entryCallProfit?.[0].color).toBe("#26a69a");
+    });
+
+    const entryLine = () =>
+        [...chart.priceLines.values()].find((line) => line.title === "Einstieg");
+
+    it("recolours the existing Entry line when the position turns profitable (BUG-1066)", async () => {
+        seedPositionAndPlans(new Decimal(-5));
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+        expect(entryLine()?.color).toBe("#ef5350");
+
+        seedPositionAndPlans(new Decimal(5));
+        await settle();
+
+        expect(entryLine()?.color).toBe("#26a69a");
+    });
+
+    it("recolours the existing Entry line on a theme switch (BUG-1066)", async () => {
+        seedPositionAndPlans(new Decimal(5));
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const root = document.documentElement;
+        try {
+            root.style.setProperty("--success-color", "#010203");
+            // A theme switch changes the class on <html>.
+            root.classList.add("theme-test");
+            await settleUntil(() => entryLine()?.color === "#010203");
+        } finally {
+            root.style.removeProperty("--success-color");
+            root.classList.remove("theme-test");
+        }
     });
 
     it("submits modifyTpSlOrder through the exchange adapter on drop", async () => {

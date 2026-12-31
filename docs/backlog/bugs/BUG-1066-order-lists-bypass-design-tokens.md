@@ -81,6 +81,11 @@ Open: literal colours in chart or canvas code, including fallbacks in script; si
   script builds for `style={…}` are not covered. Appearance is
   unchanged. Colours in chart, canvas and script code are still open.
 
+- Step 4b (branch `refactor/live-chart-theme`): the live chart sets candle
+  border colours and the pane separator from the theme; its fallback colours
+  live in `src/lib/chart/chartColors.ts`. Journal, lesson and pattern charts
+  are still open.
+
 ## Out of scope
 
 Changing how anything looks. This item moves values into tokens.
