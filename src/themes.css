@@ -231,6 +231,17 @@
   --control-font-size: 1rem; /* what an unstyled control inherits today */
   --control-font-size-sm: 0.75rem; /* one step below --control-font-size */
   --control-radius: var(--radius-md);
+
+  /* Sizes that recur with the same role in several components. */
+  --scrollbar-size: 6px;
+  --scrollbar-size-thin: 4px;
+  --dot-size: 8px;
+  --dialog-min-width: 300px;
+  --list-max-height: 500px;
+  --chart-min-height: 200px;
+  --chart-min-height-tall: 250px;
+  --library-nav-min-width: 200px;
+  --library-nav-max-height: 35vh;
   --control-number-width: 70px;
   --control-number-padding-x: var(--space-2); /* 8px */
   --control-number-padding-y: var(--space-1); /* 4px */
@@ -2614,7 +2625,7 @@ textarea.input-field {
 .section-header {
   background-color: var(--bg-tertiary);
   padding: 0.5rem 1rem;
-  border-radius: 0.375rem;
+  border-radius: var(--radius-md);
   margin-bottom: 1rem;
   font-weight: 700;
   font-size: var(--type-sm);
@@ -2629,7 +2640,7 @@ textarea.input-field {
 .result-group {
   background: var(--bg-primary);
   padding: 1rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-lg);
   margin-top: 1rem;
 }
 
@@ -2805,7 +2816,7 @@ input[type="number"] {
 
 ::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb, var(--bg-tertiary));
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   border: 3px solid var(--scrollbar-track, var(--bg-secondary));
 }
 
@@ -3222,7 +3233,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 .visual-bar-container {
   background: var(--bg-primary);
   padding: 2.5rem 1rem 2.5rem 1rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-lg);
   margin-top: 1.5rem;
   position: relative;
 }
@@ -3231,7 +3242,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
   height: 1.5rem;
   position: relative;
   display: flex;
-  border-radius: 0.375rem;
+  border-radius: var(--radius-md);
   overflow: visible;
   background-color: var(--bg-tertiary);
 }
@@ -3275,7 +3286,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
   font-size: var(--type-xs);
   background-color: var(--bg-tertiary);
   padding: 0.1rem 0.3rem;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-sm);
   white-space: nowrap;
 }
 
@@ -3312,7 +3323,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
   background-color: var(--bg-tertiary);
   color: var(--text-primary);
   padding: 0.5rem 0.75rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-lg);
   font-size: 0.8rem;
   white-space: nowrap;
   z-index: 60;
@@ -3377,7 +3388,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 .stat-card {
   background: var(--bg-primary);
   padding: 0.75rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-lg);
   text-align: center;
 }
 

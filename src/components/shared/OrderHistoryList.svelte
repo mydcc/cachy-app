@@ -194,7 +194,7 @@
   }
 </script>
 
-<div class="relative p-2 overflow-y-auto max-h-[500px] scrollbar-thin">
+<div class="relative p-2 overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin">
   <!-- Time Range Filter Toolbar -->
   <div class="mb-2 bg-[var(--bg-tertiary)] p-1.5 rounded-lg border border-[var(--border-color)] flex flex-col gap-1.5">
     <div class="flex items-center justify-between gap-1 min-w-0">

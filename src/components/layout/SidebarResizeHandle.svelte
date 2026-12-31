@@ -277,7 +277,7 @@
         height: 100%;
         padding: 0;
         border: 1px solid var(--border-color);
-        border-radius: 9999px;
+        border-radius: var(--radius-full);
         background: var(--bg-secondary);
         color: var(--text-secondary);
         cursor: pointer;

@@ -123,7 +123,7 @@
 
 <style>
     .custom-scrollbar::-webkit-scrollbar {
-        width: 4px;
+        width: var(--scrollbar-size-thin);
     }
     .custom-scrollbar::-webkit-scrollbar-thumb {
         background: var(--border-color);
@@ -136,7 +136,7 @@
     :global([data-setting-highlight]) {
         outline: 2px solid var(--accent-ink);
         outline-offset: 4px;
-        border-radius: 0.5rem;
+        border-radius: var(--radius-lg);
         animation: setting-highlight-pulse 0.9s ease-out 2;
     }
     @keyframes setting-highlight-pulse {

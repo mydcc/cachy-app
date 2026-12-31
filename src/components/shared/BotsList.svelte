@@ -1130,7 +1130,7 @@
 
 <!-- FEAT-0982: where focus goes when a confirmed question takes its row along. -->
 <div
-  class="relative p-2 overflow-y-auto max-h-[500px] scrollbar-thin"
+  class="relative p-2 overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin"
   data-testid="bots-list"
   data-focus-home
 >

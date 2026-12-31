@@ -561,7 +561,7 @@
 
     {#if hasClosedTrades}
     <div
-        class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6 min-h-[250px] mt-4"
+        class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6 min-h-[var(--chart-min-height-tall)] mt-4"
     >
         <!-- 1. PERFORMANCE -->
         {#if activeDeepDivePreset === "performance"}
@@ -1038,7 +1038,7 @@
                 {/if}
             </div>
             <div
-                class="chart-tile bg-[var(--bg-secondary)] p-4 rounded-lg border border-[var(--border-color)] flex items-center justify-center col-span-1 min-h-[250px]"
+                class="chart-tile bg-[var(--bg-secondary)] p-4 rounded-lg border border-[var(--border-color)] flex items-center justify-center col-span-1 min-h-[var(--chart-min-height-tall)]"
             >
                 {#if sqnMetrics}
                     <div class="text-center p-6" data-testid="deepdive-sqn">

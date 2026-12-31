@@ -284,7 +284,7 @@
   });
 </script>
 
-<div class="w-full h-full min-h-[250px] relative">
+<div class="w-full h-full min-h-[var(--chart-min-height-tall)] relative">
   {#if description}
     <div class="absolute bottom-[-10px] left-[-10px] z-10 p-2">
       <InfoTip text={description} />

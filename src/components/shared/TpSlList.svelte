@@ -270,7 +270,7 @@
   </div>
 
   <!-- List -->
-  <div class="flex-1 overflow-y-auto p-2 scrollbar-thin max-h-[500px]">
+  <div class="flex-1 overflow-y-auto p-2 scrollbar-thin max-h-[var(--list-max-height)]">
     {#if notUpdated}
       <div class="text-xs text-[var(--danger-ink)] p-2 text-center" role="status">
         {notUpdated}

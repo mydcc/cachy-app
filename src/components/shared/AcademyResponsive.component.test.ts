@@ -178,7 +178,7 @@ function splitLayout(view: HTMLElement): HTMLElement {
  */
 function expectFluidColumns(view: HTMLElement) {
     const sidebar = view.children[0] as HTMLElement;
-    expect(sidebar.classList.contains("@md:min-w-[200px]")).toBe(true);
+    expect(sidebar.classList.contains("@md:min-w-[var(--library-nav-min-width)]")).toBe(true);
     const main = view.children[1] as HTMLElement;
     expect(main.classList.contains("@md:min-w-[300px]")).toBe(false);
     /*

@@ -142,7 +142,7 @@
   });
 </script>
 
-<div class="relative p-2 overflow-y-auto max-h-[500px] scrollbar-thin">
+<div class="relative p-2 overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin">
   {#if loading && orders.length > 0}
     <!-- Non-blocking refresh indicator: the list below stays visible and
          interactive while a background refetch (e.g. after cancel) is in

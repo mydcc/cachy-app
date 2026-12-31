@@ -308,13 +308,13 @@
         display: block;
     }
     .custom-scrollbar::-webkit-scrollbar {
-        width: 4px;
+        width: var(--scrollbar-size-thin);
     }
     .custom-scrollbar::-webkit-scrollbar-track {
         background: transparent;
     }
     .custom-scrollbar::-webkit-scrollbar-thumb {
         background: var(--border-color);
-        border-radius: 4px;
+        border-radius: var(--radius-sm);
     }
 </style>

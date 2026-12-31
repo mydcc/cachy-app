@@ -63,7 +63,7 @@
         gap: 6px;
         margin-top: 8px;
         padding: 6px 8px;
-        border-radius: 4px;
+        border-radius: var(--radius-sm);
         font-size: var(--text-11px);
         line-height: 1.35;
         color: var(--text-primary);

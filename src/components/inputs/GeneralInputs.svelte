@@ -355,7 +355,7 @@
   .fee-dot {
     width: 0.375rem;
     height: 0.375rem;
-    border-radius: 9999px;
+    border-radius: var(--radius-full);
     flex-shrink: 0;
     background-color: var(--text-tertiary);
   }

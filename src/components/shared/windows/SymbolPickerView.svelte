@@ -324,7 +324,7 @@
         </div>
     </div>
 
-    <div class="symbol-grid overflow-y-auto max-h-[500px] scrollbar-thin pr-1">
+    <div class="symbol-grid overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin pr-1">
         {#if sortedAndFilteredSymbols.length === 0}
             <div class="text-center py-12 text-[var(--text-secondary)]">
                 {$_("symbolPicker.noSymbolsFound")}
@@ -379,7 +379,7 @@
     .header-btn {
         background: color-mix(in srgb, var(--on-shade) 3%, transparent);
         border: 1px solid color-mix(in srgb, var(--on-shade) 5%, transparent);
-        border-radius: 6px;
+        border-radius: var(--radius-md);
         padding: 4px 10px;
         cursor: pointer;
         transition: all 0.2s;
@@ -400,7 +400,7 @@
         font-weight: 700;
         cursor: pointer;
         padding: 2px 6px;
-        border-radius: 4px;
+        border-radius: var(--radius-sm);
         color: var(--text-secondary);
         text-transform: uppercase;
         letter-spacing: 0.5px;
@@ -417,7 +417,7 @@
     }
 
     .scrollbar-thin::-webkit-scrollbar {
-        width: 4px;
+        width: var(--scrollbar-size-thin);
     }
     .scrollbar-thin::-webkit-scrollbar-thumb {
         background: color-mix(in srgb, var(--on-shade) 10%, transparent);

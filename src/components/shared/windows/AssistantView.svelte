@@ -674,14 +674,14 @@
     .message-content.is-bubble.role-user {
         background: var(--btn-accent-bg);
         color: var(--btn-accent-text);
-        border-bottom-right-radius: 4px;
+        border-bottom-right-radius: var(--radius-sm);
         box-shadow: 0 4px 12px color-mix(in srgb, var(--shade) 10%, transparent);
     }
 
     .message-content.is-bubble.role-ai {
         background: var(--bg-tertiary);
         border: 1px solid var(--border-color);
-        border-bottom-left-radius: 4px;
+        border-bottom-left-radius: var(--radius-sm);
     }
 
     .message-content.is-minimal.role-user {
@@ -708,7 +708,7 @@
         padding: 4px;
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
-        border-radius: 4px;
+        border-radius: var(--radius-sm);
         opacity: 0;
         transition: opacity 0.2s;
         cursor: pointer;
@@ -744,7 +744,7 @@
     .note-card {
         background: var(--bg-tertiary);
         border: 1px solid var(--border-color);
-        border-radius: 8px;
+        border-radius: var(--radius-lg);
         padding: 12px;
         box-shadow: 0 2px 4px color-mix(in srgb, var(--shade) 5%, transparent);
     }
@@ -760,7 +760,7 @@
         padding: 4px 8px;
         background: color-mix(in srgb, var(--on-shade) 2%, transparent);
         border-left: 3px solid var(--accent-ink);
-        border-radius: 0 4px 4px 0;
+        border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
     }
 
     .input-area {
@@ -855,7 +855,7 @@
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
         padding: 10px;
-        border-radius: 8px;
+        border-radius: var(--radius-lg);
         margin-top: 8px;
     }
     .action-mini-table {
@@ -867,14 +867,14 @@
         color: var(--btn-accent-text);
         border: none;
         padding: 4px 12px;
-        border-radius: 4px;
+        border-radius: var(--radius-sm);
         cursor: pointer;
     }
     .reject-btn {
         background: color-mix(in srgb, var(--on-shade) 10%, transparent);
         border: none;
         padding: 4px 12px;
-        border-radius: 4px;
+        border-radius: var(--radius-sm);
         cursor: pointer;
         margin-left: 4px;
     }
@@ -898,7 +898,7 @@
     .mode-chip {
         background: var(--bg-tertiary);
         border: 1px solid var(--border-color);
-        border-radius: 12px;
+        border-radius: var(--radius-xl);
         padding: 4px 10px;
         font-size: var(--text-11px);
         color: var(--text-secondary);
@@ -920,7 +920,7 @@
     .context-panel-wrapper {
         margin: 0 16px 8px;
         border: 1px solid var(--border-color);
-        border-radius: 6px;
+        border-radius: var(--radius-md);
         background: var(--bg-tertiary);
         font-size: var(--text-11px);
     }

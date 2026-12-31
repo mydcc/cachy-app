@@ -246,7 +246,7 @@
     <ActiveAccountChip />
   {/snippet}
 
-  <div class="flex flex-col gap-3 p-4 min-w-[300px]">
+  <div class="flex flex-col gap-3 p-4 min-w-[var(--dialog-min-width)]">
     <div class="text-sm text-[var(--text-secondary)]">
       {$_("journal.symbol")}:
       <span class="text-[var(--text-primary)] font-bold">{position?.symbol}</span>
