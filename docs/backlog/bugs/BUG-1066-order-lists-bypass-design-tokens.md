@@ -57,14 +57,27 @@ BUG-1046 moved the order panel size and close delay into
 
 ## Progress
 
-Step 1 (branch `refactor/design-tokens-order-lists`): raw palette classes are
-gone and `src/tests/themeColors.structure.test.ts` fails on a new one. Open:
-black/white classes, hex, rgb and named colours, sizes, font sizes and layers,
-and a check for each of those.
+- Step 1 (#5289): raw palette classes are gone. Where one followed no theme it
+  now takes the theme's colour. The assistant's terminal colours moved into
+  `--terminal-*` tokens with unchanged values.
+- Step 2 (branch `refactor/design-tokens-colors`): black/white classes moved into
+  `--shade` and `--on-shade`, and literal fallbacks behind theme variables are
+  gone. The fallbacks had hidden raw signal colours used as text from the
+  contrast check, so toast icons, the indicator value and marked text now use
+  the checked ink and button tokens and can look different.
+- `src/tests/themeColors.structure.test.ts` fails on a new one of these three.
 
-Where a palette class followed no theme, it now takes the theme's colour, so
-those places look different. The assistant's terminal colours moved into
-`--terminal-*` tokens with unchanged values.
+Open: literal colours in styles and in chart or canvas code, including fallbacks
+in script; sizes, font sizes and layers; and a check for each of those.
+
+Found on the way, not fixed because fixing changes how things look:
+
+- `--success-color-rgb` and `--danger-color-rgb` are declared nowhere, so
+  `CandlestickChart.svelte` always draws its pattern zones in a fixed green and
+  red.
+- `--accent-color-rgb` is declared nowhere, so the hover background in
+  `SymbolPickerView.svelte` and a shadow in `WindowFrame.svelte` are not drawn,
+  and `AssistantView.svelte` always uses its fallback.
 
 ## Out of scope
 

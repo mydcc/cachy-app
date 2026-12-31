@@ -85,11 +85,11 @@
         align-items: flex-start;
         gap: 12px;
         padding: var(--space-4);
-        background: var(--bg-secondary, #1e293b);
-        border: 1px solid var(--border-color, #334155);
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-color);
         border-radius: var(--radius-lg);
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-        color: var(--text-primary, #f8fafc);
+        color: var(--text-primary);
         min-width: 300px;
         max-width: 400px;
         pointer-events: auto;
@@ -109,31 +109,31 @@
     }
 
     .toast-item.info {
-        border-left-color: var(--info-color, #3b82f6);
+        border-left-color: var(--info-color);
     }
     .toast-item.info .icon {
-        color: var(--info-color, #3b82f6);
+        color: var(--accent-ink);
     }
 
     .toast-item.success {
-        border-left-color: var(--success-color, #22c55e);
+        border-left-color: var(--success-color);
     }
     .toast-item.success .icon {
-        color: var(--success-color, #22c55e);
+        color: var(--success-ink);
     }
 
     .toast-item.warning {
-        border-left-color: var(--warning-color, #eab308);
+        border-left-color: var(--warning-color);
     }
     .toast-item.warning .icon {
-        color: var(--warning-color, #eab308);
+        color: var(--warning-ink);
     }
 
     .toast-item.error {
-        border-left-color: var(--danger-color, #ef4444);
+        border-left-color: var(--danger-color);
     }
     .toast-item.error .icon {
-        color: var(--danger-color, #ef4444);
+        color: var(--danger-ink);
     }
 
     .content {
@@ -146,7 +146,7 @@
     .close-btn {
         background: transparent;
         border: none;
-        color: var(--text-secondary, #94a3b8);
+        color: var(--text-secondary);
         cursor: pointer;
         padding: 0;
         display: flex;
@@ -156,6 +156,6 @@
     }
 
     .close-btn:hover {
-        color: var(--text-primary, #f8fafc);
+        color: var(--text-primary);
     }
 </style>

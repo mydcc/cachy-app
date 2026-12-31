@@ -54,7 +54,7 @@
 
 {#if pending}
   <div
-    class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[var(--z-modal)] flex items-center justify-center p-4"
+    class="fixed inset-0 bg-shade/70 backdrop-blur-sm z-[var(--z-modal)] flex items-center justify-center p-4"
     transition:fade={{ duration: 200 }}
     role="dialog"
     aria-modal="true"

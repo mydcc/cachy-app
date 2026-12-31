@@ -174,7 +174,7 @@
         });
 
         arrowEl.style.transform = `rotate(45deg)`;
-        const border = "1px solid var(--border-color, #334155)";
+        const border = "1px solid var(--border-color)";
         const arrowBorders: Record<string, Record<string, string>> = {
           top: { borderRight: border, borderBottom: border, borderLeft: "none", borderTop: "none" },
           bottom: { borderTop: border, borderLeft: border, borderRight: "none", borderBottom: "none" },
@@ -302,7 +302,7 @@
     {#if hoveredEntry}
       <div class="text-left">
         <div class="text-[var(--text-secondary)] text-xs mb-1">{hoveredDateStr}</div>
-        <div class="font-bold mb-1" style="color: {hoveredEntry.pnl > 0 ? 'var(--success-ink, #10b981)' : hoveredEntry.pnl < 0 ? 'var(--danger-ink, #ef4444)' : 'var(--text-secondary, #94a3b8)'}">
+        <div class="font-bold mb-1" style="color: {hoveredEntry.pnl > 0 ? 'var(--success-ink)' : hoveredEntry.pnl < 0 ? 'var(--danger-ink)' : 'var(--text-secondary)'}">
           {$_("charts.pnlLabel")} ${formatDecimalFixed(new Decimal(hoveredEntry.pnl ?? 0), 2)}
         </div>
         <div class="text-[var(--text-primary)] text-xs">
@@ -350,15 +350,15 @@
     pointer-events: none;
     opacity: 0;
     transition: opacity 0.2s ease-in-out;
-    background-color: var(--bg-tertiary, #1e293b);
-    color: var(--text-primary, #f1f5f9);
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
     font-size: var(--text-xs);
     box-shadow:
       0 4px 6px -1px rgba(0, 0, 0, 0.1),
       0 2px 4px -1px rgba(0, 0, 0, 0.06);
-    border: 1px solid var(--border-color, #334155);
+    border: 1px solid var(--border-color);
     line-height: 1.4;
     max-width: 300px;
     width: max-content;
@@ -368,8 +368,8 @@
     width: 8px;
     height: 8px;
     background-color: inherit;
-    border-right: 1px solid var(--border-color, #334155);
-    border-bottom: 1px solid var(--border-color, #334155);
+    border-right: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
     z-index: -1;
   }
 </style>

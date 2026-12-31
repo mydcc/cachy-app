@@ -205,7 +205,7 @@
     <div
         bind:this={messagesContainer}
         class="messages-area"
-        class:bg-black={isTerminal}
+        class:bg-[var(--terminal-bg)]={isTerminal}
         class:bg-[var(--chat-messages-bg)]={!isTerminal}
     >
         {#if settingsState.sidePanelMode === "ai"}
@@ -433,7 +433,7 @@
     <!-- Missing Key Overlay -->
     {#if isAiMode && !hasApiKey}
         <div
-            class="absolute inset-0 z-20 flex items-center justify-center bg-black/50 backdrop-blur-sm p-8"
+            class="absolute inset-0 z-20 flex items-center justify-center bg-shade/50 backdrop-blur-sm p-8"
         >
             <div
                 class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-xl p-6 text-center shadow-2xl max-w-sm"

@@ -130,15 +130,15 @@
             ),
             -webkit-linear-gradient(
                     left,
-                    var(--danger-color, #f66) 50%,
-                    var(--btn-accent-bg, #6cf) 50%
+                    var(--danger-color) 50%,
+                    var(--btn-accent-bg) 50%
                 );
         background-image:
             linear-gradient(hsla(0, 0%, 0%, 0.1), hsla(0, 0%, 100%, 0.1)),
             linear-gradient(
                 to right,
-                var(--danger-color, #f66) 50%,
-                var(--btn-accent-bg, #6cf) 50%
+                var(--danger-color) 50%,
+                var(--btn-accent-bg) 50%
             );
         background-size:
             100% 100%,
