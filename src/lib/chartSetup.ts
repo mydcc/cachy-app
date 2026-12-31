@@ -35,6 +35,7 @@ import {
 } from "chart.js";
 import annotationPlugin from "chartjs-plugin-annotation";
 import ChartDataLabels from "chartjs-plugin-datalabels";
+import { applyChartDefaults } from "./chart/chartJsTheme";
 
 ChartJS.register(
   Title,
@@ -71,10 +72,8 @@ export async function initZoomPlugin() {
 // app language; without this Chart.js follows the browser locale.
 ChartJS.defaults.locale = "en-US";
 
-// Global defaults for dark theme
-ChartJS.defaults.color = "#94a3b8"; // text-slate-400
-ChartJS.defaults.borderColor = "#334155"; // border-slate-700
-ChartJS.defaults.scale.grid.color = "#334155";
+// Text and grid colours follow the theme; the chart components re-apply them.
+applyChartDefaults();
 
 // Disable datalabels globally by default
 ChartJS.defaults.set("plugins.datalabels", {

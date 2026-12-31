@@ -19,6 +19,8 @@
   import { untrack } from "svelte";
   import { Chart } from "chart.js";
   import "../../../lib/chartSetup";
+  import { applyChartDefaults, themedChartColors } from "../../../lib/chart/chartJsTheme";
+  import { uiState } from "../../../stores/ui.svelte";
   import InfoTip from "../InfoTip.svelte";
   import type { ChartOptions } from "chart.js";
   import { throttle } from "lodash-es";
@@ -39,7 +41,11 @@
   let canvas: HTMLCanvasElement;
   let chart: Chart | null = null;
 
+  let theme = $derived(themedChartColors(uiState.currentTheme));
+  $effect.pre(() => applyChartDefaults(theme));
+
   let options = $derived<ChartOptions<"line">>({
+    color: theme.text,
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
@@ -88,7 +94,9 @@
   }, 250);
 
   $effect(() => {
-    // Trigger throttled update whenever data/options change
+    // Read here: inside the throttle a delayed call would track nothing.
+    void data;
+    void options;
     throttledChartUpdate();
   });
 </script>

@@ -19,6 +19,8 @@
   import { untrack } from "svelte";
   import { Chart } from "chart.js";
   import "../../../lib/chartSetup";
+  import { applyChartDefaults, themedChartColors } from "../../../lib/chart/chartJsTheme";
+  import { uiState } from "../../../stores/ui.svelte";
   import InfoTip from "../InfoTip.svelte";
   import { throttle } from "lodash-es";
   import type { ChartOptions } from "chart.js";
@@ -39,7 +41,11 @@
   let canvas: HTMLCanvasElement;
   let chart: Chart | null = null;
 
+  let theme = $derived(themedChartColors(uiState.currentTheme));
+  $effect.pre(() => applyChartDefaults(theme));
+
   let mergedOptions = $derived({
+    color: theme.text,
     responsive: true,
     maintainAspectRatio: false,
     ...options,
@@ -84,6 +90,9 @@
   }, 250);
 
   $effect(() => {
+    // Read here: inside the throttle a delayed call would track nothing.
+    void data;
+    void mergedOptions;
     throttledChartUpdate();
   });
 </script>
