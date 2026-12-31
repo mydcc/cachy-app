@@ -280,7 +280,13 @@
   --font-semibold: 600;
   --font-bold: 700;
 
+  /* Dimming behind dialogs and over media, and what is drawn on it. The same
+     in every theme. */
+  --shade: #000;
+  --on-shade: #fff;
+
   /* The assistant's terminal mode is black and green in every theme. */
+  --terminal-bg: #000;
   --terminal-text: oklch(72.3% 0.219 149.579);
   --terminal-text-muted: oklch(44.8% 0.119 151.328);
   --terminal-border: oklch(39.3% 0.095 152.535);
@@ -3043,8 +3049,8 @@ input[type="number"] {
     linear-gradient(hsla(0, 0%, 0%, 0.1), hsla(0, 0%, 100%, 0.1)),
     linear-gradient(
       to right,
-      var(--danger-color, #f66) 50%,
-      var(--btn-accent-bg, #6cf) 50%
+      var(--danger-color) 50%,
+      var(--btn-accent-bg) 50%
     );
   background-size:
     100% 100%,

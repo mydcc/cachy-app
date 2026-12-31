@@ -868,14 +868,14 @@
                                         class="text-[9px] font-mono {Math.abs(
                                             cell.pnl,
                                         ) > 50
-                                            ? 'text-white font-bold'
+                                            ? 'text-on-shade font-bold'
                                             : 'text-[var(--text-primary)]'}"
                                     >
                                         {cell.count}
                                     </span>
                                     <!-- Tooltip -->
                                     <div
-                                        class="hidden group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-50 bg-black text-white p-2 rounded text-xs whitespace-nowrap shadow-lg pointer-events-none"
+                                        class="hidden group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-50 bg-shade text-on-shade p-2 rounded text-xs whitespace-nowrap shadow-lg pointer-events-none"
                                     >
                                         <div class="font-bold">
                                             {$_(

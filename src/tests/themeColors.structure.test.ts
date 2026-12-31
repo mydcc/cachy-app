@@ -9,6 +9,13 @@ import { describe, expect, it } from "vitest";
 const PALETTE_CLASS =
   /(?<![\w-])(?:bg|text|border|ring|fill|stroke|from|to|via|outline|shadow|divide|decoration|accent|caret|placeholder)(?:-[trblxy])?-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}(?![\w-])/g;
 
+const BLACK_OR_WHITE_CLASS =
+  /(?<![\w-])(?:bg|text|border|ring|fill|stroke|from|to|via|outline|shadow|divide|decoration|accent|caret|placeholder)(?:-[trblxy])?-(?:white|black)(?![\w-])/g;
+
+// Every such variable is declared in `:root`, so the literal never applies and
+// only hides a misspelt name.
+const LITERAL_FALLBACK = /var\(--[\w-]+,\s*(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([^()]*\))\)/g;
+
 /** Comments may name a palette colour; only code is checked. */
 const code = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|(?<=^|\s)\/\/.*$/gm, "");
@@ -24,7 +31,33 @@ describe("BUG-1066 — colour classes", () => {
     ]);
   });
 
-  it("uses no raw palette class", () => {
+  it("recognises black, white and a literal fallback", () => {
+    expect('hover:bg-black/80 text-white'.match(BLACK_OR_WHITE_CLASS)).toEqual([
+      "bg-black",
+      "text-white",
+    ]);
+    expect("var(--a, #fff) var(--b, rgba(0, 0, 0, 0.2)) var(--c, var(--d))".match(LITERAL_FALLBACK)).toEqual([
+      "var(--a, #fff)",
+      "var(--b, rgba(0, 0, 0, 0.2))",
+    ]);
+  });
+
+  // The later declaration silently wins and repaints every earlier user.
+  it("declares each variable once per rule in themes.css", () => {
+    const css = code(readFileSync(join(process.cwd(), "src", "themes.css"), "utf-8"));
+    const twice = [...css.matchAll(/\{([^{}]*)\}/g)].flatMap(([, body]) => {
+      const names = [...body.matchAll(/(?<![\w-])(--[\w-]+)\s*:/g)].map(([, name]) => name);
+      return names.filter((name, index) => names.indexOf(name) !== index);
+    });
+
+    expect(twice).toEqual([]);
+  });
+
+  it.each([
+    ["raw palette class", PALETTE_CLASS],
+    ["black or white class", BLACK_OR_WHITE_CLASS],
+    ["literal fallback behind a theme variable", LITERAL_FALLBACK],
+  ])("uses no %s", (_name, pattern) => {
     const src = join(process.cwd(), "src");
     const files = readdirSync(src, { recursive: true, encoding: "utf-8" }).filter(
       (file) => /\.(svelte|ts|css)$/.test(file) && !/\.test\.ts$/.test(file),
@@ -32,8 +65,8 @@ describe("BUG-1066 — colour classes", () => {
     expect(files.length).toBeGreaterThan(500);
 
     const found = files.flatMap((file) =>
-      (code(readFileSync(join(src, file), "utf-8")).match(PALETTE_CLASS) ?? []).map(
-        (cls) => `${file}: ${cls}`,
+      (code(readFileSync(join(src, file), "utf-8")).match(pattern) ?? []).map(
+        (hit) => `${file}: ${hit}`,
       ),
     );
 

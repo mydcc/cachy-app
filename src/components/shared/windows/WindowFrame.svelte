@@ -1599,7 +1599,7 @@
     .window-frame.glass-morphism {
         background: color-mix(
             in srgb,
-            var(--bg-secondary, #0f172a),
+            var(--bg-secondary),
             transparent 30%
         );
         backdrop-filter: blur(12px) saturate(180%);

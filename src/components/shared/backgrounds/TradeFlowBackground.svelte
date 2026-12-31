@@ -586,6 +586,6 @@
   }
 
 
-  .initializing { color: var(--color-up, #00ff88); }
-  .error { color: var(--color-down, #ff4444); }
+  .initializing { color: var(--color-up); }
+  .error { color: var(--color-down); }
 </style>

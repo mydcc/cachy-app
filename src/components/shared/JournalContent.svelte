@@ -1543,7 +1543,7 @@
             <!-- Column Settings Dialog Popover -->
             {#if showColumnSettings}
                 <div
-                    class="fixed inset-0 bg-black/40 z-40"
+                    class="fixed inset-0 bg-shade/40 z-40"
                     role="presentation"
                     onclick={() => (showColumnSettings = false)}
                 ></div>

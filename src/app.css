@@ -62,6 +62,10 @@
   --color-text-on-success: var(--text-on-success);
   --color-text-on-danger: var(--text-on-danger);
 
+  /* Overlay Colors */
+  --color-shade: var(--shade);
+  --color-on-shade: var(--on-shade);
+
   /* Border Colors */
   --color-border-color: var(--border-color);
 
@@ -230,32 +234,32 @@ html {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, rgba(255, 255, 255, 0.15));
+  background: var(--scrollbar-thumb);
   border-radius: 10px;
   border: 1px solid var(--scrollbar-track, var(--bg-primary));
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-color, rgba(255, 255, 255, 0.25));
+  background: var(--accent-color);
 }
 
 /* Theme-aware text selection: follows the active theme's accent pairing
    instead of the browser/OS default, so marked text stays harmonious
    in every theme (light, dark, and all custom themes define both tokens). */
 ::selection {
-  background-color: var(--accent-color, #0ea5e9);
-  color: var(--text-on-accent, #0f172a);
+  background-color: var(--btn-accent-bg);
+  color: var(--btn-accent-text);
 }
 
 ::-moz-selection {
-  background-color: var(--accent-color, #0ea5e9);
-  color: var(--text-on-accent, #0f172a);
+  background-color: var(--btn-accent-bg);
+  color: var(--btn-accent-text);
 }
 
 /* Firefox */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb, rgba(255, 255, 255, 0.15)) var(--scrollbar-track, var(--bg-primary));
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track, var(--bg-primary));
 }
 
 /*

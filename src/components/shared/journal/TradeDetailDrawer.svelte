@@ -320,7 +320,7 @@
 {#if isOpen && trade}
   <!-- Backdrop -->
   <div
-    class="drawer-backdrop fixed inset-0 bg-black/50 backdrop-blur-sm z-50 transition-opacity"
+    class="drawer-backdrop fixed inset-0 bg-shade/50 backdrop-blur-sm z-50 transition-opacity"
     role="presentation"
     onclick={close}
   ></div>
@@ -764,7 +764,7 @@
 
 {#if showScreenshotModal && trade?.screenshot}
   <div
-    class="fixed inset-0 bg-black/80 z-[60] flex items-center justify-center p-4"
+    class="fixed inset-0 bg-shade/80 z-[60] flex items-center justify-center p-4"
     role="presentation"
     onclick={() => (showScreenshotModal = false)}
   >
@@ -782,7 +782,7 @@
     >
       <!-- FEAT-0613 escape: overlay chrome (fixed dark fill, floating close) — not a themed control -->
       <button
-        class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-colors"
+        class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-shade/60 text-on-shade flex items-center justify-center hover:bg-shade/80 transition-colors"
         onclick={() => (showScreenshotModal = false)}
         aria-label={$_("journal.drawer.close")}
       >

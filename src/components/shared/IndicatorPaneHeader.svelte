@@ -141,6 +141,6 @@
     }
 
     .value {
-        color: var(--accent-color, #2962ff);
+        color: var(--accent-ink);
     }
 </style>
