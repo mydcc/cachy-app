@@ -343,7 +343,7 @@
 
 <style>
   .note-info {
-    padding: 0.5rem 0.625rem;
+    padding: var(--space-2) 0.625rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-color);
     background-color: var(--bg-tertiary);

@@ -2624,9 +2624,9 @@ textarea.input-field {
 
 .section-header {
   background-color: var(--bg-tertiary);
-  padding: 0.5rem 1rem;
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-md);
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-4);
   font-weight: 700;
   font-size: var(--type-sm);
   text-transform: uppercase;
@@ -2639,9 +2639,9 @@ textarea.input-field {
 
 .result-group {
   background: var(--bg-primary);
-  padding: 1rem;
+  padding: var(--space-4);
   border-radius: var(--radius-lg);
-  margin-top: 1rem;
+  margin-top: var(--space-4);
 }
 
 .result-group:first-child {
@@ -2652,7 +2652,7 @@ textarea.input-field {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: 0.75rem 0;
+  padding: var(--space-3) 0;
   border-bottom: 1px solid var(--bg-tertiary);
 }
 
@@ -2664,8 +2664,8 @@ textarea.input-field {
   color: var(--text-secondary);
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin-right: 1rem;
+  gap: var(--space-2);
+  margin-right: var(--space-4);
   flex-shrink: 0;
 }
 
@@ -2770,7 +2770,7 @@ input[type="number"] {
 }
 
 .trade-type-switch button {
-  padding: 0 1rem;
+  padding: 0 var(--space-4);
   height: 100%;
   box-sizing: border-box;
   border-radius: var(--radius-md);
@@ -2834,7 +2834,7 @@ input[type="number"] {
 /* Styles for ATR Mode Switcher */
 .atr-mode-switcher {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-2);
   /* 8px */
 }
 
@@ -3116,7 +3116,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
   color: var(--text-secondary);
   cursor: pointer;
   transition: color 0.2s;
-  padding-right: 0.25rem;
+  padding-right: var(--space-1);
 }
 
 .copy-btn:hover,
@@ -3232,9 +3232,9 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 
 .visual-bar-container {
   background: var(--bg-primary);
-  padding: 2.5rem 1rem 2.5rem 1rem;
+  padding: 2.5rem var(--space-4) 2.5rem var(--space-4);
   border-radius: var(--radius-lg);
-  margin-top: 1.5rem;
+  margin-top: var(--space-6);
   position: relative;
 }
 
@@ -3292,13 +3292,13 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 
 .bar-marker:not(.entry-marker) span {
   bottom: 100%;
-  margin-bottom: 0.25rem;
+  margin-bottom: var(--space-1);
   box-shadow: var(--shadow-tooltip);
 }
 
 .entry-marker span {
   top: 100%;
-  margin-top: 0.25rem;
+  margin-top: var(--space-1);
 }
 
 .bar-marker:hover .tp-tooltip {
@@ -3322,7 +3322,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 
   background-color: var(--bg-tertiary);
   color: var(--text-primary);
-  padding: 0.5rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-lg);
   font-size: 0.8rem;
   white-space: nowrap;
@@ -3352,7 +3352,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 
 .journal-table th,
 .journal-table td {
-  padding: 0.75rem;
+  padding: var(--space-3);
   border: 1px solid var(--border-color);
   text-align: left;
   font-size: var(--type-sm);
@@ -3381,13 +3381,13 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 .journal-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
-  gap: 0.5rem;
-  margin-bottom: 1.5rem;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
 }
 
 .stat-card {
   background: var(--bg-primary);
-  padding: 0.75rem;
+  padding: var(--space-3);
   border-radius: var(--radius-lg);
   text-align: center;
 }
@@ -3404,7 +3404,7 @@ input[type="checkbox"]:checked+.atr-toggle-track::after {
 
 .suggestion-item {
   background-color: var(--bg-secondary);
-  padding: 0.5rem 1rem;
+  padding: var(--space-2) var(--space-4);
   cursor: pointer;
   color: var(--text-primary);
 }
@@ -3646,7 +3646,7 @@ svg {
   justify-content: center;
   /* Center vertically if space allows */
   min-height: 100vh;
-  padding: 1rem;
+  padding: var(--space-4);
   width: 100%;
   box-sizing: border-box;
 }

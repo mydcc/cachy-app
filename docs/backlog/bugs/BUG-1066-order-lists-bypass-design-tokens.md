@@ -106,6 +106,12 @@ Open at that point: literal colours in chart or canvas code, including fallbacks
   dialog, list, chart and library sizes) have tokens in `themes.css`. One-off
   measures and radii without a token stay, counted in
   `boxSizeTokens.structure.test.ts`.
+- Step 6 (branch `refactor/spacing-tokens`): padding, margin and gap values that
+  equal a `--space-*` step use it. Values off the scale stay and are counted in
+  `spacingTokens.structure.test.ts`; rounding them to the scale would change the
+  look and is not decided.
+  Spacing that a script sets is not covered. The minimized window chip keeps
+  `4px` because its height is fixed.
 
 ## Out of scope
 

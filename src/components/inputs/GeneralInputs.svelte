@@ -344,7 +344,7 @@
     gap: 0.375rem;
     white-space: nowrap;
     min-width: 0;
-    padding: var(--space-2) 0.5rem;
+    padding: var(--space-2) var(--space-2);
     font-size: var(--text-xs);
     border-radius: var(--radius-md);
     border: 1px solid var(--border-color);

@@ -1863,8 +1863,8 @@
         display: flex;
         align-items: center;
         flex: 0 0 auto;
-        gap: 0.5rem;
-        padding: 0.5rem 0.85rem;
+        gap: var(--space-2);
+        padding: var(--space-2) 0.85rem;
         border-radius: var(--radius-lg);
         border: 1px solid transparent;
         background: transparent;
@@ -1900,7 +1900,7 @@
        so a cut-off tab reads as "more to scroll" instead of broken. */
     .tab-scroll {
         scrollbar-width: none;
-        padding-right: 1.5rem;
+        padding-right: var(--space-6);
         -webkit-mask-image: linear-gradient(
             to right,
             currentColor calc(100% - 1.5rem),

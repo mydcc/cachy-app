@@ -1525,6 +1525,7 @@
     }
     .window-frame.minimized .window-header {
         border-bottom: none;
+        /* px on purpose: the chip is 34px high and must not scale. */
         padding: 4px 10px;
         height: 100%;
         opacity: 1;
@@ -1630,13 +1631,13 @@
     .title-wrapper {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: var(--space-2);
         overflow: hidden;
     }
     .header-controls {
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: var(--space-1);
         margin-left: var(--space-3);
         flex: 0 0 auto;
     }
@@ -1682,7 +1683,7 @@
         margin-right: var(--space-3);
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: var(--space-3);
         overflow: hidden;
     }
     .title-wrapper.clickable {
@@ -1732,7 +1733,7 @@
     }
     .header-controls {
         display: flex;
-        gap: 4px;
+        gap: var(--space-1);
         margin-left: var(--space-3);
         align-items: center;
         flex: 0 0 auto;
@@ -1749,7 +1750,7 @@
         transition: all 0.2s;
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: var(--space-1);
         line-height: 1;
     }
     .header-ctrl-btn:hover {
@@ -1772,7 +1773,7 @@
 
     .window-controls {
         display: flex;
-        gap: 4px;
+        gap: var(--space-1);
         align-items: center;
     }
     .icon-min {

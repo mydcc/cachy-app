@@ -429,7 +429,7 @@
     .legend-item {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: var(--space-1);
         font-variant-numeric: tabular-nums;
     }
 
@@ -468,7 +468,7 @@
     .tile-label {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: var(--space-1);
         color: var(--text-secondary);
     }
 

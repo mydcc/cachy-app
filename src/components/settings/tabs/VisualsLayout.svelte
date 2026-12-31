@@ -963,7 +963,7 @@
     .field-group {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .field-group label,
     /* The rule editor is a <label class="field-group"> whose caption is the */
@@ -985,7 +985,7 @@
     .rule-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .rule-remove {
         display: inline-flex;
@@ -1009,7 +1009,7 @@
         outline-offset: 1px;
     }
     .rule-add {
-        padding: 0.5rem 0.9rem;
+        padding: var(--space-2) 0.9rem;
         border-radius: var(--radius-lg);
         border: 1px solid var(--accent-ink);
         background: var(--btn-accent-bg);

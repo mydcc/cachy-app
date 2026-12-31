@@ -578,7 +578,7 @@
         position: relative;
         background: var(--bg-tertiary);
         border-radius: var(--radius-lg);
-        padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
+        padding: var(--space-2) var(--space-3);
         margin-bottom: var(--space-3);
         box-shadow: var(--shadow-sm);
         border: 1px solid var(--border-color);
@@ -588,7 +588,7 @@
         position: relative;
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
         flex-wrap: wrap;
     }
 
@@ -649,7 +649,7 @@
         border: 1px solid var(--border-color);
         border-radius: var(--radius-lg, 0.5rem);
         box-shadow: var(--shadow-lg);
-        padding: 0.75rem;
+        padding: var(--space-3);
     }
 
     .popover-panel-timeframe {
@@ -667,7 +667,7 @@
         width: min(24rem, 100%);
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: var(--space-3);
     }
 
     .popover-section-title {
@@ -687,8 +687,8 @@
     .date-range-inputs {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.5rem;
-        padding-top: 0.5rem;
+        gap: var(--space-2);
+        padding-top: var(--space-2);
         border-top: 1px solid var(--border-color);
     }
 
@@ -699,14 +699,14 @@
     }
 
     .popover-footer {
-        padding-top: 0.5rem;
+        padding-top: var(--space-2);
         border-top: 1px solid var(--border-color);
     }
 
     .filter-field {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
         min-width: 0;
     }
 
@@ -721,7 +721,7 @@
 
     .filter-input {
         width: 100%;
-        padding: 0.35rem 0.5rem;
+        padding: 0.35rem var(--space-2);
         border: 1px solid var(--input-border-color, var(--border-color));
         border-radius: var(--radius-md, 0.375rem);
         background: var(--bg-tertiary);
@@ -742,7 +742,7 @@
     .trailing-group {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
         margin-left: auto;
         flex-wrap: wrap;
     }

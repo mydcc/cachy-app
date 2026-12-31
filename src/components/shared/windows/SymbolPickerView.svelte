@@ -380,7 +380,7 @@
         background: color-mix(in srgb, var(--on-shade) 3%, transparent);
         border: 1px solid color-mix(in srgb, var(--on-shade) 5%, transparent);
         border-radius: var(--radius-md);
-        padding: 4px 10px;
+        padding: var(--space-1) 10px;
         cursor: pointer;
         transition: all 0.2s;
         color: var(--text-secondary);

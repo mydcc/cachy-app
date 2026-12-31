@@ -600,7 +600,7 @@
     .field-group {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .field-group label {
         font-size: var(--text-xs);
@@ -669,7 +669,7 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
         cursor: pointer;
         list-style: none;
     }
@@ -679,13 +679,13 @@
     .permissions-body {
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
-        margin-top: 0.75rem;
+        gap: var(--space-3);
+        margin-top: var(--space-3);
     }
     .permission-group {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
         margin: 0;
         padding: 0;
         border: none;
@@ -697,12 +697,12 @@
         letter-spacing: 0.05em;
         color: var(--text-secondary);
         padding: 0;
-        margin-bottom: 0.25rem;
+        margin-bottom: var(--space-1);
     }
     .permission-row {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
         cursor: pointer;
     }
     .permission-label {

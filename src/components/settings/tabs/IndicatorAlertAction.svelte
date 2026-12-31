@@ -148,7 +148,7 @@
         width: 1.5rem;
         height: 1.5rem;
         margin-inline-start: auto;
-        margin-inline-end: 0.5rem;
+        margin-inline-end: var(--space-2);
         padding: 0;
         background: transparent;
         border: 1px solid transparent;

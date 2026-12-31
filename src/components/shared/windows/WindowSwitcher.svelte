@@ -276,8 +276,8 @@
     max-height: min(70vh, 560px);
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    padding: 1rem;
+    gap: var(--space-3);
+    padding: var(--space-4);
     background: var(--bg-secondary);
     color: var(--text-primary);
     border: 1px solid var(--border-color);
@@ -300,7 +300,7 @@
   .switcher-list {
     list-style: none;
     margin: 0;
-    padding: 0.25rem;
+    padding: var(--space-1);
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -318,8 +318,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.5rem 0.75rem;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
     color: var(--text-secondary);
     cursor: pointer;
@@ -345,7 +345,7 @@
   .switcher-badges {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     flex-shrink: 0;
   }
 

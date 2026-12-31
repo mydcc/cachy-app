@@ -237,7 +237,7 @@
   .field-group {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
   .field-group label {
     font-size: var(--text-xs);

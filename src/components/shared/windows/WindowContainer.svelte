@@ -160,7 +160,7 @@
 
     .dock-inner {
         display: flex;
-        gap: 8px;
+        gap: var(--space-2);
         pointer-events: auto;
         justify-content: center;
         max-width: 100%;
