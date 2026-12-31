@@ -2,8 +2,7 @@
 id: BUG-1066
 title: UI styling uses fixed values instead of design tokens
 type: bug
-status: in-progress
-assignee: opencode
+status: specced
 priority: P2
 milestone: none
 editions: [community, pro, private]
