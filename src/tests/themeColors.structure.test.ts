@@ -109,3 +109,50 @@ describe("BUG-1066 — theme variables", () => {
     expect(missing).toEqual([]);
   });
 });
+
+// A literal colour in a style cannot follow the theme.
+describe("BUG-1066 — literal colours in styles", () => {
+  const LITERAL =
+    /(?<![\w&{-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:rgb|hsl)a?\(\s*[\d.]|\b(?:oklch|oklab|lab|lch)\(\s*[\d.]|(?<![\w.$-])(?:white|black|red|green|blue|yellow|orange|purple|pink|gray|grey)(?![\w.:(-])/i;
+  // <style> blocks, style attributes, style: directives and arbitrary-value classes.
+  const STYLE =
+    /<style[^>]*>([\s\S]*?)<\/style>|\bstyle="([^"]*)"|\bstyle='([^']*)'|\bstyle:[\w-]+(?:\|important)?=(\{[^}]*\}|"[^"]*"|'[^']*')|(?<![\w-])[a-z-]+-\[((?:#|rgba?\(|hsla?\()[^\]]*)\]/g;
+  const styles = (file: string, text: string) =>
+    file.endsWith(".css") ? [text] : [...text.matchAll(STYLE)].map((m) => m.slice(1).find((g) => g !== undefined) ?? "");
+  const literals = (file: string, text: string) =>
+    styles(file, text)
+      .flatMap((block) => block.split(/[;{}]/))
+      .map((part) => part.replace(/white-space|font-family[^,]*/g, "").trim())
+      .filter((part) => LITERAL.test(part));
+
+  it("recognises a literal and leaves tokens alone", () => {
+    const flagged = [
+      "<style>a { color: #FFF; }</style>",
+      "<style>a { box-shadow: 0 0 1px rgba(0,0,0,.1); }</style>",
+      "<style>a { background: Red; }</style>",
+      '<p style="color: white"></p>',
+      '<p style:color="#fff"></p>',
+      "<p style:background={on ? 'red' : 'var(--shade)'}></p>",
+      '<p class="bg-[#fff]"></p>',
+    ];
+    const clean =
+      '<style>d { white-space: nowrap; font-family: "Red Hat Display"; color: var(--on-shade); border-color: var(--green-500); }</style>';
+
+    expect(flagged.filter((sample) => literals("x.svelte", sample).length !== 1)).toEqual([]);
+    expect(literals("x.svelte", clean)).toEqual([]);
+  });
+
+  it("writes no literal colour into a style", () => {
+    const src = join(process.cwd(), "src");
+    const files = readdirSync(src, { recursive: true, encoding: "utf-8" }).filter(
+      (file) => /\.(svelte|css)$/.test(file) && file !== "themes.css",
+    );
+    expect(files.length).toBeGreaterThan(100);
+
+    expect(
+      files.flatMap((file) =>
+        literals(file, code(readFileSync(join(src, file), "utf-8"))).map((part) => `${file}: ${part}`),
+      ),
+    ).toEqual([]);
+  });
+});

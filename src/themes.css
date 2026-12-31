@@ -287,6 +287,9 @@
 
   /* The assistant's terminal mode is black and green in every theme. */
   --terminal-bg: #000;
+  --terminal-text-user: #4ade80;
+  --terminal-text-ai: #16a34a;
+  --terminal-input-border: #166534;
   --terminal-text: oklch(72.3% 0.219 149.579);
   --terminal-text-muted: oklch(44.8% 0.119 151.328);
   --terminal-border: oklch(39.3% 0.095 152.535);

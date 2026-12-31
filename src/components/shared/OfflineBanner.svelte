@@ -173,7 +173,7 @@
 <style>
     /* Ensure banner is above all other content */
     [data-testid="offline-banner"] {
-        box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        box-shadow: 0 4px 6px -1px color-mix(in srgb, var(--shade) 10%, transparent);
     }
 </style>
 

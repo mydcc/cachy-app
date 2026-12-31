@@ -1477,7 +1477,7 @@
         pointer-events: auto;
         border-radius: var(--radius-xl);
         background: var(--bg-secondary);
-        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+        box-shadow: 0 4px 20px color-mix(in srgb, var(--shade) 20%, transparent);
         border: 1px solid var(--border-color);
         transition:
             box-shadow 0.2s ease,
@@ -1516,11 +1516,11 @@
         z-index: auto !important;
         border-radius: var(--radius-lg);
         background: var(--bg-secondary);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        box-shadow: 0 4px 12px color-mix(in srgb, var(--shade) 40%, transparent);
         cursor: pointer;
     }
     .window-frame.minimized:hover {
-        background: color-mix(in srgb, var(--bg-secondary), white 5%);
+        background: color-mix(in srgb, var(--bg-secondary), var(--on-shade) 5%);
         border-color: var(--accent-ink);
     }
     .window-frame.minimized .window-header {
@@ -1584,7 +1584,7 @@
         border-right: none;
     }
     .window-frame.focused {
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        box-shadow: 0 8px 32px color-mix(in srgb, var(--shade) 30%, transparent);
     }
     .window-frame.dragging {
         opacity: 0.9;
@@ -1863,7 +1863,7 @@
         padding: 6px;
         z-index: 1000;
         min-width: 180px;
-        box-shadow: 0 15px 50px rgba(0, 0, 0, 0.7);
+        box-shadow: 0 15px 50px color-mix(in srgb, var(--shade) 70%, transparent);
         backdrop-filter: blur(25px) saturate(180%);
         display: flex;
         flex-direction: column;

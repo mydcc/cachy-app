@@ -76,6 +76,11 @@ in script; sizes, font sizes and layers; and a check for each of those.
   sentiment colour, the journal heatmap, hover and shadow effects and the chart
   pattern zones can look different.
 
+- Step 4a (branch `refactor/fixed-colours`): no literal colour is left in a
+  style block, `style` attribute, `style:` directive or arbitrary-value class;
+  a test fails on a new hex, `rgb()`/`hsl()` or common named colour. Appearance is
+  unchanged. Colours in chart, canvas and script code are still open.
+
 ## Out of scope
 
 Changing how anything looks. This item moves values into tokens.

@@ -424,16 +424,16 @@
 
     .progress-fill {
         height: 100%;
-        background: linear-gradient(90deg, var(--success-color), color-mix(in srgb, var(--success-color), white 20%));
+        background: linear-gradient(90deg, var(--success-color), color-mix(in srgb, var(--success-color), var(--on-shade) 20%));
         transition: width 0.3s ease;
     }
 
     .progress-fill.warning {
-        background: linear-gradient(90deg, var(--warning-color), color-mix(in srgb, var(--warning-color), white 20%));
+        background: linear-gradient(90deg, var(--warning-color), color-mix(in srgb, var(--warning-color), var(--on-shade) 20%));
     }
 
     .progress-fill.critical {
-        background: linear-gradient(90deg, var(--danger-color), color-mix(in srgb, var(--danger-color), white 20%));
+        background: linear-gradient(90deg, var(--danger-color), color-mix(in srgb, var(--danger-color), var(--on-shade) 20%));
     }
 
     .memory-bar {

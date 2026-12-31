@@ -131,7 +131,7 @@
     .window-backdrop {
         position: fixed;
         inset: 0;
-        background-color: rgba(0, 0, 0, 0.7);
+        background-color: color-mix(in srgb, var(--shade) 70%, transparent);
         pointer-events: auto;
     }
 
