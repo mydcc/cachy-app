@@ -7,6 +7,7 @@ import type {
 import { LineSeries, HistogramSeries } from "lightweight-charts";
 import { JSIndicators, calculatePivotsFromValues } from "../../utils/indicators";
 import type { indicatorState } from "../../stores/indicator.svelte";
+import { chartColor, type ChartToken } from "./chartColors";
 
 /** Reactive indicator settings object injected from the store layer. */
 export type IndicatorLayerSettings = typeof indicatorState;
@@ -94,8 +95,7 @@ function candleColumns(rows: ChartRow[]): CandleColumns {
 /** One line a sub-pane draws. */
 interface PaneLine {
     values: ArrayLike<number>;
-    colorKey: string;
-    fallback: string;
+    colorKey: ChartToken;
 }
 
 /**
@@ -331,8 +331,8 @@ export class IndicatorLayer {
         return "";
     }
 
-    private color(key: string, fallback: string): string {
-        return this.getColor(key) || fallback;
+    private color(key: ChartToken): string {
+        return chartColor(key, (name) => this.getColor(name));
     }
 
     /**
@@ -494,13 +494,12 @@ export class IndicatorLayer {
         rows: ChartRow[],
         values: ArrayLike<number>,
         paneIndex: number,
-        colorKey: string,
-        fallback: string,
+        colorKey: ChartToken,
     ): void {
         const series = this.chart.addSeries(
             LineSeries,
             {
-                color: this.color(colorKey, fallback),
+                color: this.color(colorKey),
                 lineWidth: this.indicatorLineWidth(),
                 priceLineVisible: false,
                 crosshairMarkerVisible: false,
@@ -512,8 +511,8 @@ export class IndicatorLayer {
     }
 
     private addVolume(rows: ChartRow[], paneIndex: number): void {
-        const up = this.color("--success-color", "#26a69a");
-        const down = this.color("--danger-color", "#ef5350");
+        const up = this.color("--success-color");
+        const down = this.color("--danger-color");
         const series = this.chart.addSeries(
             HistogramSeries,
             {
@@ -573,7 +572,7 @@ export class IndicatorLayer {
                 const line = this.candleSeries.createPriceLine({
                     price,
                     title,
-                    color: this.color(primary ? "--accent-color" : "--text-tertiary", primary ? "#2962ff" : "#9aa0a6"),
+                    color: this.color(primary ? "--accent-color" : "--text-tertiary"),
                     lineWidth: this.indicatorLineWidth(),
                     lineStyle: primary ? 0 : 2,
                     axisLabelVisible: true,
@@ -587,44 +586,43 @@ export class IndicatorLayer {
             const srcE = this.src(s.ema.source);
             const dE = getSourceData(rows, srcE);
             if (s.ema.ema1?.length)
-                this.addLine(rows, JSIndicators.ema(dE, s.ema.ema1.length), P0, "--success-color", "#26a69a");
+                this.addLine(rows, JSIndicators.ema(dE, s.ema.ema1.length), P0, "--success-color");
             if (s.ema.ema2?.length)
-                this.addLine(rows, JSIndicators.ema(dE, s.ema.ema2.length), P0, "--danger-color", "#ef5350");
+                this.addLine(rows, JSIndicators.ema(dE, s.ema.ema2.length), P0, "--danger-color");
             if (s.ema.ema3?.length)
-                this.addLine(rows, JSIndicators.ema(dE, s.ema.ema3.length), P0, "--warning-color", "#ffb300");
+                this.addLine(rows, JSIndicators.ema(dE, s.ema.ema3.length), P0, "--warning-color");
         }
 
         // SMA (1-3)
         if (isShownInChart(s, "sma")) {
             if (s.sma.sma1?.length)
-                this.addLine(rows, JSIndicators.sma(a.closes, s.sma.sma1.length), P0, "--success-color", "#26a69a");
+                this.addLine(rows, JSIndicators.sma(a.closes, s.sma.sma1.length), P0, "--success-color");
             if (s.sma.sma2?.length)
-                this.addLine(rows, JSIndicators.sma(a.closes, s.sma.sma2.length), P0, "--danger-color", "#ef5350");
+                this.addLine(rows, JSIndicators.sma(a.closes, s.sma.sma2.length), P0, "--danger-color");
             if (s.sma.sma3?.length)
-                this.addLine(rows, JSIndicators.sma(a.closes, s.sma.sma3.length), P0, "--warning-color", "#ffb300");
+                this.addLine(rows, JSIndicators.sma(a.closes, s.sma.sma3.length), P0, "--warning-color");
         }
 
         // WMA / HMA / VWMA
         if (isShownInChart(s, "wma") && s.wma.length)
-            this.addLine(rows, JSIndicators.wma(a.closes, s.wma.length), P0, "--accent-color", "#2962ff");
+            this.addLine(rows, JSIndicators.wma(a.closes, s.wma.length), P0, "--accent-color");
         if (isShownInChart(s, "hma") && s.hma.length)
-            this.addLine(rows, JSIndicators.hma(a.closes, s.hma.length), P0, "--text-tertiary", "#9aa0a6");
+            this.addLine(rows, JSIndicators.hma(a.closes, s.hma.length), P0, "--text-tertiary");
         if (isShownInChart(s, "vwma") && s.vwma.length)
             this.addLine(
                 rows,
                 JSIndicators.vwma(a.closes, a.volume, s.vwma.length),
                 P0,
                 "--text-secondary",
-                "#d1d4dc",
             );
 
         // Bollinger Bands
         if (isShownInChart(s, "bollingerBands") && s.bollingerBands.length) {
             const bbSource = getSourceData(rows, this.src(s.bollingerBands.source));
             const bb = JSIndicators.bb(bbSource, s.bollingerBands.length, s.bollingerBands.stdDev ?? 2);
-            this.addLine(rows, bb.upper, P0, "--accent-color", "#2962ff");
-            this.addLine(rows, bb.middle, P0, "--text-tertiary", "#9aa0a6");
-            this.addLine(rows, bb.lower, P0, "--accent-color", "#2962ff");
+            this.addLine(rows, bb.upper, P0, "--accent-color");
+            this.addLine(rows, bb.middle, P0, "--text-tertiary");
+            this.addLine(rows, bb.lower, P0, "--accent-color");
         }
 
         // VWAP (session/fixed anchored)
@@ -633,7 +631,7 @@ export class IndicatorLayer {
             const vw = JSIndicators.vwap(a.highs, a.lows, a.closes, a.volume, times, {
                 mode: s.vwap.anchor ?? "session",
             });
-            this.addLine(rows, vw, P0, "--warning-color", "#ffb300");
+            this.addLine(rows, vw, P0, "--warning-color");
         }
 
         // Ichimoku
@@ -647,23 +645,23 @@ export class IndicatorLayer {
                 s.ichimoku.spanBPeriod,
                 s.ichimoku.displacement || 26,
             );
-            this.addLine(rows, ich.conversion, P0, "--accent-color", "#2962ff");
-            this.addLine(rows, ich.base, P0, "--danger-color", "#ef5350");
-            this.addLine(rows, ich.spanA, P0, "--success-color", "#26a69a");
-            this.addLine(rows, ich.spanB, P0, "--warning-color", "#ffb300");
-            this.addLine(rows, ich.lagging, P0, "--info-color", "#42a5f5");
+            this.addLine(rows, ich.conversion, P0, "--accent-color");
+            this.addLine(rows, ich.base, P0, "--danger-color");
+            this.addLine(rows, ich.spanA, P0, "--success-color");
+            this.addLine(rows, ich.spanB, P0, "--warning-color");
+            this.addLine(rows, ich.lagging, P0, "--info-color");
         }
 
         // SuperTrend
         if (isShownInChart(s, "superTrend") && s.superTrend.period) {
             const st = JSIndicators.superTrend(a.highs, a.lows, a.closes, s.superTrend.period, s.superTrend.factor ?? 3);
-            this.addLine(rows, st.value, P0, "--accent-color", "#2962ff");
+            this.addLine(rows, st.value, P0, "--accent-color");
         }
 
         // Parabolic SAR
         if (isShownInChart(s, "parabolicSar")) {
             const ps = JSIndicators.psar(a.highs, a.lows, s.parabolicSar.start ?? 0.02, s.parabolicSar.increment ?? 0.02, s.parabolicSar.max ?? 0.2);
-            this.addLine(rows, ps, P0, "--warning-color", "#ffb300");
+            this.addLine(rows, ps, P0, "--warning-color");
         }
 
         // ATR Trailing Stop (buy/sell)
@@ -675,8 +673,8 @@ export class IndicatorLayer {
                 s.atrTrailingStop.period,
                 s.atrTrailingStop.multiplier ?? 3,
             );
-            this.addLine(rows, ats.buyStop, P0, "--success-color", "#26a69a");
-            this.addLine(rows, ats.sellStop, P0, "--danger-color", "#ef5350");
+            this.addLine(rows, ats.buyStop, P0, "--success-color");
+            this.addLine(rows, ats.sellStop, P0, "--danger-color");
         }
     }
 
@@ -694,7 +692,7 @@ export class IndicatorLayer {
             if (!collapsed) {
                 if (key === "volume") this.addVolume(rows, idx);
                 for (const line of content.lines) {
-                    this.addLine(rows, line.values, idx, line.colorKey, line.fallback);
+                    this.addLine(rows, line.values, idx, line.colorKey);
                 }
             }
             this.recordPane(idx, key, content);
@@ -709,10 +707,9 @@ export class IndicatorLayer {
      */
     private subPaneContent(key: SubPaneKey, rows: ChartRow[], a: CandleColumns): SubPaneContent {
         const s = this.settings;
-        const line = (values: ArrayLike<number>, colorKey: string, fallback: string): PaneLine => ({
+        const line = (values: ArrayLike<number>, colorKey: ChartToken): PaneLine => ({
             values,
             colorKey,
-            fallback,
         });
         const sourced = (source?: string) => getSourceData(rows, this.src(source));
 
@@ -724,14 +721,14 @@ export class IndicatorLayer {
                 const len = s.rsi.length ?? 14;
                 return {
                     params: `${len}`,
-                    lines: [line(JSIndicators.rsi(sourced(s.rsi.source), len), "--accent-color", "#2962ff")],
+                    lines: [line(JSIndicators.rsi(sourced(s.rsi.source), len), "--accent-color")],
                 };
             }
             case "macd": {
                 const m = JSIndicators.macd(sourced(s.macd.source), s.macd.fastLength, s.macd.slowLength, s.macd.signalLength);
                 return {
                     params: `${s.macd.fastLength} ${s.macd.slowLength} ${s.macd.signalLength}`,
-                    lines: [line(m.macd, "--accent-color", "#2962ff"), line(m.signal, "--warning-color", "#ffb300")],
+                    lines: [line(m.macd, "--accent-color"), line(m.signal, "--warning-color")],
                 };
             }
             case "stochRsi": {
@@ -746,47 +743,47 @@ export class IndicatorLayer {
                 const sr = JSIndicators.stochRsi(sourced(s.stochRsi.source), rsiPeriod, stochPeriod, dPeriod, kSmoothing);
                 return {
                     params: `${rsiPeriod} ${stochPeriod} ${kSmoothing} ${dPeriod}`,
-                    lines: [line(sr.k, "--accent-color", "#2962ff"), line(sr.d, "--warning-color", "#ffb300")],
+                    lines: [line(sr.k, "--accent-color"), line(sr.d, "--warning-color")],
                 };
             }
             case "cci": {
                 const len = s.cci.length ?? 20;
                 return {
                     params: `${len}`,
-                    lines: [line(JSIndicators.cci(sourced(s.cci.source), len), "--accent-color", "#2962ff")],
+                    lines: [line(JSIndicators.cci(sourced(s.cci.source), len), "--accent-color")],
                 };
             }
             case "momentum": {
                 const len = s.momentum.length ?? 10;
                 return {
                     params: `${len}`,
-                    lines: [line(JSIndicators.mom(sourced(s.momentum.source), len), "--success-color", "#26a69a")],
+                    lines: [line(JSIndicators.mom(sourced(s.momentum.source), len), "--success-color")],
                 };
             }
             case "williamsR": {
                 const len = s.williamsR.length ?? 14;
                 return {
                     params: `${len}`,
-                    lines: [line(JSIndicators.williamsR(a.highs, a.lows, a.closes, len), "--danger-color", "#ef5350")],
+                    lines: [line(JSIndicators.williamsR(a.highs, a.lows, a.closes, len), "--danger-color")],
                 };
             }
             case "obv":
                 return {
                     params: "",
-                    lines: [line(JSIndicators.obv(a.closes, a.volume), "--text-tertiary", "#9aa0a6")],
+                    lines: [line(JSIndicators.obv(a.closes, a.volume), "--text-tertiary")],
                 };
             case "mfi": {
                 const len = s.mfi.length ?? 14;
                 return {
                     params: `${len}`,
-                    lines: [line(JSIndicators.mfi(a.highs, a.lows, a.closes, a.volume, len), "--accent-color", "#2962ff")],
+                    lines: [line(JSIndicators.mfi(a.highs, a.lows, a.closes, a.volume, len), "--accent-color")],
                 };
             }
             case "adx": {
                 const len = s.adx.diLength ?? s.adx.adxSmoothing ?? 14;
                 return {
                     params: `${len}`,
-                    lines: [line(JSIndicators.adx(a.highs, a.lows, a.closes, len), "--accent-color", "#2962ff")],
+                    lines: [line(JSIndicators.adx(a.highs, a.lows, a.closes, len), "--accent-color")],
                 };
             }
             case "ao": {
@@ -794,14 +791,14 @@ export class IndicatorLayer {
                 const slow = s.ao.slowLength ?? 34;
                 return {
                     params: `${fast} ${slow}`,
-                    lines: [line(JSIndicators.ao(a.highs, a.lows, fast, slow), "--warning-color", "#ffb300")],
+                    lines: [line(JSIndicators.ao(a.highs, a.lows, fast, slow), "--warning-color")],
                 };
             }
             case "choppiness": {
                 const len = s.choppiness.length ?? 14;
                 return {
                     params: `${len}`,
-                    lines: [line(JSIndicators.choppiness(a.highs, a.lows, a.closes, len), "--text-tertiary", "#9aa0a6")],
+                    lines: [line(JSIndicators.choppiness(a.highs, a.lows, a.closes, len), "--text-tertiary")],
                 };
             }
             case "stochastic": {
@@ -813,7 +810,7 @@ export class IndicatorLayer {
                 const k = JSIndicators.sma(JSIndicators.stoch(a.highs, a.lows, a.closes, kPeriod), kSmoothing);
                 return {
                     params: `${kPeriod} ${kSmoothing} ${dPeriod}`,
-                    lines: [line(k, "--accent-color", "#2962ff"), line(JSIndicators.sma(k, dPeriod), "--warning-color", "#ffb300")],
+                    lines: [line(k, "--accent-color"), line(JSIndicators.sma(k, dPeriod), "--warning-color")],
                 };
             }
         }

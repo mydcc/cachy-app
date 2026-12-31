@@ -32,6 +32,7 @@
     import { Decimal } from "decimal.js";
     import { get } from "svelte/store";
     import { IndicatorLayer, type IndicatorPaneInfo } from "../../../lib/chart/indicatorLayer";
+    import { chartColor, type ChartToken } from "../../../lib/chart/chartColors";
     import type { DrawingChartBridge } from "../../../lib/chart/drawings/geometry";
     import type { DrawingKind } from "../../../lib/chart/drawings/types";
     import { drawingStore } from "../../../stores/drawings.svelte";
@@ -509,6 +510,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         }
     }
 
+    // getVar() is not reactive: the price-line effect reads this to recolour.
+    let themeVersion = $state(0);
+
     // Dynamic Theme Update using MutationObserver
     onMount(() => {
         if (typeof window === "undefined") return;
@@ -518,6 +522,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             cancelAnimationFrame(frameId);
             frameId = requestAnimationFrame(() => {
                 updateColors();
+                themeVersion++;
             });
         });
 
@@ -536,27 +541,28 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         if (!chartContainer) return;
 
         // Initial Colors (Fallback)
-        const textColor = getVar("--text-secondary") || "#d1d4dc";
+        const textColor = themed("--text-secondary");
         chart = createChart(chartContainer, {
             layout: {
                 background: { type: ColorType.Solid, color: "transparent" },
                 textColor: textColor,
+                panes: { separatorColor: themed("--border-color") },
                 fontFamily: "Inter, sans-serif",
             },
             grid: {
                 vertLines: {
                     color:
-                        getVar("--border-color") || "rgba(255, 255, 255, 0.05)",
+                        themed("--border-color"),
                 },
                 horzLines: {
                     color:
-                        getVar("--border-color") || "rgba(255, 255, 255, 0.05)",
+                        themed("--border-color"),
                 },
             },
             rightPriceScale: {
                 visible: win.showRightScale ?? true,
                 borderColor:
-                    getVar("--border-color") || "rgba(255, 255, 255, 0.1)",
+                    themed("--border-color"),
                 scaleMargins: {
                     top: 0.1,
                     bottom: 0.2,
@@ -566,7 +572,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             },
             timeScale: {
                 borderColor:
-                    getVar("--border-color") || "rgba(255, 255, 255, 0.1)",
+                    themed("--border-color"),
                 timeVisible: true,
                 secondsVisible: false,
             },
@@ -574,12 +580,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                 mode: 0,
                 vertLine: {
                     color:
-                        getVar("--text-tertiary") || "rgba(255, 255, 255, 0.2)",
+                        themed("--text-tertiary"),
                     labelBackgroundColor: getVar("--accent-color"),
                 },
                 horzLine: {
                     color:
-                        getVar("--text-tertiary") || "rgba(255, 255, 255, 0.2)",
+                        themed("--text-tertiary"),
                     labelBackgroundColor: getVar("--accent-color"),
                 },
             },
@@ -588,11 +594,13 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         });
 
         candleSeries = chart.addSeries(CandlestickSeries, {
-            upColor: getVar("--success-color") || "#26a69a",
-            downColor: getVar("--danger-color") || "#ef5350",
+            upColor: themed("--success-color"),
+            downColor: themed("--danger-color"),
             borderVisible: false,
-            wickUpColor: getVar("--success-color") || "#26a69a",
-            wickDownColor: getVar("--danger-color") || "#ef5350",
+            borderUpColor: themed("--success-color"),
+            borderDownColor: themed("--danger-color"),
+            wickUpColor: themed("--success-color"),
+            wickDownColor: themed("--danger-color"),
             // FEAT-0247's priceLineManager draws its own explicit Entry/Liq/
             // B/E/TP/SL lines — the series' own default last-value line would
             // just duplicate/clutter those.
@@ -655,8 +663,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             bridge: () => drawingBridge,
             preview: () => drawingManager?.previewDrawing() ?? null,
             colors: () => ({
-                line: getVar("--text-secondary") || "#787b86",
-                selected: getVar("--accent-color") || "#2962ff",
+                line: themed("--text-secondary"),
+                selected: themed("--accent-color"),
             }),
         });
         candleSeries.attachPrimitive(drawingPrimitive);
@@ -1216,6 +1224,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     });
 
     // Helper to resolve CSS variables
+    const themed = (token: ChartToken) => chartColor(token, getVar);
+
     function getVar(name: string): string {
         if (typeof window === "undefined") return "";
         return getComputedStyle(document.documentElement)
@@ -1284,15 +1294,16 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     function updateColors() {
         if (!chart || !candleSeries) return;
 
-        const success = getVar("--success-color") || "#26a69a";
-        const danger = getVar("--danger-color") || "#ef5350";
-        const text = getVar("--text-secondary") || "#d1d4dc";
-        const accent = getVar("--accent-color") || "#2962ff";
-        const border = getVar("--border-color") || "rgba(255, 255, 255, 0.1)";
+        const success = themed("--success-color");
+        const danger = themed("--danger-color");
+        const text = themed("--text-secondary");
+        const accent = themed("--accent-color");
+        const border = themed("--border-color");
 
         chart.applyOptions({
             layout: {
                 textColor: text,
+                panes: { separatorColor: border },
             },
             grid: {
                 vertLines: { color: border },
@@ -1303,12 +1314,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             crosshair: {
                 vertLine: {
                     color:
-                        getVar("--text-tertiary") || "rgba(255, 255, 255, 0.2)",
+                        themed("--text-tertiary"),
                     labelBackgroundColor: accent,
                 },
                 horzLine: {
                     color:
-                        getVar("--text-tertiary") || "rgba(255, 255, 255, 0.2)",
+                        themed("--text-tertiary"),
                     labelBackgroundColor: accent,
                 },
             },
@@ -1317,6 +1328,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         candleSeries.applyOptions({
             upColor: success,
             downColor: danger,
+            borderUpColor: success,
+            borderDownColor: danger,
             wickUpColor: success,
             wickDownColor: danger,
         });
@@ -1661,6 +1674,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         // re-runs once the chart mounts and `priceLineManager` stops being
         // null — the manager itself is a plain field, not a rune.
         if (!candleSeries || !priceLineManager) return;
+        void themeVersion;
 
         const normalized = normalizeSymbol(symbol, "bitunix");
         const position = accountState.positions.find((p) => p.symbol === normalized);
@@ -1815,13 +1829,13 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                     // currently underwater, green means it's in profit —
                     // the same signal a trader reads off the PnL number.
                     entry: position?.unrealizedPnl.isNegative()
-                        ? getVar("--danger-color") || "#ef5350"
-                        : getVar("--success-color") || "#26a69a",
-                    liquidation: getVar("--danger-color") || "#ef5350",
-                    breakEven: getVar("--warning-color") || "#ffb300",
-                    takeProfit: getVar("--success-color") || "#26a69a",
-                    stopLoss: getVar("--danger-color") || "#ef5350",
-                    pendingOrder: getVar("--text-secondary") || "#787b86",
+                        ? themed("--danger-color")
+                        : themed("--success-color"),
+                    liquidation: themed("--danger-color"),
+                    breakEven: themed("--warning-color"),
+                    takeProfit: themed("--success-color"),
+                    stopLoss: themed("--danger-color"),
+                    pendingOrder: themed("--text-secondary"),
                     gridResting: getVar("--text-secondary"),
                     gridFilled: getVar("--accent-color"),
                 },

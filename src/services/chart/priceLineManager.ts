@@ -30,6 +30,7 @@
  */
 
 import { Decimal } from "decimal.js";
+import { PRICE_LINE_DEFAULTS as COLORS } from "../../lib/chart/chartColors";
 
 import { roundToTick } from "../../lib/calculators/tpsl";
 
@@ -173,16 +174,6 @@ export interface PriceLineManagerCallbacks {
     onDragCancel?: (kind: TpSlKind) => void;
 }
 
-const COLORS = {
-    entry: "#787b86",
-    liquidation: "#ef5350",
-    breakEven: "#ffb300",
-    takeProfit: "#26a69a",
-    stopLoss: "#ef5350",
-    pendingOrder: "#787b86",
-    gridResting: undefined,
-    gridFilled: undefined,
-} as const;
 
 const LINE_STYLE_SOLID = 0;
 const LINE_STYLE_DOTTED = 1;
@@ -470,7 +461,7 @@ export class PriceLineManager {
             const priceNum = order.price.toNumber();
             const existing = this.pendingOrderLines.get(order.orderId);
             if (existing) {
-                existing.applyOptions({ price: priceNum, title, lineStyle });
+                existing.applyOptions({ price: priceNum, title, lineStyle, color });
             } else {
                 this.pendingOrderLines.set(
                     order.orderId,
@@ -533,7 +524,7 @@ export class PriceLineManager {
             });
             return;
         }
-        existing.applyOptions({ price: priceNum, title: target.title });
+        existing.applyOptions({ price: priceNum, title: target.title, color });
     }
 
     /**
