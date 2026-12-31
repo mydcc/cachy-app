@@ -543,7 +543,7 @@
     .condition-full {
         margin: var(--space-2) 0 0;
         color: var(--text-primary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         white-space: normal;
         overflow-wrap: anywhere;
     }
@@ -553,7 +553,7 @@
         grid-template-columns: max-content 1fr;
         gap: var(--space-1) var(--space-3);
         margin: var(--space-2) 0 0;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .detail-grid dt {

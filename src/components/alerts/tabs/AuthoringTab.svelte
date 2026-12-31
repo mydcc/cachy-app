@@ -730,7 +730,7 @@
         min-width: 0;
     }
     .field-label {
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         color: var(--text-secondary);
     }
     .prose-input {
@@ -759,7 +759,7 @@
     }
     .payload-heading {
         margin: 0;
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         font-weight: var(--font-bold);
         letter-spacing: 0.04em;
         text-transform: uppercase;
@@ -786,13 +786,13 @@
     }
     .payload-note {
         margin: 0;
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         line-height: 1.5;
         color: var(--text-secondary);
     }
     .recipient {
         margin: 0;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         color: var(--text-primary);
         overflow-wrap: anywhere;
     }
@@ -853,7 +853,7 @@
     }
     .notes {
         margin: 0;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         line-height: 1.5;
         color: var(--text-secondary);
     }

@@ -1321,7 +1321,7 @@
             class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]"
             title={$_("dashboard.synchronizingHistory")}
         >
-            <span class="font-mono text-[10px] text-[var(--text-primary)] font-bold">
+            <span class="font-mono text-10px text-[var(--text-primary)] font-bold">
                 {uiState.syncProgress.current}/{uiState.syncProgress.total}
             </span>
             <div class="w-16 h-1.5 bg-[var(--bg-tertiary)] rounded-full overflow-hidden">
@@ -1805,7 +1805,7 @@
                         <div
                             class="flex items-baseline justify-between gap-4 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2"
                         >
-                            <dt class="text-[11px] text-[var(--text-secondary)]">{fact.label}</dt>
+                            <dt class="text-11px text-[var(--text-secondary)]">{fact.label}</dt>
                             <dd
                                 class="font-mono text-sm font-bold tabular-nums"
                                 style:color={fact.tone === "danger"
@@ -1820,7 +1820,7 @@
                     {/each}
                 </dl>
 
-                <p class="text-[11px] font-semibold text-[var(--danger-ink)]">
+                <p class="text-11px font-semibold text-[var(--danger-ink)]">
                     {$_("settings.confirmations.dialog.irreversible")}
                 </p>
 
@@ -1918,7 +1918,7 @@
     }
 
     .tab-badge {
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         padding: 0.1rem 0.4rem;
         border-radius: var(--radius-full);
         background: var(--bg-tertiary);

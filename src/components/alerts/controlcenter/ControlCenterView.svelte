@@ -734,7 +734,7 @@
         border: none;
         color: var(--text-secondary);
         cursor: pointer;
-        font-size: 1rem;
+        font-size: var(--type-base);
         min-inline-size: 2rem;
         min-block-size: 2rem;
     }

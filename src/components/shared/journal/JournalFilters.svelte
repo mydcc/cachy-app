@@ -283,7 +283,7 @@
             >
                 <span class="w-2 h-2 rounded-full bg-[var(--success-color)] inline-block"></span>
                 <span>{$_("journal.tradeMode.live")}</span>
-                <span class="text-[10px] text-[var(--text-secondary)] font-normal font-mono">({liveCount})</span>
+                <span class="text-10px text-[var(--text-secondary)] font-normal font-mono">({liveCount})</span>
             </button>
             <!-- FEAT-0613 escape: segmented trade-mode control (class:active) — the primitive has no selected state -->
             <button
@@ -296,7 +296,7 @@
             >
                 <span class="w-2 h-2 rounded-full bg-[var(--accent-color)] inline-block"></span>
                 <span>{$_("journal.tradeMode.paper")}</span>
-                <span class="text-[10px] text-[var(--text-secondary)] font-normal font-mono">({paperCount})</span>
+                <span class="text-10px text-[var(--text-secondary)] font-normal font-mono">({paperCount})</span>
             </button>
             <!-- FEAT-0613 escape: segmented trade-mode control (class:active) — the primitive has no selected state -->
             <button
@@ -619,7 +619,7 @@
         border-radius: var(--radius-md, 0.375rem);
         background: var(--bg-secondary);
         color: var(--text-primary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         line-height: 1.25rem;
         transition: border-color 0.15s ease, background-color 0.15s ease;
     }
@@ -726,7 +726,7 @@
         border-radius: var(--radius-md, 0.375rem);
         background: var(--bg-tertiary);
         color: var(--text-primary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         line-height: 1.25rem;
     }
 
@@ -736,7 +736,7 @@
     }
 
     .filter-count-badge {
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .trailing-group {
@@ -755,14 +755,14 @@
     }
 
     .toggle-text {
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         color: var(--text-secondary);
         font-weight: var(--font-medium);
         white-space: nowrap;
     }
 
     .trade-count {
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         color: var(--text-secondary);
         font-weight: var(--font-medium);
         white-space: nowrap;

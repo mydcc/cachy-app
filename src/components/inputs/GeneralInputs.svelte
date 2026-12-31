@@ -295,7 +295,7 @@
         <div class="flex items-center justify-between gap-2">
           <span
             id="fees-label"
-            class="text-[11px] font-medium text-[var(--text-secondary)]"
+            class="text-11px font-medium text-[var(--text-secondary)]"
             >{$_("dashboard.generalInputs.fees")}</span
           >
           <span class="fee-badge" data-provenance={dominantProvenance}

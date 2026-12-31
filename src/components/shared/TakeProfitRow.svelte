@@ -145,7 +145,7 @@
         </Tooltip>
       {:else}
         {@render tpLabel()}
-        <span class="text-[9px] font-medium text-[var(--text-secondary)]">
+        <span class="text-9px font-medium text-[var(--text-secondary)]">
           {$_("orderEntry.partialTarget")}
         </span>
       {/if}

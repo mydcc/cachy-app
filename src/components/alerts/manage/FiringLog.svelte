@@ -168,7 +168,7 @@
         align-items: center;
         gap: var(--space-2);
         color: var(--text-secondary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .log-filter select {
@@ -217,7 +217,7 @@
         background: none;
         color: var(--accent-ink);
         cursor: pointer;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         text-decoration: underline;
     }
 

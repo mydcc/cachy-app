@@ -637,13 +637,13 @@
                                         {/if}
                                         <span>{journalSymbol(item.symbol)}</span>
                                         {#if entryItem?.isPaper}
-                                            <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
+                                            <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
                                                 SIM
                                             </span>
                                         {/if}
                                         {#if accountLabels.size > 1}
                                             <span
-                                                class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
+                                                class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
                                                 title={$_("journal.accountColumn")}
                                             >
                                                 {accountLabels.get(entryItem?.accountId ?? "") ?? $_("journal.accountUnknown")}
@@ -657,7 +657,7 @@
                                     {#if entryItem}
                                         {@const direction = directionOfSide(entryItem.tradeType) ?? "unknown"}
                                         <span
-                                            class="text-[10px] px-1.5 py-0.5 rounded font-bold uppercase"
+                                            class="text-10px px-1.5 py-0.5 rounded font-bold uppercase"
                                             class:bg-success-paired={direction === "long"}
                                             class:bg-danger-paired={direction === "short"}
                                             class:bg-warning-paired={direction === "unknown"}
@@ -708,7 +708,7 @@
                                     {#if getEntryFee(item)}
                                         <span class="flex items-center justify-end gap-1">
                                             <span>-{formatDecimalDynamic(getEntryFee(item)!, 2)}</span>
-                                            <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                            <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                 {getEntryFeeType(item)}
                                             </span>
                                         </span>
@@ -722,7 +722,7 @@
                                     {#if getExitFee(item)}
                                         <span class="flex items-center justify-end gap-1">
                                             <span>-{formatDecimalDynamic(getExitFee(item)!, 2)}</span>
-                                            <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                            <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                 {getExitFeeType(item)}
                                             </span>
                                         </span>
@@ -781,12 +781,12 @@
                                         </span>
                                     {:else if entryItem}
                                         {#if entryItem.unresolvedSince !== undefined}
-                                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
+                                            <span class="text-10px px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
                                                 {$_("journal.unresolved.badge")}
                                             </span>
                                         {:else}
                                             <span
-                                                class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
+                                                class="text-10px px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
                                                 class:bg-success-paired={entryItem.status === 'Won'}
                                                 class:bg-danger-paired={entryItem.status === 'Lost'}
                                                 class:bg-[var(--bg-tertiary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
@@ -833,7 +833,7 @@
                                     {#if entryItem?.tags && entryItem.tags.length > 0}
                                         <div class="flex items-center gap-1 flex-wrap max-w-[140px]">
                                             {#each entryItem.tags as tag}
-                                                <span class="text-[9px] px-1 py-0.2 rounded bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                                <span class="text-9px px-1 py-0.2 rounded bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                     {tag}
                                                 </span>
                                             {/each}
@@ -925,13 +925,13 @@
                                             <div class="flex items-center gap-1">
                                                 <span>↳ #{subTrade.id}</span>
                                                 {#if subTrade.isPaper}
-                                                    <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
+                                                    <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
                                                         SIM
                                                     </span>
                                                 {/if}
                                                 {#if accountLabels.size > 1}
                                                     <span
-                                                        class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
+                                                        class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
                                                         title={$_("journal.accountColumn")}
                                                     >
                                                         {accountLabels.get(subTrade.accountId ?? "") ?? $_("journal.accountUnknown")}
@@ -944,7 +944,7 @@
                                         {@const direction = directionOfSide(subTrade.tradeType) ?? "unknown"}
                                         <td>
                                             <span
-                                                class="text-[10px] px-1 py-0.2 rounded font-bold uppercase"
+                                                class="text-10px px-1 py-0.2 rounded font-bold uppercase"
                                                 class:bg-success-paired={direction === "long"}
                                                 class:bg-danger-paired={direction === "short"}
                                                 class:bg-warning-paired={direction === "unknown"}
@@ -985,7 +985,7 @@
                                             {#if getEntryFee(subTrade)}
                                                 <span class="flex items-center justify-end gap-1">
                                                     <span>-{formatDecimalDynamic(getEntryFee(subTrade)!, 2)}</span>
-                                                    <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                                    <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                         {getEntryFeeType(subTrade)}
                                                     </span>
                                                 </span>
@@ -999,7 +999,7 @@
                                             {#if getExitFee(subTrade)}
                                                 <span class="flex items-center justify-end gap-1">
                                                     <span>-{formatDecimalDynamic(getExitFee(subTrade)!, 2)}</span>
-                                                    <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                                    <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                         {getExitFeeType(subTrade)}
                                                     </span>
                                                 </span>
@@ -1048,12 +1048,12 @@
                                     {#if visibility.status}
                                         <td class="text-center whitespace-nowrap">
                                             {#if subTrade.unresolvedSince !== undefined}
-                                                <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
+                                                <span class="text-10px px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
                                                     {$_("journal.unresolved.badge")}
                                                 </span>
                                             {:else}
                                                 <span
-                                                    class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
+                                                    class="text-10px px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
                                                     class:bg-success-paired={subTrade.status === 'Won'}
                                                     class:bg-danger-paired={subTrade.status === 'Lost'}
                                                     class:bg-[var(--bg-tertiary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
@@ -1099,7 +1099,7 @@
                                             {#if subTrade?.tags && subTrade.tags.length > 0}
                                                 <div class="flex items-center gap-1 flex-wrap max-w-[140px]">
                                                     {#each subTrade.tags as tag}
-                                                        <span class="text-[9px] px-1 py-0.2 rounded bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                                        <span class="text-9px px-1 py-0.2 rounded bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                             {tag}
                                                         </span>
                                                     {/each}
@@ -1210,7 +1210,7 @@
                 <span>📊</span>
                 <span>{activeHoverScreenshot.symbol}</span>
             </span>
-            <span class="text-[var(--text-secondary)] text-[11px]">{$_("journal.fullscreenHint")}</span>
+            <span class="text-[var(--text-secondary)] text-11px">{$_("journal.fullscreenHint")}</span>
         </div>
     </div>
 {/if}

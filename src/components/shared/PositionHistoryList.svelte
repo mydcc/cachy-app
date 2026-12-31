@@ -156,7 +156,7 @@
   <div class="flex justify-end mb-1">
     <button
       type="button"
-      class="min-h-6 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-75"
+      class="min-h-6 text-11px text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-75"
       disabled={loading}
       data-testid="position-history-refresh"
       onclick={() => load(false)}
@@ -193,12 +193,12 @@
           >
             <span class="flex flex-col">
               <span class="font-bold text-sm text-[var(--text-primary)]">{position.symbol}</span>
-              <span class="text-[10px] text-[var(--text-secondary)]">
+              <span class="text-10px text-[var(--text-secondary)]">
                 {position.side ?? ""}{position.leverage ? ` ${position.leverage}x` : ""} · {time(position.closedAt)}
               </span>
             </span>
             <span class="flex flex-col items-end">
-              <span class="text-[10px] text-[var(--text-secondary)]">{$_("dashboard.positionHistory.net")}</span>
+              <span class="text-10px text-[var(--text-secondary)]">{$_("dashboard.positionHistory.net")}</span>
               <span class={["font-mono font-bold", tone(position.net)]} data-testid="position-history-net">
                 {signed(position.net)}
               </span>

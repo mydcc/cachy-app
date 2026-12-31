@@ -400,7 +400,7 @@
         value={riskState.limits[field.key] ?? ""}
         oninput={(e) => onLimitInput(field.key, e)}
       />
-      <span class="text-[11px] text-[var(--text-secondary)] w-10 shrink-0"
+      <span class="text-11px text-[var(--text-secondary)] w-10 shrink-0"
         >{field.unit}</span
       >
     </div>
@@ -408,7 +408,7 @@
       <p
         id={`risk-${field.key}-error`}
         role="alert"
-        class="text-[10px] font-semibold text-[var(--danger-ink)]"
+        class="text-10px font-semibold text-[var(--danger-ink)]"
       >
         {$_("settings.risk.invalidValue")}
       </p>
@@ -440,12 +440,12 @@
         gate consults, so a toggle cannot leave the text describing the old
         rule. Permitted cases are stated, not merely omitted.
       -->
-      <p class="mt-3 text-[11px] font-semibold {riskState.isKillSwitchEngaged
+      <p class="mt-3 text-11px font-semibold {riskState.isKillSwitchEngaged
         ? 'text-[var(--btn-danger-text)]'
         : 'text-[var(--text-secondary)]'}">
         {$_("settings.risk.killSwitch.scopeCaption")}
       </p>
-      <ul class="mt-1 space-y-1 text-[11px] {riskState.isKillSwitchEngaged
+      <ul class="mt-1 space-y-1 text-11px {riskState.isKillSwitchEngaged
         ? 'text-[var(--btn-danger-text)]'
         : 'text-[var(--text-secondary)]'}">
         <li>{$_("settings.risk.killSwitch.scope.opensBlocked")}</li>
@@ -463,7 +463,7 @@
       </ul>
 
       {#if engagedSince}
-        <p class="text-[11px] mt-2">
+        <p class="text-11px mt-2">
           {$_("settings.risk.killSwitch.engagedSince", {
             values: { time: engagedSince },
           })}
@@ -471,7 +471,7 @@
       {/if}
 
       {#if riskState.persistFailed}
-        <p class="text-[11px] mt-2 font-semibold {riskState.isKillSwitchEngaged
+        <p class="text-11px mt-2 font-semibold {riskState.isKillSwitchEngaged
           ? 'text-[var(--btn-danger-text)]'
           : 'text-[var(--danger-ink)]'}">
           {$_("settings.risk.persistFailed")}
@@ -522,7 +522,7 @@
                 {$_("settings.risk.killSwitch.confirmEngage.label")}
               </span>
             </label>
-            <p class="text-[10px] text-[var(--text-secondary)]">
+            <p class="text-10px text-[var(--text-secondary)]">
               {$_("settings.risk.killSwitch.confirmEngage.hint")}
             </p>
           </div>
@@ -553,19 +553,19 @@
               oninput={onAutoEngageInput}
               onchange={onAutoEngageCommit}
             />
-            <span class="text-[11px] text-[var(--text-secondary)] w-10 shrink-0"
+            <span class="text-11px text-[var(--text-secondary)] w-10 shrink-0"
               >USDT</span
             >
           </div>
           {#if autoEngageRejected}
             <p
               role="alert"
-              class="text-[10px] font-semibold text-[var(--danger-ink)]"
+              class="text-10px font-semibold text-[var(--danger-ink)]"
             >
               {$_("settings.risk.killSwitch.autoEngage.invalid")}
             </p>
           {/if}
-          <p class="text-[10px] text-[var(--text-secondary)]">
+          <p class="text-10px text-[var(--text-secondary)]">
             {autoEngageStatus}
           </p>
         </div>
@@ -604,7 +604,7 @@
     <div
       class="rounded-xl border border-[var(--danger-ink)] bg-[var(--bg-secondary)] p-4"
     >
-      <p class="text-[11px] mt-1 text-[var(--text-secondary)]">
+      <p class="text-11px mt-1 text-[var(--text-secondary)]">
         {$_("settings.risk.closeAll.descriptionShort")}
       </p>
       <div class="mt-3 flex items-center gap-2">
@@ -642,16 +642,16 @@
           values: { amount: fmt(realizedToday) },
         })}
       </p>
-      <p class="text-[11px] mt-1 text-[var(--text-secondary)]">
+      <p class="text-11px mt-1 text-[var(--text-secondary)]">
         {$_("settings.risk.resetBoundary", {
           values: { local: nextResetLocal },
         })}
       </p>
-      <p class="text-[11px] mt-1 text-[var(--text-secondary)]">
+      <p class="text-11px mt-1 text-[var(--text-secondary)]">
         {$_("settings.risk.paperExcluded")}
       </p>
       {#if assessment.removedAccount}
-        <p class="text-[11px] mt-1 text-[var(--danger-ink)]" role="status">
+        <p class="text-11px mt-1 text-[var(--danger-ink)]" role="status">
           {$_("settings.risk.dailyLossScope.removedAccount")}
         </p>
       {/if}
@@ -696,13 +696,13 @@
             value={riskState.maxOpenPositionsInputValue}
             oninput={onMaxPositionsInput}
           />
-          <span class="text-[11px] text-[var(--text-secondary)] w-10 shrink-0"></span>
+          <span class="text-11px text-[var(--text-secondary)] w-10 shrink-0"></span>
         </div>
         {#if riskState.hasInvalidMaxOpenPositions}
           <p
             id="risk-maxOpenPositions-stored-error"
             role="alert"
-            class="text-[10px] font-semibold text-[var(--danger-ink)]"
+            class="text-10px font-semibold text-[var(--danger-ink)]"
           >
             {$_("settings.risk.invalidStoredMaxOpenPositions")}
           </p>
@@ -711,7 +711,7 @@
           <p
             id="risk-maxOpenPositions-error"
             role="alert"
-            class="text-[10px] font-semibold text-[var(--danger-ink)]"
+            class="text-10px font-semibold text-[var(--danger-ink)]"
           >
             {$_("settings.risk.invalidMaxOpenPositions")}
           </p>
@@ -733,7 +733,7 @@
       />
     </div>
 
-    <p class="text-[11px] mt-3 text-[var(--text-secondary)]">
+    <p class="text-11px mt-3 text-[var(--text-secondary)]">
       {$_("settings.risk.limitsClosingNote")}
     </p>
 
@@ -777,22 +777,22 @@
 
     {#if liveGridMissing.length > 0}
       <div class="mt-4" data-testid="live-grid-missing">
-        <p class="text-[11px] font-semibold text-[var(--text-secondary)]">
+        <p class="text-11px font-semibold text-[var(--text-secondary)]">
           {$_("settings.risk.liveGrids.missingTitle")}
         </p>
-        <ul class="mt-1 list-disc pl-5 text-[11px] text-[var(--text-secondary)]">
+        <ul class="mt-1 list-disc pl-5 text-11px text-[var(--text-secondary)]">
           {#each liveGridMissing as reason (reason.key)}
             <li>{reason.text}</li>
           {/each}
         </ul>
       </div>
     {:else}
-      <p class="mt-4 text-[11px] font-semibold text-[var(--success-ink)]">
+      <p class="mt-4 text-11px font-semibold text-[var(--success-ink)]">
         {$_("settings.risk.liveGrids.ready")}
       </p>
     {/if}
 
-    <p class="text-[11px] mt-3 text-[var(--text-secondary)]">
+    <p class="text-11px mt-3 text-[var(--text-secondary)]">
       {$_("settings.risk.liveGrids.howToStart")}
     </p>
   </section>

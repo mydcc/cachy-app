@@ -249,7 +249,7 @@
 <div class="flex flex-col h-full bg-[var(--bg-secondary)]">
   <!-- Sub-Tabs for Pending/History -->
   <div
-    class="flex border-b border-[var(--border-color)] bg-[var(--bg-primary)] text-[10px]"
+    class="flex border-b border-[var(--border-color)] bg-[var(--bg-primary)] text-10px"
   >
     <button
       class="flex-1 py-1.5 font-bold transition-colors"
@@ -304,7 +304,7 @@
           >
             <span class="font-bold text-xs text-[var(--text-primary)]">{row.legs[0].symbol}</span>
             {#each row.legs as leg (leg.orderId)}
-              <div class="flex justify-between gap-x-2 text-[11px] text-[var(--text-secondary)]">
+              <div class="flex justify-between gap-x-2 text-11px text-[var(--text-secondary)]">
                 <span
                   class="font-bold"
                   class:text-[var(--success-ink)]={getTypeLabel(leg) === "TP"}
@@ -323,7 +323,7 @@
               </div>
             {/each}
             <div
-              class="flex justify-between items-center mt-1 pt-1 border-t border-[var(--border-color)] text-[9px]"
+              class="flex justify-between items-center mt-1 pt-1 border-t border-[var(--border-color)] text-9px"
             >
               <span class="text-[var(--text-tertiary)]"
                 >{formatDate(row.legs[0].ctime || row.legs[0].createTime || 0)}</span
@@ -344,7 +344,7 @@
                 >{order.symbol}</span
               >
               <span
-                class="text-[10px] px-1 rounded font-bold"
+                class="text-10px px-1 rounded font-bold"
                 class:text-[var(--success-ink)]={getTypeLabel(order) === "TP"}
                 class:text-[var(--danger-ink)]={getTypeLabel(order) === "SL"}
               >
@@ -353,7 +353,7 @@
             </div>
 
             <div
-              class="grid grid-cols-2 gap-x-2 text-[11px] text-[var(--text-secondary)] mb-1"
+              class="grid grid-cols-2 gap-x-2 text-11px text-[var(--text-secondary)] mb-1"
             >
               <div>
                 {$_("dashboard.tpslManager.trigger")} <span class="text-[var(--text-primary)]"
@@ -370,7 +370,7 @@
             <div
               class="flex justify-between items-center mt-1 pt-1 border-t border-[var(--border-color)] border-opacity-30"
             >
-              <span class="text-[9px] text-[var(--text-tertiary)]"
+              <span class="text-9px text-[var(--text-tertiary)]"
                 >{formatDate(order.ctime || order.createTime || 0)}</span
               >
 

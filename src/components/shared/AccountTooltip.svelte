@@ -116,7 +116,7 @@
 ></div>
       </div>
       <div
-        class="flex justify-between mt-1 text-[10px] text-[var(--text-secondary)]"
+        class="flex justify-between mt-1 text-10px text-[var(--text-secondary)]"
       >
         <span>{$_("dashboard.account.marginLevel")}</span>
         <span style="color: {healthColor}">{formatDecimalFixed(new Decimal(marginLevel ?? 0), 1)}%</span>
@@ -137,23 +137,23 @@
       class="pl-2 border-l-2 border-[var(--border-color)] ml-1 flex flex-col gap-0.5 my-1"
     >
       <div class="flex justify-between">
-        <span class="text-[var(--text-secondary)] text-[10px]"
+        <span class="text-[var(--text-secondary)] text-10px"
           >{$_("dashboard.account.transferable")}:</span
         >
-        <span class="text-[10px]">{pending ? "-" : formatDecimalDynamic(account.transfer, 4)}</span
+        <span class="text-10px">{pending ? "-" : formatDecimalDynamic(account.transfer, 4)}</span
         >
       </div>
       <div class="flex justify-between">
-        <span class="text-[var(--text-secondary)] text-[10px]"
+        <span class="text-[var(--text-secondary)] text-10px"
           >{$_("dashboard.account.bonus")}:</span
         >
-        <span class="text-[10px]">{pending ? "-" : formatDecimalDynamic(account.bonus, 4)}</span>
+        <span class="text-10px">{pending ? "-" : formatDecimalDynamic(account.bonus, 4)}</span>
       </div>
       <div class="flex justify-between">
-        <span class="text-[var(--text-secondary)] text-[10px]"
+        <span class="text-[var(--text-secondary)] text-10px"
           >{$_("dashboard.account.frozen")}:</span
         >
-        <span class="text-[10px]">{pending ? "-" : formatDecimalDynamic(account.frozen, 4)}</span>
+        <span class="text-10px">{pending ? "-" : formatDecimalDynamic(account.frozen, 4)}</span>
       </div>
     </div>
 

@@ -1860,7 +1860,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             <div class="flex justify-between items-center border-b border-[var(--border-color)] pb-2">
                 <span class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">{$_("settings.trading.selectPeriod")}</span>
                 <div class="flex items-center gap-2">
-                    <span class="text-[10px] text-[var(--warning-ink)] font-mono">
+                    <span class="text-10px text-[var(--warning-ink)] font-mono">
                         {settingsState.favoriteTimeframes?.length || 0}/10 ★
                     </span>
                     <button
@@ -2092,7 +2092,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                         class="w-3 h-3 border-2 border-[var(--accent-ink)] border-t-transparent rounded-full animate-spin"
                     ></div>
                     <span
-                        class="text-[10px] text-[var(--text-secondary)] font-mono"
+                        class="text-10px text-[var(--text-secondary)] font-mono"
                         >{$_("chartView.loadingHistory")}</span
                     >
                 </div>

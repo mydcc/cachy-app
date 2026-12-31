@@ -1062,7 +1062,7 @@
     word-break: break-all;
   }
   .note {
-    font-size: 0.7rem;
+    font-size: var(--type-2xs);
     color: var(--text-secondary);
     margin-bottom: var(--space-3);
   }

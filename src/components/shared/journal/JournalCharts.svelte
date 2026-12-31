@@ -466,7 +466,7 @@
             <div class="flex flex-col gap-3 text-sm">
                 <div class="flex justify-between items-center">
                     <span
-                        class="text-[var(--text-secondary)] text-[10px] uppercase"
+                        class="text-[var(--text-secondary)] text-10px uppercase"
                         >{$_("journal.deepDive.charts.titles.winRate")}</span
                     >
                     <span
@@ -483,7 +483,7 @@
                 </div>
                 <div class="flex justify-between items-center">
                     <span
-                        class="text-[var(--text-secondary)] text-[10px] uppercase"
+                        class="text-[var(--text-secondary)] text-10px uppercase"
                         >{$_(
                             "journal.deepDive.charts.labels.profitFactor",
                         )}</span
@@ -506,7 +506,7 @@
                 </div>
                 <div class="flex justify-between items-center">
                     <span
-                        class="text-[var(--text-secondary)] text-[10px] uppercase"
+                        class="text-[var(--text-secondary)] text-10px uppercase"
                         >{$_("journal.deepDive.charts.labels.expectancy")}</span
                     >
                     <span
@@ -523,7 +523,7 @@
                             : "0"}
                     </span>
                 </div>
-                <div class="flex justify-between items-center text-[11px]">
+                <div class="flex justify-between items-center text-11px">
                     <span class="text-[var(--text-secondary)] uppercase"
                         >{$_("journal.deepDive.charts.labels.avgWinLoss")}</span
                     >
@@ -547,7 +547,7 @@
                         >
                     </div>
                 </div>
-                <div class="flex justify-between items-center text-[10px]">
+                <div class="flex justify-between items-center text-10px">
                     <span class="text-[var(--text-secondary)] uppercase"
                         >{$_("journal.deepDive.charts.labels.winRateLS")}</span
                     >

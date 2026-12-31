@@ -64,7 +64,7 @@
         margin-top: 8px;
         padding: 6px 8px;
         border-radius: 4px;
-        font-size: 11px;
+        font-size: var(--text-11px);
         line-height: 1.35;
         color: var(--text-primary);
         border: 1px solid var(--warning-ink);

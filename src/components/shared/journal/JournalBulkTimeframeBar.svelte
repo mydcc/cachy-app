@@ -124,7 +124,7 @@
             })}
         </span>
         {#if counts.labelOnly > 0}
-            <span class="text-[11px] text-[var(--text-secondary)]" data-testid="bulk-label-only-hint">
+            <span class="text-11px text-[var(--text-secondary)]" data-testid="bulk-label-only-hint">
                 {$_("journal.bulkTimeframe.labelOnlyHint", {
                     values: { count: groupThousands(String(counts.labelOnly)) },
                 })}

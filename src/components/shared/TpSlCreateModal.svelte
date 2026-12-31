@@ -385,7 +385,7 @@ import { Decimal } from "decimal.js";
       <div class="text-xs font-bold text-[var(--text-primary)]">
         {$_("modals.createTpSl.positionWide")}
       </div>
-      <div class="text-[10px] text-[var(--text-tertiary)]">
+      <div class="text-10px text-[var(--text-tertiary)]">
         {$_("modals.createTpSl.positionWideHint")}
       </div>
 
@@ -470,7 +470,7 @@ import { Decimal } from "decimal.js";
       </button>
 
       {#if partialOpen}
-        <div class="text-[10px] text-[var(--text-tertiary)]">
+        <div class="text-10px text-[var(--text-tertiary)]">
           {$_("modals.createTpSl.partialHint")}
         </div>
 

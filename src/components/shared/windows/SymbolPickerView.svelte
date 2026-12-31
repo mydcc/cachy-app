@@ -354,7 +354,7 @@
 
                         {#if change !== null}
                             <span
-                                class="text-[10px] mt-1 px-1.5 py-0.5 rounded {change >=
+                                class="text-10px mt-1 px-1.5 py-0.5 rounded {change >=
                                 0
                                     ? 'text-[var(--success-ink)] bg-success/10'
                                     : 'text-[var(--danger-ink)] bg-danger/10'}"
@@ -362,7 +362,7 @@
                                 {change >= 0 ? "+" : ""}{formatDecimalFixed(new Decimal(change), 2)}%
                             </span>
                         {:else}
-                            <span class="text-[10px] mt-1 text-[var(--text-secondary)]">--%</span>
+                            <span class="text-10px mt-1 text-[var(--text-secondary)]">--%</span>
                         {/if}
                     </div>
                 {/each}
@@ -396,7 +396,7 @@
     .sort-pill {
         background: none;
         border: none;
-        font-size: 10px;
+        font-size: var(--text-10px);
         font-weight: 700;
         cursor: pointer;
         padding: 2px 6px;

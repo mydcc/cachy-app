@@ -253,7 +253,7 @@
         aria-label={$_("exchange.accountSettings.leverageEdit")}
         class="w-full accent-[var(--accent-color)] cursor-pointer"
       />
-      <div class="flex justify-between text-[10px] text-[var(--text-tertiary)]">
+      <div class="flex justify-between text-10px text-[var(--text-tertiary)]">
         {#each ticks as tick}
           <span>{tick}x</span>
         {/each}
@@ -291,7 +291,7 @@
             </span>
           </div>
         {/each}
-        <p class="text-[10px] text-[var(--text-tertiary)]">
+        <p class="text-10px text-[var(--text-tertiary)]">
           {$_("exchange.accountSettings.liquidationEstimateNote")}
         </p>
       </div>
@@ -303,7 +303,7 @@
         instead of going silently empty.
       -->
       <div class="flex flex-col gap-0.5" data-track-id="leverage-liquidation-cross">
-        <p class="text-[10px] text-[var(--text-tertiary)]">
+        <p class="text-10px text-[var(--text-tertiary)]">
           {$_("exchange.accountSettings.liquidationCrossMarginNote")}
         </p>
       </div>

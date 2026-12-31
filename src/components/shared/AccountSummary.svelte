@@ -178,7 +178,7 @@
 
 {#snippet outdatedBadge()}
   <span
-    class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
+    class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
     data-track-id="account-outdated-badge"
   >
     {$_("dashboard.account.outdated")}
@@ -294,7 +294,7 @@
       {#if notice && !new Decimal(pnl || 0).isZero()}{@render outdatedBadge()}{/if}
       {#if pnlStale}
         <span
-          class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
+          class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
           title={$_("positionsList.staleTotalHint")}
           data-track-id="stale-price-badge"
         >

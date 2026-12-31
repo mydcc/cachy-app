@@ -2527,7 +2527,7 @@
 
     .tab-count {
         color: var(--text-secondary);
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         font-variant-numeric: tabular-nums;
     }
 
@@ -2551,7 +2551,7 @@
         background: var(--bg-secondary);
         color: var(--text-primary);
         cursor: pointer;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .toolbar-button:hover {
@@ -2566,14 +2566,14 @@
     .toolbar-hint {
         max-inline-size: 18rem;
         color: var(--text-secondary);
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         line-height: 1.35;
     }
 
     .toolbar-icon {
         min-inline-size: 1.75rem;
         padding: 0;
-        font-size: 1rem;
+        font-size: var(--type-base);
     }
 
     .popover-anchor {
@@ -2654,7 +2654,7 @@
         gap: var(--space-1);
         min-inline-size: 0;
         color: var(--text-secondary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .field input,
@@ -2901,7 +2901,7 @@
     .details-content p {
         margin: 0;
         color: var(--text-secondary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .details-content ul {

@@ -222,7 +222,7 @@
                 >
                     {#if !isBubble && !isActionMsg}
                         <div
-                            class="mb-1 text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]"
+                            class="mb-1 text-10px uppercase font-bold tracking-wider text-[var(--text-secondary)]"
                         >
                             {msg.role === "user" ? $_("assistant.roleYou") : $_("assistant.roleAi")}
                         </div>
@@ -373,7 +373,7 @@
                             >{$_("assistant.processing")}</span
                         >
                     {:else}<span
-                            class="text-[10px] uppercase font-bold text-[var(--accent-ink)]"
+                            class="text-10px uppercase font-bold text-[var(--accent-ink)]"
                             >{$_("assistant.thinking")}</span
                         >{/if}
                 </div>
@@ -726,7 +726,7 @@
     }
 
     .timestamp {
-        font-size: 9px;
+        font-size: var(--text-9px);
         color: var(--text-secondary);
         margin-top: 4px;
         font-family: monospace;
@@ -750,7 +750,7 @@
     }
 
     .note-date {
-        font-size: 9px;
+        font-size: var(--text-9px);
         color: var(--text-secondary);
         text-align: right;
         margin-top: 8px;
@@ -779,7 +779,7 @@
 
     .qa-btn {
         white-space: nowrap;
-        font-size: 10px;
+        font-size: var(--text-10px);
         font-weight: 700;
         padding: 4px 12px;
         border-radius: 20px;
@@ -860,7 +860,7 @@
     }
     .action-mini-table {
         width: 100%;
-        font-size: 11px;
+        font-size: var(--text-11px);
     }
     .confirm-btn {
         background: var(--btn-accent-bg);
@@ -900,7 +900,7 @@
         border: 1px solid var(--border-color);
         border-radius: 12px;
         padding: 4px 10px;
-        font-size: 11px;
+        font-size: var(--text-11px);
         color: var(--text-secondary);
         cursor: pointer;
         display: flex;
@@ -922,7 +922,7 @@
         border: 1px solid var(--border-color);
         border-radius: 6px;
         background: var(--bg-tertiary);
-        font-size: 11px;
+        font-size: var(--text-11px);
     }
     .context-toggle {
         width: 100%;
