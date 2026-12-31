@@ -356,8 +356,8 @@
                             <span
                                 class="text-[10px] mt-1 px-1.5 py-0.5 rounded {change >=
                                 0
-                                    ? 'text-green-400 bg-green-400/10'
-                                    : 'text-red-400 bg-red-400/10'}"
+                                    ? 'text-[var(--success-ink)] bg-success/10'
+                                    : 'text-[var(--danger-ink)] bg-danger/10'}"
                             >
                                 {change >= 0 ? "+" : ""}{formatDecimalFixed(new Decimal(change), 2)}%
                             </span>

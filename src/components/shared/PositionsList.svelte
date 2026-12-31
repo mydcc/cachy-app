@@ -504,10 +504,8 @@
                   >
                   <span
                     class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider"
-                    class:bg-green-900={pos.side.toLowerCase() === "long"}
-                    class:text-green-300={pos.side.toLowerCase() === "long"}
-                    class:bg-red-900={pos.side.toLowerCase() === "short"}
-                    class:text-red-300={pos.side.toLowerCase() === "short"}
+                    class:bg-success-paired={pos.side.toLowerCase() === "long"}
+                    class:bg-danger-paired={pos.side.toLowerCase() === "short"}
                   >
                     {pos.leverage}x
                   </span>

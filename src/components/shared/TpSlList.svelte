@@ -345,8 +345,8 @@
               >
               <span
                 class="text-[10px] px-1 rounded font-bold"
-                class:text-green-400={getTypeLabel(order) === "TP"}
-                class:text-red-400={getTypeLabel(order) === "SL"}
+                class:text-[var(--success-ink)]={getTypeLabel(order) === "TP"}
+                class:text-[var(--danger-ink)]={getTypeLabel(order) === "SL"}
               >
                 {getTypeLabel(order)}
               </span>

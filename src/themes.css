@@ -280,6 +280,11 @@
   --font-semibold: 600;
   --font-bold: 700;
 
+  /* The assistant's terminal mode is black and green in every theme. */
+  --terminal-text: oklch(72.3% 0.219 149.579);
+  --terminal-text-muted: oklch(44.8% 0.119 151.328);
+  --terminal-border: oklch(39.3% 0.095 152.535);
+
   /* Anchored to its row, below every floating layer; not part of the window stack. */
   --z-popover: 10000;
 
