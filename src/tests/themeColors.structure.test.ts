@@ -265,6 +265,18 @@ describe("BUG-1066 — live chart colours", () => {
     expect(CHART_TOKENS.filter((token) => !new RegExp(`${token}\\s*:`).test(root))).toEqual([]);
   });
 
+  // The chart skips a recolour unless one of CHART_TOKENS changed.
+  it("reads no theme value outside the chart tokens", () => {
+    const read = ["components/shared/windows/CandleChartView.svelte", ...files].flatMap((file) =>
+      [...code(readFileSync(join(src, file), "utf-8")).matchAll(/["'`](--[\w-]+)["'`]/g)].map(
+        (m) => m[1],
+      ),
+    );
+
+    expect(read.length).toBeGreaterThan(0);
+    expect(read.filter((name) => !(CHART_TOKENS as string[]).includes(name))).toEqual([]);
+  });
+
   it.each(["components/shared/windows/CandleChartView.svelte", ...files])(
     "%s holds no literal colour",
     (file) => {

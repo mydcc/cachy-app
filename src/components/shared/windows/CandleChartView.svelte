@@ -32,7 +32,7 @@
     import { Decimal } from "decimal.js";
     import { get } from "svelte/store";
     import { IndicatorLayer, type IndicatorPaneInfo } from "../../../lib/chart/indicatorLayer";
-    import { chartColor, type ChartColorUse, type ChartToken } from "../../../lib/chart/chartColors";
+    import { CHART_TOKENS, chartColor, type ChartColorUse, type ChartToken } from "../../../lib/chart/chartColors";
     import type { DrawingChartBridge } from "../../../lib/chart/drawings/geometry";
     import type { DrawingKind } from "../../../lib/chart/drawings/types";
     import { drawingStore } from "../../../stores/drawings.svelte";
@@ -518,10 +518,16 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         if (typeof window === "undefined") return;
 
         let frameId: number;
+        // Background and glass sliders also write to <html>. Recolouring
+        // rebuilds every indicator, so it needs a changed chart colour.
+        let applied = "";
         const observer = new MutationObserver(() => {
             cancelAnimationFrame(frameId);
             frameId = requestAnimationFrame(() => {
+                const colours = CHART_TOKENS.map(getVar).join("|");
+                if (colours === applied) return;
                 updateColors();
+                applied = colours;
                 themeVersion++;
             });
         });
