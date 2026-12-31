@@ -39,6 +39,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
+import { createChart } from "lightweight-charts";
 import type { MarketData } from "../../../stores/market/types";
 import { makeReactiveProps } from "./reactiveProps.helper.svelte.ts";
 
@@ -387,6 +388,9 @@ describe("BUG-0248 — CandleChartView live tick reactivity (fast path)", () => 
             }) as never;
             await settle();
 
+            expect(vi.mocked(createChart).mock.calls[0]?.[1]).toMatchObject({
+                layout: { panes: { separatorColor: expect.any(String) } },
+            });
             const [, options] = chart.chart.addSeries.mock.calls[0] as unknown as [unknown, object];
             expect(options).toMatchObject({
                 upColor: "#010203",
@@ -968,6 +972,57 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
             await settleUntil(() => entryLine()?.color === "#010203");
         } finally {
             root.style.removeProperty("--success-color");
+            root.classList.remove("theme-test");
+        }
+    });
+
+    it("recolours every line, the candle borders and the separator on a theme switch (BUG-1066)", async () => {
+        seedPositionAndPlans(new Decimal(5));
+        accountState.openOrders = [
+            { orderId: "o-1", symbol: "BTCUSDT", type: "limit", side: "buy", price: new Decimal(70) } as never,
+        ];
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+        const lines = () =>
+            [...chart.priceLines.values()]
+                .map((line) => [line.price, (line as { color?: string }).color] as const)
+                .sort(([a, x], [b, y]) => a - b || String(x).localeCompare(String(y)));
+        expect(lines().map(([price]) => price)).toEqual([70, 80, 90, 100, 100, 120]);
+
+        const root = document.documentElement;
+        const tokens = {
+            "--success-color": "#010101",
+            "--danger-color": "#020202",
+            "--warning-color": "#030303",
+            "--text-secondary": "#040404",
+            "--border-color": "#050505",
+        };
+        try {
+            for (const [name, value] of Object.entries(tokens)) root.style.setProperty(name, value);
+            root.classList.add("theme-test");
+            await settleUntil(() => lines().some(([, color]) => color === "#010101"));
+
+            expect(lines()).toEqual([
+                [70, "#040404"], // pending order
+                [80, "#020202"], // liquidation
+                [90, "#020202"], // stop loss
+                [100, "#010101"], // entry, in profit
+                [100, "#030303"], // break-even
+                [120, "#010101"], // take profit
+            ]);
+            expect(chart.chart.applyOptions).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    layout: expect.objectContaining({ panes: { separatorColor: "#050505" } }),
+                }),
+            );
+            expect(chart.candleSeries.applyOptions).toHaveBeenCalledWith(
+                expect.objectContaining({ borderUpColor: "#010101", borderDownColor: "#020202" }),
+            );
+        } finally {
+            for (const name of Object.keys(tokens)) root.style.removeProperty(name);
             root.classList.remove("theme-test");
         }
     });

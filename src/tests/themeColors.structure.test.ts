@@ -16,6 +16,9 @@ const BLACK_OR_WHITE_CLASS =
 // only hides a misspelt name.
 const LITERAL_FALLBACK = /var\(--[\w-]+,\s*(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([^()]*\))\)/g;
 
+const NAMED =
+  "aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen";
+
 /** Comments may name a palette colour; only code is checked. */
 const code = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|(?<=^|\s)\/\/.*$/gm, "");
@@ -112,8 +115,6 @@ describe("BUG-1066 — theme variables", () => {
 
 // A literal colour in a style cannot follow the theme.
 describe("BUG-1066 — literal colours in styles", () => {
-  const NAMED =
-    "aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen";
   const LITERAL = new RegExp(
     String.raw`(?<![\w&{-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])` +
       String.raw`|(?<![\w-])(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(\s*-?[\d.]` +
@@ -235,13 +236,29 @@ describe("BUG-1066 — literal colours in styles", () => {
 
 // The live chart draws on a canvas: its colours come from chartColors.ts.
 describe("BUG-1066 — live chart colours", () => {
-  it.each([
-    "components/shared/windows/CandleChartView.svelte",
-    "services/chart/priceLineManager.ts",
-    "lib/chart/indicatorLayer.ts",
-  ])("%s holds no literal colour", (file) => {
-    const text = code(readFileSync(join(process.cwd(), "src", file), "utf-8"));
+  // A string that is nothing but a colour.
+  const QUOTED = new RegExp(
+    String.raw`["'\`](?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\([^"'\`]*|(?:${NAMED}))["'\`]`,
+    "gi",
+  );
 
-    expect(text.match(/["'`](?:#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([^"'`]*)["'`]/gi) ?? []).toEqual([]);
+  it("recognises a quoted colour", () => {
+    const sample = `a("#fff"); b('rgba(0, 0, 0, 0.5)'); c(\`oklch(0.5 0.1 20)\`); d("Red"); e("transparent", "red-line")`;
+
+    expect(sample.match(QUOTED)).toHaveLength(4);
   });
+
+  const src = join(process.cwd(), "src");
+  const files = ["lib/chart", "services/chart"].flatMap((dir) =>
+    readdirSync(join(src, dir), { recursive: true, encoding: "utf-8" })
+      .filter((file) => /\.ts$/.test(file) && !/\.test\.ts$/.test(file) && file !== "chartColors.ts")
+      .map((file) => `${dir}/${file}`),
+  );
+
+  it.each(["components/shared/windows/CandleChartView.svelte", ...files])(
+    "%s holds no literal colour",
+    (file) => {
+      expect(code(readFileSync(join(src, file), "utf-8")).match(QUOTED) ?? []).toEqual([]);
+    },
+  );
 });

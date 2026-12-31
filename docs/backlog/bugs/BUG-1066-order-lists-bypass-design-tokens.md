@@ -67,7 +67,7 @@ BUG-1046 moved the order panel size and close delay into
   the checked ink and button tokens and can look different.
 - `src/tests/themeColors.structure.test.ts` fails on a new one of these three.
 
-Open: literal colours in chart or canvas code, including fallbacks in script; sizes, font sizes and layers; and a check for each of those.
+Open at that point: literal colours in chart or canvas code, including fallbacks in script; sizes, font sizes and layers; and a check for each of those.
 
 - Step 3 (branch `fix/undeclared-theme-vars`): 17 variables were read but
   declared nowhere, so their styles never applied. They now use declared tokens,
@@ -83,8 +83,9 @@ Open: literal colours in chart or canvas code, including fallbacks in script; si
 
 - Step 4b (branch `refactor/live-chart-theme`): the live chart sets candle
   border colours and the pane separator from the theme; its fallback colours
-  live in `src/lib/chart/chartColors.ts`. Journal, lesson and pattern charts
-  are still open.
+  live in `src/lib/chart/chartColors.ts`, one value per token, so a few
+  fallbacks for unreadable tokens differ from before. Existing price lines now
+  take new colours. Journal, lesson and pattern charts are still open.
 
 ## Out of scope
 

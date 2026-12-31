@@ -17,8 +17,9 @@
 
 /*
  * Colours of the live chart (BUG-1066). The chart draws on a canvas, so it reads
- * theme tokens in script. The literals here only apply when a token cannot be
- * read: a stop or liquidation line must never be drawn invisibly.
+ * theme tokens in script. The literals here apply when a token cannot be read,
+ * or when a price line gets no colour: a stop or liquidation line must never be
+ * drawn invisibly.
  */
 const FALLBACKS = {
   "--success-color": "#26a69a",
@@ -39,12 +40,12 @@ export function chartColor(token: ChartToken, read: (name: string) => string | n
 
 /** Used for a price line whose caller passes no colour. */
 export const PRICE_LINE_DEFAULTS = {
-    entry: "#787b86",
-    liquidation: "#ef5350",
-    breakEven: "#ffb300",
-    takeProfit: "#26a69a",
-    stopLoss: "#ef5350",
-    pendingOrder: "#787b86",
-    gridResting: undefined,
-    gridFilled: undefined,
+  entry: FALLBACKS["--text-secondary"],
+  liquidation: FALLBACKS["--danger-color"],
+  breakEven: FALLBACKS["--warning-color"],
+  takeProfit: FALLBACKS["--success-color"],
+  stopLoss: FALLBACKS["--danger-color"],
+  pendingOrder: FALLBACKS["--text-secondary"],
+  gridResting: undefined,
+  gridFilled: undefined,
 } as const;
