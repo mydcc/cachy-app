@@ -67,7 +67,7 @@
     }
     .indicator-card:hover {
         border-color: color-mix(in srgb, var(--border-color) 70%, var(--accent-ink));
-        box-shadow: 0 2px 4px rgba(0,0,0,0.05); /* very subtle */
+        box-shadow: 0 2px 4px color-mix(in srgb, var(--shade) 5%, transparent); /* very subtle */
     }
     .card-header {
         display: flex;

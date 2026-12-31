@@ -125,8 +125,8 @@
     .checkbox-wrapper-25 input[type="checkbox"] {
         background-image:
             -webkit-linear-gradient(
-                hsla(0, 0%, 0%, 0.1),
-                hsla(0, 0%, 100%, 0.1)
+                color-mix(in srgb, var(--shade) 10%, transparent),
+                color-mix(in srgb, var(--on-shade) 10%, transparent)
             ),
             -webkit-linear-gradient(
                     left,
@@ -134,7 +134,7 @@
                     var(--btn-accent-bg) 50%
                 );
         background-image:
-            linear-gradient(hsla(0, 0%, 0%, 0.1), hsla(0, 0%, 100%, 0.1)),
+            linear-gradient(color-mix(in srgb, var(--shade) 10%, transparent), color-mix(in srgb, var(--on-shade) 10%, transparent)),
             linear-gradient(
                 to right,
                 var(--danger-color) 50%,
@@ -148,11 +148,11 @@
             7.2px 0; /* Scaled 15px * 0.48 */
         border-radius: var(--radius-xl);
         box-shadow:
-            inset 0 0.5px 2px hsla(0, 0%, 0%, 0.5),
-            inset 0 0 5px hsla(0, 0%, 0%, 0.5),
-            0 0 0 0.5px hsla(0, 0%, 0%, 0.1),
-            0 -0.5px 1px 1px hsla(0, 0%, 0%, 0.25),
-            0 1px 1px 1px hsla(0, 0%, 100%, 0.1);
+            inset 0 0.5px 2px color-mix(in srgb, var(--shade) 50%, transparent),
+            inset 0 0 5px color-mix(in srgb, var(--shade) 50%, transparent),
+            0 0 0 0.5px color-mix(in srgb, var(--shade) 10%, transparent),
+            0 -0.5px 1px 1px color-mix(in srgb, var(--shade) 25%, transparent),
+            0 1px 1px 1px color-mix(in srgb, var(--on-shade) 10%, transparent);
         cursor: pointer;
         height: 12px;
         padding-right: var(--space-3);
@@ -170,19 +170,19 @@
     .checkbox-wrapper-25 input[type="checkbox"]:after {
         background-color: var(--toggle-circle-bg);
         background-image: -webkit-linear-gradient(
-            hsla(0, 0%, 100%, 0.1),
-            hsla(0, 0%, 0%, 0.1)
+            color-mix(in srgb, var(--on-shade) 10%, transparent),
+            color-mix(in srgb, var(--shade) 10%, transparent)
         );
         background-image: linear-gradient(
-            hsla(0, 0%, 100%, 0.1),
-            hsla(0, 0%, 0%, 0.1)
+            color-mix(in srgb, var(--on-shade) 10%, transparent),
+            color-mix(in srgb, var(--shade) 10%, transparent)
         );
         border-radius: var(--radius-xl);
         box-shadow:
-            inset 0 0.5px 0.5px 0.5px hsla(0, 0%, 100%, 1),
-            inset 0 -0.5px 0.5px 0.5px hsla(0, 0%, 0%, 0.25),
-            0 0.5px 1.5px 0.5px hsla(0, 0%, 0%, 0.5),
-            0 0 1px hsla(0, 0%, 0%, 0.25);
+            inset 0 0.5px 0.5px 0.5px var(--on-shade),
+            inset 0 -0.5px 0.5px 0.5px color-mix(in srgb, var(--shade) 25%, transparent),
+            0 0.5px 1.5px 0.5px color-mix(in srgb, var(--shade) 50%, transparent),
+            0 0 1px color-mix(in srgb, var(--shade) 25%, transparent);
         content: "";
         display: block;
         height: 12px;

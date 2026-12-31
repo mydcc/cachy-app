@@ -67,14 +67,19 @@ BUG-1046 moved the order panel size and close delay into
   the checked ink and button tokens and can look different.
 - `src/tests/themeColors.structure.test.ts` fails on a new one of these three.
 
-Open: literal colours in styles and in chart or canvas code, including fallbacks
-in script; sizes, font sizes and layers; and a check for each of those.
+Open: literal colours in chart or canvas code, including fallbacks in script; sizes, font sizes and layers; and a check for each of those.
 
 - Step 3 (branch `fix/undeclared-theme-vars`): 17 variables were read but
   declared nowhere, so their styles never applied. They now use declared tokens,
   and the test fails on a new one. Borders, the onboarding highlight, the news
   sentiment colour, the journal heatmap, hover and shadow effects and the chart
   pattern zones can look different.
+
+- Step 4a (branch `refactor/fixed-colours`): no literal colour is left in a
+  style block, `style` attribute, `style:` directive or arbitrary-value class;
+  a test fails on a new hex, colour function or named colour. Colours that a
+  script builds for `style={…}` are not covered. Appearance is
+  unchanged. Colours in chart, canvas and script code are still open.
 
 ## Out of scope
 

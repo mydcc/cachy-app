@@ -262,9 +262,9 @@
     transform: translate(-50%, -50%);
     width: 4px;
     height: 20px; /* Taller for visibility */
-    background: white;
+    background: var(--on-shade);
     border-radius: 2px;
-    box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--shade) 60%, transparent);
     z-index: 5;
   }
 

@@ -675,7 +675,7 @@
         background: var(--btn-accent-bg);
         color: var(--btn-accent-text);
         border-bottom-right-radius: 4px;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        box-shadow: 0 4px 12px color-mix(in srgb, var(--shade) 10%, transparent);
     }
 
     .message-content.is-bubble.role-ai {
@@ -695,11 +695,11 @@
     }
 
     .message-content.is-terminal.role-user {
-        color: #4ade80;
+        color: var(--terminal-text-user);
         text-align: right;
     }
     .message-content.is-terminal.role-ai {
-        color: #16a34a;
+        color: var(--terminal-text-ai);
     }
 
     .copy-btn {
@@ -746,7 +746,7 @@
         border: 1px solid var(--border-color);
         border-radius: 8px;
         padding: 12px;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        box-shadow: 0 2px 4px color-mix(in srgb, var(--shade) 5%, transparent);
     }
 
     .note-date {
@@ -758,7 +758,7 @@
 
     .chat-msg {
         padding: 4px 8px;
-        background: rgba(255, 255, 255, 0.02);
+        background: color-mix(in srgb, var(--on-shade) 2%, transparent);
         border-left: 3px solid var(--accent-ink);
         border-radius: 0 4px 4px 0;
     }
@@ -766,7 +766,7 @@
     .input-area {
         padding: 8px 0 0 0;
         border-top: 1px solid var(--border-color);
-        background: rgba(0, 0, 0, 0.1);
+        background: color-mix(in srgb, var(--shade) 10%, transparent);
     }
 
     .quick-actions {
@@ -809,9 +809,9 @@
         border-radius: 20px;
     }
     .main-input.is-terminal {
-        background: black;
-        border-color: #166534;
-        color: #4ade80;
+        background: var(--terminal-bg);
+        border-color: var(--terminal-input-border);
+        color: var(--terminal-text-user);
         font-family: monospace;
     }
     .main-input:focus {
@@ -871,7 +871,7 @@
         cursor: pointer;
     }
     .reject-btn {
-        background: rgba(255, 255, 255, 0.1);
+        background: color-mix(in srgb, var(--on-shade) 10%, transparent);
         border: none;
         padding: 4px 12px;
         border-radius: 4px;

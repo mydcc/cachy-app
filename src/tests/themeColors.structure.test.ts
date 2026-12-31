@@ -109,3 +109,126 @@ describe("BUG-1066 — theme variables", () => {
     expect(missing).toEqual([]);
   });
 });
+
+// A literal colour in a style cannot follow the theme.
+describe("BUG-1066 — literal colours in styles", () => {
+  const NAMED =
+    "aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen";
+  const LITERAL = new RegExp(
+    String.raw`(?<![\w&{-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])` +
+      String.raw`|(?<![\w-])(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch)\(\s*-?[\d.]` +
+      String.raw`|(?<![\w-])color\(` +
+      String.raw`|(?<![\w.$-])(?:${NAMED})(?![\w.(-])`,
+    "i",
+  );
+  const STRING = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/g;
+
+  // Comments only: a "/*" or "//" inside a string must not swallow code.
+  const uncommented = (text: string) =>
+    text.replace(
+      new RegExp(String.raw`(${STRING.source})|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|(?<=^|[\s{;])\/\/.*$`, "gm"),
+      (_, string?: string) => string ?? "",
+    );
+
+  // The expression between the brace at `start` and its partner.
+  const braced = (text: string, start: number) => {
+    let depth = 0;
+    let quote = "";
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (quote) {
+        if (c === "\\") i++;
+        else if (c === quote) quote = "";
+      } else if (c === '"' || c === "'" || c === "`") quote = c;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) return text.slice(start + 1, i);
+    }
+    return text.slice(start + 1);
+  };
+
+  // Values of `a: b` declarations; selectors and font names are not colours.
+  const declared = (css: string) =>
+    css
+      .split(/([;{}])/)
+      .flatMap((part, i, parts) => (i % 2 || parts[i + 1] === "{" ? [] : [part.trim()]))
+      .filter((part) => !/^font(-family)?\s*:/i.test(part))
+      .map((part) => part.slice(part.indexOf(":") + 1));
+
+  const styles = (file: string, text: string) => {
+    const sheet = (css: string) => declared(css.replace(STRING, ""));
+    if (file.endsWith(".css")) return sheet(text);
+
+    const found = [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].flatMap((m) => sheet(m[1]));
+    for (const m of text.matchAll(/(?<![\w-])style(?::[\w-]+(?:\|important)?)?=(?=["'{])/g)) {
+      const at = m.index + m[0].length;
+      if (text[at] === "{") {
+        // Only strings can hold a colour here; identifiers are not literals.
+        found.push(...(braced(text, at).match(STRING) ?? []).flatMap((v) => declared(v.slice(1, -1))));
+      } else {
+        const end = text.indexOf(text[at], at + 1);
+        found.push(...declared(text.slice(at + 1, end)));
+      }
+    }
+    // Tailwind arbitrary values (`bg-[...]`) and properties (`[color:...]`).
+    for (const m of text.matchAll(/-\[([^\]\s]+)\]|(?<![\w-])\[[a-z-]+:([^\]\s]+)\]/g)) {
+      found.push((m[1] ?? m[2]).replace(/_/g, " "));
+    }
+    return found;
+  };
+  const literals = (file: string, text: string) =>
+    styles(file, uncommented(text))
+      .map((value) => value.replace(/url\([^)]*\)/g, "").trim())
+      .filter((value) => LITERAL.test(value));
+
+  it("recognises a literal in every style syntax", () => {
+    const flagged = [
+      "<style>a { color: #FFF; }</style>",
+      "<style>a { box-shadow: 0 0 1px rgba(0,0,0,.1); }</style>",
+      "<style>a { background: Red; }</style>",
+      "<style>a { color: teal }</style>",
+      "<style>a { color: color(display-p3 1 0 0); }</style>",
+      "<style>a { color: hwb(120 40% 40%); }</style>",
+      '<p style="color: white"></p>',
+      '<p style:color="#fff"></p>',
+      "<p style:background={on ? 'red' : 'var(--shade)'}></p>",
+      "<p style:background={`linear-gradient(${c} 0%, #fff 100%)`}></p>",
+      "<p style:color={fn({ a: 1 }) ?? '#fff'}></p>",
+      '<p style={on ? "color: navy" : ""}></p>',
+      '<p style={{ color: "#fff" }}></p>',
+      '<p class="bg-[#fff]"></p>',
+      '<p class="bg-[white]"></p>',
+      '<p class="text-[color:oklch(0.5_0.1_20)]"></p>',
+      '<p class="[color:#fff]"></p>',
+      '<script>const s = "/*";</script><style>a { color: #fff; }</style><style>b { /* end */ }</style>',
+    ];
+
+    expect(flagged.filter((sample) => literals("x.svelte", sample).length !== 1)).toEqual([]);
+  });
+
+  it("leaves tokens, selectors and text alone", () => {
+    const clean = [
+      "<style>d { white-space: nowrap; color: var(--on-shade); border-color: var(--green-500); }</style>",
+      '<style>d { font-family: "Red Hat Display"; fill: url(#fff); content: "red"; }</style>',
+      "<style>#dead { color: transparent; }</style>",
+      '<p style:color={theme.gold} style:width={tan} style="left: {x}px"></p>',
+      '<!-- style="color: red" -->\n<script>\n// style="color: red"\n</script>',
+      '<p class="bg-[var(--shade)] ring-[color:var(--accent-color)]"></p>',
+    ];
+
+    expect(clean.flatMap((sample) => literals("x.svelte", sample))).toEqual([]);
+  });
+
+  it("writes no literal colour into a style", () => {
+    const src = join(process.cwd(), "src");
+    const files = readdirSync(src, { recursive: true, encoding: "utf-8" }).filter(
+      (file) => /\.(svelte|css)$/.test(file) && file !== "themes.css",
+    );
+    expect(files.length).toBeGreaterThan(100);
+
+    expect(
+      files.flatMap((file) =>
+        literals(file, readFileSync(join(src, file), "utf-8")).map((part) => `${file}: ${part}`),
+      ),
+    ).toEqual([]);
+  });
+});

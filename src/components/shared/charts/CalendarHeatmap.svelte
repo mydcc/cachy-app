@@ -356,8 +356,8 @@
     border-radius: var(--radius-md);
     font-size: var(--text-xs);
     box-shadow:
-      0 4px 6px -1px rgba(0, 0, 0, 0.1),
-      0 2px 4px -1px rgba(0, 0, 0, 0.06);
+      0 4px 6px -1px color-mix(in srgb, var(--shade) 10%, transparent),
+      0 2px 4px -1px color-mix(in srgb, var(--shade) 6%, transparent);
     border: 1px solid var(--border-color);
     line-height: 1.4;
     max-width: 300px;

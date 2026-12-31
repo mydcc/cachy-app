@@ -1337,7 +1337,7 @@
         position: sticky;
         left: 0;
         z-index: 10;
-        box-shadow: 3px 0 6px -2px rgba(0, 0, 0, 0.2);
+        box-shadow: 3px 0 6px -2px color-mix(in srgb, var(--shade) 20%, transparent);
     }
 
     .journal-table.has-selection .sticky-col.col-date {

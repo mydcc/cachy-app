@@ -648,7 +648,7 @@
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-lg, 0.5rem);
-        box-shadow: var(--shadow-lg, 0 10px 25px rgba(0, 0, 0, 0.35));
+        box-shadow: var(--shadow-lg);
         padding: 0.75rem;
     }
 

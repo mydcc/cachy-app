@@ -88,7 +88,7 @@
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-lg);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        box-shadow: 0 4px 12px color-mix(in srgb, var(--shade) 15%, transparent);
         color: var(--text-primary);
         min-width: 300px;
         max-width: 400px;
