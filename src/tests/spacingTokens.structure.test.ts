@@ -121,6 +121,19 @@ const CLASS = new RegExp(
   "g",
 );
 
+// Drops the lines of top-level <script> blocks.
+function withoutScripts(source: string): string {
+  let inScript = false;
+  return source
+    .split("\n")
+    .filter((line) => {
+      if (!inScript && !line.startsWith("<script")) return true;
+      inScript = !line.includes("</script>");
+      return false;
+    })
+    .join("\n");
+}
+
 // Only .svelte and .css without <script>: console styles there cannot resolve
 // var(). Spacing that a script sets (element.style, style: directives, built
 // strings) is therefore not covered.
@@ -130,10 +143,7 @@ function styledSources(dir: string): { path: string; text: string }[] {
     if (entry.isDirectory()) return styledSources(path);
     if (!/\.(svelte|css)$/.test(entry.name) || entry.name.includes(".test."))
       return [];
-    const text = readFileSync(path, "utf-8").replace(
-      /<script[\s\S]*?<\/script>/g,
-      "",
-    );
+    const text = withoutScripts(readFileSync(path, "utf-8"));
     return [{ path: relative(SRC, path), text }];
   });
 }
