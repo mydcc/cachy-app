@@ -142,12 +142,12 @@ describe("Cachy's own export comes back whole (BUG-1075)", () => {
 });
 
 describe("BUG-1075 — the line splitter", () => {
-    // A separator splits when an even number of quotes follows it.
+    // Only a quote that starts a field quotes it.
     it.each([
         ["a,b,c", ",", ["a", "b", "c"]],
         ['a,"b,c",d', ",", ["a", '"b,c"', "d"]],
         ['"say ""hi"", then",x', ",", ['"say ""hi"", then"', "x"]],
-        ['a,"b,c', ",", ['a,"b', "c"]],
+        ['a,"b,c', ",", ["a", '"b,c']],
         ["a;b,c;", ";", ["a", "b,c", ""]],
         ["", ",", [""]],
     ] as const)("splits %s as before", (line, separator, cells) => {
