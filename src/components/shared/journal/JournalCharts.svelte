@@ -23,6 +23,8 @@
     import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
     import { hexToRgba } from "../../../utils/colors";
     import { readCssColor } from "../../../lib/themeColors";
+    import { themedChartColors } from "../../../lib/chart/chartJsTheme";
+    import { uiState } from "../../../stores/ui.svelte";
     import { journalState } from "../../../stores/journal.svelte";
     import { calculator } from "../../../lib/calculator";
 
@@ -370,7 +372,7 @@
                             labels: {
                                 boxWidth: 10,
                                 padding: 10,
-                                color: readCssColor("--text-secondary", "#94a3b8"),
+                                color: themedChartColors(uiState.currentTheme).text,
                                 font: { size: 10 },
                             },
                         },

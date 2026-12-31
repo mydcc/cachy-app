@@ -30,7 +30,8 @@
   import annotationPlugin from "chartjs-plugin-annotation";
   import InfoTip from "../InfoTip.svelte";
   import { throttle } from "lodash-es";
-  import { readCssColor } from "../../../lib/themeColors";
+  import { themedChartColors } from "../../../lib/chart/chartJsTheme";
+  import { uiState } from "../../../stores/ui.svelte";
 
   Chart.register(
     LinearScale,
@@ -73,8 +74,11 @@
   let canvas: HTMLCanvasElement;
   let chart: Chart | null = null;
 
+  let theme = $derived(themedChartColors(uiState.currentTheme));
+
   // Prepare datasets
   let chartData = $derived.by(() => {
+    const { success, danger, successFill, dangerFill } = theme;
     const points = data?.scatterPoints || [];
 
     // Scatter Dataset
@@ -83,11 +87,11 @@
       data: points, // {x, y, r, pnl, l}
       backgroundColor: (ctx: { raw?: ScatterPoint }) => {
         const val = ctx.raw?.rawPnl ?? 0;
-        return val >= 0 ? "rgba(34, 197, 94, 0.6)" : "rgba(239, 68, 68, 0.6)"; // Green / Red
+        return val >= 0 ? successFill : dangerFill;
       },
       borderColor: (ctx: { raw?: ScatterPoint }) => {
         const val = ctx.raw?.rawPnl ?? 0;
-        return val >= 0 ? "rgba(34, 197, 94, 1)" : "rgba(239, 68, 68, 1)";
+        return val >= 0 ? success : danger;
       },
       pointRadius: 5,
       type: "scatter",
@@ -116,7 +120,7 @@
       title: {
         display: !!title,
         text: title,
-        color: readCssColor("--text-secondary", "#94a3b8"),
+        color: theme.text,
       },
       tooltip: {
         callbacks: {
@@ -133,7 +137,7 @@
                 scaleID: "x",
                 value: 0,
                 endValue: 100, // Dynamic?
-                borderColor: "rgba(255, 255, 255, 0.2)",
+                borderColor: theme.guide,
                 borderWidth: 1,
                 label: {
                   content: "1:1",
@@ -155,13 +159,13 @@
         title: {
           display: !!xLabel,
           text: xLabel,
-          color: readCssColor("--text-tertiary", "#64748b"),
+          color: theme.muted,
         },
         grid: {
-          color: "rgba(148, 163, 184, 0.1)",
+          color: theme.grid,
         },
         ticks: {
-          color: readCssColor("--text-secondary", "#94a3b8"),
+          color: theme.text,
         },
         beginAtZero: true,
       },
@@ -169,13 +173,13 @@
         title: {
           display: !!yLabel,
           text: yLabel,
-          color: readCssColor("--text-tertiary", "#64748b"),
+          color: theme.muted,
         },
         grid: {
-          color: "rgba(148, 163, 184, 0.1)",
+          color: theme.grid,
         },
         ticks: {
-          color: readCssColor("--text-secondary", "#94a3b8"),
+          color: theme.text,
         },
         beginAtZero: true,
       },
@@ -184,7 +188,8 @@
 
   // Helper to add diagonal lines to chartData if needed
   let finalChartData = $derived.by(() => {
-    const d = chartData;
+    // A copy: chartData is derived and must not be changed from here.
+    const d = { datasets: [...chartData.datasets] };
     if (showEfficiencyLines) {
       // datasets[0] is always the scatter dataset constructed above.
       const scatterDataset = d.datasets[0] as { data: ScatterPoint[] };
@@ -207,7 +212,7 @@
           { x: 0, y: 0 },
           { x: limit, y: limit },
         ],
-        borderColor: "rgba(255, 255, 255, 0.1)",
+        borderColor: theme.guide,
         borderWidth: 1,
         pointRadius: 0,
         borderDash: [5, 5],
@@ -221,7 +226,7 @@
           { x: 0, y: 0 },
           { x: limit / 2, y: limit },
         ],
-        borderColor: "rgba(255, 255, 255, 0.1)",
+        borderColor: theme.guide,
         borderWidth: 1,
         pointRadius: 0,
         borderDash: [5, 5],
@@ -235,7 +240,7 @@
           { x: 0, y: 0 },
           { x: limit, y: limit / 2 },
         ],
-        borderColor: "rgba(255, 255, 255, 0.1)",
+        borderColor: theme.guide,
         borderWidth: 1,
         pointRadius: 0,
         borderDash: [5, 5],
@@ -271,6 +276,9 @@
   }, 250);
 
   $effect(() => {
+    // Read here: inside the throttle a delayed call would track nothing.
+    void finalChartData;
+    void options;
     throttledChartUpdate();
   });
 </script>

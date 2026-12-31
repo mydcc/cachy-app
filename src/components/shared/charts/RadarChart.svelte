@@ -30,7 +30,8 @@
   } from "chart.js";
   import InfoTip from "../InfoTip.svelte";
   import { throttle } from "lodash-es";
-  import { readCssColor, parseColorToRgb } from "../../../lib/themeColors";
+  import { themedChartColors } from "../../../lib/chart/chartJsTheme";
+  import { uiState } from "../../../stores/ui.svelte";
 
   // Register necessary components for Radar
   Chart.register(
@@ -55,6 +56,8 @@
   let canvas: HTMLCanvasElement;
   let chart: Chart | null = null;
 
+  let theme = $derived(themedChartColors(uiState.currentTheme));
+
   let options = $derived({
     responsive: true,
     maintainAspectRatio: false,
@@ -65,7 +68,7 @@
       title: {
         display: !!title,
         text: title,
-        color: readCssColor("--text-secondary", "#94a3b8"),
+        color: theme.text,
       },
       tooltip: {
         callbacks: {
@@ -80,13 +83,13 @@
     scales: {
       r: {
         angleLines: {
-          color: "rgba(148, 163, 184, 0.1)",
+          color: theme.grid,
         },
         grid: {
-          color: "rgba(148, 163, 184, 0.1)",
+          color: theme.grid,
         },
         pointLabels: {
-          color: readCssColor("--text-secondary", "#94a3b8"),
+          color: theme.text,
           font: {
             size: 11,
           },
@@ -106,10 +109,6 @@
   // hardcoding Chart.js blues, so the radar follows light/dark themes. The
   // fill is the accent at 0.2 alpha — derived via parseColorToRgb so hex and
   // rgb() resolutions both work (hexToRgba only accepts hex).
-  const chartAccent = readCssColor("--accent-color", "rgb(54, 162, 235)");
-  const chartAccentRgb = parseColorToRgb(chartAccent) ?? [54, 162, 235];
-  const chartAccentFill = `rgba(${chartAccentRgb[0]}, ${chartAccentRgb[1]}, ${chartAccentRgb[2]}, 0.2)`;
-  const chartPointFill = readCssColor("--bg-tertiary", "#1e293b");
   let chartData = $derived({
     labels: labels.length > 0 ? labels : data?.labels || [],
     datasets: [
@@ -117,12 +116,12 @@
         label: title,
         data: data?.data || [],
         fill: true,
-        backgroundColor: chartAccentFill,
-        borderColor: chartAccent,
-        pointBackgroundColor: chartAccent,
-        pointBorderColor: chartPointFill,
-        pointHoverBackgroundColor: chartPointFill,
-        pointHoverBorderColor: chartAccent,
+        backgroundColor: theme.accentFill,
+        borderColor: theme.accent,
+        pointBackgroundColor: theme.accent,
+        pointBorderColor: theme.card,
+        pointHoverBackgroundColor: theme.card,
+        pointHoverBorderColor: theme.accent,
       },
     ],
   });
@@ -154,6 +153,9 @@
   }, 250);
 
   $effect(() => {
+    // Read here: inside the throttle a delayed call would track nothing.
+    void chartData;
+    void options;
     throttledChartUpdate();
   });
 </script>

@@ -252,7 +252,7 @@ describe("BUG-1066 — live chart colours", () => {
   const src = join(process.cwd(), "src");
   const files = ["lib/chart", "services/chart"].flatMap((dir) =>
     readdirSync(join(src, dir), { recursive: true, encoding: "utf-8" })
-      .filter((file) => /\.ts$/.test(file) && !/\.test\.ts$/.test(file) && file !== "chartColors.ts")
+      .filter((file) => /\.ts$/.test(file) && !/\.test\.ts$/.test(file) && !["chartColors.ts", "chartJsTheme.ts"].includes(file))
       .map((file) => `${dir}/${file}`),
   );
 
@@ -283,4 +283,17 @@ describe("BUG-1066 — live chart colours", () => {
       expect(code(readFileSync(join(src, file), "utf-8")).match(QUOTED) ?? []).toEqual([]);
     },
   );
+});
+
+describe("BUG-1066 — journal chart colours", () => {
+  const src = join(process.cwd(), "src");
+  const files = readdirSync(join(src, "components/shared/charts"), { encoding: "utf-8" })
+    .filter((file) => /Chart\.svelte$/.test(file))
+    .map((file) => `components/shared/charts/${file}`);
+
+  it.each(["lib/chartSetup.ts", ...files])("%s holds no literal colour", (file) => {
+    const text = code(readFileSync(join(src, file), "utf-8"));
+
+    expect(text.match(/["'`](?:#[0-9a-f]{3,8}|(?:rgba?|hsla?)\([^"'`]*)["'`]/gi) ?? []).toEqual([]);
+  });
 });
