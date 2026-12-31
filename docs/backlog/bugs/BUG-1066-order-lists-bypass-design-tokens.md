@@ -50,10 +50,21 @@ BUG-1046 moved the order panel size and close delay into
 
 ## Acceptance criteria
 
-- [ ] Every component under `src/` was checked and the findings are listed
+- [x] Every component under `src/` was checked and the findings are listed
 - [ ] No raw palette colour classes or hardcoded colours remain
 - [ ] Spacing, size, font-size and layer values come from tokens, or carry a reason
 - [ ] A check fails when a new fixed value is added
+
+## Progress
+
+Step 1 (branch `refactor/design-tokens-order-lists`): raw palette classes are
+gone and `src/tests/themeColors.structure.test.ts` fails on a new one. Open:
+black/white classes, hex, rgb and named colours, sizes, font sizes and layers,
+and a check for each of those.
+
+Where a palette class followed no theme, it now takes the theme's colour, so
+those places look different. The assistant's terminal colours moved into
+`--terminal-*` tokens with unchanged values.
 
 ## Out of scope
 
@@ -62,3 +73,192 @@ Changing how anything looks. This item moves values into tokens.
 ## Links
 
 - FEAT-0336, BUG-1046
+
+## Findings
+
+Pattern scan of the `.svelte`, `.ts` and `.css` files under `src/` after step 1,
+without tests, locales and `themes.css`. Counts are matches, not confirmed
+defects: some are canvas or chart values and some may earn a stated reason.
+Not matched: durations, and plain numbers in script such as
+`src/config/orderPopover.ts`.
+
+| File (under `src/`) | palette | bw | hex | rgb | tw-arbitrary | tw-z | css-size | css-named | css-z |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| `actions/burn.ts` |  |  | 2 |  |  |  |  |  |  |
+| `app.css` |  |  | 4 | 3 |  |  | 3 |  |  |
+| `components/alerts/AlertPanelView.svelte` |  |  |  |  |  |  | 14 |  |  |
+| `components/alerts/RuleLifecycleFields.svelte` |  |  |  |  |  |  | 8 |  |  |
+| `components/alerts/bots/BotsTab.svelte` |  |  |  |  |  |  | 16 |  | 1 |
+| `components/alerts/bots/GridBotEditor.svelte` |  |  |  |  |  |  | 6 |  |  |
+| `components/alerts/bots/GridRiskPanel.svelte` |  |  |  |  |  |  | 20 |  |  |
+| `components/alerts/bots/LiveGridConfirm.svelte` |  |  |  |  |  |  | 1 |  |  |
+| `components/alerts/controlcenter/ControlCenterView.svelte` |  |  |  |  |  |  | 6 |  | 1 |
+| `components/alerts/controlcenter/ControlTable.svelte` |  |  |  |  |  |  | 3 |  | 3 |
+| `components/alerts/inspector/AddConditionMenu.svelte` |  |  |  |  |  |  | 8 |  | 1 |
+| `components/alerts/inspector/InspectorSection.svelte` |  |  |  |  |  |  | 5 |  |  |
+| `components/alerts/inspector/Segmented.svelte` |  |  |  |  |  |  | 4 |  |  |
+| `components/alerts/inspector/SignalConditions.svelte` |  |  |  |  |  |  | 2 |  |  |
+| `components/alerts/inspector/TradeSection.svelte` |  |  |  |  |  |  | 5 |  |  |
+| `components/alerts/manage/AlertFilters.svelte` |  |  |  |  |  |  | 5 |  | 1 |
+| `components/alerts/manage/AlertRow.svelte` |  |  |  |  |  |  | 7 |  |  |
+| `components/alerts/manage/FiringLog.svelte` |  |  |  |  |  |  | 3 |  |  |
+| `components/alerts/manage/ManagePanel.svelte` |  |  |  |  |  |  | 6 |  |  |
+| `components/alerts/tabs/AuthoringTab.svelte` |  |  |  |  |  |  | 19 |  |  |
+| `components/alerts/tabs/DrawingTab.svelte` |  |  |  |  |  |  | 6 |  |  |
+| `components/alerts/tabs/TemplatesTab.svelte` |  |  |  |  |  |  | 7 |  |  |
+| `components/alerts/tabs/combo/ComboFeedLeaf.svelte` |  |  |  |  |  |  | 2 |  |  |
+| `components/alerts/tabs/combo/ComboIndicatorLeaf.svelte` |  |  |  |  |  |  | 4 |  |  |
+| `components/alerts/tabs/combo/ComboLeafRow.svelte` |  |  |  |  |  |  | 8 |  |  |
+| `components/alerts/tabs/combo/ComboPatternLeaf.svelte` |  |  |  |  |  |  | 1 |  |  |
+| `components/alerts/tabs/combo/ComboPriceLeaf.svelte` |  |  |  |  |  |  | 2 |  |  |
+| `components/alerts/tabs/combo/ComboRegimeLeaf.svelte` |  |  |  |  |  |  | 2 |  |  |
+| `components/alerts/tabs/combo/ComboSessionLeaf.svelte` |  |  |  |  |  |  | 2 |  |  |
+| `components/alerts/tabs/combo/ConditionTree.svelte` |  |  |  |  |  |  | 3 |  |  |
+| `components/alerts/veto/VetoSection.svelte` |  |  |  |  |  |  | 1 |  |  |
+| `components/inputs/ExchangeAccountControls.svelte` |  |  |  |  | 3 |  | 2 |  |  |
+| `components/inputs/GeneralInputs.svelte` |  |  |  |  | 2 |  | 9 |  |  |
+| `components/inputs/PortfolioInputs.svelte` |  |  |  |  | 4 |  |  |  | 1 |
+| `components/inputs/TagInputs.svelte` |  |  |  |  | 3 |  |  |  | 1 |
+| `components/inputs/TradeSetupInputs.svelte` |  |  |  |  | 10 | 4 | 2 |  | 1 |
+| `components/layout/SidebarResizeHandle.svelte` |  |  |  |  |  |  | 9 |  | 2 |
+| `components/results/PlaceOrderPanel.svelte` |  |  |  |  | 1 |  | 8 |  |  |
+| `components/settings/AccountCard.svelte` |  |  |  |  |  |  | 6 |  |  |
+| `components/settings/AccountList.svelte` |  |  |  |  |  |  | 4 |  |  |
+| `components/settings/AiModelPicker.svelte` |  |  |  |  | 3 |  |  |  |  |
+| `components/settings/AiProviderManager.svelte` |  |  |  |  | 1 |  | 7 |  |  |
+| `components/settings/CalculationSettings.svelte` |  |  |  |  |  |  | 23 |  |  |
+| `components/settings/ConfirmationSettings.svelte` |  |  |  |  | 5 |  |  |  |  |
+| `components/settings/EngineDebugPanel.svelte` |  |  |  |  |  |  | 14 |  |  |
+| `components/settings/ExternalChannelCard.svelte` |  |  |  |  | 3 |  |  |  |  |
+| `components/settings/ExternalChannelSettings.svelte` |  |  |  |  | 14 |  |  |  |  |
+| `components/settings/HotkeySettings.svelte` |  |  |  |  | 1 |  |  |  |  |
+| `components/settings/NotificationSettings.svelte` |  |  |  |  | 11 |  |  |  |  |
+| `components/settings/OrderAuditSettings.svelte` |  |  |  |  | 7 |  | 7 |  |  |
+| `components/settings/PaperTradingSettings.svelte` |  |  |  |  | 4 |  | 1 |  |  |
+| `components/settings/ProviderCard.svelte` |  |  |  |  | 1 |  | 3 |  |  |
+| `components/settings/RiskLimitsSettings.svelte` |  |  |  |  | 22 |  | 2 |  |  |
+| `components/settings/SettingsContent.svelte` |  |  |  |  |  |  | 3 |  |  |
+| `components/settings/SettingsSearch.svelte` |  |  |  |  |  | 1 |  |  |  |
+| `components/settings/TabBar.svelte` |  |  |  |  |  |  | 3 |  |  |
+| `components/settings/tabs/AiTab.svelte` |  |  |  |  | 1 |  | 14 |  |  |
+| `components/settings/tabs/ChartTab.svelte` |  |  |  |  | 9 |  |  |  |  |
+| `components/settings/tabs/CloudTab.svelte` |  |  |  |  |  |  | 6 |  |  |
+| `components/settings/tabs/ConnectionsTab.svelte` |  |  |  |  | 1 |  | 2 |  |  |
+| `components/settings/tabs/IndicatorAlertAction.svelte` |  |  |  |  |  |  | 4 |  |  |
+| `components/settings/tabs/IndicatorCard.svelte` |  |  |  | 1 |  |  | 1 |  |  |
+| `components/settings/tabs/IndicatorSettings.svelte` |  |  |  |  |  |  | 2 |  |  |
+| `components/settings/tabs/SystemTab.svelte` |  | 1 |  |  | 22 |  |  |  |  |
+| `components/settings/tabs/TradingTab.svelte` |  |  |  |  | 16 |  | 2 |  |  |
+| `components/settings/tabs/VisualsAppearance.svelte` |  |  |  |  | 4 |  | 2 |  |  |
+| `components/settings/tabs/VisualsBackground.svelte` |  |  |  |  | 9 |  | 5 |  |  |
+| `components/settings/tabs/VisualsDuck.svelte` |  |  |  |  | 1 |  |  |  |  |
+| `components/settings/tabs/VisualsLayout.svelte` |  |  |  |  | 18 |  | 5 |  |  |
+| `components/shared/AccountSummary.svelte` |  |  |  |  | 3 |  |  |  |  |
+| `components/shared/AccountTooltip.svelte` |  |  |  |  | 8 | 1 |  |  |  |
+| `components/shared/ActiveAccountChip.svelte` |  |  |  |  |  |  | 5 |  |  |
+| `components/shared/AddToPositionInput.svelte` |  |  |  |  | 3 |  |  |  |  |
+| `components/shared/AddToPositionModal.svelte` |  |  |  |  | 2 |  |  |  |  |
+| `components/shared/AdjustMarginModal.svelte` |  |  |  |  | 7 |  |  |  |  |
+| `components/shared/AmbientTopline.svelte` |  |  |  |  |  |  | 1 |  | 1 |
+| `components/shared/AutoBackupRestoreModal.svelte` |  | 1 |  |  |  |  |  |  |  |
+| `components/shared/BackgroundAnimations.svelte` |  |  |  |  |  |  | 6 |  |  |
+| `components/shared/BackgroundRenderer.svelte` |  |  |  |  |  |  |  |  | 1 |
+| `components/shared/BotsList.svelte` |  |  |  |  | 20 |  |  |  |  |
+| `components/shared/CalculationDashboard.svelte` |  |  |  |  |  |  | 22 | 3 |  |
+| `components/shared/CandlestickChart.svelte` |  |  | 4 |  |  |  |  |  |  |
+| `components/shared/CandlestickPatternsView.svelte` |  |  |  |  | 2 |  | 3 |  |  |
+| `components/shared/ChartPatternChart.svelte` |  |  |  |  | 1 |  | 1 |  |  |
+| `components/shared/ChartPatternsView.svelte` |  |  |  |  | 2 |  | 3 |  |  |
+| `components/shared/ClosePositionModal.svelte` |  |  |  |  | 2 |  |  |  |  |
+| `components/shared/ConfirmActionModal.svelte` |  |  |  |  | 2 |  |  |  |  |
+| `components/shared/ConnectionStatus.svelte` |  |  |  |  |  | 1 |  |  |  |
+| `components/shared/ContentRenderer.svelte` |  |  |  |  |  |  | 1 |  |  |
+| `components/shared/DepthBar.svelte` |  |  |  |  | 1 |  |  |  |  |
+| `components/shared/DisclaimerModal.svelte` |  |  |  |  | 2 |  |  |  |  |
+| `components/shared/FlashCard.svelte` |  | 1 |  |  | 1 | 2 |  |  |  |
+| `components/shared/FloatingIframeButton.svelte` |  |  |  |  | 2 |  |  |  |  |
+| `components/shared/FundingRatePopover.svelte` |  |  |  |  | 6 |  | 3 |  | 1 |
+| `components/shared/IndicatorLessonChart.svelte` |  |  | 23 | 10 | 1 |  |  |  |  |
+| `components/shared/IndicatorLessonsView.svelte` |  |  |  |  | 3 |  | 2 |  |  |
+| `components/shared/IndicatorPaneHeader.svelte` |  |  | 1 |  |  |  | 5 |  | 1 |
+| `components/shared/InfoTip.svelte` |  |  |  |  |  |  | 4 |  |  |
+| `components/shared/JournalContent.svelte` |  | 1 | 5 |  | 4 | 2 | 10 |  |  |
+| `components/shared/JournalEntryTags.svelte` |  |  |  |  | 3 | 1 | 1 |  |  |
+| `components/shared/LeftControlPanel.svelte` |  |  |  |  | 2 | 2 | 10 |  |  |
+| `components/shared/LeverageModal.svelte` |  |  |  |  | 4 |  | 3 |  |  |
+| `components/shared/LiveExplanation.svelte` |  |  |  |  | 1 |  |  |  |  |
+| `components/shared/MarginModeModal.svelte` |  |  |  |  | 2 |  | 11 |  |  |
+| `components/shared/MarketDashboardModal.svelte` |  |  |  |  | 34 | 1 |  |  |  |
+| `components/shared/MarketOverview.svelte` |  |  |  |  | 5 | 2 |  |  | 1 |
+| `components/shared/MarketStructureView.svelte` |  |  |  |  | 4 |  |  |  |  |
+| `components/shared/NewsSentimentPanel.svelte` |  |  |  |  | 7 | 1 | 2 |  |  |
+| `components/shared/OfflineBanner.svelte` |  |  |  | 1 |  |  |  |  |  |
+| `components/shared/OnboardingSpotlight.svelte` |  |  |  |  |  | 1 | 1 |  |  |
+| `components/shared/OpenOrdersList.svelte` |  |  |  |  | 10 | 1 |  |  |  |
+| `components/shared/OrderDetailsTooltip.svelte` |  |  |  |  | 4 |  |  |  |  |
+| `components/shared/OrderHistoryList.svelte` |  |  |  |  | 15 |  |  |  |  |
+| `components/shared/PartialCloseInput.svelte` |  |  |  |  | 4 |  |  |  |  |
+| `components/shared/PerformanceMonitor.svelte` |  |  |  | 1 |  |  | 16 |  |  |
+| `components/shared/PositionHistoryList.svelte` |  |  |  |  | 4 |  |  |  |  |
+| `components/shared/PositionsList.svelte` |  |  |  |  | 30 | 1 |  |  |  |
+| `components/shared/PositionsSidebar.svelte` |  |  |  |  | 2 | 1 |  |  |  |
+| `components/shared/PowerToggle.svelte` |  |  | 4 | 17 |  |  | 4 |  |  |
+| `components/shared/RangeSlider.svelte` |  |  |  |  | 1 |  | 8 |  |  |
+| `components/shared/RowConfirm.svelte` |  |  |  |  |  |  | 1 |  |  |
+| `components/shared/RowMenu.svelte` |  |  |  |  |  |  | 1 |  |  |
+| `components/shared/SelectDropdown.svelte` |  |  |  |  |  | 1 | 2 |  |  |
+| `components/shared/TakeProfitRow.svelte` |  |  |  |  | 1 |  |  |  |  |
+| `components/shared/TechnicalsPanel.svelte` |  |  |  |  | 13 |  | 2 |  |  |
+| `components/shared/ThreeBackground.svelte` |  |  | 5 |  |  |  |  |  |  |
+| `components/shared/TimeframeDropdown.svelte` |  |  |  |  | 1 | 1 |  |  |  |
+| `components/shared/TimeframeSelector.svelte` |  |  |  |  | 2 | 1 |  |  |  |
+| `components/shared/ToastContainer.svelte` |  |  |  |  |  |  | 7 |  |  |
+| `components/shared/ToastItem.svelte` |  |  | 13 | 1 |  |  | 4 |  |  |
+| `components/shared/Toggle.svelte` |  |  |  |  | 4 |  |  |  |  |
+| `components/shared/Tooltip.svelte` |  |  |  | 1 |  |  | 4 |  | 1 |
+| `components/shared/TpSlCreateModal.svelte` |  |  |  |  | 4 |  |  |  |  |
+| `components/shared/TpSlEditModal.svelte` |  |  |  |  | 1 |  |  |  |  |
+| `components/shared/TpSlList.svelte` |  |  |  |  | 7 |  |  |  |  |
+| `components/shared/TpSlPriceInput.svelte` |  |  |  |  | 6 |  |  |  |  |
+| `components/shared/VisualBar.svelte` |  |  |  | 1 |  |  | 16 | 1 | 2 |
+| `components/shared/backgrounds/TradeFlowBackground.svelte` |  |  | 10 |  |  |  |  |  | 1 |
+| `components/shared/backgrounds/engines/StarDustEngine.ts` |  |  | 1 |  |  |  |  |  |  |
+| `components/shared/backgrounds/tradeFlow.worker.ts` |  |  | 1 |  |  |  |  |  |  |
+| `components/shared/charts/BarChart.svelte` |  |  |  |  | 3 | 1 |  |  |  |
+| `components/shared/charts/BubbleChart.svelte` |  |  | 5 | 2 | 3 | 1 |  |  |  |
+| `components/shared/charts/CalendarHeatmap.svelte` |  |  | 9 | 2 | 2 |  | 3 |  | 3 |
+| `components/shared/charts/DoughnutChart.svelte` |  |  |  |  | 3 | 1 |  |  |  |
+| `components/shared/charts/LineChart.svelte` |  |  |  |  | 3 | 1 |  |  |  |
+| `components/shared/charts/RadarChart.svelte` |  |  | 3 | 3 | 3 | 1 |  |  |  |
+| `components/shared/charts/ScatterChart.svelte` |  |  | 5 | 10 | 3 | 1 |  |  |  |
+| `components/shared/journal/JournalBotCards.svelte` |  |  |  |  |  |  | 19 |  |  |
+| `components/shared/journal/JournalBulkTimeframeBar.svelte` |  |  |  |  | 1 |  |  |  |  |
+| `components/shared/journal/JournalCharts.svelte` |  |  | 3 |  | 19 |  |  |  |  |
+| `components/shared/journal/JournalDeepDive.svelte` |  | 3 |  |  | 8 | 2 |  |  |  |
+| `components/shared/journal/JournalFilters.svelte` |  |  |  | 1 | 2 |  | 35 |  | 1 |
+| `components/shared/journal/JournalStatistics.svelte` |  |  |  |  |  |  | 8 |  |  |
+| `components/shared/journal/JournalTable.svelte` |  | 7 |  | 1 | 24 | 2 | 8 |  | 3 |
+| `components/shared/journal/TradeDetailDrawer.svelte` |  | 5 |  |  | 17 | 3 |  |  |  |
+| `components/shared/windows/AssistantView.svelte` |  | 2 | 4 | 5 | 5 | 1 | 53 | 1 | 1 |
+| `components/shared/windows/CandleChartView.svelte` |  |  | 18 | 9 | 8 | 8 | 1 |  | 1 |
+| `components/shared/windows/IframeView.svelte` |  |  |  |  | 2 |  | 2 |  |  |
+| `components/shared/windows/ModalFrameContent.svelte` |  |  |  |  |  |  | 1 |  |  |
+| `components/shared/windows/SymbolPickerView.svelte` |  |  |  | 3 | 3 |  | 7 |  |  |
+| `components/shared/windows/UnverifiedPriceWarning.svelte` |  |  |  |  |  |  | 7 |  |  |
+| `components/shared/windows/WindowContainer.svelte` |  |  |  | 1 |  |  | 2 |  |  |
+| `components/shared/windows/WindowFrame.svelte` |  |  | 1 | 4 |  |  | 62 | 1 | 3 |
+| `components/shared/windows/WindowSwitcher.svelte` |  |  |  |  |  |  | 9 |  |  |
+| `lib/chart/indicatorLayer.ts` |  |  | 41 |  |  |  |  |  |  |
+| `lib/chartSetup.ts` | 2 |  | 3 |  |  |  |  |  |  |
+| `lib/themeBackgrounds.ts` |  |  | 29 |  |  |  |  |  |  |
+| `lib/themeColors.ts` |  |  | 6 |  |  |  |  |  |  |
+| `routes/+layout.svelte` |  |  | 11 |  |  |  | 6 |  | 1 |
+| `routes/+page.svelte` |  |  |  |  | 1 | 4 | 2 |  |  |
+| `routes/[[lang]]/(seo)/+layout.svelte` |  |  |  |  |  | 1 |  |  |  |
+| `services/candlestickPatterns.ts` |  |  | 22 | 117 |  |  |  |  |  |
+| `services/chart/priceLineManager.ts` |  |  | 6 |  |  |  |  |  |  |
+| `services/chartPatterns.helpers.ts` |  |  | 14 |  |  |  |  |  |  |
+| `services/logger.ts` |  |  | 10 |  |  |  | 1 |  |  |
+| `stores/fireStore.svelte.ts` |  |  | 1 |  |  |  |  |  |  |
+| `stores/settings/settingsTypes.ts` |  |  | 3 |  |  |  |  |  |  |
+| `utils/colors.ts` |  |  | 1 | 2 |  |  |  |  |  |

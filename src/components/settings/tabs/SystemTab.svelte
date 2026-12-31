@@ -446,8 +446,8 @@
                             <div class="font-bold text-sm flex items-center gap-2">
                                 <span>{$_("settings.system.autoBackupTitle")}</span>
                                 {#if autoBackupState.isOpfsSupported}
-                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-500">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-success/10 text-[var(--success-ink)]">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
                                         {$_("settings.system.active")}
                                     </span>
                                 {:else}
@@ -505,8 +505,8 @@
                                             {$_("settings.system.fileTargetSlot", { values: { slot } })}
                                         </span>
                                         {#if info.isConfigured}
-                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold {info.needsPermission ? 'bg-[var(--btn-warning-bg)] text-[var(--btn-warning-text)]' : 'bg-emerald-500/10 text-emerald-500'}">
-                                                <span class="w-1.5 h-1.5 rounded-full {info.needsPermission ? 'bg-[var(--btn-warning-text)]' : 'bg-emerald-500'}"></span>
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold {info.needsPermission ? 'bg-[var(--btn-warning-bg)] text-[var(--btn-warning-text)]' : 'bg-success/10 text-[var(--success-ink)]'}">
+                                                <span class="w-1.5 h-1.5 rounded-full {info.needsPermission ? 'bg-[var(--btn-warning-text)]' : 'bg-success'}"></span>
                                                 {info.needsPermission ? ($_("settings.system.unsupported")) : ($_("settings.system.active"))}
                                             </span>
                                         {/if}
@@ -581,7 +581,7 @@
                             onclick={handleBackup}
                     >
                         <div
-                            class="p-2 rounded-md bg-blue-500/10 text-blue-500 group-hover:bg-blue-500 group-hover:text-white transition-colors"
+                            class="p-2 rounded-md bg-accent/10 text-[var(--accent-ink)] group-hover:bg-[var(--btn-accent-bg)] group-hover:text-[var(--btn-accent-text)] transition-colors"
                         >
                             <svg
                                 xmlns="http://www.w3.org/2000/svg"
@@ -624,7 +624,7 @@
                         onclick={() => restoreInput?.click()}
                     >
                         <div
-                            class="p-2 rounded-md bg-emerald-500/10 text-emerald-500 group-hover:bg-emerald-500 group-hover:text-white transition-colors"
+                            class="p-2 rounded-md bg-success/10 text-[var(--success-ink)] group-hover:bg-[var(--btn-success-bg)] group-hover:text-[var(--btn-success-text)] transition-colors"
                         >
                             <svg
                                 xmlns="http://www.w3.org/2000/svg"
@@ -703,16 +703,16 @@
 
             <!-- Danger Zone -->
             <section class="settings-section animate-fade-in">
-                <h3 class="section-title text-red-500 mb-4">
+                <h3 class="section-title text-[var(--danger-ink)] mb-4">
                     {$_("settings.system.dangerZone")}
                 </h3>
 
                 <div
                     data-setting-id="system.maintenance.factoryReset"
-                    class="p-4 border border-red-500/30 bg-red-500/5 rounded-lg flex items-center justify-between"
+                    class="p-4 border border-danger/30 bg-danger/5 rounded-lg flex items-center justify-between"
                 >
                     <div>
-                        <div class="font-bold text-sm text-red-500">
+                        <div class="font-bold text-sm text-[var(--danger-ink)]">
                             {$_("settings.system.factoryReset")}
                         </div>
                         <div class="text-[10px] text-[var(--text-secondary)]">

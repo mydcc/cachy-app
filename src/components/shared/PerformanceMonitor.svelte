@@ -47,9 +47,9 @@
     // Get color based on value and thresholds
     function getColor(value: number, thresholds: [number, number]): string {
         const [warning, critical] = thresholds;
-        if (value >= critical) return "text-red-500";
-        if (value >= warning) return "text-orange-500";
-        return "text-green-500";
+        if (value >= critical) return "text-[var(--danger-ink)]";
+        if (value >= warning) return "text-[var(--warning-ink)]";
+        return "text-[var(--success-ink)]";
     }
 
     // Get status badge
@@ -306,7 +306,7 @@
                 </svg>
                 <span class="metric-label">{$_("settings.performance.networkStatus")}</span>
             </div>
-            <div class="metric-value text-blue-500">
+            <div class="metric-value text-[var(--accent-ink)]">
                 {marketState.telemetry.activeConnections}
                 <span
                     class="text-sm text-[var(--text-secondary)] font-normal ml-1"

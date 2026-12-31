@@ -369,7 +369,7 @@
 
             {#if aiState.isStreaming}
                 <div class="flex flex-col items-start animate-pulse">
-                    {#if isTerminal}<span class="text-xs text-green-500 blink"
+                    {#if isTerminal}<span class="text-xs text-[var(--terminal-text)] blink"
                             >{$_("assistant.processing")}</span
                         >
                     {:else}<span
@@ -381,7 +381,7 @@
 
             {#if aiState.messages.length === 0}
                 <div class="empty-state">
-                    {#if isTerminal}<p class="text-xs text-green-800">
+                    {#if isTerminal}<p class="text-xs text-[var(--terminal-text-muted)]">
                             {$_("assistant.terminalReady")}
                         </p>
                     {:else}<p
@@ -450,7 +450,7 @@
     <!-- Input Area -->
     <div
         class="input-area"
-        class:border-green-900={isTerminal}
+        class:border-[var(--terminal-border)]={isTerminal}
         class:border-[var(--border-color)]={!isTerminal}
     >
         {#if isAiMode}

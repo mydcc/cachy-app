@@ -331,10 +331,8 @@
                     "text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1 whitespace-nowrap",
                     outcome.notExecuted && "bg-[var(--bg-tertiary)] text-[var(--text-secondary)]",
                   ]}
-                  class:bg-green-900={order.side === "BUY" && !outcome.notExecuted}
-                  class:text-green-300={order.side === "BUY" && !outcome.notExecuted}
-                  class:bg-red-900={order.side === "SELL" && !outcome.notExecuted}
-                  class:text-red-300={order.side === "SELL" && !outcome.notExecuted}
+                  class:bg-success-paired={order.side === "BUY" && !outcome.notExecuted}
+                  class:bg-danger-paired={order.side === "SELL" && !outcome.notExecuted}
                   title={`${$_("dashboard.type")}: ${order.type || "-"}`}
                 >
                   {getTypeLabel(order.type)}

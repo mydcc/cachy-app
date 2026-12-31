@@ -290,10 +290,8 @@
               <div class="flex items-center gap-1 mb-1">
                 <span
                   class="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1"
-                  class:bg-green-900={order.side === "BUY"}
-                  class:text-green-300={order.side === "BUY"}
-                  class:bg-red-900={order.side === "SELL"}
-                  class:text-red-300={order.side === "SELL"}
+                  class:bg-success-paired={order.side === "BUY"}
+                  class:bg-danger-paired={order.side === "SELL"}
                   title={$_("common.orderType", { values: { type: order.type || $_("common.unknown") } })}
                 >
                   {getTypeLabel(order.type)}
