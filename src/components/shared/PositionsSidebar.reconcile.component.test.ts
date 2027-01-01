@@ -659,3 +659,78 @@ describe("BUG-1036 — open orders are kept current whatever tab is open", () =>
         }
     });
 });
+
+// The reads a new private login asks for run over REST while the socket is
+// already delivering again, so an answer can be older than the store.
+describe("a read does not undo what was pushed while it was under way", () => {
+    let releases: Array<() => void> = [];
+    let hold = "";
+
+    beforeEach(() => {
+        releases = [];
+        hold = "";
+        routeFetch();
+        const base = appFetchMock.getMockImplementation()!;
+        appFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+            const answer = await base(url, init);
+            if (String(url) === hold) await new Promise<void>((resolve) => releases.push(resolve));
+            return answer;
+        });
+    });
+
+    async function render() {
+        mounted.push(
+            mount(PositionsSidebar, { target: host, props: { fetchEnabled: true } }) as never,
+        );
+        await settleUntil(() => open() === 1 && accountState.assets.length === 1);
+    }
+
+    /** Asks for the sync a login asks for and holds the answer of `url`. */
+    async function syncHolding(url: string) {
+        hold = url;
+        accountState.requestSync();
+        await settleUntil(() => releases.length === 1);
+    }
+
+    const symbols = () => accountState.positions.map((p) => p.symbol).sort();
+
+    it("does not bring back a position closed meanwhile", async () => {
+        await render();
+        await syncHolding("/api/positions");
+
+        accountState.updatePositionFromWs({ positionId: "id-BTCUSDT", event: "CLOSE" });
+        releases[0]();
+        await settle();
+
+        expect(symbols()).toEqual([]);
+    });
+
+    it("keeps a position opened meanwhile", async () => {
+        await render();
+        await syncHolding("/api/positions");
+
+        // The push asks for a further read; it stays held, so the assertion
+        // sees what the first, older answer left behind.
+        accountState.updatePositionFromWs({
+            positionId: "id-ETHUSDT",
+            symbol: "ETHUSDT",
+            side: "LONG",
+            qty: "1",
+        });
+        releases[0]();
+        await settleUntil(() => releases.length === 2);
+
+        expect(symbols()).toEqual(["BTCUSDT", "ETHUSDT"]);
+    });
+
+    it("keeps a balance pushed meanwhile", async () => {
+        await render();
+        await syncHolding("/api/account");
+
+        accountState.updateBalanceFromWs({ coin: "USDT", available: "500" });
+        releases[0]();
+        await settle();
+
+        expect(accountState.assets[0].available.toString()).toBe("500");
+    });
+});

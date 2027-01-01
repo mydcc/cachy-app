@@ -49,6 +49,8 @@ what happened without a socket is unknown.
 - [x] A test reproduces the defect per affected venue and fails without the fix
 - [x] Account frames before the login answer, or on the market socket, are not booked
 - [x] Account frames after a confirmed login are booked as before
+- [x] The read that follows a login does not undo positions or a balance pushed
+      while it was under way
 
 ## Out of scope
 
