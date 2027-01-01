@@ -23,8 +23,8 @@
   refusal is permanent for the origin — so the ask happens when the answer is
   obviously yes.
 
-  Connection loss is not in this list on purpose. `OfflineBanner` shows it in
-  the app regardless of any setting, and offering a switch would imply it can
+  Connection loss is not in this list on purpose. The connection dot shows it
+  in the app regardless of any setting, and offering a switch would imply it can
   be turned off.
 -->
 

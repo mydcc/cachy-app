@@ -8,11 +8,12 @@
  */
 
 import { marketState } from "../stores/market.svelte";
-import { jitteredDelay } from "../utils/backoff";
 import { accountState, type RawWsOrder, type RawWsPosition } from "../stores/account.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { normalizeSymbol, stripLegacyVenueSuffix } from "../utils/symbolUtils";
 import { connectionManager } from "./connectionManager";
+import { StreamSupervisor, toStreamStatus } from "./exchange/streamSupervisor";
+import { noticeRejectedLogin } from "./exchange/loginRejectedNotice";
 import { logger } from "./logger";
 import { safeJsonParse } from "../utils/safeJson";
 import { isOversizedFrame } from "./wsFrameGuard";
@@ -102,37 +103,13 @@ const WS_INST_TYPE = "USDT-FUTURES";
  */
 const PRIVATE_CHANNELS = ["orders", "positions"] as const;
 
-const PING_INTERVAL = 25000; // Bitget requires ping every 30s
-const WATCHDOG_TIMEOUT = 35000;
-const RECONNECT_DELAY = 1000; // Base delay
-const CONNECTION_TIMEOUT_MS = 5000;
-
 export class BitgetWebSocketService {
   private static instanceCount = 0;
   private instanceId = 0;
   private ws: WebSocket | null = null;
-  private pingTimer: ReturnType<typeof setInterval> | null = null;
-  private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
-  private connectionTimeout: ReturnType<typeof setTimeout> | null = null;
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   /** One warning per socket generation; see `onmessage` (BUG-0725). */
   private oversizedFrameWarned = false;
   private lastPingTime = 0;
-  private isReconnecting = false;
-
-  // Backoff
-  private backoffDelay = RECONNECT_DELAY;
-  private readonly MAX_BACKOFF_DELAY = 30000;
-  // BUG-0788: after the fast budget is spent, keep a slow probe alive so a
-  // venue-only outage recovers without a manual reconnect.
-  private readonly EXHAUSTED_PROBE_DELAY_MS = 60000;
-  // Reconnect budget (BUG-0725, revised by BUG-0788): after 12 consecutive
-  // schedules without a successful open, the fast cycle stops and a 60 s probe
-  // takes over. The probe makes a single attempt without resetting the budget;
-  // a successful open or an explicit connect(true) resets it.
-  private reconnectAttempts = 0;
-  private readonly MAX_RECONNECT_ATTEMPTS = 12;
-
   public subscriptions: Map<string, number> = new Map(); // Stores "channel:symbol" -> count
   /**
    * Synthetic timeframe subscriptions, keyed "symbol:timeframe" with a
@@ -144,18 +121,17 @@ export class BitgetWebSocketService {
    */
   private syntheticSubs: Map<string, number> = new Map();
 
-  private globalMonitorInterval: ReturnType<typeof setInterval> | null = null;
-
-  private lastMessageTime = Date.now();
-
   private isAuthenticated = false;
+  /** The key the open private socket sent its login with. */
+  private loginApiKey = "";
   private isDestroyed = false;
   /** `activeConnections` is a gauge, not a counter: every increment must be
    *  paired with exactly one decrement, whatever teardown path runs. Without
    *  this flag the reconnect-driven `cleanup()` dropped `onclose` before it
    *  could decrement, so each switch left the gauge one too high. */
   private countedInTelemetry = false;
-  private isLifecycleAttached = false;
+  /** Watches this socket; see `exchange/streamSupervisor.ts`. */
+  private readonly lane: StreamSupervisor;
 
   /**
    * Which half of the V2 split this instance is. The default is the public
@@ -176,88 +152,49 @@ export class BitgetWebSocketService {
 
   /**
    * The global connection status describes the market-data socket. V2 splits
-   * the stream, and a private socket that reports "reconnecting" while public
-   * market data is fine would raise the offline banner for an account stream
-   * the trader can live without for a second (BUG-0598). The private socket
-   * therefore reports nothing here; its own state is the ledger and the login
-   * flag.
+   * the stream, and a private socket must not report market data as gone
+   * while the public socket is fine (BUG-0598). It reports nothing here; its
+   * liveness goes to `accountStreamStatus`.
    */
   private reportStatus(status: typeof marketState.connectionStatus) {
     if (this.isPrivateSocket) return;
     marketState.connectionStatus = status;
   }
 
-  private handleOnline = () => {
-    if (this.isDestroyed) return;
-    this.cleanup();
-    this.reportStatus("connecting");
-    this.connect(true);
-  };
-
-  private handleOffline = () => {
-    if (!this.isPrivateSocket) {
-      this.reportStatus("disconnected");
-      marketState.updateTelemetry({ activeConnections: 0 });
-      connectionManager.onProviderDisconnected("bitget");
-    }
-    this.cleanup();
-  };
-
   constructor(opts?: { url?: string; isPrivate?: boolean }) {
     this.endpoint = opts?.url ?? WS_URL;
     this.isPrivateSocket = opts?.isPrivate ?? false;
     this.instanceId = ++BitgetWebSocketService.instanceCount;
     logger.log("governance", `[BitgetWS] Instance #${this.instanceId} Created`);
-    this.attachLifecycle();
-  }
-
-  /**
-   * `destroy()` removes the `online`/`offline` listeners and the monitor
-   * interval; `connect()` has to put them back. They used to be attached only
-   * in the constructor, so the first provider switch — which runs `destroy()`
-   * through `killAll()` — left every later reconnect blind to the network
-   * coming back (BUG-0598 review).
-   */
-  private attachLifecycle() {
-    if (this.isLifecycleAttached || typeof window === "undefined") return;
-    this.isLifecycleAttached = true;
-
-    window.addEventListener("online", this.handleOnline);
-    window.addEventListener("offline", this.handleOffline);
-
-    this.globalMonitorInterval = setInterval(() => {
-      if (this.isDestroyed) return;
-
-      this.pruneThrottleMap();
-
-      const status = marketState.connectionStatus;
-
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        if (status !== "disconnected")
-          this.reportStatus("disconnected");
-        return;
-      }
-
-      // If Bitget is NOT the active provider, we must NOT touch the global status,
-      if (settingsState.apiProvider !== "bitget") {
-        this.cleanup();
-        return;
-      }
-
-      // If market data is globally disabled, then we can force disconnect.
-      if (!settingsState.entitlement.capabilities.marketData) {
-        if (status !== "disconnected") {
-          this.reportStatus("disconnected");
-          this.cleanup();
+    this.lane = new StreamSupervisor(
+      this.isPrivateSocket ? "account" : "market",
+      {
+        isWanted: () => this.isWanted(),
+        ping: () => this.ping(),
+        drop: () => this.cleanup(),
+        open: () => this.connect(),
+      },
+      (health, hadData) => {
+        // The global status belongs to the selected venue only.
+        if (settingsState.apiProvider !== "bitget") return;
+        const status = toStreamStatus(health, hadData);
+        if (this.isPrivateSocket) {
+          marketState.accountStreamStatus = status;
+          return;
         }
-        return;
-      }
-
-      // No autonomous reconnections here.
-    }, 5000);
+        this.reportStatus(status);
+        if (health === "dead") connectionManager.onProviderDisconnected("bitget");
+      },
+    );
   }
 
-
+  private isWanted(): boolean {
+    if (settingsState.apiProvider !== "bitget") return false;
+    if (!settingsState.entitlement?.capabilities?.marketData) return false;
+    if (!this.isPrivateSocket) return true;
+    const keys = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, "bitget");
+    return Boolean(keys?.key && keys?.secret);
+  }
 
   private shouldThrottle(key: string, commit = true): boolean {
     const now = Date.now();
@@ -287,15 +224,7 @@ export class BitgetWebSocketService {
   destroy() {
     logger.log("governance", `[BitgetWS] #${this.instanceId} destroy() called.`);
     this.isDestroyed = true;
-    if (this.globalMonitorInterval) {
-      clearInterval(this.globalMonitorInterval);
-      this.globalMonitorInterval = null;
-    }
-    if (typeof window !== "undefined") {
-      window.removeEventListener("online", this.handleOnline);
-      window.removeEventListener("offline", this.handleOffline);
-    }
-    this.isLifecycleAttached = false;
+    this.lane.stop();
     this.cleanup();
     this.throttleMap.clear();
 
@@ -320,7 +249,6 @@ export class BitgetWebSocketService {
   connect(force?: boolean) {
     logger.log("governance", `[BitgetWS] #${this.instanceId} connect(force=${force}) entering. isDestroyed was: ${this.isDestroyed}`);
     this.isDestroyed = false;
-    this.attachLifecycle();
     if (this.isDestroyed || !settingsState.entitlement.capabilities.marketData) return;
     if (settingsState.apiProvider !== "bitget") return;
 
@@ -335,17 +263,11 @@ export class BitgetWebSocketService {
       return;
     }
 
-    // An explicit connect is the operator's way out of an exhausted budget.
-    if (force) this.reconnectAttempts = 0;
+    if (force) this.lane.resetBudget();
 
     // Cleared here, before any early return, so a secret never outlives the
-    // attempt that read it — including the offline path below.
+    // attempt that read it.
     this.pendingKeys = null;
-
-    if (!force && typeof navigator !== "undefined" && !navigator.onLine) {
-      this.reportStatus("disconnected");
-      return;
-    }
 
     if (this.ws) {
       if (
@@ -358,9 +280,9 @@ export class BitgetWebSocketService {
       // FEAT-0026: `force` was accepted and then ignored here, unlike
       // `bitunixWs.connectPrivate`, which honours it for exactly this
       // reason. Via `switchProvider` it made no difference — the teardown
-      // runs first — but `handleOnline` calls `connect` directly, so
-      // returning early would keep a socket logged in with the credentials
-      // of the account the trader has since left.
+      // runs first — but an account switch calls `connect(true)` directly,
+      // and returning early would keep a socket logged in with the
+      // credentials of the account the trader has since left.
       this.cleanup();
     }
 
@@ -394,33 +316,19 @@ export class BitgetWebSocketService {
       };
     }
 
-    this.reportStatus("connecting");
+    this.lane.start();
 
     try {
       const ws = new WebSocket(this.endpoint);
       this.ws = ws;
-
-      if (this.connectionTimeout) clearTimeout(this.connectionTimeout);
-      this.connectionTimeout = setTimeout(() => {
-        if (this.isDestroyed) return;
-        if (ws.readyState !== WebSocket.OPEN) {
-          if (this.ws === ws) {
-            this.cleanup();
-            this.scheduleReconnect();
-          } else {
-            ws.close();
-          }
-        }
-      }, CONNECTION_TIMEOUT_MS);
+      this.lane.attempt();
 
       ws.onopen = () => {
-        if (this.connectionTimeout) clearTimeout(this.connectionTimeout);
         if (this.ws !== ws) return;
 
         if (settingsState.enableNetworkLogs) {
           logger.log("network", "[WS-Bitget] Connected");
         }
-        this.reportStatus("connected");
         if (!this.countedInTelemetry) {
           this.countedInTelemetry = true;
           marketState.updateTelemetry({
@@ -433,15 +341,7 @@ export class BitgetWebSocketService {
         // public socket is down (BUG-0598).
         if (!this.isPrivateSocket) connectionManager.onProviderConnected("bitget");
 
-        // Reset Backoff and the reconnect budget
-        this.backoffDelay = RECONNECT_DELAY;
-        this.isReconnecting = false;
-        this.reconnectAttempts = 0;
         this.oversizedFrameWarned = false;
-        this.lastMessageTime = Date.now();
-
-        this.startHeartbeat(ws);
-        this.resetWatchdog(ws);
 
         // BUG-0598: no login here on the public socket. V2's public endpoint
         // has no login to perform and disconnects a socket that tries — which
@@ -450,6 +350,7 @@ export class BitgetWebSocketService {
         // `subscribePrivate`); without them `connect()` refused before any
         // socket existed, so `pendingKeys` is set exactly when this runs.
         if (this.isPrivateSocket && this.pendingKeys) {
+          this.loginApiKey = this.pendingKeys.key;
           this.login(
             this.pendingKeys.key,
             this.pendingKeys.secret,
@@ -461,6 +362,8 @@ export class BitgetWebSocketService {
           this.pendingKeys = null;
         }
         this.resubscribe();
+        // Pings at once, so the first frame comes quickly.
+        this.lane.opened();
       };
 
       ws.onmessage = (event) => {
@@ -474,9 +377,9 @@ export class BitgetWebSocketService {
           }
           return;
         }
-        this.lastMessageTime = Date.now();
-        this.resetWatchdog(ws);
-
+        // A dropped frame carries nothing, so only this far counts as life.
+        // A private socket delivers nothing before its login is confirmed.
+        if (!this.isPrivateSocket || this.isAuthenticated) this.lane.frame();
         if (event.data === "pong") {
           const now = Date.now();
           if (this.lastPingTime > 0) {
@@ -501,182 +404,36 @@ export class BitgetWebSocketService {
       ws.onclose = () => {
         if (this.isDestroyed) return;
         if (this.ws === ws) {
-          // This socket is gone, so the login no longer describes anything.
-          // Leaving it true until the reconnect timer fires would let a
-          // `resubscribe()` in that window emit private frames pre-login.
-          this.isAuthenticated = false;
-          if (this.countedInTelemetry) {
-            this.countedInTelemetry = false;
-            marketState.updateTelemetry({
-              activeConnections: Math.max(0, (marketState.telemetry.activeConnections || 0) - 1),
-            });
-          }
-          // BUG-0565 / IDEA-0563: demote at close, not at the next connect —
-          // the reconnect runs after a backoff delay, and until then the
-          // measurement would stay trusted with a dead stream behind it.
-          accountState.markBalanceUnmeasured();
-          if (typeof navigator !== "undefined" && !navigator.onLine) {
-            this.reportStatus("disconnected");
-            this.cleanup();
-          } else {
-            this.reportStatus("reconnecting");
-            this.scheduleReconnect();
-          }
+          // One teardown path: it drops the login flag, the telemetry count and
+          // the trust in the balance measurement (BUG-0565 / IDEA-0563).
+          this.cleanup();
+          this.lane.lost(true);
         }
       };
 
       ws.onerror = () => { };
 
     } catch {
-      this.scheduleReconnect();
+      this.lane.attempt();
+      this.lane.lost();
     }
   }
 
-  private scheduleReconnect() {
-    if (this.isDestroyed || this.isReconnecting) return;
-
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      this.reportStatus("disconnected");
-      return;
+  /** Bitget's keepalive is the string "ping"; its "pong" counts as a frame. */
+  private ping() {
+    this.pruneThrottleMap();
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      this.lastPingTime = Date.now();
+      this.ws.send("ping");
+    } catch {
+      // A failed ping means the socket is already gone; the silence that
+      // follows makes the supervisor replace it.
     }
-
-    // Budget check before the schedule: the 12th failed attempt must not queue
-    // a backoff timer. The 60 s probe owns every attempt from here (BUG-0788).
-    if (this.reconnectAttempts >= this.MAX_RECONNECT_ATTEMPTS) {
-      this.reportStatus("disconnected");
-      // Forced: `logSettings.network` is off by default, so a non-forced warn
-      // would leave the give-up transition invisible in the console.
-      logger.warn(
-        "network",
-        `[WS-Bitget] Reconnect budget exhausted after ${this.reconnectAttempts} attempts; switching to a ${this.EXHAUSTED_PROBE_DELAY_MS / 1000} s probe.`,
-        undefined,
-        true,
-      );
-      // BUG-0788: a venue-only outage leaves navigator.onLine true, so the
-      // `online` event never fires. Probe slowly instead of waiting forever.
-      this.scheduleExhaustedProbe();
-      return;
-    }
-    this.reconnectAttempts++;
-
-    this.isReconnecting = true;
-    this.reportStatus("reconnecting");
-
-    // Exponential Backoff
-    const delay = this.backoffDelay;
-    this.backoffDelay = Math.min(this.backoffDelay * 1.5, this.MAX_BACKOFF_DELAY);
-
-    const scheduled = jitteredDelay(delay, this.MAX_BACKOFF_DELAY);
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = setTimeout(() => {
-      this.isReconnecting = false;
-      if (!this.isDestroyed) this.connect();
-    }, scheduled);
-  }
-
-  /**
-   * BUG-0788: one 60 s probe, re-armed by each later exhaustion.
-   *
-   * The probe makes a single connection attempt and deliberately does not
-   * reset the budget: if the attempt fails, the close handler reaches the
-   * exhausted branch again and arms the next probe. A successful open resets
-   * the counter, which is what ends the probe cycle.
-   */
-  private scheduleExhaustedProbe() {
-    if (this.isDestroyed) return;
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-
-    this.reconnectTimer = setTimeout(() => {
-      // Drop the dead handle first, so "timer === null" keeps meaning
-      // "nothing pending" for cleanup() and for readers.
-      this.reconnectTimer = null;
-      if (this.isDestroyed) return;
-
-      try {
-        if (typeof navigator !== "undefined" && !navigator.onLine) {
-          this.reportStatus("disconnected");
-          logger.log("network", "[WS-Bitget] probe deferred, browser is offline");
-          this.scheduleExhaustedProbe();
-          return;
-        }
-
-        const before = this.ws;
-        this.isReconnecting = false;
-        this.connect();
-
-        const after = this.ws;
-        const alive =
-          after !== null &&
-          after !== undefined &&
-          (after.readyState === WebSocket.OPEN ||
-            after.readyState === WebSocket.CONNECTING);
-        if (after === before && !alive) {
-          // `connect` declined to start a socket (entitlement revoked, wrong
-          // provider, insecure endpoint). That is a configuration state, not an
-          // outage: say so and stop rather than re-arming forever.
-          logger.warn(
-            "network",
-            "[WS-Bitget] probe stopped, the connection was not started (entitlement or configuration).",
-            undefined,
-            true,
-          );
-          return;
-        }
-        if (!alive) {
-          // A socket was created; the close handler owns what happens next.
-          logger.log("network", "[WS-Bitget] probe started a connection");
-        }
-      } catch (e) {
-        // The probe is the last recovery path; it must not die silently.
-        logger.error("network", "[WS-Bitget] probe failed; re-arming", e);
-        this.scheduleExhaustedProbe();
-      }
-    }, this.EXHAUSTED_PROBE_DELAY_MS);
-  }
-
-  private startHeartbeat(ws: WebSocket) {
-    if (this.pingTimer) clearInterval(this.pingTimer);
-    this.pingTimer = setInterval(() => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try {
-          this.lastPingTime = Date.now();
-          ws.send("ping");
-        } catch {
-          // Best effort keepalive. A failed ping means the socket is already
-          // gone; the close/reconnect handler owns recovery.
-        }
-      }
-    }, PING_INTERVAL);
-  }
-
-  private resetWatchdog(ws: WebSocket) {
-    if (this.watchdogTimer) clearTimeout(this.watchdogTimer);
-    this.watchdogTimer = setTimeout(() => {
-      if (this.ws === ws) {
-        this.reportStatus("reconnecting");
-        this.cleanup();
-        this.scheduleReconnect();
-      }
-    }, WATCHDOG_TIMEOUT);
   }
 
   private cleanup() {
-    if (this.pingTimer) {
-      clearInterval(this.pingTimer);
-      this.pingTimer = null;
-    }
-    if (this.watchdogTimer) {
-      clearTimeout(this.watchdogTimer);
-      this.watchdogTimer = null;
-    }
-    if (this.connectionTimeout) {
-      clearTimeout(this.connectionTimeout);
-      this.connectionTimeout = null;
-    }
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
+    this.loginApiKey = "";
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;
@@ -689,7 +446,6 @@ export class BitgetWebSocketService {
       }
     }
     this.ws = null;
-    this.isReconnecting = false;
     this.isAuthenticated = false;
     if (this.countedInTelemetry) {
       this.countedInTelemetry = false;
@@ -786,6 +542,8 @@ export class BitgetWebSocketService {
     // string. Normalize before comparing; an exact match here failed closed
     // and silently (no private streams, healthy-looking socket).
     if (msg.event === "login") {
+      // The market socket never logs in: such a frame must not stop it.
+      if (!this.isPrivateSocket) return;
       const code = msg.code === undefined ? "" : String(msg.code);
       if (code === "00000" || code === "0") {
         this.isAuthenticated = true;
@@ -821,7 +579,11 @@ export class BitgetWebSocketService {
       // scheduling; a provider or account switch calls `connect(force)` and
       // retries with whatever credentials are current then.
       logger.error("network", `[WS-Bitget] Login rejected: ${code}`, msg);
+      const rejectedKey = this.loginApiKey;
       this.cleanup();
+      this.lane.stop();
+      if (settingsState.apiProvider === "bitget") marketState.accountStreamStatus = "disconnected";
+      noticeRejectedLogin("Bitget", rejectedKey);
       return;
     }
 
@@ -1053,7 +815,8 @@ export class BitgetWebSocketService {
         // replays this entry once `isAuthenticated` flips.
       } else if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         this.sendSubscribe(this.ws, normalizedSymbol, bitgetChannel);
-      } else {
+      } else if (!this.lane.running) {
+        // A running supervisor opens the socket when its backoff allows.
         this.connect();
       }
     }
@@ -1293,8 +1056,8 @@ export const bitgetWs = new BitgetWebSocketService();
  *
  * `bitgetAdapter.connection` drives it alongside the public socket, so a
  * provider switch tears both down and an account switch reconnects both with
- * the new keys. It reports no global connection status: the offline banner
- * describes market data, and this socket carries only the account stream.
+ * the new keys. It does not report the global connection status, which
+ * describes market data; its own state is `accountStreamStatus`.
  */
 export const bitgetWsPrivate = new BitgetWebSocketService({
   url: WS_PRIVATE_URL,

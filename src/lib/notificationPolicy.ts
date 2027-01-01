@@ -21,8 +21,8 @@
  *
  * Connection loss is deliberately absent from this catalogue. It is the one
  * case the item calls the priority, and it is already handled where it has to
- * be: `OfflineBanner.svelte` shows it in the UI itself, on
- * `marketState.connectionStatus`, regardless of any setting here. A category
+ * be: the connection dot (`ConnectionStatus.svelte`) shows it in the UI
+ * itself, regardless of any setting here (ADR-0040). A category
  * for it would imply it can be switched off, and stale data presented as live
  * is a money bug rather than a preference.
  *

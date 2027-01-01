@@ -25,34 +25,21 @@ vi.mock("./logger", () => ({
 }));
 
 type WsInternals = {
-  scheduleReconnect: (type: "public" | "private") => void;
-  backoffDelayPrivate: number;
-  MAX_BACKOFF_DELAY: number;
-  reconnectTimerPrivate: ReturnType<typeof setTimeout> | null;
-  isReconnectingPrivate: boolean;
   handleMessage: (message: unknown, type: "public" | "private") => void;
   isAuthenticated: boolean;
   isDestroyed: boolean;
   cleanup: (type: "public" | "private") => void;
-  destroy: () => void;
   login: (apiKey: string, apiSecret: string) => void;
   wsPrivate: WebSocket | null;
+  lanes: { private: { stop: () => void; lost: (byVenue?: boolean) => void } };
 };
 
 const internals = bitunixWs as unknown as WsInternals;
 
-describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
+describe("BitunixWebSocketService private login replies (BUG-0356, BUG-0579)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // BUG-0789 adds ±20% jitter. Pin Math.random to its midpoint so the factor
-    // is exactly 1.0 (0.8 + 0.5 × 0.4) and the timer advances below still
-    // describe the backoff curve rather than a random draw.
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
     internals.cleanup("private");
-    internals.backoffDelayPrivate = 1000;
-    // Independent of whatever the previous test left behind.
-    internals.reconnectAttemptsPrivate = 0;
-    internals.isReconnectingPrivate = false;
   });
 
   afterEach(() => {
@@ -61,89 +48,24 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
     vi.useRealTimers();
   });
 
-  it("scales backoff delay exponentially up to MAX_BACKOFF_DELAY on consecutive failures", () => {
-    expect(internals.backoffDelayPrivate).toBe(1000);
-
-    // Reconnect attempt 1
-    internals.scheduleReconnect("private");
-    expect(internals.backoffDelayPrivate).toBe(1500);
-
-    // Fast-forward timer to complete reconnect cycle
-    vi.advanceTimersByTime(1000);
-    expect(internals.isReconnectingPrivate).toBe(false);
-
-    // Reconnect attempt 2
-    internals.scheduleReconnect("private");
-    expect(internals.backoffDelayPrivate).toBe(2250);
-
-    vi.advanceTimersByTime(1500);
-
-    // Reconnect attempt 3
-    internals.scheduleReconnect("private");
-    expect(internals.backoffDelayPrivate).toBe(3375);
-
-    // Multiple attempts scale up and cap at MAX_BACKOFF_DELAY (30000ms)
-    for (let i = 0; i < 15; i++) {
-      vi.advanceTimersByTime(internals.backoffDelayPrivate);
-      internals.scheduleReconnect("private");
-    }
-    expect(internals.backoffDelayPrivate).toBe(internals.MAX_BACKOFF_DELAY);
-  });
-
-  it("jitters the reconnect delay without changing the backoff curve (BUG-0789)", () => {
-    // Lowest draw: factor 0.8, so a 1000 ms delay fires at 800 ms. Without the
-    // jitter the timer sits at 1000 and the 800 ms assertion fails.
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    internals.backoffDelayPrivate = 1000;
-
-    internals.scheduleReconnect("private");
-
-    // The curve is untouched: only the scheduled wait is jittered.
-    expect(internals.backoffDelayPrivate).toBe(1500);
-
-    vi.advanceTimersByTime(799);
-    expect(internals.isReconnectingPrivate).toBe(true);
-    vi.advanceTimersByTime(1);
-    expect(internals.isReconnectingPrivate).toBe(false);
-  });
-
-  it("resets backoffDelayPrivate to 1000ms upon successful login", () => {
-    internals.backoffDelayPrivate = 22500;
-
-    internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
-
-    expect(internals.backoffDelayPrivate).toBe(1000);
-  });
-
-  it("clears reconnectTimerPrivate and resets backoff on destroy()", () => {
-    internals.scheduleReconnect("private");
-    expect(internals.reconnectTimerPrivate).not.toBeNull();
-
-    internals.destroy();
-
-    expect(internals.reconnectTimerPrivate).toBeNull();
-    expect(internals.backoffDelayPrivate).toBe(1000);
-  });
-
   it("aborts autonomous reconnection and cleans up socket when login fails", () => {
     internals.wsPrivate = { close: vi.fn(), onclose: null } as unknown as WebSocket;
+    const stop = vi.spyOn(internals.lanes.private, "stop");
 
     internals.handleMessage({ event: "login", code: 401, msg: "Invalid API key" }, "private");
 
     expect(internals.wsPrivate).toBeNull();
-    expect(internals.reconnectTimerPrivate).toBeNull();
+    expect(stop).toHaveBeenCalled();
   });
 
   it("subscribes to the private channels including balance on the observed op-login reply (BUG-0579)", () => {
     // Live reply observed 2026-12-13 on dev.cachy.app:
     // {op:"login", data:{nonce, result:true}} — no event/code/msg fields.
-    internals.backoffDelayPrivate = 22500;
     const send = vi.fn();
     internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
 
     internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "private");
 
-    expect(internals.backoffDelayPrivate).toBe(1000);
     expect(send).toHaveBeenCalledTimes(1);
     const payload = JSON.parse(send.mock.calls[0][0] as string);
     expect(payload.op).toBe("subscribe");
@@ -157,11 +79,13 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
     const send = vi.fn();
     internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
 
+    const stop = vi.spyOn(internals.lanes.private, "stop");
+
     internals.handleMessage({ op: "login", data: { nonce: "abc123", result: false } }, "private");
 
     expect(send).not.toHaveBeenCalled();
     expect(internals.wsPrivate).toBeNull();
-    expect(internals.reconnectTimerPrivate).toBeNull();
+    expect(stop).toHaveBeenCalled();
   });
 
   it("tells its listeners which key the venue rejected, and only then (BUG-1020)", () => {
@@ -190,10 +114,10 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
     expect(rejected).toHaveBeenCalledTimes(1);
   });
 
-  it("retries under backoff instead of dying when the op-login reply shape is unrecognized (swarm #1)", () => {
-    // The destroy() test above leaves the singleton flagged destroyed;
-    // scheduleReconnect() rightly refuses while destroyed.
+  it("retries instead of dying when the op-login reply shape is unrecognized (swarm #1)", () => {
     internals.isDestroyed = false;
+    const lost = vi.spyOn(internals.lanes.private, "lost");
+    const stop = vi.spyOn(internals.lanes.private, "stop");
     const send = vi.fn();
     internals.wsPrivate = { send, close: vi.fn(), onclose: null } as unknown as WebSocket;
 
@@ -203,7 +127,8 @@ describe("BitunixWebSocketService private reconnect backoff (BUG-0356)", () => {
 
     expect(send).not.toHaveBeenCalled();
     expect(internals.wsPrivate).toBeNull();
-    expect(internals.reconnectTimerPrivate).not.toBeNull();
+    expect(lost).toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
     expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
       "network",
       expect.stringContaining("not recognized"),

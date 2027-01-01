@@ -75,5 +75,6 @@ Do **not** write one for ordinary features, refactors, or bug fixes.
 | [0037](0037-a-risk-increasing-order-needs-a-confirmed-current-account.md) | A risk-increasing order needs a confirmed, current account; a risk-reducing one never waits for it | Proposed |
 | [0038](0038-contrast-tokens-for-controls-and-indicators.md) | Filled controls, focus rings and semantic tints use the gated contrast tokens | Proposed |
 | [0039](0039-numbers-are-written-in-finance-format-in-every-language.md) | Numbers are written in finance format (`65,000.50`) in every language | Accepted |
+| [0040](0040-a-connection-is-what-the-stream-delivers.md) | A connection is what the stream delivers, judged the same way for every venue | Proposed |
 
 _Statuses move to `Accepted` when the pull request introducing them merges._

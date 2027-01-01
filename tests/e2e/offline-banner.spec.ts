@@ -35,6 +35,9 @@ async function goOffline(page: Page, context: BrowserContext) {
 }
 
 test.describe('Offline Banner UX', () => {
+    // The component stays in the tree and keeps its component tests.
+    test.skip(true, 'OfflineBanner is not mounted (ADR-0040)');
+
     test('should show offline banner when disconnected', async ({ page, context }) => {
         await page.goto('/');
 

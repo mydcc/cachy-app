@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { accountState } from "../stores/account.svelte";
-import { bitgetWs } from "./bitgetWs";
+import { bitgetWs, bitgetWsPrivate } from "./bitgetWs";
 import { logger } from "./logger";
 
 interface BitgetWSService {
@@ -33,6 +33,9 @@ describe("Bitget WebSocket", () => {
   });
 
   describe("Login authentication", () => {
+    // Only the private socket logs in.
+    const bitgetWs = bitgetWsPrivate;
+
     it("should authenticate on login acknowledgement with event=login and code=00000", () => {
       // Create a minimal Bitget instance to access private handleMessage
       const wsService = bitgetWs as unknown as BitgetWSService;

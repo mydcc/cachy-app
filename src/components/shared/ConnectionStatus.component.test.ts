@@ -51,8 +51,20 @@ vi.mock("../../locales/i18n", async () => {
     };
 });
 
-const marketMock = vi.hoisted(() => ({ connectionStatus: "connected" }));
+const marketMock = vi.hoisted(() => ({
+    connectionStatus: "connected",
+    accountStreamStatus: null as string | null,
+}));
 vi.mock("../../stores/market.svelte", () => ({ marketState: marketMock }));
+
+const keysMock = vi.hoisted(() => ({ key: "", secret: "" }));
+vi.mock("../../stores/settings/accounts", () => ({ keysForActiveAccount: () => keysMock }));
+vi.mock("../../stores/settings.svelte", () => ({
+    settingsState: { accounts: [], activeAccountId: "a", apiProvider: "bitunix" },
+}));
+
+const paperMock = vi.hoisted(() => ({ enabled: false }));
+vi.mock("../../stores/paperTrading.svelte", () => ({ paperState: paperMock }));
 
 import ConnectionStatus from "./ConnectionStatus.svelte";
 
@@ -61,6 +73,10 @@ let component: Record<string, unknown> | null = null;
 
 beforeEach(() => {
     marketMock.connectionStatus = "connected";
+    marketMock.accountStreamStatus = null;
+    keysMock.key = "";
+    keysMock.secret = "";
+    paperMock.enabled = false;
     host = document.createElement("div");
     document.body.appendChild(host);
 });
@@ -82,6 +98,46 @@ function indicator(): HTMLElement {
     if (!el) throw new Error("indicator not rendered");
     return el;
 }
+
+function withKeys() {
+    keysMock.key = "key";
+    keysMock.secret = "secret";
+}
+
+describe("ADR-0040 — the private stream and the dot", () => {
+    it("is amber when only the private stream is missing", () => {
+        withKeys();
+        marketMock.accountStreamStatus = "disconnected";
+        render("connected");
+
+        expect(indicator().getAttribute("style")).toContain("--warning-ink");
+    });
+
+    it("ignores a private stream when no keys are stored", () => {
+        marketMock.accountStreamStatus = "disconnected";
+        render("connected");
+
+        expect(indicator().getAttribute("style")).toContain("--success-ink");
+    });
+
+    it("follows market data alone in paper mode, even with keys stored", () => {
+        withKeys();
+        paperMock.enabled = true;
+        marketMock.accountStreamStatus = "disconnected";
+        render("connected");
+
+        expect(indicator().getAttribute("style")).toContain("--success-ink");
+    });
+
+    it("is red in paper mode when market data is gone", () => {
+        withKeys();
+        paperMock.enabled = true;
+        marketMock.accountStreamStatus = "connected";
+        render("disconnected");
+
+        expect(indicator().getAttribute("style")).toContain("--danger-ink");
+    });
+});
 
 describe("FEAT-0346 — ConnectionStatus reflects the socket state", () => {
     it("is green and still while connected", () => {

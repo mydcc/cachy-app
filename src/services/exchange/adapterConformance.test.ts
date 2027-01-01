@@ -5,6 +5,10 @@ import { adapterTestHarnesses } from "./adapterConformance.harness";
 import { capabilitiesOf } from "../exchangeCapabilities";
 import { accountState } from "../../stores/account.svelte";
 import { settingsState } from "../../stores/settings.svelte";
+import { marketState } from "../../stores/market.svelte";
+import { toastService } from "../toastService.svelte";
+import { paperState } from "../../stores/paperTrading.svelte";
+import { MAX_WS_FRAME_BYTES } from "../wsFrameGuard";
 import fs from "fs";
 import path from "path";
 
@@ -167,11 +171,8 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                 adapter.marketData.subscribe("BTCUSDT", "ticker");
                 expect(harness.getSubscriptionCount()).toBeGreaterThan(0);
 
-                const initialSocket = wsInstances[wsInstances.length - 1];
+                const initialSocket = harness.getPublicSocket()!;
                 const socketsBefore = wsInstances.length;
-
-                // Make navigator online so it actually reconnects instead of waiting
-                vi.stubGlobal('navigator', { onLine: true });
 
                 // Trigger a socket close
                 initialSocket.close();
@@ -216,6 +217,218 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                 adapter.connection.destroy();
 
                 expect(harness.getSubscriptionCount()).toBe(0);
+            });
+
+            // ADR-0040: what the socket delivers is the only evidence of a
+            // connection, on every venue.
+            describe("stream liveness", () => {
+                const harness = () => adapterTestHarnesses[adapter.id];
+                const publicSocket = () =>
+                    harness().getPublicSocket() as unknown as MockWebSocket;
+                const deliver = () =>
+                    publicSocket().onmessage?.({ data: loadFixture(adapter.id, "order") });
+
+                it("says connected only while the market socket delivers", async () => {
+                    deliver();
+                    expect(marketState.connectionStatus).toBe("connected");
+
+                    await vi.advanceTimersByTimeAsync(2000);
+                    expect(marketState.connectionStatus).toBe("reconnecting");
+
+                    await vi.advanceTimersByTimeAsync(4000);
+                    expect(marketState.connectionStatus).toBe("disconnected");
+                });
+
+                it("replaces a silent market socket by itself", async () => {
+                    deliver();
+                    const first = publicSocket();
+
+                    await vi.advanceTimersByTimeAsync(3500);
+
+                    expect(first.close).toHaveBeenCalled();
+                    expect(publicSocket()).toBeTruthy();
+                    expect(publicSocket()).not.toBe(first);
+                });
+
+                it("does not take a dropped oversized frame for data", async () => {
+                    deliver();
+                    await vi.advanceTimersByTimeAsync(1000);
+                    publicSocket().onmessage?.({ data: "x".repeat(MAX_WS_FRAME_BYTES + 1) });
+                    await vi.advanceTimersByTimeAsync(1000);
+
+                    expect(marketState.connectionStatus).toBe("reconnecting");
+                });
+
+                const privateSocket = () => {
+                    const socket = harness().openPrivateStream() as unknown as MockWebSocket;
+                    socket.onopen?.();
+                    return socket;
+                };
+
+                it("reports and replaces a silent private socket", async () => {
+                    const socket = privateSocket();
+                    socket.onmessage?.({ data: harness().acceptedLoginFrame });
+                    socket.onmessage?.({ data: "pong" });
+                    expect(marketState.accountStreamStatus).toBe("connected");
+
+                    await vi.advanceTimersByTimeAsync(3500);
+                    expect(marketState.accountStreamStatus).toBe("reconnecting");
+
+                    await vi.advanceTimersByTimeAsync(1000);
+                    expect(socket.close).toHaveBeenCalled();
+                });
+
+                it("does not call a private socket connected before the login", async () => {
+                    adapter.connection.destroy();
+                    harness().connect(true);
+                    const socket = privateSocket();
+                    socket.onmessage?.({ data: "pong" });
+                    expect(marketState.accountStreamStatus).not.toBe("connected");
+
+                    await vi.advanceTimersByTimeAsync(6500);
+                    expect(socket.close).toHaveBeenCalled();
+                });
+
+                /** The next market socket, as soon as the supervisor opens one. */
+                const nextSocket = async (previous?: MockWebSocket) => {
+                    for (let t = 0; t < 60_000; t += 250) {
+                        const socket = publicSocket();
+                        if (socket && socket !== previous) return socket;
+                        await vi.advanceTimersByTimeAsync(250);
+                    }
+                    throw new Error("no new market socket within 60 s");
+                };
+
+                it("retries a failing venue every second, then every 5 s", async () => {
+                    vi.spyOn(Math, "random").mockReturnValue(0.5);
+                    const opens: number[] = [];
+                    let socket: MockWebSocket | undefined;
+                    for (let i = 0; i < 35; i++) {
+                        socket = await nextSocket(socket);
+                        opens.push(Date.now());
+                        socket.onclose?.({ code: 1006, reason: "" });
+                    }
+
+                    expect(opens[20] - opens[19]).toBeLessThanOrEqual(1250);
+                    expect(opens[34] - opens[33]).toBeGreaterThanOrEqual(5000);
+                    expect(opens[34] - opens[33]).toBeLessThanOrEqual(5250);
+                });
+
+                it("pauses 30 s when the venue keeps dropping fresh connections", async () => {
+                    vi.spyOn(Math, "random").mockReturnValue(0.5);
+                    let socket: MockWebSocket | undefined;
+                    for (let i = 0; i < 5; i++) {
+                        socket = await nextSocket(socket);
+                        socket.onopen?.();
+                        deliver();
+                        socket.onclose?.({ code: 1008, reason: "" });
+                    }
+                    const dropped = Date.now();
+                    // A new subscription waits for the scheduled socket.
+                    const sockets = wsInstances.length;
+                    harness().subscribeNew();
+                    expect(wsInstances).toHaveLength(sockets);
+                    const next = await nextSocket(socket);
+
+                    expect(Date.now() - dropped).toBeGreaterThanOrEqual(30_000);
+                    next.onopen?.();
+                    expect(
+                        next.send.mock.calls.some(([frame]) => String(frame).includes("ETHUSDT")),
+                    ).toBe(true);
+                });
+
+                it("says so once when the venue rejects the key, and stops trying", async () => {
+                    const toast = vi.spyOn(toastService, "error");
+                    const socket = privateSocket();
+                    socket.onmessage?.({ data: harness().rejectedLoginFrame });
+                    expect(marketState.accountStreamStatus).toBe("disconnected");
+
+                    const sockets = wsInstances.length;
+                    // Long enough for a supervisor still running to replace it.
+                    await vi.advanceTimersByTimeAsync(8000);
+                    wsInstances.slice(sockets).forEach((ws) => ws.onopen?.());
+                    // Market data is kept alive; no private socket comes back.
+                    expect(
+                        wsInstances.slice(sockets).filter((ws) => ws.send.mock.calls.some(
+                            ([frame]) => String(frame).includes("login"),
+                        )),
+                    ).toHaveLength(0);
+
+                    privateSocket().onmessage?.({ data: harness().rejectedLoginFrame });
+                    // The logger raises toasts of its own; this one stays 10 s.
+                    expect(toast.mock.calls.filter(([, ms]) => ms === 10_000)).toHaveLength(1);
+                    toast.mockRestore();
+                });
+
+                it("names the key it sent, not the one configured by now", async () => {
+                    const toast = vi.spyOn(toastService, "error");
+                    const useKey = (key: string) => {
+                        settingsState.accounts = migrateAccounts({ apiKeys: {
+                            bitunix: { key, secret: "s" },
+                            bitget: { key, secret: "s", passphrase: "p" },
+                        } }).accounts;
+                    };
+                    useKey(`${adapter.id}-sent`);
+                    adapter.connection.destroy();
+                    harness().connect(true);
+                    const socket = privateSocket();
+                    useKey(`${adapter.id}-later`);
+                    socket.onmessage?.({ data: harness().rejectedLoginFrame });
+                    privateSocket().onmessage?.({ data: harness().rejectedLoginFrame });
+
+                    expect(toast.mock.calls.filter(([, ms]) => ms === 10_000)).toHaveLength(2);
+                    toast.mockRestore();
+                });
+
+                it("reports a rejected key in paper mode too", async () => {
+                    const toast = vi.spyOn(toastService, "error");
+                    settingsState.accounts = migrateAccounts({ apiKeys: {
+                        bitunix: { key: `${adapter.id}-paper`, secret: "s" },
+                        bitget: { key: `${adapter.id}-paper`, secret: "s", passphrase: "p" },
+                    } }).accounts;
+                    adapter.connection.destroy();
+                    paperState.setEnabled(true);
+                    try {
+                        harness().connect(true);
+                        privateSocket().onmessage?.({ data: harness().rejectedLoginFrame });
+
+                        expect(toast.mock.calls.filter(([, ms]) => ms === 10_000)).toHaveLength(1);
+                    } finally {
+                        paperState.setEnabled(false);
+                        toast.mockRestore();
+                    }
+                });
+
+                it("ignores a login answer on the market socket", async () => {
+                    deliver();
+                    const socket = publicSocket();
+                    // Left over from earlier cases: the store outlives them.
+                    marketState.accountStreamStatus = null;
+                    socket.onmessage?.({ data: harness().rejectedLoginFrame });
+
+                    expect(socket.close).not.toHaveBeenCalled();
+                    expect(marketState.accountStreamStatus).toBeNull();
+                });
+
+                it("watches the stream again after destroy and connect", async () => {
+                    adapter.connection.destroy();
+                    harness().connect(true);
+                    await vi.advanceTimersByTimeAsync(100);
+                    const socket = publicSocket();
+                    socket.onopen?.();
+                    deliver();
+                    expect(marketState.connectionStatus).toBe("connected");
+
+                    await vi.advanceTimersByTimeAsync(3500);
+
+                    expect(publicSocket()).not.toBe(socket);
+                });
+            });
+
+            // The venue services are singletons: a supervisor left running
+            // would keep the timer of the previous test's fake clock.
+            afterEach(() => {
+                adapter.connection.destroy();
             });
         });
     });

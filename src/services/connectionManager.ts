@@ -233,6 +233,7 @@ export class ConnectionManager {
         this.pollingService?.forgetSubscriptions?.();
 
         marketState.connectionStatus = "disconnected";
+        marketState.accountStreamStatus = null;
     }
 
     /**
@@ -305,6 +306,7 @@ export class ConnectionManager {
         this.pendingSwitch = null;
         this.isDestroying = false;
         marketState.connectionStatus = "disconnected";
+        marketState.accountStreamStatus = null;
     }
 }
 

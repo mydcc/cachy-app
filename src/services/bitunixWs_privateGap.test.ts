@@ -34,8 +34,8 @@ type WsInternals = {
   handleMessage: (message: unknown, type: "public" | "private") => void;
   cleanup: (type: "public" | "private") => void;
   handlePrivateClose: (ws: WebSocket) => void;
-  scheduleReconnect: (type: "public" | "private") => void;
   wsPrivate: WebSocket | null;
+  lanes: { private: { lost: (byVenue?: boolean) => void } };
 };
 
 const internals = bitunixWs as unknown as WsInternals;
@@ -53,12 +53,22 @@ describe("the private stream names its gaps", () => {
   it("tells a listener when the private stream is torn down", () => {
     const gap = vi.fn();
     unsubscribe = onPrivateStreamGap(gap);
+    internals.wsPrivate = { close: vi.fn() } as unknown as WebSocket;
 
     internals.cleanup("private");
 
     expect(gap).toHaveBeenCalledTimes(1);
     // FEAT-0967: no session had authenticated, so nothing was lost.
     expect(gap).toHaveBeenCalledWith("aborted");
+  });
+
+  it("names no gap when there was neither a socket nor a session", () => {
+    const gap = vi.fn();
+    unsubscribe = onPrivateStreamGap(gap);
+
+    internals.cleanup("private");
+
+    expect(gap).not.toHaveBeenCalled();
   });
 
   it("names a teardown of an authenticated stream as such", () => {
@@ -75,17 +85,18 @@ describe("the private stream names its gaps", () => {
   it("names the close of an authenticated socket a teardown, not an abort", () => {
     const gap = vi.fn();
     unsubscribe = onPrivateStreamGap(gap);
-    const reconnect = vi.spyOn(internals, "scheduleReconnect").mockImplementation(() => {});
     const socket = { close: vi.fn() } as unknown as WebSocket;
     internals.wsPrivate = socket;
     internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
     gap.mockClear();
 
+    const lost = vi.spyOn(internals.lanes.private, "lost");
     internals.handlePrivateClose(socket);
 
+    // Reconnects at once, not only when the silence is noticed.
+    expect(lost).toHaveBeenCalledWith(true);
     expect(gap).toHaveBeenCalledTimes(1);
     expect(gap).toHaveBeenCalledWith("teardown");
-    reconnect.mockRestore();
   });
 
   it("ignores the close of a socket that is no longer the private one", () => {
@@ -122,6 +133,7 @@ describe("the private stream names its gaps", () => {
       throw new Error("listener broke");
     });
     onPrivateStreamGap(gap)();
+    internals.wsPrivate = { close: vi.fn() } as unknown as WebSocket;
 
     expect(() => internals.cleanup("private")).not.toThrow();
     expect(gap).not.toHaveBeenCalled();

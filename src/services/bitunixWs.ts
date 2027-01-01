@@ -16,7 +16,6 @@
  */
 
 import { parseMessage } from "./bitunixWs/messageParser";
-import { jitteredDelay } from "../utils/backoff";
 import { dispatchMessage } from "./bitunixWs/channelDispatch";
 import { marketState } from "../stores/market.svelte";
 import { accountState } from "../stores/account.svelte";
@@ -29,6 +28,8 @@ import { normalizeSymbol } from "../utils/symbolUtils";
 import { getIntervalMs } from "../utils/utils";
 import { resetSyntheticCandles } from "../utils/syntheticKlines";
 import { connectionManager } from "./connectionManager";
+import { StreamSupervisor, toStreamStatus } from "./exchange/streamSupervisor";
+import { noticeRejectedLogin } from "./exchange/loginRejectedNotice";
 
 
 import { logger } from "./logger";
@@ -49,11 +50,6 @@ const WS_PUBLIC_URL =
   CONSTANTS.BITUNIX_WS_PUBLIC_URL || "wss://fapi.bitunix.com/public/";
 const WS_PRIVATE_URL =
   CONSTANTS.BITUNIX_WS_PRIVATE_URL || "wss://fapi.bitunix.com/private/";
-
-const PING_INTERVAL = 5000;
-const WATCHDOG_TIMEOUT = 20000;
-const INITIAL_BACKOFF_DELAY = 1000;
-const CONNECTION_TIMEOUT_MS = 10000;
 
 /**
  * FEAT-0879 — listeners told whenever the private stream went down or came
@@ -141,15 +137,39 @@ export class BitunixWebSocketService {
   private wsPublic: WebSocket | null = null;
   private wsPrivate: WebSocket | null = null;
 
-  private pingTimerPublic: ReturnType<typeof setInterval> | null = null;
-  private pingTimerPrivate: ReturnType<typeof setInterval> | null = null;
-
-  private watchdogTimerPublic: ReturnType<typeof setTimeout> | null = null;
-  private watchdogTimerPrivate: ReturnType<typeof setTimeout> | null = null;
-
-  private lastWatchdogResetPublic = 0;
-  private lastWatchdogResetPrivate = 0;
-  private readonly WATCHDOG_THROTTLE_MS = 100;
+  /** One watchdog per socket; see `exchange/streamSupervisor.ts`. */
+  private readonly lanes = {
+    public: new StreamSupervisor(
+      "market",
+      {
+        isWanted: () => this.isVenueWanted(),
+        ping: () => this.ping("public"),
+        drop: () => this.cleanup("public"),
+        open: () => this.connectPublic(true),
+      },
+      (health, hadData) => {
+        // The global status belongs to the selected venue only.
+        if (settingsState.apiProvider !== "bitunix") return;
+        marketState.connectionStatus = toStreamStatus(health, hadData);
+        if (health === "dead") connectionManager.onProviderDisconnected("bitunix");
+      },
+    ),
+    private: new StreamSupervisor(
+      "account",
+      {
+        isWanted: () => this.isVenueWanted() && this.hasPrivateKeys(),
+        ping: () => this.ping("private"),
+        drop: () => this.cleanup("private"),
+        open: () => this.connectPrivate(true),
+      },
+      (health, hadData) => {
+        if (settingsState.apiProvider !== "bitunix") return;
+        marketState.accountStreamStatus = toStreamStatus(health, hadData);
+      },
+    ),
+  };
+  /** `activeConnections` is a gauge: one decrement per increment. */
+  private countedInTelemetry = false;
 
   // [HYBRID CHANGE] 
   // We separate 'active' subscriptions (state) from 'pending' (intent).
@@ -167,13 +187,6 @@ export class BitunixWebSocketService {
   private lastPublicSendTime = 0;
   private readonly MIN_SEND_INTERVAL = 300; // 300ms delay between messages
 
-  private reconnectTimerPublic: ReturnType<typeof setTimeout> | null = null;
-  private reconnectTimerPrivate: ReturnType<typeof setTimeout> | null = null;
-
-  private isReconnectingPublic = false;
-  private isReconnectingPrivate = false;
-
-  private globalMonitorInterval: ReturnType<typeof setInterval> | null = null;
 
   private errorCountPublic = 0;
   private lastErrorTimePublic = 0;
@@ -182,19 +195,8 @@ export class BitunixWebSocketService {
   private readonly ERROR_THRESHOLD = 5;
   private readonly ERROR_WINDOW_MS = 10000;
 
-  private awaitingPongPublic = false;
-  private missedPongsPublic = 0;
-  private awaitingPongPrivate = false;
-  private missedPongsPrivate = 0;
-
-  private lastMessageTimePublic = Date.now();
-  private lastMessageTimePrivate = Date.now();
-
   private lastPingTimePublic = 0;
   private lastPingTimePrivate = 0;
-
-  private connectionTimeoutPublic: ReturnType<typeof setTimeout> | null = null;
-  private connectionTimeoutPrivate: ReturnType<typeof setTimeout> | null = null;
 
   private isAuthenticated = false;
   // Once-per-connection guard (review-swarm #5): a repeated login ack on
@@ -234,23 +236,6 @@ export class BitunixWebSocketService {
 
   private readonly MAX_PUBLIC_SUBSCRIPTIONS = 50;
 
-  // Backoff State
-  private backoffDelay = INITIAL_BACKOFF_DELAY;
-  private backoffDelayPrivate = INITIAL_BACKOFF_DELAY;
-  private readonly MAX_BACKOFF_DELAY = 30000;
-  // BUG-0788: after the reconnect budget is exhausted, keep a slow probe alive
-  // so a venue-only outage recovers without a manual reconnect.
-  private readonly EXHAUSTED_PROBE_DELAY_MS = 60000;
-
-  // Reconnect budget (BUG-0725, revised by BUG-0788): after 12 consecutive
-  // schedules without a successful open, the fast cycle stops and a 60 s probe
-  // takes over. The probe makes a single attempt without resetting the budget,
-  // so the socket keeps trying at roughly one attempt per minute until an open
-  // succeeds (which resets the counter) or the operator calls connect(true).
-  private reconnectAttemptsPublic = 0;
-  private reconnectAttemptsPrivate = 0;
-  private readonly MAX_RECONNECT_ATTEMPTS = 12;
-
   // Throttling for UI Blocking Updates
   private throttleMap = new Map<string, number>();
   private readonly UPDATE_INTERVAL = 200; // 200ms throttle (5fps)
@@ -265,31 +250,17 @@ export class BitunixWebSocketService {
     }
   }
 
-  private handleOnline = () => {
-    if (this.isDestroyed) return;
-    this.cleanup("public");
-    this.cleanup("private");
-    // BUG-0725 review: regaining connectivity is an explicit recovery path, so
-    // it must clear the budget. `connectPublic` bypasses the counter check, but
-    // without this reset the first failed attempt after `online` would see an
-    // exhausted budget and stop again.
-    this.reconnectAttemptsPublic = 0;
-    this.reconnectAttemptsPrivate = 0;
-    marketState.connectionStatus = "connecting";
-    this.connectPublic(true);
-    this.connectPrivate();
-  };
+  private isVenueWanted(): boolean {
+    return (
+      settingsState.apiProvider === "bitunix" &&
+      Boolean(settingsState.entitlement?.capabilities?.marketData)
+    );
+  }
 
-  private handleOffline = () => {
-    marketState.connectionStatus = "disconnected";
-    marketState.updateTelemetry({ activeConnections: 0 });
-
-    // Notify Manager
-    connectionManager.onProviderDisconnected("bitunix");
-
-    this.cleanup("public");
-    this.cleanup("private");
-  };
+  private hasPrivateKeys(): boolean {
+    const keys = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, "bitunix");
+    return Boolean(keys.key && keys.secret);
+  }
 
   constructor() {
     // Singleton Enforcement: Kill any previous instance (zombie)
@@ -307,64 +278,6 @@ export class BitunixWebSocketService {
 
     this.instanceId = ++BitunixWebSocketService.instanceCount;
     logger.log("governance", `[BitunixWS] Instance #${this.instanceId} Created`);
-    if (typeof window !== "undefined") {
-      window.addEventListener("online", this.handleOnline);
-      window.addEventListener("offline", this.handleOffline);
-
-      this.globalMonitorInterval = setInterval(() => {
-        if (this.isDestroyed) return;
-
-        const now = Date.now();
-        const timeSincePublic = now - this.lastMessageTimePublic;
-        const status = marketState.connectionStatus;
-
-        if (now % 10000 < 1000) {
-          // [MONITOR] Reduced internal noise.
-          // console.log(`[Bitunix Monitor] Status: ${status}, LastMsg: ${now - this.lastMessageTimePublic}ms ago, ActiveProvider: ${settingsState.apiProvider}`);
-        }
-
-        if (typeof navigator !== "undefined" && !navigator.onLine) {
-          if (status !== "disconnected")
-            marketState.connectionStatus = "disconnected";
-          return;
-        }
-
-        // Maintenance
-        this.pruneThrottleMap();
-
-        // Governance: If Bitunix is NOT the active provider, we must NOT touch the global status
-        if (settingsState.apiProvider !== "bitunix") {
-          this.cleanup("public");
-          this.cleanup("private");
-          return;
-        }
-
-        if (!settingsState.entitlement?.capabilities?.marketData) {
-          if (status !== "disconnected") {
-            marketState.connectionStatus = "disconnected";
-            this.cleanup("public");
-            this.cleanup("private");
-          }
-          return;
-        }
-
-        // [HYBRID FIX] Increased tolerance to 15s (3x Ping Interval) to prevent false positives
-        if (status === "connected" && timeSincePublic > 15000) {
-          marketState.connectionStatus = "reconnecting";
-        }
-
-        // Monitor for stale connection, but ONLY if connected.
-        // If connecting, the connectionTimeout handles it.
-        // Increased to 25s to allow for the 15s reconnection warning window
-        if (status === "connected" && timeSincePublic > 25000) {
-          marketState.connectionStatus = "disconnected";
-          this.cleanup("public");
-        }
-
-        // We no longer trigger autonomous reconnections here.
-        // The ConnectionManager or handleOffline/handleOnline handle lifecycle.
-      }, 5000);
-    }
   }
 
   private shouldThrottle(key: string, commit = true): boolean {
@@ -397,33 +310,14 @@ export class BitunixWebSocketService {
       BitunixWebSocketService.activeInstance = null;
     }
 
-    // 1. Clear Global Monitor
-    if (this.globalMonitorInterval) {
-      clearInterval(this.globalMonitorInterval);
-      this.globalMonitorInterval = null;
-    }
+    this.lanes.public.stop();
+    this.lanes.private.stop();
 
-    // 2. Remove Listeners
-    if (typeof window !== "undefined") {
-      window.removeEventListener("online", this.handleOnline);
-      window.removeEventListener("offline", this.handleOffline);
-    }
-
-    // 3. Strict Cleanup
     this.cleanup("public");
     this.cleanup("private");
 
-    // 4. Force clear any lingering timers manually (Redundancy check)
-    if (this.reconnectTimerPublic) { clearTimeout(this.reconnectTimerPublic); this.reconnectTimerPublic = null; }
-    if (this.reconnectTimerPrivate) { clearTimeout(this.reconnectTimerPrivate); this.reconnectTimerPrivate = null; }
     if (this.batchTimer) { clearTimeout(this.batchTimer); this.batchTimer = null; }
     if (this.publicMessageTimer) { clearTimeout(this.publicMessageTimer); this.publicMessageTimer = null; }
-    this.backoffDelay = INITIAL_BACKOFF_DELAY;
-    this.backoffDelayPrivate = INITIAL_BACKOFF_DELAY;
-    this.reconnectAttemptsPublic = 0;
-    this.reconnectAttemptsPrivate = 0;
-    this.isReconnectingPublic = false;
-    this.isReconnectingPrivate = false;
 
     // 5. Permanent teardown: drop subscription state only when the service is
     // being destroyed (not on transient reconnect-driven cleanup).
@@ -437,10 +331,9 @@ export class BitunixWebSocketService {
   connect(force?: boolean) {
     logger.log("governance", `[BitunixWS] #${this.instanceId} connect(force=${force}) - isDestroyed was ${this.isDestroyed}`);
     this.isDestroyed = false;
-    // An explicit connect is the operator's way out of an exhausted budget.
     if (force) {
-      this.reconnectAttemptsPublic = 0;
-      this.reconnectAttemptsPrivate = 0;
+      this.lanes.public.resetBudget();
+      this.lanes.private.resetBudget();
     }
     this.connectPublic(force);
     // A still-open socket never fires onopen again, so replay here too — the
@@ -460,11 +353,6 @@ export class BitunixWebSocketService {
         return;
     }
 
-    if (!force && typeof navigator !== "undefined" && !navigator.onLine) {
-      marketState.connectionStatus = "disconnected";
-      return;
-    }
-
     // 1. Precise guard against overlapping connection attempts
     if (this.wsPublic) {
       const state = this.wsPublic.readyState;
@@ -477,31 +365,15 @@ export class BitunixWebSocketService {
     // ONLY LOG IF WE ACTUALLY PROCEED
     logger.log("governance", `[BitunixWS] #${this.instanceId} connectPublic(force=${force}) - START CONNECTING`);
 
-    marketState.connectionStatus = "connecting";
+    this.lanes.public.start();
 
     try {
       const ws = new WebSocket(WS_PUBLIC_URL);
       this.wsPublic = ws; // Immediate assignment to prevent race
-
-      if (this.connectionTimeoutPublic)
-        clearTimeout(this.connectionTimeoutPublic);
-      this.connectionTimeoutPublic = setTimeout(() => {
-        if (this.isDestroyed) return;
-        if (ws.readyState !== WebSocket.OPEN) {
-          if (this.wsPublic === ws) {
-            this.cleanup("public");
-            this.scheduleReconnect("public");
-          } else {
-            ws.close();
-          }
-        }
-      }, CONNECTION_TIMEOUT_MS);
+      this.lanes.public.attempt();
 
       ws.onopen = () => {
         logger.log("governance", `[BitunixWS] Socket event: ONOPEN. Instance: ${this.wsPublic === ws ? 'PRIMARY' : 'STALE'}`);
-        if (this.connectionTimeoutPublic)
-          clearTimeout(this.connectionTimeoutPublic);
-
         // Guard: Stale Socket Check
         // If 'this.wsPublic' has changed since we started connecting (e.g. by a forced reconnect),
         // this 'ws' instance is now stale and should be discarded to prevent ghost connections.
@@ -518,18 +390,11 @@ export class BitunixWebSocketService {
         if (settingsState.enableNetworkLogs) {
           logger.log("network", "Public connection opened");
         }
-        marketState.connectionStatus = "connected";
+        this.countedInTelemetry = true;
         marketState.updateTelemetry({ activeConnections: (marketState.telemetry.activeConnections || 0) + 1 });
-
-        // [HYBRID FIX] Reset Backoff on successful connection
-        this.backoffDelay = INITIAL_BACKOFF_DELAY;
-        this.isReconnectingPublic = false;
-        this.reconnectAttemptsPublic = 0;
         this.oversizedFrameWarnedPublic = false;
-
-        this.lastMessageTimePublic = Date.now();
-        this.startHeartbeat(ws, "public");
-        this.resetWatchdog("public", ws);
+        // Pings at once, so the first frame comes quickly.
+        this.lanes.public.opened();
 
         // [HYBRID] Flush Buffer on Connect. Must run before notifying
         // ConnectionManager below: it sends whatever subscriptions were
@@ -563,13 +428,9 @@ export class BitunixWebSocketService {
           }
           return;
         }
+        // A dropped frame carries nothing, so only this far counts as life.
+        this.lanes.public.frame();
         // logger.log("general", "[BitunixWS] Message received!");
-        const now = Date.now();
-        this.lastMessageTimePublic = now;
-        if (now - this.lastWatchdogResetPublic > this.WATCHDOG_THROTTLE_MS) {
-          this.resetWatchdog("public", ws);
-          this.lastWatchdogResetPublic = now;
-        }
 
         try {
           // safeJsonParse already handles high-precision numbers correctly by wrapping large numbers in strings
@@ -586,15 +447,8 @@ export class BitunixWebSocketService {
       ws.onclose = () => {
         if (this.isDestroyed) return;
         if (this.wsPublic === ws) {
-          marketState.updateTelemetry({ activeConnections: Math.max(0, (marketState.telemetry.activeConnections || 0) - 1) });
-          if (typeof navigator !== "undefined" && !navigator.onLine) {
-            marketState.connectionStatus = "disconnected";
-            this.cleanup("public");
-          } else {
-            marketState.connectionStatus = "reconnecting";
-            this.cleanup("public");
-            this.scheduleReconnect("public");
-          }
+          this.cleanup("public");
+          this.lanes.public.lost(true);
         }
       };
 
@@ -602,7 +456,8 @@ export class BitunixWebSocketService {
       // reconnect, so logging here would only duplicate it.
       ws.onerror = () => {};
     } catch {
-      this.scheduleReconnect("public");
+      this.lanes.public.attempt();
+      this.lanes.public.lost();
     }
   }
 
@@ -635,29 +490,15 @@ export class BitunixWebSocketService {
       this.cleanup("private");
     }
 
+    this.lanes.private.start();
+
     try {
       // [HYBRID FIX] Wrap socket creation to catch immediate browser blocks
       const ws = new WebSocket(WS_PRIVATE_URL);
       this.wsPrivate = ws;
-
-      if (this.connectionTimeoutPrivate)
-        clearTimeout(this.connectionTimeoutPrivate);
-      this.connectionTimeoutPrivate = setTimeout(() => {
-        if (this.isDestroyed) return;
-        if (ws.readyState !== WebSocket.OPEN) {
-          if (this.wsPrivate === ws) {
-            this.cleanup("private");
-            this.scheduleReconnect("private");
-          } else {
-            ws.close();
-          }
-        }
-      }, CONNECTION_TIMEOUT_MS);
+      this.lanes.private.attempt();
 
       ws.onopen = () => {
-        if (this.connectionTimeoutPrivate)
-          clearTimeout(this.connectionTimeoutPrivate);
-
         // Guard: Stale Socket Check
         if (this.wsPrivate !== ws) {
           ws.onopen = null;
@@ -671,12 +512,9 @@ export class BitunixWebSocketService {
         if (settingsState.enableNetworkLogs) {
           logger.log("network", "Private connection opened");
         }
-        this.isReconnectingPrivate = false;
         this.oversizedFrameWarnedPrivate = false;
-        this.lastMessageTimePrivate = Date.now();
-        this.startHeartbeat(ws, "private");
-        this.resetWatchdog("private", ws);
         this.login(apiKey, apiSecret);
+        this.lanes.private.opened();
       };
 
       ws.onmessage = (event) => {
@@ -689,13 +527,9 @@ export class BitunixWebSocketService {
           }
           return;
         }
-        const now = Date.now();
-        this.lastMessageTimePrivate = now;
-        if (now - this.lastWatchdogResetPrivate > this.WATCHDOG_THROTTLE_MS) {
-          this.resetWatchdog("private", ws);
-          this.lastWatchdogResetPrivate = now;
-        }
-
+        // Until the login is confirmed nothing is subscribed: a pong is not data,
+        // and the silence gets the socket replaced.
+        if (this.isAuthenticated) this.lanes.private.frame();
         try {
           // safeJsonParse already handles high-precision numbers correctly by wrapping large numbers in strings
           // before JSON parsing, thus avoiding the overhead of expensive regex matching on the hot path
@@ -719,262 +553,37 @@ export class BitunixWebSocketService {
       if (settingsState.enableNetworkLogs) {
           logger.warn("network", "[BitunixWS] Failed to initiate private connection", e);
       }
-      this.scheduleReconnect("private");
+      this.lanes.private.attempt();
+      this.lanes.private.lost();
     }
   }
 
-  private scheduleReconnect(type: "public" | "private") {
-    if (this.isDestroyed) return;
+  /** The venue's keepalive. Its answer counts as a frame like any other. */
+  private ping(type: "public" | "private") {
+    const ws = type === "public" ? this.wsPublic : this.wsPrivate;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      marketState.connectionStatus = "disconnected";
-      return;
-    }
-
-    // Budget check before the schedule, not after: the 12th failed attempt
-    // must not queue a *backoff* timer. From here the clock belongs to the
-    // 60 s probe (BUG-0788).
-    const attempts =
-      type === "public" ? this.reconnectAttemptsPublic : this.reconnectAttemptsPrivate;
-    if (attempts >= this.MAX_RECONNECT_ATTEMPTS) {
-      // Only the public socket owns the global market-data status. A revoked
-      // private key must not make the banner claim the market stream is down.
-      if (type === "public") {
-        marketState.connectionStatus = "disconnected";
-      }
-      // Forced: with `logSettings.network` off by default, a non-forced warn
-      // would leave the give-up transition invisible in the console.
-      logger.warn(
-        "network",
-        `[BitunixWS] ${type}: reconnect budget exhausted after ${attempts} attempts; switching to a ${this.EXHAUSTED_PROBE_DELAY_MS / 1000} s probe.`,
-        undefined,
-        true,
-      );
-      // BUG-0788: a venue-only outage leaves navigator.onLine true and the
-      // `online` event never fires. Do not wait for a manual reconnect.
-      this.scheduleExhaustedProbe(type);
-      return;
-    }
-
+    const now = Date.now();
     if (type === "public") {
-      if (this.isReconnectingPublic) return;
-      this.reconnectAttemptsPublic++;
-      this.isReconnectingPublic = true;
-      marketState.connectionStatus = "reconnecting";
-
-      // [HYBRID FIX] Exponential Backoff
-      const delay = this.backoffDelay;
-      this.backoffDelay = Math.min(this.backoffDelay * 1.5, this.MAX_BACKOFF_DELAY);
-
-      const scheduled = jitteredDelay(delay, this.MAX_BACKOFF_DELAY);
-      logger.log("network", `[BitunixWS] Scheduling reconnect in ${scheduled}ms (Backoff: ${this.backoffDelay})`);
-
-      if (this.reconnectTimerPublic) clearTimeout(this.reconnectTimerPublic);
-      this.reconnectTimerPublic = setTimeout(() => {
-        this.isReconnectingPublic = false;
-        if (!this.isDestroyed) this.connectPublic();
-      }, scheduled);
+      this.lastPingTimePublic = now;
+      this.pruneThrottleMap();
     } else {
-      if (this.isReconnectingPrivate) return;
-      this.reconnectAttemptsPrivate++;
-      this.isReconnectingPrivate = true;
-
-      const delay = this.backoffDelayPrivate;
-      this.backoffDelayPrivate = Math.min(this.backoffDelayPrivate * 1.5, this.MAX_BACKOFF_DELAY);
-
-      const scheduled = jitteredDelay(delay, this.MAX_BACKOFF_DELAY);
-      logger.log("network", `[BitunixWS] Scheduling private reconnect in ${scheduled}ms (Backoff: ${this.backoffDelayPrivate})`);
-
-      if (this.reconnectTimerPrivate) clearTimeout(this.reconnectTimerPrivate);
-      this.reconnectTimerPrivate = setTimeout(() => {
-        this.isReconnectingPrivate = false;
-        if (!this.isDestroyed) this.connectPrivate();
-      }, scheduled);
-    }
-  }
-
-  /**
-   * BUG-0788: one 60 s probe, re-armed by each later exhaustion.
-   *
-   * The probe makes a single connection attempt and deliberately does not
-   * reset the fast budget: if the attempt fails, the close handler reaches the
-   * exhausted branch again and arms the next probe. A successful open resets
-   * the counter, which is what ends the probe cycle.
-   */
-  private scheduleExhaustedProbe(type: "public" | "private") {
-    if (this.isDestroyed) return;
-    const existing =
-      type === "public" ? this.reconnectTimerPublic : this.reconnectTimerPrivate;
-    if (existing) clearTimeout(existing);
-
-    const probe = setTimeout(() => {
-      // Drop the dead handle first, so "timer === null" keeps meaning "nothing
-      // pending" for cleanup() and for readers.
-      if (type === "public") this.reconnectTimerPublic = null;
-      else this.reconnectTimerPrivate = null;
-      if (this.isDestroyed) return;
-
-      try {
-        if (typeof navigator !== "undefined" && !navigator.onLine) {
-          // Still offline: `handleOnline` normally resets and reconnects, but
-          // keep the probe alive in case that event never arrives.
-          if (type === "public") marketState.connectionStatus = "disconnected";
-          logger.log("network", `[BitunixWS] ${type}: probe deferred, browser is offline`);
-          this.scheduleExhaustedProbe(type);
-          return;
-        }
-
-        const before = type === "public" ? this.wsPublic : this.wsPrivate;
-        if (type === "public") {
-          this.isReconnectingPublic = false;
-          this.connectPublic();
-        } else {
-          this.isReconnectingPrivate = false;
-          this.connectPrivate();
-        }
-
-        const after = type === "public" ? this.wsPublic : this.wsPrivate;
-        const alive =
-          after !== null &&
-          after !== undefined &&
-          (after.readyState === WebSocket.OPEN ||
-            after.readyState === WebSocket.CONNECTING);
-        if (after === before && !alive) {
-          // `connect*` declined to start a socket (entitlement revoked, key
-          // missing, insecure endpoint). That is a configuration state, not an
-          // outage: say so and stop rather than re-arming forever.
-          logger.warn(
-            "network",
-            `[BitunixWS] ${type}: probe stopped, the connection was not started (entitlement or configuration).`,
-            undefined,
-            true,
-          );
-          return;
-        }
-        if (!alive) {
-          // A socket was created; the close handler owns what happens next.
-          logger.log("network", `[BitunixWS] ${type}: probe started a connection`);
-        }
-
-      } catch (e) {
-        // The probe is the last recovery path; it must not die silently.
-        logger.error("network", `[BitunixWS] ${type}: probe failed; re-arming`, e);
-        this.scheduleExhaustedProbe(type);
-      }
-    }, this.EXHAUSTED_PROBE_DELAY_MS);
-
-    if (type === "public") this.reconnectTimerPublic = probe;
-    else this.reconnectTimerPrivate = probe;
-  }
-
-  private startHeartbeat(ws: WebSocket, type: "public" | "private") {
-    if (type === "public") {
-      if (this.pingTimerPublic) clearInterval(this.pingTimerPublic);
-      this.awaitingPongPublic = false;
-      this.missedPongsPublic = 0;
-    } else {
-      if (this.pingTimerPrivate) clearInterval(this.pingTimerPrivate);
-      this.awaitingPongPrivate = false;
-      this.missedPongsPrivate = 0;
+      this.lastPingTimePrivate = now;
     }
 
-    const timer = setInterval(() => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        if (type === "public") {
-          if (this.awaitingPongPublic) {
-            this.missedPongsPublic++;
-            if (this.missedPongsPublic >= 3) {
-              logger.warn("network", "[WebSocket] Public: Missed too many pongs, reconnecting.");
-              this.cleanup(type);
-              this.scheduleReconnect(type);
-              return;
-            }
-          }
-          this.awaitingPongPublic = true;
-        } else {
-          if (this.awaitingPongPrivate) {
-            this.missedPongsPrivate++;
-            if (this.missedPongsPrivate >= 3) {
-              logger.warn("network", "[WebSocket] Private: Missed too many pongs, reconnecting.");
-              this.cleanup("private");
-              this.scheduleReconnect("private");
-              return;
-            }
-          }
-          this.awaitingPongPrivate = true;
-        }
-
-        const now = Date.now();
-        if (type === "public") this.lastPingTimePublic = now;
-        else this.lastPingTimePrivate = now;
-
-        const pingPayload = { op: "ping", ping: Math.floor(now / 1000) };
-        try {
-          ws.send(JSON.stringify(pingPayload));
-        } catch (e) {
-          logger.warn(
-            "network",
-            "[WebSocket] Ping send failed, connection may be closed",
-            e,
-          );
-        }
-      }
-    }, PING_INTERVAL);
-
-    if (type === "public") this.pingTimerPublic = timer;
-    else this.pingTimerPrivate = timer;
-  }
-
-  private resetWatchdog(type: "public" | "private", ws: WebSocket) {
-    if (type === "public") {
-      if (this.watchdogTimerPublic) clearTimeout(this.watchdogTimerPublic);
-      if (ws !== this.wsPublic) return;
-
-      this.watchdogTimerPublic = setTimeout(() => {
-        if (this.wsPublic === ws) {
-          marketState.connectionStatus = "reconnecting";
-          this.cleanup("public");
-          this.scheduleReconnect("public");
-        }
-      }, WATCHDOG_TIMEOUT);
-    } else {
-      if (this.watchdogTimerPrivate) clearTimeout(this.watchdogTimerPrivate);
-      if (ws !== this.wsPrivate) return;
-
-      this.watchdogTimerPrivate = setTimeout(() => {
-        if (this.wsPrivate === ws) {
-          this.cleanup("private");
-          this.scheduleReconnect("private");
-        }
-      }, WATCHDOG_TIMEOUT);
-    }
-  }
-
-  private stopHeartbeat(type: "public" | "private") {
-    if (type === "public") {
-      if (this.pingTimerPublic) {
-        clearInterval(this.pingTimerPublic);
-        this.pingTimerPublic = null;
-      }
-      if (this.watchdogTimerPublic) {
-        clearTimeout(this.watchdogTimerPublic);
-        this.watchdogTimerPublic = null;
-      }
-    } else {
-      if (this.pingTimerPrivate) {
-        clearInterval(this.pingTimerPrivate);
-        this.pingTimerPrivate = null;
-      }
-      if (this.watchdogTimerPrivate) {
-        clearTimeout(this.watchdogTimerPrivate);
-        this.watchdogTimerPrivate = null;
-      }
+    try {
+      ws.send(JSON.stringify({ op: "ping", ping: Math.floor(now / 1000) }));
+    } catch (e) {
+      logger.warn("network", "[WebSocket] Ping send failed, connection may be closed", e);
     }
   }
 
   private cleanup(type: "public" | "private") {
-    this.stopHeartbeat(type);
     if (type === "public") {
+      if (this.countedInTelemetry) {
+        this.countedInTelemetry = false;
+        marketState.updateTelemetry({ activeConnections: Math.max(0, (marketState.telemetry.activeConnections || 0) - 1) });
+      }
       // NOTE: Do NOT clear `pendingSubscriptions` or `syntheticSubs` here.
       // See the comment at line 114: `pendingSubscriptions` is a buffer that
       // MUST survive re-connects so that `flushPendingSubscriptions()` and
@@ -982,14 +591,6 @@ export class BitunixWebSocketService {
       // cleanup (heartbeat failure, watchdog timeout, close, error threshold,
       // online/offline). Full teardown happens in `destroy()`.
 
-      if (this.connectionTimeoutPublic) {
-        clearTimeout(this.connectionTimeoutPublic);
-        this.connectionTimeoutPublic = null;
-      }
-      if (this.reconnectTimerPublic) {
-        clearTimeout(this.reconnectTimerPublic);
-        this.reconnectTimerPublic = null;
-      }
       if (this.batchTimer) {
         clearTimeout(this.batchTimer);
         this.batchTimer = null;
@@ -1014,16 +615,8 @@ export class BitunixWebSocketService {
         }
       }
       this.wsPublic = null;
-      this.isReconnectingPublic = false;
     } else {
-      if (this.connectionTimeoutPrivate) {
-        clearTimeout(this.connectionTimeoutPrivate);
-        this.connectionTimeoutPrivate = null;
-      }
-      if (this.reconnectTimerPrivate) {
-        clearTimeout(this.reconnectTimerPrivate);
-        this.reconnectTimerPrivate = null;
-      }
+      const hadSocket = this.wsPrivate !== null;
       if (this.wsPrivate) {
         this.wsPrivate.onopen = null;
         this.wsPrivate.onmessage = null;
@@ -1036,7 +629,6 @@ export class BitunixWebSocketService {
         }
       }
       this.wsPrivate = null;
-      this.isReconnectingPrivate = false;
       const hadSession = this.isAuthenticated;
       this.isAuthenticated = false;
       this.privateSubscribed = false;
@@ -1045,7 +637,8 @@ export class BitunixWebSocketService {
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
       // see the onclose hook above for why this is also needed there.
       accountState.markBalanceUnmeasured();
-      announcePrivateStreamGap(hadSession ? "teardown" : "aborted");
+      // Without a socket or a session there was nothing to miss.
+      if (hadSocket || hadSession) announcePrivateStreamGap(hadSession ? "teardown" : "aborted");
     }
   }
 
@@ -1063,13 +656,8 @@ export class BitunixWebSocketService {
     // the qualified read stops trusting it until the next wallet push
     // or REST poll re-stamps it.
     accountState.markBalanceUnmeasured();
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      marketState.connectionStatus = "disconnected";
-      this.cleanup("private");
-    } else {
-      this.cleanup("private");
-      this.scheduleReconnect("private");
-    }
+    this.cleanup("private");
+    this.lanes.private.lost(true);
   }
 
   /** The key the open private socket last sent a login with. */
@@ -1123,14 +711,6 @@ export class BitunixWebSocketService {
 
   public handleMessage(message: Record<string, unknown>, type: "public" | "private") {
     try {
-      if (type === "public") {
-        this.awaitingPongPublic = false;
-        this.missedPongsPublic = 0;
-      } else {
-        this.awaitingPongPrivate = false;
-        this.missedPongsPrivate = 0;
-      }
-
       const parsed = parseMessage(message, {
         shouldThrottle: (key: string, commit?: boolean) => this.shouldThrottle(key, commit)
       });
@@ -1147,7 +727,7 @@ export class BitunixWebSocketService {
           logger.error("network", "[WebSocket] Too many CRITICAL validation errors. Forcing reconnect.");
           this.validationErrorCount = 0;
           this.cleanup(type);
-          this.scheduleReconnect(type);
+          this.lanes[type].lost();
         }
         return;
       }
@@ -1178,8 +758,6 @@ export class BitunixWebSocketService {
           if (loginSucceeded) {
             if (settingsState.enableNetworkLogs) logger.log("network", "Login successful");
             this.isAuthenticated = true;
-            this.backoffDelayPrivate = INITIAL_BACKOFF_DELAY;
-            this.reconnectAttemptsPrivate = 0;
             this.oversizedFrameWarnedPrivate = false;
             // Swarm #5: once per connection — a repeated ack must not
             // re-send the subscribe list or re-announce the gap.
@@ -1206,12 +784,16 @@ export class BitunixWebSocketService {
               `[BitunixWS] Private login reply not recognized (not subscribing, retrying): result=${String(loginResult)} keys=${dataKeys}`,
             );
             this.cleanup("private");
-            this.scheduleReconnect("private");
+            this.lanes.private.lost(true);
           } else {
             logger.error("network", `[BitunixWS] Private login failed: ${validatedMessage.msg || validatedMessage.code || loginResult}`);
             const rejectedKey = this.loginApiKey;
             this.cleanup("private");
+            // Rejected credentials are not retried; the next connect() is.
+            this.lanes.private.stop();
+            if (settingsState.apiProvider === "bitunix") marketState.accountStreamStatus = "disconnected";
             announcePrivateLoginRejected(rejectedKey);
+            noticeRejectedLogin("Bitunix", rejectedKey);
           }
           return;
         }
@@ -1292,7 +874,11 @@ export class BitunixWebSocketService {
           logger.log("network", `Subscribe: ${bitunixChannel}:${normalizedSymbol}`);
         }
         this.queueSubscription(normalizedSymbol, bitunixChannel, "subscribe");
-      } else if (!this.wsPublic || this.wsPublic.readyState === WebSocket.CLOSED) {
+      } else if (
+        !this.lanes.public.running &&
+        (!this.wsPublic || this.wsPublic.readyState === WebSocket.CLOSED)
+      ) {
+        // A running supervisor opens the socket when its backoff allows.
         this.connectPublic();
       }
     }
@@ -1646,7 +1232,7 @@ export class BitunixWebSocketService {
         // fails immediately, we catch it quickly without waiting for another threshold.
         // The counter will only reset if the connection is stable for ERROR_WINDOW_MS.
         this.cleanup("public");
-        this.scheduleReconnect("public");
+        this.lanes.public.lost();
       }
     } else {
       if (now - this.lastErrorTimePrivate > this.ERROR_WINDOW_MS) {
@@ -1658,7 +1244,7 @@ export class BitunixWebSocketService {
       if (this.errorCountPrivate >= this.ERROR_THRESHOLD) {
         logger.warn("network", `[WebSocket] Private: Excessive errors (${this.errorCountPrivate}), forcing reconnect.`);
         this.cleanup("private");
-        this.scheduleReconnect("private");
+        this.lanes.private.lost();
       }
     }
 

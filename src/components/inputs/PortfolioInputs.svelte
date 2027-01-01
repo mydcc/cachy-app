@@ -25,7 +25,6 @@
   import { onboardingService } from "../../services/onboardingService";
   import { effectiveRiskAmount, effectiveRiskPercentage } from "../../lib/risk";
   import { tradeState } from "../../stores/trade.svelte";
-  import { marketState } from "../../stores/market.svelte";
   import { settingsState } from "../../stores/settings.svelte";
   import { keysForActiveAccount } from "../../stores/settings/accounts";
   import Button from "../shared/Button.svelte";
@@ -53,7 +52,6 @@
     ontoggleriskamountlock,
   }: Props = $props();
 
-  let isConnected = $derived(marketState.connectionStatus === "connected");
   let activeKeys = $derived(
     keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, settingsState.apiProvider),
   );
@@ -335,7 +333,7 @@
             : paperState.enabled
               ? $_("dashboard.portfolioInputs.fetchBalanceTitlePaper")
               : $_("dashboard.portfolioInputs.fetchBalanceTitle")}
-          disabled={isFetchingBalance || (!isConnected && !paperState.enabled)}
+          disabled={isFetchingBalance}
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 5.5A10 10 0 1 1 11.99 2.02"/></svg>
         </Button>

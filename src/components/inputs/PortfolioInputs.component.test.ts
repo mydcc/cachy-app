@@ -566,3 +566,15 @@ describe("BUG-1028 — account size without its leading zero", () => {
         expect(tradeStateMock.accountSize).toBe("0");
     });
 });
+
+describe("PortfolioInputs: the balance read does not depend on the stream", () => {
+    it("can be started while the market stream is down", async () => {
+        const { marketState } = await import("../../stores/market.svelte");
+        marketState.connectionStatus = "disconnected";
+
+        render();
+
+        expect(button("button.price-fetch-btn").disabled).toBe(false);
+        marketState.connectionStatus = "connected";
+    });
+});
