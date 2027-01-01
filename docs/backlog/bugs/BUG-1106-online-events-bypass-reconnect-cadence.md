@@ -40,6 +40,7 @@ Keep the immediate first retry and apply a minimum spacing to further ones.
 - [x] A test reproduces the defect and fails without the fix
 - [x] The first `online` event after an outage still reconnects at once
 - [x] Further events within the retry delay open no additional socket
+- [x] An attempt dropped by an `online` event counts towards the slow retries
 
 ## Out of scope
 

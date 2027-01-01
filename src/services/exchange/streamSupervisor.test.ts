@@ -243,6 +243,24 @@ describe("StreamSupervisor", () => {
     expect(socket.opens).toHaveLength(opens + 1);
   });
 
+  it("counts an attempt dropped by an online event as a failure (BUG-1106)", () => {
+    vi.stubGlobal("window", new EventTarget());
+    const { socket, supervisor } = make();
+    supervisor.start();
+    for (let i = 0; i < 31; i++) {
+      supervisor.attempt();
+      window.dispatchEvent(new Event("online"));
+      vi.advanceTimersByTime(1000);
+    }
+    supervisor.attempt();
+    const opens = socket.opens.length;
+
+    // Slow retries by now: 3 s after the last accepted event is too early.
+    vi.advanceTimersByTime(2000);
+    window.dispatchEvent(new Event("online"));
+    expect(socket.opens).toHaveLength(opens);
+  });
+
   it("drops a socket nobody wants and does not reopen it", () => {
     const { socket, supervisor, health } = make();
     connect(supervisor);
