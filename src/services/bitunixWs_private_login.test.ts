@@ -19,6 +19,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { bitunixWs, onPrivateLoginRejected } from "./bitunixWs";
 import { logger } from "./logger";
+import { setTpSlWsUpdateHandler } from "./tpslNormalize";
 import { accountState } from "../stores/account.svelte";
 
 vi.mock("./logger", () => ({
@@ -157,6 +158,22 @@ describe("BitunixWebSocketService private login replies (BUG-0356, BUG-0579)", (
     internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "private");
 
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["tpsl", "tp_sl"])("books a %s frame only after the login (BUG-1104)", (ch) => {
+    const book = vi.fn();
+    setTpSlWsUpdateHandler(book);
+    onTestFinished(() => setTpSlWsUpdateHandler(null));
+    const frame = { ch, data: { symbol: "BTCUSDT", orderId: "1" } };
+
+    internals.handleMessage(frame, "private");
+    internals.handleMessage(frame, "public");
+    expect(book).not.toHaveBeenCalled();
+
+    internals.wsPrivate = { send: vi.fn(), close: vi.fn(), onclose: null } as unknown as WebSocket;
+    internals.handleMessage({ op: "login", data: { nonce: "abc123", result: true } }, "private");
+    internals.handleMessage(frame, "private");
+    expect(book).toHaveBeenCalledTimes(1);
   });
 
   it.each(["balance", "wallet"])("books a %s frame only after the login (BUG-1104)", (ch) => {

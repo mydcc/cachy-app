@@ -1,5 +1,6 @@
 import { migrateAccounts } from "../../stores/settings/accounts";
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from "vitest";
+import { logger } from "../logger";
 import { exchangeAdapters } from "./registry";
 import { adapterTestHarnesses } from "./adapterConformance.harness";
 import { capabilitiesOf } from "../exchangeCapabilities";
@@ -426,6 +427,48 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                     socket.onmessage?.({ data: position });
                     expect(accountState.openOrders).toHaveLength(1);
                     expect(accountState.positions).toHaveLength(1);
+                });
+
+                // A socket says nothing about what happened while it was
+                // away, so every venue reads the account again.
+                it("re-reads the whole account after every accepted private login", () => {
+                    const sync = vi.fn();
+                    accountState.registerSyncCallback(sync);
+                    onTestFinished(() => accountState.registerSyncCallback(null));
+                    const login = () => {
+                        adapter.connection.destroy();
+                        harness().connect(true);
+                        const socket = privateSocket();
+                        socket.onopen?.();
+                        sync.mockClear();
+                        socket.onmessage?.({ data: harness().acceptedLoginFrame });
+                        socket.onmessage?.({ data: harness().acceptedLoginFrame });
+                        return sync.mock.calls.slice();
+                    };
+
+                    expect(login()).toEqual([["all"]]);
+                    expect(login()).toEqual([["all"]]);
+                });
+
+                it("warns about dropped account data again on the next connection", () => {
+                    const warn = vi.spyOn(logger, "warn");
+                    onTestFinished(() => warn.mockRestore());
+                    const order = loadFixture(adapter.id, "order");
+                    const drop = () => {
+                        adapter.connection.destroy();
+                        harness().connect(true);
+                        const socket = privateSocket();
+                        socket.onmessage?.({ data: order });
+                        socket.onmessage?.({ data: order });
+                    };
+
+                    drop();
+                    drop();
+
+                    const dropped = warn.mock.calls.filter(([, text]) =>
+                        String(text).includes("without a confirmed login"),
+                    );
+                    expect(dropped).toHaveLength(2);
                 });
 
                 it("ignores a login answer on the market socket", async () => {

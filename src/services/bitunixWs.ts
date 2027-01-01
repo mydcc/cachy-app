@@ -633,6 +633,7 @@ export class BitunixWebSocketService {
       const hadSession = this.isAuthenticated;
       this.isAuthenticated = false;
       this.privateSubscribed = false;
+      this.warnedUnconfirmedData = false;
       this.loginApiKey = "";
       // BUG-0565 / IDEA-0563: single funnel for private teardown (close,
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
@@ -766,8 +767,9 @@ export class BitunixWebSocketService {
               this.subscribePrivate();
               // Back after a gap: what the venue sent meanwhile is unknown here.
               announcePrivateStreamGap("resume");
-              // An order that ended meanwhile would stay on the chart (BUG-1035).
-              accountState.requestSync("orders");
+              // Fills, closes and ended orders (BUG-1035) may all have happened
+              // meanwhile, so the whole account is read again, as on every venue.
+              accountState.requestSync();
             }
           } else if (validatedMessage.op === "login" && loginResult !== false) {
             // Swarm #1: an unrecognized reply shape (drift, hiccup) must

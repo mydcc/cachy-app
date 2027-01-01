@@ -448,6 +448,7 @@ export class BitgetWebSocketService {
     }
     this.ws = null;
     this.isAuthenticated = false;
+    this.warnedUnconfirmedData = false;
     if (this.countedInTelemetry) {
       this.countedInTelemetry = false;
       marketState.updateTelemetry({
@@ -547,6 +548,8 @@ export class BitgetWebSocketService {
       if (!this.isPrivateSocket) return;
       const code = msg.code === undefined ? "" : String(msg.code);
       if (code === "00000" || code === "0") {
+        // Once per connection: a repeated ack must not read everything again.
+        const firstAck = !this.isAuthenticated;
         this.isAuthenticated = true;
         if (settingsState.enableNetworkLogs) logger.log("network", "[WS-Bitget] Login success");
         // A login frame only ever arrives on the private socket — the public
@@ -569,6 +572,8 @@ export class BitgetWebSocketService {
             }
           }
           this.resubscribe();
+          // What happened while there was no socket is unknown: read it again.
+          if (firstAck) accountState.requestSync();
         } else {
           this.subscribePrivate();
         }

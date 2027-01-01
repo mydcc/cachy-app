@@ -27,8 +27,9 @@ the connection is shown as live.
 nor `isPrivateSocket`. The same code is on `develop` before ADR-0040.
 
 **Demonstrated** for both venues: the conformance case "books account data only
-from the logged-in private socket" failed before the fix. Bitunix booked order,
-position, balance and TP/SL frames regardless of socket and login.
+from the logged-in private socket" failed before the fix for order and position
+frames. Bitunix balance and TP/SL frames are pinned by the "books a … frame only
+after the login" cases in `bitunixWs_private_login.test.ts`.
 
 Nobody has observed a venue sending such a frame.
 
@@ -39,8 +40,9 @@ Frames are routed by channel name only.
 ## Fix
 
 Drop account frames unless they arrive on the authenticated private socket.
-A dropped frame is logged once per service. Both venues subscribe the account
-channels only after the login answer, and Bitunix also requests a resync then.
+A dropped frame is logged once per connection. Both venues subscribe the account
+channels only after the login answer and then read the whole account again, since
+what happened without a socket is unknown.
 
 ## Acceptance criteria
 
