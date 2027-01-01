@@ -18,6 +18,15 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { compile } from "tailwindcss";
+import {
+  parseBlocks,
+  readThemesCss,
+  resolveToken,
+  themeScopes,
+} from "../../tests/helpers/themeCss";
 import en from "../../locales/locales/en.json";
 import OfflineBanner from "./OfflineBanner.svelte";
 import { marketState } from "../../stores/market.svelte";
@@ -76,6 +85,20 @@ vi.mock("../../locales/i18n", () => {
   };
 });
 
+/** Tailwind's default theme plus the `@theme` blocks of `app.css`. */
+function utilityCompiler() {
+  const read = (path: string) => readFileSync(join(process.cwd(), path), "utf-8");
+  const app = read("src/app.css").match(/@theme(?: static)? \{[^}]*\}/g) ?? [];
+  return compile(
+    [read("node_modules/tailwindcss/theme.css"), ...app, "@tailwind utilities;"].join("\n"),
+  );
+}
+
+/** The class names that a piece of CSS selects, unescaped. */
+function classesIn(css: string): string[] {
+  return [...css.matchAll(/\.((?:\\.|[\w-])+)/g)].map((m) => m[1].replace(/\\/g, ""));
+}
+
 describe("BUG-0250: OfflineBanner Component Tests", () => {
   let target: HTMLElement;
   let component: ReturnType<typeof mount> | null = null;
@@ -117,6 +140,69 @@ describe("BUG-0250: OfflineBanner Component Tests", () => {
 
     const banner = target.querySelector('[data-testid="offline-banner"]');
     expect(banner).not.toBeNull();
+  });
+
+  const mountOffline = () => {
+    marketState.connectionStatus = "disconnected";
+    component = mount(OfflineBanner, { target });
+    flushSync();
+    return target.querySelector('[data-testid="offline-banner"]') as HTMLElement;
+  };
+
+  // BUG-1099: colour classes that no token defines painted nothing at all.
+  it("carries no class that compiles to nothing", async () => {
+    const banner = mountOffline();
+    const elements = [banner, ...banner.querySelectorAll("*")];
+    const classes = [...new Set(elements.flatMap((el) => [...el.classList]))].filter(
+      (name) => !name.startsWith("svelte-"),
+    );
+    const utilities = new Set(classesIn((await utilityCompiler()).build(classes)));
+    // A theme rule counts only where one element carries all of its classes:
+    // `.btn-accent` paints nothing without `.btn-base`.
+    const themeRules = parseBlocks(readThemesCss())
+      .flatMap((block) => block.selector.split(","))
+      .map((selector) => selector.trim())
+      .filter((selector) => /^(\.[\w-]+)+$/.test(selector))
+      .map(classesIn);
+    const paints = (el: Element, name: string) =>
+      utilities.has(name) ||
+      themeRules.some(
+        (rule) => rule.includes(name) && rule.every((part) => el.classList.contains(part)),
+      );
+    const dead = classes.filter((name) =>
+      elements.some((el) => el.classList.contains(name) && !paints(el, name)),
+    );
+
+    expect(classes.length).toBeGreaterThan(10);
+    expect(dead).toEqual([]);
+  });
+
+  it("is filled with the danger pair, with buttons that carry their own fill", () => {
+    const banner = mountOffline();
+
+    expect([...banner.classList]).toContain("bg-danger-paired");
+    expect(
+      [...banner.querySelectorAll("button")].map((button) =>
+        [...button.classList].filter((c) => /^btn-(base|accent|default)$/.test(c)),
+      ),
+    ).toEqual([
+      ["btn-base", "btn-accent"],
+      ["btn-base", "btn-default"],
+      ["btn-base", "btn-default"],
+    ]);
+  });
+
+  it("has opaque fills for the banner and its buttons in every theme", () => {
+    const { root, themes } = themeScopes(parseBlocks(readThemesCss()));
+    const scopes = [{ name: "dark", scope: root }, ...themes];
+    const seeThrough = scopes.flatMap(({ name, scope }) =>
+      ["--btn-danger-bg", "--btn-accent-bg", "--btn-default-bg"]
+        .map((token) => [name, token, resolveToken(`var(${token})`, scope)])
+        .filter(([, , value]) => !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value ?? "")),
+    );
+
+    expect(scopes.length).toBeGreaterThan(25);
+    expect(seeThrough).toEqual([]);
   });
 
   it("is hidden when connectionStatus is connected", async () => {
