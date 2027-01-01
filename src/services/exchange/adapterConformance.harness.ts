@@ -36,6 +36,8 @@ export interface AdapterTestHarness {
      * this is not the same as `adapter.connection.connect` for that reason.
      */
     connect(force?: boolean): void;
+    /** The market-data socket whose silence the suite measures (ADR-0040). */
+    getPublicSocket(): WebSocket | null;
     /** The authenticated socket the suite drives onopen / close against. */
     getPrivateSocket(): WebSocket | null;
     /**
@@ -49,13 +51,17 @@ export interface AdapterTestHarness {
     getSubscriptionCount(): number;
 }
 
-/** Headroom over the max 30s backoff so a reconnect is guaranteed to fire. */
-const RECONNECT_BACKOFF_MS = 35000;
+/** A closed socket is replaced on the supervisor's next tick (ADR-0040). */
+const RECONNECT_BACKOFF_MS = 1000;
 
 const bitunixHarness: AdapterTestHarness = {
     connect(force?: boolean) {
         // `connect` is public on the service; no visibility bypass required.
         bitunixWs.connect(force);
+    },
+    getPublicSocket() {
+        // @ts-expect-error bypass private visibility for the conformance suite
+        return bitunixWs.wsPublic as WebSocket | null;
     },
     getPrivateSocket() {
         // @ts-expect-error bypass private visibility for the conformance suite
@@ -75,6 +81,10 @@ const bitgetHarness: AdapterTestHarness = {
     connect(force?: boolean) {
         // `connect` is public on the service; no visibility bypass required.
         bitgetWs.connect(force);
+    },
+    getPublicSocket() {
+        // @ts-expect-error bypass private visibility for the conformance suite
+        return bitgetWs.ws as WebSocket | null;
     },
     getPrivateSocket() {
         // @ts-expect-error bypass private visibility for the conformance suite

@@ -64,6 +64,7 @@ type WsInternals = {
     cleanup: () => void;
     destroy: () => void;
     pruneThrottleMap: () => void;
+    ping: () => void;
 };
 
 const internals = bitgetWs as unknown as WsInternals;
@@ -146,8 +147,7 @@ describe("BitgetWebSocketService throttleMap leak", () => {
         expect(internals.throttleMap.size).toBe(0);
     });
 
-    it("evicts stale keys via the monitor interval", () => {
-        vi.useFakeTimers();
+    it("evicts stale keys with every keepalive", () => {
         const service = new BitgetWebSocketService();
         const serviceInternals = service as unknown as WsInternals;
 
@@ -155,12 +155,11 @@ describe("BitgetWebSocketService throttleMap leak", () => {
         serviceInternals.throttleMap.set("stale-key", now - 6000);
         serviceInternals.throttleMap.set("fresh-key", now);
 
-        vi.advanceTimersByTime(5000);
+        serviceInternals.ping();
 
         expect(serviceInternals.throttleMap.has("stale-key")).toBe(false);
         expect(serviceInternals.throttleMap.has("fresh-key")).toBe(true);
 
         service.destroy();
-        vi.useRealTimers();
     });
 });

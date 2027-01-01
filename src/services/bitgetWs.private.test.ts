@@ -69,7 +69,8 @@ class MockWebSocket {
   }
 
   frames(): Array<{ op?: string, args?: Array<Record<string, unknown>> }> {
-    return this.sent.map((raw) => JSON.parse(raw));
+    // The keepalive is a bare word, not a JSON frame.
+    return this.sent.filter((raw) => raw !== "ping").map((raw) => JSON.parse(raw));
   }
 }
 
@@ -280,6 +281,8 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
   describe("reconnect and status isolation", () => {
     it("re-authenticates with the current key and replays the ledger once", async () => {
       withCredentials();
+      // Before the socket opens, so its supervisor runs on the fake clock.
+      vi.useFakeTimers();
       openPrivateSocket();
       internals.handleMessage({ event: "login", code: 0 });
       expect(service.subscriptions.get("orders:default")).toBe(1);
@@ -293,9 +296,7 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
         keys: { key: "k2", secret: "s2", passphrase: "p2" },
       }];
 
-      vi.useFakeTimers();
       try {
-        vi.stubGlobal("navigator", { onLine: true });
         // A venue-initiated close leaves the socket CLOSED; without this the
         // reconnect's "already open" guard would return early and the test
         // would pass because nothing happened.
@@ -341,6 +342,7 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
       const baseActive = marketState.telemetry.activeConnections || 0;
       const onConnected = vi.spyOn(connectionManager, "onProviderConnected");
       const onDisconnected = vi.spyOn(connectionManager, "onProviderDisconnected");
+      vi.useFakeTimers();
 
       const opened = openPrivateSocket();
 
@@ -351,9 +353,7 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
       expect(onConnected).not.toHaveBeenCalled();
       expect(marketState.telemetry.activeConnections || 0).toBe(baseActive + 1);
 
-      vi.useFakeTimers();
       try {
-        vi.stubGlobal("navigator", { onLine: true });
         opened.readyState = MockWebSocket.CLOSED;
         opened.onclose?.();
         await vi.advanceTimersByTimeAsync(2000);

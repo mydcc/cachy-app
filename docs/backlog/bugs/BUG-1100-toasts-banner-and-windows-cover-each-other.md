@@ -15,6 +15,9 @@ depends_on: []
 
 # BUG-1100 — Toasts, the connection-lost banner and windows cover each other's controls
 
+Since ADR-0040 the banner is not mounted, so what this item says about it no
+longer happens. Whether toasts still cover controls of windows is open.
+
 ## Symptom
 
 During an outage the trader cannot reach controls that lie under another layer.

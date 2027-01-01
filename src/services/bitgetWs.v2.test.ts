@@ -86,9 +86,9 @@ class MockWebSocket {
     MockWebSocket.instances.push(this);
   }
 
-  /** Every frame written to the wire, parsed. */
+  /** Every JSON frame written to the wire, parsed; the keepalive is a word. */
   frames(): Array<{ op?: string, args?: Array<Record<string, unknown>> }> {
-    return this.sent.map((raw) => JSON.parse(raw));
+    return this.sent.filter((raw) => raw !== "ping").map((raw) => JSON.parse(raw));
   }
 }
 
@@ -204,104 +204,6 @@ describe("Bitget WebSocket V2 wire contract (BUG-0598)", () => {
       insecure.destroy();
     });
 
-    it("switches to a slow probe once the budget is exhausted (BUG-0788)", () => {
-      vi.useFakeTimers();
-      vi.stubGlobal("navigator", { onLine: true });
-      const i = service as unknown as {
-        reconnectAttempts: number;
-        MAX_RECONNECT_ATTEMPTS: number;
-        reconnectTimer: ReturnType<typeof setTimeout> | null;
-        scheduleReconnect(): void;
-        connect(force?: boolean): void;
-      };
-      try {
-        i.reconnectAttempts = i.MAX_RECONNECT_ATTEMPTS;
-        i.reconnectTimer = null;
-        const connect = vi.spyOn(i, "connect").mockImplementation(() => {});
-
-        i.scheduleReconnect();
-
-        expect(i.reconnectTimer).not.toBeNull();
-        expect(i.reconnectAttempts).toBe(i.MAX_RECONNECT_ATTEMPTS);
-
-        // Exactly 60 s: a probe on the 1 s backoff would reinstate the storm
-        // the budget exists to stop.
-        vi.advanceTimersByTime(59_999);
-        expect(connect).not.toHaveBeenCalled();
-        vi.advanceTimersByTime(1);
-        expect(connect).toHaveBeenCalledTimes(1);
-
-        // One attempt, not twelve; a successful open resets the counter.
-        expect(i.reconnectAttempts).toBe(i.MAX_RECONNECT_ATTEMPTS);
-      } finally {
-        vi.useRealTimers();
-        vi.unstubAllGlobals();
-        vi.restoreAllMocks();
-      }
-    });
-
-    it("keeps the probe alive without connecting while offline (BUG-0788)", () => {
-      vi.useFakeTimers();
-      const i = service as unknown as {
-        reconnectAttempts: number;
-        MAX_RECONNECT_ATTEMPTS: number;
-        reconnectTimer: ReturnType<typeof setTimeout> | null;
-        scheduleReconnect(): void;
-        connect(force?: boolean): void;
-      };
-      try {
-        i.reconnectAttempts = i.MAX_RECONNECT_ATTEMPTS;
-        i.reconnectTimer = null;
-        const connect = vi.spyOn(i, "connect").mockImplementation(() => {});
-        i.scheduleReconnect();
-
-        vi.stubGlobal("navigator", { onLine: false });
-        vi.advanceTimersByTime(60_000);
-        expect(connect).not.toHaveBeenCalled();
-        expect(i.reconnectTimer).not.toBeNull();
-
-        vi.stubGlobal("navigator", { onLine: true });
-        vi.advanceTimersByTime(60_000);
-        expect(connect).toHaveBeenCalledTimes(1);
-      } finally {
-        vi.useRealTimers();
-        vi.unstubAllGlobals();
-        vi.restoreAllMocks();
-      }
-    });
-
-    it("jitters the reconnect delay without changing the backoff curve (BUG-0789)", () => {
-      vi.useFakeTimers();
-      vi.stubGlobal("navigator", { onLine: true });
-      const i = service as unknown as {
-        reconnectAttempts: number;
-        backoffDelay: number;
-        isReconnecting: boolean;
-        scheduleReconnect(): void;
-        connect(force?: boolean): void;
-      };
-      try {
-        vi.spyOn(Math, "random").mockReturnValue(0); // factor 0.8
-        i.reconnectAttempts = 0;
-        i.backoffDelay = 1000;
-        const connect = vi.spyOn(i, "connect").mockImplementation(() => {});
-
-        i.scheduleReconnect();
-
-        // The curve is untouched: only the scheduled wait is jittered.
-        expect(i.backoffDelay).toBe(1500);
-
-        vi.advanceTimersByTime(799);
-        expect(connect).not.toHaveBeenCalled();
-        vi.advanceTimersByTime(1);
-        expect(connect).toHaveBeenCalledTimes(1);
-      } finally {
-        vi.useRealTimers();
-        vi.unstubAllGlobals();
-        vi.restoreAllMocks();
-      }
-    });
-
     it("never sends a login frame on the public socket, even with keys configured", () => {
       settingsState.apiProvider = "bitget";
       settingsState.entitlement.capabilities.marketData = true;
@@ -324,26 +226,32 @@ describe("Bitget WebSocket V2 wire contract (BUG-0598)", () => {
       expect(opened.frames().filter((f) => f.op === "login")).toHaveLength(0);
     });
 
-    it("arms a ping inside the vendor's 30s budget once the socket is open", () => {
+    it("pings inside the vendor's 30s budget while data flows", () => {
       settingsState.apiProvider = "bitget";
       settingsState.entitlement.capabilities.marketData = true;
       internals.ws = null;
-      const intervals: number[] = [];
-      const realSetInterval = globalThis.setInterval;
-      vi.spyOn(globalThis, "setInterval").mockImplementation(((fn: never, ms?: number) => {
-        if (typeof ms === "number") intervals.push(ms);
-        return realSetInterval(fn, ms);
-      }) as typeof setInterval);
+      vi.useFakeTimers();
+      try {
+        service.connect(true);
+        const opened = MockWebSocket.instances[0];
+        opened.onopen?.();
+        // Frames closer together than the supervisor's idle limit, as on the
+        // live feed: only the latency ping is left.
+        for (let elapsed = 0; elapsed < 30_000; elapsed += 250) {
+          vi.advanceTimersByTime(250);
+          opened.onmessage?.({ data: JSON.stringify(v2TickerFrame()) });
+        }
 
-      (service as unknown as { connect(force?: boolean): void }).connect();
-      MockWebSocket.instances[0].onopen?.();
-
-      // Bitget disconnects after 2 minutes without a client ping and documents
-      // 30s as the ceiling. This pins 25s because that is what the service has
-      // always used on V1, where it worked: a live V2 socket is not the place
-      // to discover a new cadence. A tighter ping risks the 10 msg/s hard limit,
-      // which the vendor answers by disconnecting and eventually banning the IP.
-      expect(intervals).toContain(25000);
+        // Bitget drops a socket that stays unpinged and asks for a ping every
+        // 30s at most; above 10 messages a second it disconnects too.
+        const pings = opened.sent.filter((raw) => raw === "ping").length;
+        expect(pings).toBeGreaterThanOrEqual(2);
+        expect(pings).toBeLessThanOrEqual(8);
+        expect(MockWebSocket.instances).toHaveLength(1);
+      } finally {
+        service.destroy();
+        vi.useRealTimers();
+      }
     });
   });
 

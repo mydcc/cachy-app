@@ -32,7 +32,6 @@
   import type AutoBackupRestoreModal from "../components/shared/AutoBackupRestoreModal.svelte";
 
   import DisclaimerModal from "../components/shared/DisclaimerModal.svelte";
-  import OfflineBanner from "../components/shared/OfflineBanner.svelte";
   import { onMount, type Component } from "svelte";
   import { initAutoBackup, autoBackupState } from "../services/autoBackupService.svelte";
   import { initFileTargets } from "../services/fileTargetBackupService.svelte";
@@ -634,7 +633,8 @@ import { afterNavigate } from "$app/navigation";
   {#if wcoVisible}
     <div id="wco-titlebar" style="background-color: {wcoBarColor}"></div>
   {/if}
-  <OfflineBanner />
+  <!-- OfflineBanner is switched off (ADR-0040): the connection dot reports
+       the streams, and reconnecting needs no action. The component stays. -->
   <BackgroundRenderer />
   <LocaleSync />
   <!-- Rendering Layers for Visual Effects -->

@@ -17,9 +17,31 @@
 
 <script lang="ts">
   import { marketState } from "../../stores/market.svelte";
+  import { settingsState } from "../../stores/settings.svelte";
+  import { keysForActiveAccount } from "../../stores/settings/accounts";
+  import { paperState } from "../../stores/paperTrading.svelte";
   import { _ } from "../../locales/i18n";
 
-  let wsStatus = $derived(marketState.connectionStatus);
+  // Paper trading uses nothing the private stream delivers, and without keys
+  // there is no private stream to miss.
+  let hasAccountStream = $derived.by(() => {
+    if (paperState.enabled) return false;
+    const keys = keysForActiveAccount(
+      settingsState.accounts,
+      settingsState.activeAccountId,
+      settingsState.apiProvider,
+    );
+    return Boolean(keys?.key && keys?.secret);
+  });
+
+  // Market data decides the dot. With market data flowing, a private stream
+  // that is not (positions and orders may be old) turns it orange.
+  let wsStatus = $derived.by(() => {
+    const market = marketState.connectionStatus;
+    const account = marketState.accountStreamStatus;
+    if (market !== "connected" || !hasAccountStream) return market;
+    return account === null || account === "connected" ? market : "reconnecting";
+  });
 
   // Map status to theme variables
   let statusColor = $derived(

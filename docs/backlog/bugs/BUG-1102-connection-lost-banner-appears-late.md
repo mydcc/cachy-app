@@ -1,58 +1,64 @@
 ---
 id: BUG-1102
-title: The connection-lost banner appears seconds after the browser goes offline
+title: The connection dot reacts late and a dropped stream can stay down
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
-area: ui
+area: exchange
 data_class: none
-adr: none
+adr: ADR-0040
 depends_on: []
 # assignee:            # required while status: in-progress (who is working this)
 ---
 
-# BUG-1102 — The connection-lost banner appears seconds after the browser goes offline
+# BUG-1102 — The connection dot reacts late and a dropped stream can stay down
 
 ## Symptom
 
-The trader goes offline and for some seconds nothing says that market data has
-stopped.
+The network drops and the dot above the journal button stays green for about
+15 s, on Bitunix and Bitget. After the network returns it turns green long after
+the prices have moved again.
 
 ## Evidence
 
-*Demonstrated* with Playwright on the built app, on a machine without access to
-an exchange, with `context.setOffline(true)` five seconds after load:
+*Reported* from use in Brave with the internet switched off.
 
-- banner after 3.3 s and 3.8 s
-- with the exchange sockets mocked, so that they stayed open while offline:
-  after 10.8 s and 15.8 s, although the page received the `offline` event
-
-Not measured on a real connection loss.
+*Demonstrated* with Playwright on the built app with mocked exchange sockets:
+the dot reacted 19.4 s after the browser went offline, and was still red 90 s
+after the network had returned while the browser still said offline.
 
 ## Cause
 
-Unknown. `BitunixWebSocketService.handleOffline`
-(`src/services/bitunixWs.ts:283`) sets `connectionStatus` to `disconnected` at
-once, and a monitor does the same every 5 s. Either the handler does not run for
-the live instance, or something sets the status again afterwards. Neither was
-checked.
+Two things, both *demonstrated*:
+
+- Each venue waited for its own watchdog or for missed pongs, 15 to 35 s.
+- `destroy()` removed the Bitunix `online`/`offline` listeners and its monitor
+  on every provider start, and `connect()` never added them again.
 
 ## Fix
 
-Find out which it is before changing anything.
+ADR-0040: one `StreamSupervisor` per socket, for every venue, judges the stream
+by what it delivers. The connection-lost banner is no longer mounted.
+
+Measured afterwards with the same mock: orange after 1.6 s without data, red
+after 5.1 s, green 0.1 s to 2.1 s after data is possible again, and no change
+when only the browser says offline. Not measured on a real connection loss.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the delay and fails without the fix
-- [ ] The banner is up within one second of the `offline` event
-- [ ] Reconnecting still hides it
+- [x] The dot leaves green within two seconds without data, on every venue
+- [x] A dropped or silent socket is replaced without any action of the trader
+- [x] The browser's `offline` event changes nothing while data flows
+- [x] In paper mode market data alone decides the dot
+- [x] The adapter conformance suite checks the liveness of every venue
 
 ## Out of scope
 
-Detecting a dead connection while the browser believes it is online.
+- A single channel that stops on a socket that still answers pings.
+- Reporting a rejected API key in paper mode.
 
 ## Links
 
-- BUG-1099, BUG-0250
+- ADR-0040, BUG-1099, BUG-1100, BUG-0250

@@ -68,6 +68,8 @@ export const META_FETCH_RETRY_MS = 30_000;
 export class MarketManager {
   data = $state<Record<string, MarketData>>({});
   connectionStatus = $state<WSStatus>("disconnected");
+  /** The active venue's private (orders, positions) stream; null without one. */
+  accountStreamStatus = $state<WSStatus | null>(null);
 
   // Read-only venue metadata (trading pairs / contracts), fetched lazily per
   // symbol (see tradeService.fetchTradingPairInfo / fetchPositionTiers). Not

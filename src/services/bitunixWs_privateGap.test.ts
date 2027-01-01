@@ -34,7 +34,6 @@ type WsInternals = {
   handleMessage: (message: unknown, type: "public" | "private") => void;
   cleanup: (type: "public" | "private") => void;
   handlePrivateClose: (ws: WebSocket) => void;
-  scheduleReconnect: (type: "public" | "private") => void;
   wsPrivate: WebSocket | null;
 };
 
@@ -75,7 +74,6 @@ describe("the private stream names its gaps", () => {
   it("names the close of an authenticated socket a teardown, not an abort", () => {
     const gap = vi.fn();
     unsubscribe = onPrivateStreamGap(gap);
-    const reconnect = vi.spyOn(internals, "scheduleReconnect").mockImplementation(() => {});
     const socket = { close: vi.fn() } as unknown as WebSocket;
     internals.wsPrivate = socket;
     internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
@@ -85,7 +83,6 @@ describe("the private stream names its gaps", () => {
 
     expect(gap).toHaveBeenCalledTimes(1);
     expect(gap).toHaveBeenCalledWith("teardown");
-    reconnect.mockRestore();
   });
 
   it("ignores the close of a socket that is no longer the private one", () => {

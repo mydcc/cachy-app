@@ -5,6 +5,7 @@ import { adapterTestHarnesses } from "./adapterConformance.harness";
 import { capabilitiesOf } from "../exchangeCapabilities";
 import { accountState } from "../../stores/account.svelte";
 import { settingsState } from "../../stores/settings.svelte";
+import { marketState } from "../../stores/market.svelte";
 import fs from "fs";
 import path from "path";
 
@@ -167,11 +168,8 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                 adapter.marketData.subscribe("BTCUSDT", "ticker");
                 expect(harness.getSubscriptionCount()).toBeGreaterThan(0);
 
-                const initialSocket = wsInstances[wsInstances.length - 1];
+                const initialSocket = harness.getPublicSocket()!;
                 const socketsBefore = wsInstances.length;
-
-                // Make navigator online so it actually reconnects instead of waiting
-                vi.stubGlobal('navigator', { onLine: true });
 
                 // Trigger a socket close
                 initialSocket.close();
@@ -216,6 +214,58 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                 adapter.connection.destroy();
 
                 expect(harness.getSubscriptionCount()).toBe(0);
+            });
+
+            // ADR-0040: what the socket delivers is the only evidence of a
+            // connection, on every venue.
+            describe("stream liveness", () => {
+                const harness = () => adapterTestHarnesses[adapter.id];
+                const publicSocket = () =>
+                    harness().getPublicSocket() as unknown as MockWebSocket;
+                const deliver = () =>
+                    publicSocket().onmessage?.({ data: loadFixture(adapter.id, "order") });
+
+                it("says connected only while the market socket delivers", async () => {
+                    deliver();
+                    expect(marketState.connectionStatus).toBe("connected");
+
+                    await vi.advanceTimersByTimeAsync(2000);
+                    expect(marketState.connectionStatus).toBe("reconnecting");
+
+                    await vi.advanceTimersByTimeAsync(4000);
+                    expect(marketState.connectionStatus).toBe("disconnected");
+                });
+
+                it("replaces a silent market socket by itself", async () => {
+                    deliver();
+                    const first = publicSocket();
+
+                    await vi.advanceTimersByTimeAsync(3500);
+
+                    expect(first.close).toHaveBeenCalled();
+                    expect(publicSocket()).toBeTruthy();
+                    expect(publicSocket()).not.toBe(first);
+                });
+
+                it("watches the stream again after destroy and connect", async () => {
+                    adapter.connection.destroy();
+                    harness().connect(true);
+                    await vi.advanceTimersByTimeAsync(100);
+                    const socket = publicSocket();
+                    socket.onopen?.();
+                    deliver();
+                    expect(marketState.connectionStatus).toBe("connected");
+
+                    await vi.advanceTimersByTimeAsync(3500);
+
+                    expect(publicSocket()).not.toBe(socket);
+                });
+            });
+
+            // The venue services are singletons: a supervisor left running
+            // would keep the timer of the previous test's fake clock.
+            afterEach(() => {
+                adapter.connection.destroy();
             });
         });
     });
