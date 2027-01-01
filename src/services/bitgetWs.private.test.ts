@@ -145,6 +145,40 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
       expect(typeof login?.args?.[0]?.sign).toBe("string");
     });
 
+    function connectTwiceDuringHandshake(between: () => void = () => {}) {
+      withCredentials();
+      service = new BitgetWebSocketService({ url: V2_PRIVATE_URL, isPrivate: true });
+      internals = service as unknown as WsInternals;
+      internals.connect();
+      const socket = MockWebSocket.instances[MockWebSocket.instances.length - 1];
+      socket.readyState = MockWebSocket.CONNECTING;
+      between();
+      internals.connect();
+      socket.readyState = MockWebSocket.OPEN;
+      socket.onopen?.();
+      return socket.frames().filter((f) => f.op === "login");
+    }
+
+    it("still logs in when connect() is called again during the handshake (BUG-1105)", () => {
+      expect(connectTwiceDuringHandshake()).toHaveLength(1);
+      expect(MockWebSocket.instances).toHaveLength(1);
+      // The secret is gone once the frame is on the wire.
+      expect((service as unknown as { pendingKeys: unknown }).pendingKeys).toBeNull();
+    });
+
+    it("sends no login with the keys of an account left during the handshake", () => {
+      const logins = connectTwiceDuringHandshake(() => {
+        settingsState.accounts = [{
+          id: "acct-1",
+          name: "Bitget",
+          exchange: "bitget",
+          keys: { key: "k2", secret: "s2", passphrase: "p2" },
+        }];
+      });
+
+      expect(logins).toHaveLength(0);
+    });
+
     it("refuses to connect without credentials instead of retry-looping", () => {
       settingsState.apiProvider = "bitget";
       settingsState.entitlement.capabilities.marketData = true;

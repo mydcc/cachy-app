@@ -265,16 +265,19 @@ export class BitgetWebSocketService {
 
     if (force) this.lane.resetBudget();
 
-    // Cleared here, before any early return, so a secret never outlives the
-    // attempt that read it.
-    this.pendingKeys = null;
-
     if (this.ws) {
       if (
         !force &&
         (this.ws.readyState === WebSocket.OPEN ||
           this.ws.readyState === WebSocket.CONNECTING)
       ) {
+        // BUG-1105: a handshake in flight still needs its login, but never
+        // with the keys of an account the trader has left since.
+        const held = this.pendingKeys;
+        const active = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, "bitget");
+        if (held && (held.key !== active.key || held.secret !== active.secret || held.passphrase !== active.passphrase)) {
+          this.pendingKeys = null;
+        }
         return;
       }
       // FEAT-0026: `force` was accepted and then ignored here, unlike
@@ -285,6 +288,10 @@ export class BitgetWebSocketService {
       // credentials of the account the trader has since left.
       this.cleanup();
     }
+
+    // Cleared before every new attempt, so a secret never outlives the one that
+    // read it.
+    this.pendingKeys = null;
 
     // Captured *after* `cleanup()`, which clears `pendingKeys` on purpose:
     // reading them earlier meant every reconnect wiped the credentials it had
