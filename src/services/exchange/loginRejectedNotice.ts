@@ -19,15 +19,24 @@ import { get } from "svelte/store";
 import { _ } from "../../locales/i18n";
 import { toastService } from "../toastService.svelte";
 
-/** In memory only; the keys are held by the settings store anyway. */
+/** Fingerprints, not keys: a deleted key must not linger here. */
 const announced = new Set<string>();
+
+/** FNV-1a: tells keys apart without keeping them. */
+function hash(value: string): string {
+  let result = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    result = Math.imul(result ^ value.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return `${result.toString(16)}#${value.length}`;
+}
 
 /**
  * Says once per key that a venue refused the private login (ADR-0040). The
  * account read that would report it is off in paper mode.
  */
 export function noticeRejectedLogin(venue: string, apiKey: string): void {
-  const id = `${venue}:${apiKey}`;
+  const id = `${venue}:${hash(apiKey)}`;
   if (announced.has(id)) return;
   announced.add(id);
   toastService.error(get(_)("connection.loginRejected", { values: { venue } }), 10_000);

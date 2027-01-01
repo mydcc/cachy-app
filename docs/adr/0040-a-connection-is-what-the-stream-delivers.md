@@ -40,6 +40,8 @@ reports `opened`, `frame` and `lost`. The numbers live in `STREAM_TIMING`.
   after 30 failures every 5 s, each spread by ±20 %. An attempt that hangs is
   abandoned after 10 s. A venue that closes fresh connections five times is left
   alone for 30 s.
+- **One opener.** While a venue's supervisor runs, a new subscription opens no
+  socket of its own; it goes out on the scheduled one.
 - **Display.** The dot is green while market data flows, orange when it pauses
   or when only the private stream is missing, red when it is gone. In paper
   mode market data alone decides it. There is no button. `OfflineBanner` is no

@@ -106,6 +106,11 @@ export class StreamSupervisor {
     this.rejections = 0;
   }
 
+  /** While true the supervisor decides when the next socket is opened. */
+  get running(): boolean {
+    return this.timer !== null;
+  }
+
   /** Idempotent: a venue calls it before every socket it creates. */
   start(): void {
     if (this.timer !== null) return;
@@ -177,8 +182,8 @@ export class StreamSupervisor {
       if (now - this.openedAt >= STREAM_TIMING.stableAfterMs) {
         this.failures = 0;
         this.rejections = 0;
-      } else if (byVenue) {
-        this.rejections++;
+      } else if (byVenue && ++this.rejections === STREAM_TIMING.rejectionsBeforePause) {
+        logger.warn("network", "[StreamSupervisor] The venue keeps closing new connections, pausing");
       }
     }
     this.failures++;
@@ -212,7 +217,6 @@ export class StreamSupervisor {
   private readonly handleOnline = (): void => {
     if (this.phase === "open" && this.fresh) return;
     if (this.rejections >= STREAM_TIMING.rejectionsBeforePause) return;
-    this.failures = 0;
     this.socket.drop();
     this.phase = "waiting";
     this.nextAttemptAt = Date.now();

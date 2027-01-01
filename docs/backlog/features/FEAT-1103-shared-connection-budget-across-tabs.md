@@ -30,7 +30,10 @@ two tabs may read and write at the same moment.
 
 In the same item, check Bitunix's message limit of 5 per second per connection,
 pings included. Public subscriptions are spaced by 300 ms; login, private
-subscriptions and pings are not checked.
+subscriptions and pings are not checked. Counted from the code, not measured:
+the public socket sends 5 frames in the first second after reconnecting,
+because the first ping bypasses the spacing. Bitget replays its subscriptions
+as one frame each without spacing; whether Bitget limits that is unknown.
 
 ## Acceptance criteria
 
@@ -41,6 +44,7 @@ subscriptions and pings are not checked.
 - [ ] A missing or unreadable counter never stops reconnecting
 - [ ] A test shows that no Bitunix socket sends more than 5 messages per second
       while reconnecting and resubscribing
+- [ ] Bitget's resubscription stays within its documented message limit
 - [ ] ADR-0040 names the shared budget
 
 ## Out of scope

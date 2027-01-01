@@ -40,6 +40,8 @@ export interface AdapterTestHarness {
     getPublicSocket(): WebSocket | null;
     /** The authenticated socket the suite drives onopen / close against. */
     getPrivateSocket(): WebSocket | null;
+    /** Adds a market-data subscription the venue does not hold yet. */
+    subscribeNew(): void;
     /** Opens the venue's private stream, if `connect` did not, and returns it. */
     openPrivateStream(): WebSocket | null;
     /** The venue's answer to a login it accepts. */
@@ -73,6 +75,9 @@ const bitunixHarness: AdapterTestHarness = {
         // @ts-expect-error bypass private visibility for the conformance suite
         return bitunixWs.wsPrivate as WebSocket | null;
     },
+    subscribeNew() {
+        bitunixWs.subscribe("ETHUSDT", "price");
+    },
     openPrivateStream() {
         bitunixWs.connect();
         // @ts-expect-error bypass private visibility for the conformance suite
@@ -102,6 +107,9 @@ const bitgetHarness: AdapterTestHarness = {
     getPrivateSocket() {
         // @ts-expect-error bypass private visibility for the conformance suite
         return bitgetWs.ws as WebSocket | null;
+    },
+    subscribeNew() {
+        bitgetWs.subscribe("ETHUSDT", "price");
     },
     openPrivateStream() {
         bitgetWsPrivate.connect(true);

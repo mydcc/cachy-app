@@ -122,6 +122,8 @@ export class BitgetWebSocketService {
   private syntheticSubs: Map<string, number> = new Map();
 
   private isAuthenticated = false;
+  /** The key the open private socket sent its login with. */
+  private loginApiKey = "";
   private isDestroyed = false;
   /** `activeConnections` is a gauge, not a counter: every increment must be
    *  paired with exactly one decrement, whatever teardown path runs. Without
@@ -348,6 +350,7 @@ export class BitgetWebSocketService {
         // `subscribePrivate`); without them `connect()` refused before any
         // socket existed, so `pendingKeys` is set exactly when this runs.
         if (this.isPrivateSocket && this.pendingKeys) {
+          this.loginApiKey = this.pendingKeys.key;
           this.login(
             this.pendingKeys.key,
             this.pendingKeys.secret,
@@ -430,6 +433,7 @@ export class BitgetWebSocketService {
   }
 
   private cleanup() {
+    this.loginApiKey = "";
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;
@@ -538,6 +542,8 @@ export class BitgetWebSocketService {
     // string. Normalize before comparing; an exact match here failed closed
     // and silently (no private streams, healthy-looking socket).
     if (msg.event === "login") {
+      // The market socket never logs in: such a frame must not stop it.
+      if (!this.isPrivateSocket) return;
       const code = msg.code === undefined ? "" : String(msg.code);
       if (code === "00000" || code === "0") {
         this.isAuthenticated = true;
@@ -573,11 +579,11 @@ export class BitgetWebSocketService {
       // scheduling; a provider or account switch calls `connect(force)` and
       // retries with whatever credentials are current then.
       logger.error("network", `[WS-Bitget] Login rejected: ${code}`, msg);
+      const rejectedKey = this.loginApiKey;
       this.cleanup();
       this.lane.stop();
       if (settingsState.apiProvider === "bitget") marketState.accountStreamStatus = "disconnected";
-      const rejected = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, "bitget");
-      noticeRejectedLogin("Bitget", rejected?.key ?? "");
+      noticeRejectedLogin("Bitget", rejectedKey);
       return;
     }
 
@@ -809,7 +815,8 @@ export class BitgetWebSocketService {
         // replays this entry once `isAuthenticated` flips.
       } else if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         this.sendSubscribe(this.ws, normalizedSymbol, bitgetChannel);
-      } else {
+      } else if (!this.lane.running) {
+        // A running supervisor opens the socket when its backoff allows.
         this.connect();
       }
     }

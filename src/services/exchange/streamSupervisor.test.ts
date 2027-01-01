@@ -16,6 +16,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { logger } from "../logger";
 import { StreamSupervisor, type StreamHealth, type StreamKind } from "./streamSupervisor";
 
 function setup(kind: StreamKind = "market") {
@@ -282,6 +283,65 @@ describe("StreamSupervisor", () => {
     expect(socket.drops).toBe(0);
     vi.advanceTimersByTime(500);
     expect(socket.drops).toBe(1);
+  });
+
+  const failTimes = (
+    socket: ReturnType<typeof setup>["socket"],
+    supervisor: StreamSupervisor,
+    times: number,
+  ) => {
+    supervisor.start();
+    for (let i = 0; i < times; i++) {
+      supervisor.attempt();
+      supervisor.lost();
+    }
+    return socket.opens.length;
+  };
+
+  it("keeps the slow cadence when the browser reports online", () => {
+    vi.stubGlobal("window", new EventTarget());
+    const { socket, supervisor } = make();
+    failTimes(socket, supervisor, 31);
+    window.dispatchEvent(new Event("online"));
+    const opens = socket.opens.length;
+    supervisor.lost();
+    vi.advanceTimersByTime(2000);
+    expect(socket.opens).toHaveLength(opens);
+  });
+
+  it("forgets failures on an explicit reconnect", () => {
+    const { socket, supervisor } = make();
+    const opens = failTimes(socket, supervisor, 31);
+    supervisor.resetBudget();
+    supervisor.attempt();
+    supervisor.lost();
+    vi.advanceTimersByTime(250);
+    expect(socket.opens).toHaveLength(opens + 1);
+  });
+
+  it("forgets failures after a stable connection", () => {
+    const { socket, supervisor } = make();
+    failTimes(socket, supervisor, 31);
+    supervisor.attempt();
+    supervisor.opened();
+    stream(supervisor, 11_000);
+    const opens = socket.opens.length;
+    supervisor.lost();
+    vi.advanceTimersByTime(250);
+    expect(socket.opens).toHaveLength(opens + 1);
+  });
+
+  it("logs once when it starts to pause", () => {
+    const warn = vi.spyOn(logger, "warn");
+    const { supervisor } = make();
+    supervisor.start();
+    for (let i = 0; i < 7; i++) {
+      supervisor.attempt();
+      supervisor.opened();
+      supervisor.frame();
+      supervisor.lost(true);
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it("watches again after stop and start", () => {

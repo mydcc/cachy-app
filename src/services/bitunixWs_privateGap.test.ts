@@ -35,6 +35,7 @@ type WsInternals = {
   cleanup: (type: "public" | "private") => void;
   handlePrivateClose: (ws: WebSocket) => void;
   wsPrivate: WebSocket | null;
+  lanes: { private: { lost: (byVenue?: boolean) => void } };
 };
 
 const internals = bitunixWs as unknown as WsInternals;
@@ -89,8 +90,11 @@ describe("the private stream names its gaps", () => {
     internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
     gap.mockClear();
 
+    const lost = vi.spyOn(internals.lanes.private, "lost");
     internals.handlePrivateClose(socket);
 
+    // Reconnects at once, not only when the silence is noticed.
+    expect(lost).toHaveBeenCalledWith(true);
     expect(gap).toHaveBeenCalledTimes(1);
     expect(gap).toHaveBeenCalledWith("teardown");
   });

@@ -323,6 +323,10 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                         socket.onclose?.({ code: 1008, reason: "" });
                     }
                     const dropped = Date.now();
+                    // A new subscription waits for the scheduled socket.
+                    const sockets = wsInstances.length;
+                    harness().subscribeNew();
+                    expect(wsInstances).toHaveLength(sockets);
                     await nextSocket(socket);
 
                     expect(Date.now() - dropped).toBeGreaterThanOrEqual(30_000);
@@ -335,7 +339,9 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                     expect(marketState.accountStreamStatus).toBe("disconnected");
 
                     const sockets = wsInstances.length;
-                    await vi.advanceTimersByTimeAsync(2000);
+                    // Long enough for a supervisor still running to replace it.
+                    await vi.advanceTimersByTimeAsync(8000);
+                    wsInstances.slice(sockets).forEach((ws) => ws.onopen?.());
                     // Market data is kept alive; no private socket comes back.
                     expect(
                         wsInstances.slice(sockets).filter((ws) => ws.send.mock.calls.some(
@@ -347,6 +353,37 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                     // The logger raises toasts of its own; this one stays 10 s.
                     expect(toast.mock.calls.filter(([, ms]) => ms === 10_000)).toHaveLength(1);
                     toast.mockRestore();
+                });
+
+                it("names the key it sent, not the one configured by now", async () => {
+                    const toast = vi.spyOn(toastService, "error");
+                    const useKey = (key: string) => {
+                        settingsState.accounts = migrateAccounts({ apiKeys: {
+                            bitunix: { key, secret: "s" },
+                            bitget: { key, secret: "s", passphrase: "p" },
+                        } }).accounts;
+                    };
+                    useKey(`${adapter.id}-sent`);
+                    adapter.connection.destroy();
+                    harness().connect(true);
+                    const socket = privateSocket();
+                    useKey(`${adapter.id}-later`);
+                    socket.onmessage?.({ data: harness().rejectedLoginFrame });
+                    privateSocket().onmessage?.({ data: harness().rejectedLoginFrame });
+
+                    expect(toast.mock.calls.filter(([, ms]) => ms === 10_000)).toHaveLength(2);
+                    toast.mockRestore();
+                });
+
+                it("ignores a login answer on the market socket", async () => {
+                    deliver();
+                    const socket = publicSocket();
+                    // Left over from earlier cases: the store outlives them.
+                    marketState.accountStreamStatus = null;
+                    socket.onmessage?.({ data: harness().rejectedLoginFrame });
+
+                    expect(socket.close).not.toHaveBeenCalled();
+                    expect(marketState.accountStreamStatus).toBeNull();
                 });
 
                 it("watches the stream again after destroy and connect", async () => {

@@ -874,7 +874,11 @@ export class BitunixWebSocketService {
           logger.log("network", `Subscribe: ${bitunixChannel}:${normalizedSymbol}`);
         }
         this.queueSubscription(normalizedSymbol, bitunixChannel, "subscribe");
-      } else if (!this.wsPublic || this.wsPublic.readyState === WebSocket.CLOSED) {
+      } else if (
+        !this.lanes.public.running &&
+        (!this.wsPublic || this.wsPublic.readyState === WebSocket.CLOSED)
+      ) {
+        // A running supervisor opens the socket when its backoff allows.
         this.connectPublic();
       }
     }
