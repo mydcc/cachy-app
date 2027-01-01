@@ -42,6 +42,8 @@ reports `opened`, `frame` and `lost`. The numbers live in `STREAM_TIMING`.
   or when only the private stream is missing, red when it is gone. In paper
   mode market data alone decides it. There is no button. `OfflineBanner` is no
   longer mounted; the component stays.
+- **Rejected key.** A venue that refuses the private login is not asked again,
+  and a message says so once per key, in paper mode too.
 
 This replaces the reconnect budget and the 60 s probe of BUG-0725 and BUG-0788.
 The jitter of BUG-0789 stays.
@@ -63,8 +65,11 @@ and the adapter conformance suite checks that it does.
   still answers leaves the dot green; only the age of the value on screen shows
   it ("Stale quote").
 - The private stream can be gone for up to 3 s before the dot changes.
-- In paper mode the dot says nothing about the private stream, and the account
-  read that reports a rejected key is off there too.
+- In paper mode the dot says nothing about the private stream.
+- A connection that fails before it opens does not count towards the 30 s pause,
+  so that a lost network is retried quickly. A private socket counts as
+  delivering only after its login is confirmed. A venue refusing the handshake is
+  tried every 3 s.
 - Against a venue that is down for long, each socket keeps trying every 3 s.
 
 ### What is now forbidden

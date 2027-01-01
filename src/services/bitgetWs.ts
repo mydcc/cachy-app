@@ -13,6 +13,7 @@ import { settingsState } from "../stores/settings.svelte";
 import { normalizeSymbol, stripLegacyVenueSuffix } from "../utils/symbolUtils";
 import { connectionManager } from "./connectionManager";
 import { StreamSupervisor, toStreamStatus } from "./exchange/streamSupervisor";
+import { noticeRejectedLogin } from "./exchange/loginRejectedNotice";
 import { logger } from "./logger";
 import { safeJsonParse } from "../utils/safeJson";
 import { isOversizedFrame } from "./wsFrameGuard";
@@ -364,7 +365,6 @@ export class BitgetWebSocketService {
 
       ws.onmessage = (event) => {
         if (this.ws !== ws) return;
-        this.lane.frame();
         // BUG-0725: reject before `safeJsonParse`. This also catches a binary
         // or Blob frame, which the parser would otherwise have to fail on.
         if (isOversizedFrame(event.data)) {
@@ -374,6 +374,9 @@ export class BitgetWebSocketService {
           }
           return;
         }
+        // A dropped frame carries nothing, so only this far counts as life.
+        // A private socket delivers nothing before its login is confirmed.
+        if (!this.isPrivateSocket || this.isAuthenticated) this.lane.frame();
         if (event.data === "pong") {
           const now = Date.now();
           if (this.lastPingTime > 0) {
@@ -573,6 +576,8 @@ export class BitgetWebSocketService {
       this.cleanup();
       this.lane.stop();
       if (settingsState.apiProvider === "bitget") marketState.accountStreamStatus = "disconnected";
+      const rejected = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, "bitget");
+      noticeRejectedLogin("Bitget", rejected?.key ?? "");
       return;
     }
 

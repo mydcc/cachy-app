@@ -241,9 +241,36 @@ describe("StreamSupervisor", () => {
     connect(supervisor);
     supervisor.lost();
 
-    vi.advanceTimersByTime(3500);
+    vi.advanceTimersByTime(60_000);
 
-    expect(calls).toBeGreaterThanOrEqual(3);
+    // Thirty tries a second apart, then one every three.
+    expect(calls).toBeGreaterThanOrEqual(35);
+    expect(calls).toBeLessThanOrEqual(45);
+  });
+
+  it("keeps its failure count when start() is called for a new socket", () => {
+    const { socket, supervisor } = make();
+    connect(supervisor);
+    supervisor.lost();
+    // The second attempt is on its way.
+    vi.advanceTimersByTime(1000);
+    supervisor.start();
+    const opens = socket.opens.length;
+    supervisor.lost();
+
+    // A forgotten failure would retry at once.
+    vi.advanceTimersByTime(500);
+
+    expect(socket.opens).toHaveLength(opens);
+  });
+
+  it("gives a silent private socket 4 s before replacing it", () => {
+    const { socket, supervisor } = make("account");
+    connect(supervisor);
+    vi.advanceTimersByTime(3750);
+    expect(socket.drops).toBe(0);
+    vi.advanceTimersByTime(750);
+    expect(socket.drops).toBe(1);
   });
 
   it("watches again after stop and start", () => {

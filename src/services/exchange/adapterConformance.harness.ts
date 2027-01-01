@@ -16,7 +16,7 @@
  */
 
 import { bitunixWs } from "../bitunixWs";
-import { bitgetWs } from "../bitgetWs";
+import { bitgetWs, bitgetWsPrivate } from "../bitgetWs";
 import type { ExchangeId } from "./types";
 
 /**
@@ -40,6 +40,12 @@ export interface AdapterTestHarness {
     getPublicSocket(): WebSocket | null;
     /** The authenticated socket the suite drives onopen / close against. */
     getPrivateSocket(): WebSocket | null;
+    /** Opens the venue's private stream, if `connect` did not, and returns it. */
+    openPrivateStream(): WebSocket | null;
+    /** The venue's answer to a login it accepts. */
+    readonly acceptedLoginFrame: string;
+    /** The venue's answer to a login with a key it refuses. */
+    readonly rejectedLoginFrame: string;
     /**
      * Feed the login-success frame the adapter expects so it begins subscribing
      * to private channels. Adapters that log in autonomously leave this a no-op.
@@ -67,6 +73,13 @@ const bitunixHarness: AdapterTestHarness = {
         // @ts-expect-error bypass private visibility for the conformance suite
         return bitunixWs.wsPrivate as WebSocket | null;
     },
+    openPrivateStream() {
+        bitunixWs.connect();
+        // @ts-expect-error bypass private visibility for the conformance suite
+        return bitunixWs.wsPrivate as WebSocket | null;
+    },
+    acceptedLoginFrame: JSON.stringify({ op: "login", data: { nonce: "n", result: true } }),
+    rejectedLoginFrame: JSON.stringify({ op: "login", data: { nonce: "n", result: false } }),
     simulateLogin() {
         // Bitunix opens its private socket and logs in autonomously; the suite
         // injects payloads directly, so no login frame needs to be faked.
@@ -90,6 +103,13 @@ const bitgetHarness: AdapterTestHarness = {
         // @ts-expect-error bypass private visibility for the conformance suite
         return bitgetWs.ws as WebSocket | null;
     },
+    openPrivateStream() {
+        bitgetWsPrivate.connect(true);
+        // @ts-expect-error bypass private visibility for the conformance suite
+        return bitgetWsPrivate.ws as WebSocket | null;
+    },
+    acceptedLoginFrame: JSON.stringify({ event: "login", code: "00000" }),
+    rejectedLoginFrame: JSON.stringify({ event: "login", code: 30005, msg: "Invalid API key" }),
     simulateLogin(inject: (raw: string) => void) {
         inject(JSON.stringify({ event: "login", code: "00000" }));
     },

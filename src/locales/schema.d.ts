@@ -4034,6 +4034,7 @@ export type TranslationKey =
   | "connection.error"
   | "connection.offline"
   | "connection.webSocket"
+  | "connection.loginRejected"
   | "errors.unknown"
   | "errors.invalidTrade"
   | "errors.priceFetchFailed"

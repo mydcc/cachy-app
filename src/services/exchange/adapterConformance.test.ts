@@ -6,6 +6,8 @@ import { capabilitiesOf } from "../exchangeCapabilities";
 import { accountState } from "../../stores/account.svelte";
 import { settingsState } from "../../stores/settings.svelte";
 import { marketState } from "../../stores/market.svelte";
+import { toastService } from "../toastService.svelte";
+import { MAX_WS_FRAME_BYTES } from "../wsFrameGuard";
 import fs from "fs";
 import path from "path";
 
@@ -245,6 +247,66 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                     expect(first.close).toHaveBeenCalled();
                     expect(publicSocket()).toBeTruthy();
                     expect(publicSocket()).not.toBe(first);
+                });
+
+                it("does not take a dropped oversized frame for data", async () => {
+                    deliver();
+                    await vi.advanceTimersByTimeAsync(1000);
+                    publicSocket().onmessage?.({ data: "x".repeat(MAX_WS_FRAME_BYTES + 1) });
+                    await vi.advanceTimersByTimeAsync(1000);
+
+                    expect(marketState.connectionStatus).toBe("reconnecting");
+                });
+
+                const privateSocket = () => {
+                    const socket = harness().openPrivateStream() as unknown as MockWebSocket;
+                    socket.onopen?.();
+                    return socket;
+                };
+
+                it("reports and replaces a silent private socket", async () => {
+                    const socket = privateSocket();
+                    socket.onmessage?.({ data: harness().acceptedLoginFrame });
+                    socket.onmessage?.({ data: "pong" });
+                    expect(marketState.accountStreamStatus).toBe("connected");
+
+                    await vi.advanceTimersByTimeAsync(3500);
+                    expect(marketState.accountStreamStatus).toBe("reconnecting");
+
+                    await vi.advanceTimersByTimeAsync(1000);
+                    expect(socket.close).toHaveBeenCalled();
+                });
+
+                it("does not call a private socket connected before the login", async () => {
+                    adapter.connection.destroy();
+                    harness().connect(true);
+                    const socket = privateSocket();
+                    socket.onmessage?.({ data: "pong" });
+                    expect(marketState.accountStreamStatus).not.toBe("connected");
+
+                    await vi.advanceTimersByTimeAsync(4500);
+                    expect(socket.close).toHaveBeenCalled();
+                });
+
+                it("says so once when the venue rejects the key, and stops trying", async () => {
+                    const toast = vi.spyOn(toastService, "error");
+                    const socket = privateSocket();
+                    socket.onmessage?.({ data: harness().rejectedLoginFrame });
+                    expect(marketState.accountStreamStatus).toBe("disconnected");
+
+                    const sockets = wsInstances.length;
+                    await vi.advanceTimersByTimeAsync(2000);
+                    // Market data is kept alive; no private socket comes back.
+                    expect(
+                        wsInstances.slice(sockets).filter((ws) => ws.send.mock.calls.some(
+                            ([frame]) => String(frame).includes("login"),
+                        )),
+                    ).toHaveLength(0);
+
+                    privateSocket().onmessage?.({ data: harness().rejectedLoginFrame });
+                    // The logger raises toasts of its own; this one stays 10 s.
+                    expect(toast.mock.calls.filter(([, ms]) => ms === 10_000)).toHaveLength(1);
+                    toast.mockRestore();
                 });
 
                 it("watches the stream again after destroy and connect", async () => {

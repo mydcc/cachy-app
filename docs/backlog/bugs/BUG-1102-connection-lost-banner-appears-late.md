@@ -53,11 +53,11 @@ when only the browser says offline. Not measured on a real connection loss.
 - [x] The browser's `offline` event changes nothing while data flows
 - [x] In paper mode market data alone decides the dot
 - [x] The adapter conformance suite checks the liveness of every venue
+- [x] A rejected API key is reported once, on every venue, in paper mode too
 
 ## Out of scope
 
 - A single channel that stops on a socket that still answers pings.
-- Reporting a rejected API key in paper mode.
 
 ## Links
 

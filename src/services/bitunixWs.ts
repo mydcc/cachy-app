@@ -29,6 +29,7 @@ import { getIntervalMs } from "../utils/utils";
 import { resetSyntheticCandles } from "../utils/syntheticKlines";
 import { connectionManager } from "./connectionManager";
 import { StreamSupervisor, toStreamStatus } from "./exchange/streamSupervisor";
+import { noticeRejectedLogin } from "./exchange/loginRejectedNotice";
 
 
 import { logger } from "./logger";
@@ -418,7 +419,6 @@ export class BitunixWebSocketService {
 
       ws.onmessage = (event) => {
         if (this.wsPublic !== ws) return;
-        this.lanes.public.frame();
         // BUG-0725: reject before the parse, not after. A 100 MB frame must
         // cost one length read, not a JSON allocation on the main thread.
         if (isOversizedFrame(event.data)) {
@@ -428,6 +428,8 @@ export class BitunixWebSocketService {
           }
           return;
         }
+        // A dropped frame carries nothing, so only this far counts as life.
+        this.lanes.public.frame();
         // logger.log("general", "[BitunixWS] Message received!");
 
         try {
@@ -517,7 +519,6 @@ export class BitunixWebSocketService {
 
       ws.onmessage = (event) => {
         if (this.wsPrivate !== ws) return;
-        this.lanes.private.frame();
         // Same cap as the public socket, same reason (BUG-0725).
         if (isOversizedFrame(event.data)) {
           if (!this.oversizedFrameWarnedPrivate) {
@@ -526,6 +527,9 @@ export class BitunixWebSocketService {
           }
           return;
         }
+        // Until the login is confirmed nothing is subscribed: a pong is not data,
+        // and the silence gets the socket replaced.
+        if (this.isAuthenticated) this.lanes.private.frame();
         try {
           // safeJsonParse already handles high-precision numbers correctly by wrapping large numbers in strings
           // before JSON parsing, thus avoiding the overhead of expensive regex matching on the hot path
@@ -787,6 +791,7 @@ export class BitunixWebSocketService {
             this.lanes.private.stop();
             if (settingsState.apiProvider === "bitunix") marketState.accountStreamStatus = "disconnected";
             announcePrivateLoginRejected(rejectedKey);
+            noticeRejectedLogin("Bitunix", rejectedKey);
           }
           return;
         }

@@ -4719,7 +4719,8 @@
     "disconnected": "✗ Waiting for connection...",
     "error": "✗ Connection error",
     "offline": "OFFLINE - CHECK CONNECTION",
-    "webSocket": "WebSocket: {statusText}"
+    "webSocket": "WebSocket: {statusText}",
+    "loginRejected": "{venue} rejected the API key. Please check it in the settings."
   },
   "errors": {
     "unknown": "Unknown error",

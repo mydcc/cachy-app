@@ -208,6 +208,7 @@ export class StreamSupervisor {
 
   private readonly handleOnline = (): void => {
     if (this.phase === "open" && this.fresh) return;
+    if (this.rejections >= STREAM_TIMING.rejectionsBeforePause) return;
     this.failures = 0;
     this.socket.drop();
     this.phase = "waiting";
@@ -244,6 +245,8 @@ export class StreamSupervisor {
         this.socket.open();
       } catch (error) {
         logger.warn("network", "[StreamSupervisor] Opening a socket failed", error);
+        this.attempt();
+        this.lost();
       }
     }
     this.report();
