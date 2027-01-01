@@ -128,6 +128,33 @@ This does not replace the review on 2027-03-05.
 - For the `semantic-release` chain, `npm audit` offers only a major downgrade
   to 21.1.2. Not applied.
 
+## Triage (2027-01-01)
+
+This does not replace the review on 2027-03-05.
+
+- `npm audit --omit=dev` reports 0. After the weekly PR #5177 updated
+  the lockfile, Dependabot lists 37 open alerts (19 high, 13 medium, 5
+  low); the top-level `minimatch` bump (11.0.22 -> 11.0.28 in #5177, then
+  11.0.33) closed its alerts (`GHSA-p9q2-3w37-w9wr` and
+  `GHSA-69rp-mmxg-f33g`).
+- All 37 match at least one bundled copy inside `npm@12.2.3`
+  (`inBundle: true`, pulled by `semantic-release@26.0.3` ->
+  `@semantic-release/npm@14.0.1` -> `npm ^12.2.1`): `tar` 7.5.22 (30
+  alerts), `glob` 13.0.6 (3), `minimatch` 10.2.5 (2),
+  `postcss-selector-parser` 7.1.6 (1) and `promzard` 4.0.0 (1;
+  `patched: null` — no fixed version exists; only reachable through
+  npm's bundled `init-package-json`).
+- Root `overrides` cannot reach bundled dependencies (see `docs/TODO.md`
+  §28). `npm@12.2.3` (published 2026-11-18), `@semantic-release/npm@14.0.1`
+  and `semantic-release@26.0.3` are current; no patched upstream release
+  exists yet. The 37 alerts stay open until a newer `npm` bundles fixed
+  copies.
+- Top-level `tar` 7.5.24 (via `@informalsystems/quint`) still matches 29
+  of the 30 `tar` alerts, but forcing `tar` 8.x closes none of them while
+  the bundled 7.5.22 matches all 30, and `quint` declares `tar ^7.5.13`.
+- The weekly workflow will pick up a newer `npm` tarball automatically.
+  Review remains due on 2027-03-05.
+
 ## Acceptance criteria
 
 - [x] Chosen option recorded here with date. — Resolved via weekly updates
