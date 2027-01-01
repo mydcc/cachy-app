@@ -35,8 +35,8 @@ reports `opened`, `frame` and `lost`. The numbers live in `STREAM_TIMING`.
   once a second while silent: quiet after 3 s, replaced after 4 s, dead after
   5 s.
 - **Reconnect.** Automatic and without an end: at once, then every second,
-  after 30 failures every 3 s, each spread by ±20 %. An attempt that hangs is
-  abandoned after 4 s. A venue that closes fresh connections five times is left
+  after 30 failures every 5 s, each spread by ±20 %. An attempt that hangs is
+  abandoned after 10 s. A venue that closes fresh connections five times is left
   alone for 30 s.
 - **Display.** The dot is green while market data flows, orange when it pauses
   or when only the private stream is missing, red when it is gone. In paper
@@ -69,8 +69,8 @@ and the adapter conformance suite checks that it does.
 - A connection that fails before it opens does not count towards the 30 s pause,
   so that a lost network is retried quickly. A private socket counts as
   delivering only after its login is confirmed. A venue refusing the handshake is
-  tried every 3 s.
-- Against a venue that is down for long, each socket keeps trying every 3 s.
+  tried every 5 s.
+- Against a venue that is down for long, each socket keeps trying every 5 s.
 
 ### What is now forbidden
 

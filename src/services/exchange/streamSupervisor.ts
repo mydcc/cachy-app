@@ -49,7 +49,8 @@ export interface SupervisedSocket {
 
 export const STREAM_TIMING = {
   tickMs: 250,
-  connectTimeoutMs: 4000,
+  /** VPN and mobile handshakes can take well over 4 s. */
+  connectTimeoutMs: 10_000,
   /** Keepalive interval while data flows, for the latency reading. */
   pingEveryMs: 5000,
   pingSpacingMs: 1000,
@@ -57,7 +58,7 @@ export const STREAM_TIMING = {
   stableAfterMs: 10_000,
   retryMs: 1000,
   /** Both sockets of a venue together stay under 300 attempts in 5 minutes. */
-  slowRetryMs: 3000,
+  slowRetryMs: 5000,
   fastRetries: 30,
   /** A venue that keeps closing fresh connections may block the address. */
   rejectionsBeforePause: 5,

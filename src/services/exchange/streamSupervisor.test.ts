@@ -152,7 +152,7 @@ describe("StreamSupervisor", () => {
     expect(socket.opens).toHaveLength(1);
   });
 
-  it("retries every second, later every 3 s, and never gives up", () => {
+  it("retries every second, later every 5 s, and never gives up", () => {
     const { socket, supervisor } = make();
     socket.open = () => {
       socket.opens.push(Date.now());
@@ -164,15 +164,15 @@ describe("StreamSupervisor", () => {
     expect(socket.opens.length).toBeGreaterThanOrEqual(19);
     vi.advanceTimersByTime(600_000);
     const [previous, last] = socket.opens.slice(-2);
-    expect(last - previous).toBe(3000);
-    expect(Date.now() - last).toBeLessThanOrEqual(3000);
+    expect(last - previous).toBe(5000);
+    expect(Date.now() - last).toBeLessThanOrEqual(5000);
   });
 
-  it("abandons an attempt that hangs for 4 s", () => {
+  it("abandons an attempt that hangs for 10 s", () => {
     const { socket, supervisor } = make();
     supervisor.start();
     supervisor.attempt();
-    vi.advanceTimersByTime(3750);
+    vi.advanceTimersByTime(9750);
     expect(socket.drops).toBe(0);
     vi.advanceTimersByTime(500);
     expect(socket.drops).toBe(1);
