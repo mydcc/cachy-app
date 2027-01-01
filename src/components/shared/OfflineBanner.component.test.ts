@@ -27,6 +27,7 @@ import {
   resolveToken,
   themeScopes,
 } from "../../tests/helpers/themeCss";
+import { contrastRatio, parseColorToRgb } from "../../lib/themeColors";
 import en from "../../locales/locales/en.json";
 import OfflineBanner from "./OfflineBanner.svelte";
 import { marketState } from "../../stores/market.svelte";
@@ -177,32 +178,71 @@ describe("BUG-0250: OfflineBanner Component Tests", () => {
     expect(dead).toEqual([]);
   });
 
-  it("is filled with the danger pair, with buttons that carry their own fill", () => {
+  // A red panel is ruled out by design: the warning is a neutral surface with a
+  // red edge and icon.
+  it("is a neutral surface with a red accent and buttons that carry their own fill", () => {
     const banner = mountOffline();
+    const panel = [...banner.classList];
 
-    expect([...banner.classList]).toContain("bg-danger-paired");
+    expect(panel).toEqual(
+      expect.arrayContaining([
+        "bg-bg-secondary",
+        "text-text-primary",
+        "border-b-4",
+        "border-[var(--danger-ink)]",
+      ]),
+    );
+    expect([...(banner.querySelector("svg")?.classList ?? [])]).toContain(
+      "text-[var(--danger-ink)]",
+    );
+    expect([...(banner.querySelector("span")?.classList ?? [])]).toContain(
+      "text-text-secondary",
+    );
+    expect(panel.filter((c) => /^bg-.*(danger|red)/.test(c))).toEqual([]);
     expect(
       [...banner.querySelectorAll("button")].map((button) =>
-        [...button.classList].filter((c) => /^btn-(base|accent|default)$/.test(c)),
+        [...button.classList].filter((c) => c.startsWith("btn-")),
       ),
     ).toEqual([
-      ["btn-base", "btn-accent"],
-      ["btn-base", "btn-default"],
-      ["btn-base", "btn-default"],
+      ["btn-base", "btn-accent", "btn-sm"],
+      ["btn-base", "btn-default", "btn-sm"],
+      ["btn-base", "btn-default", "btn-sm"],
     ]);
   });
 
-  it("has opaque fills for the banner and its buttons in every theme", () => {
+  it("stays opaque and readable in every theme", () => {
     const { root, themes } = themeScopes(parseBlocks(readThemesCss()));
     const scopes = [{ name: "dark", scope: root }, ...themes];
-    const seeThrough = scopes.flatMap(({ name, scope }) =>
-      ["--btn-danger-bg", "--btn-accent-bg", "--btn-default-bg"]
-        .map((token) => [name, token, resolveToken(`var(${token})`, scope)])
-        .filter(([, , value]) => !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value ?? "")),
-    );
+    const opaque = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+    const failures = scopes.flatMap(({ name, scope }) => {
+      const value = (token: string) => resolveToken(`var(${token})`, scope) ?? "";
+      const seeThrough = [
+        "--bg-secondary",
+        "--btn-accent-bg",
+        "--btn-accent-hover-bg",
+        "--btn-default-bg",
+        "--btn-default-hover-bg",
+      ]
+        .filter((token) => !opaque.test(value(token)))
+        .map((token) => `${name} ${token} ${value(token)}`);
+      const surface = parseColorToRgb(value("--bg-secondary"));
+      // Text needs 4.5:1; the edge and the icon are graphics and need 3:1.
+      const faint = (
+        [
+          ["--text-primary", 4.5],
+          ["--text-secondary", 4.5],
+          ["--danger-ink", 3],
+        ] as const
+      ).flatMap(([token, minimum]) => {
+        const colour = parseColorToRgb(value(token));
+        const ratio = surface && colour ? contrastRatio(colour, surface) : 0;
+        return ratio >= minimum ? [] : [`${name} ${token} ${ratio.toFixed(2)}`];
+      });
+      return [...seeThrough, ...faint];
+    });
 
     expect(scopes.length).toBeGreaterThan(25);
-    expect(seeThrough).toEqual([]);
+    expect(failures).toEqual([]);
   });
 
   it("is hidden when connectionStatus is connected", async () => {

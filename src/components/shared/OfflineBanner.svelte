@@ -113,7 +113,7 @@
 
 {#if isOffline}
     <div
-        class="fixed top-0 left-0 right-0 z-[var(--z-toast)] bg-danger-paired"
+        class="fixed top-0 left-0 right-0 z-[var(--z-toast)] bg-bg-secondary text-text-primary border-b-4 border-[var(--danger-ink)]"
         data-testid="offline-banner"
         role="alert"
         aria-live="assertive"
@@ -123,7 +123,7 @@
         >
             <div class="flex items-center gap-3">
                 <svg
-                    class="w-5 h-5"
+                    class="w-5 h-5 text-[var(--danger-ink)]"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                 >
@@ -137,7 +137,7 @@
                     <strong class="font-semibold"
                         >{$_("offline.title")}</strong
                     >
-                    <span class="text-sm"
+                    <span class="text-sm text-text-secondary"
                         >{$_("offline.message")}</span
                     >
                 </div>
