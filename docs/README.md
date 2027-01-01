@@ -60,6 +60,12 @@ and this repository has already paid for that once — see
 | [`GLOBAL-CHAT.md`](GLOBAL-CHAT.md) | What the chat stores, how tokens are issued, retention and erasure |
 | [`wire-format.md`](wire-format.md) | GCX1 compact wire format referenced by the generated gortex skill docs |
 | [`calculation-engine.md`](calculation-engine.md), [`calculation-engine-dev.md`](calculation-engine-dev.md) | The technicals indicator engine: engine selection, degradation, and how to add an indicator |
+| [`blood-inventory-step1.md`](blood-inventory-step1.md) | Blood evaluation step 1 — current-state inventory of Cachy areas at `8b6844484` (point-in-time snapshot) |
+| [`blood-step2-abgleich.md`](blood-step2-abgleich.md) | Blood evaluation step 2 — per-area match against Blood v0.0.30 building blocks, with source citations |
+| [`blood-step3-einordnung.md`](blood-step3-einordnung.md) | Blood evaluation step 3 — one category per area (`replace`, `stays`, `mixed`) under the money-first gate |
+| [`blood-step4-zielbild-plan.md`](blood-step4-zielbild-plan.md) | Blood evaluation step 4 — desktop and browser target-picture plan with open human decisions D1–D5 (no decision made) |
+| [`blood-step5-backlog.md`](blood-step5-backlog.md) | Blood evaluation step 5 — historical record of the draft backlog items created and later removed |
+| [`blood-step6-spike.md`](blood-step6-spike.md) | Blood evaluation step 6 — outside-repo spike results for three Decimal kernels and decimal money examples |
 | [`bitunix-api/`](bitunix-api/README.md) | Bitunix API notes and quick reference |
 | [`bitget-api/`](bitget-api/README.md) | Bitget Classic Futures API reference — all 67 endpoints, and the V1 decommission (BUG-0576) |
 | [`backlog/ideas/IDEA-0326-feedback-system.md`](backlog/ideas/IDEA-0326-feedback-system.md) | The in-app feedback path |
