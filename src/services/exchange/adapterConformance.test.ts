@@ -399,6 +399,35 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                     }
                 });
 
+                it("books account data only from the logged-in private socket", () => {
+                    const order = loadFixture(adapter.id, "order");
+                    const position = loadFixture(adapter.id, "position");
+                    adapter.connection.destroy();
+                    accountState.reset();
+                    harness().connect(true);
+                    const socket = privateSocket();
+                    const market = publicSocket();
+                    market.onopen?.();
+
+                    for (const ws of [market, socket]) {
+                        ws.onmessage?.({ data: order });
+                        ws.onmessage?.({ data: position });
+                    }
+                    expect(accountState.openOrders).toHaveLength(0);
+                    expect(accountState.positions).toHaveLength(0);
+
+                    socket.onmessage?.({ data: harness().acceptedLoginFrame });
+                    market.onmessage?.({ data: order });
+                    market.onmessage?.({ data: position });
+                    expect(accountState.openOrders).toHaveLength(0);
+                    expect(accountState.positions).toHaveLength(0);
+
+                    socket.onmessage?.({ data: order });
+                    socket.onmessage?.({ data: position });
+                    expect(accountState.openOrders).toHaveLength(1);
+                    expect(accountState.positions).toHaveLength(1);
+                });
+
                 it("ignores a login answer on the market socket", async () => {
                     deliver();
                     const socket = publicSocket();

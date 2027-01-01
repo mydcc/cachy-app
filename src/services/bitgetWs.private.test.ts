@@ -434,6 +434,8 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
     beforeEach(() => {
       withCredentials();
       openPrivateSocket();
+      // Orders are booked only after the venue confirms the login.
+      internals.handleMessage({ event: "login", code: "0" });
     });
 
     afterEach(() => {

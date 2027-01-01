@@ -85,9 +85,9 @@ const bitunixHarness: AdapterTestHarness = {
     },
     acceptedLoginFrame: JSON.stringify({ op: "login", data: { nonce: "n", result: true } }),
     rejectedLoginFrame: JSON.stringify({ op: "login", data: { nonce: "n", result: false } }),
-    simulateLogin() {
-        // Bitunix opens its private socket and logs in autonomously; the suite
-        // injects payloads directly, so no login frame needs to be faked.
+    simulateLogin(inject: (raw: string) => void) {
+        // Account frames are booked only after the venue confirms the login.
+        inject(this.acceptedLoginFrame);
     },
     reconnectBackoffMs: RECONNECT_BACKOFF_MS,
     getSubscriptionCount() {
@@ -120,6 +120,8 @@ const bitgetHarness: AdapterTestHarness = {
     acceptedLoginFrame: JSON.stringify({ event: "login", code: "00000" }),
     rejectedLoginFrame: JSON.stringify({ event: "login", code: 30005, msg: "Invalid API key" }),
     simulateLogin(inject: (raw: string) => void) {
+        // Account frames arrive on the private socket only, once logged in.
+        (this.openPrivateStream() as unknown as { onopen?: () => void }).onopen?.();
         inject(JSON.stringify({ event: "login", code: "00000" }));
     },
     reconnectBackoffMs: RECONNECT_BACKOFF_MS,

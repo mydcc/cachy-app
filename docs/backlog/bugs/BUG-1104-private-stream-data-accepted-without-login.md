@@ -2,7 +2,7 @@
 id: BUG-1104
 title: Account data from a venue socket is booked without a confirmed login
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -26,8 +26,9 @@ the connection is shown as live.
 `handleMessage` in `src/services/bitgetWs.ts` check neither `isAuthenticated`
 nor `isPrivateSocket`. The same code is on `develop` before ADR-0040.
 
-For Bitunix a reviewer reported the same for `dispatchMessage` in
-`src/services/bitunixWs.ts`; this has not been checked.
+**Demonstrated** for both venues: the conformance case "books account data only
+from the logged-in private socket" failed before the fix. Bitunix booked order,
+position, balance and TP/SL frames regardless of socket and login.
 
 Nobody has observed a venue sending such a frame.
 
@@ -38,13 +39,14 @@ Frames are routed by channel name only.
 ## Fix
 
 Drop account frames unless they arrive on the authenticated private socket.
-Confirm the Bitunix path first.
+A dropped frame is logged once per service. Both venues subscribe the account
+channels only after the login answer, and Bitunix also requests a resync then.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the defect per affected venue and fails without the fix
-- [ ] Account frames before the login answer, or on the market socket, are not booked
-- [ ] Account frames after a confirmed login are booked as before
+- [x] A test reproduces the defect per affected venue and fails without the fix
+- [x] Account frames before the login answer, or on the market socket, are not booked
+- [x] Account frames after a confirmed login are booked as before
 
 ## Out of scope
 

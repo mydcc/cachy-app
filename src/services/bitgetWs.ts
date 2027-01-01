@@ -122,6 +122,7 @@ export class BitgetWebSocketService {
   private syntheticSubs: Map<string, number> = new Map();
 
   private isAuthenticated = false;
+  private warnedUnconfirmedData = false;
   /** The key the open private socket sent its login with. */
   private loginApiKey = "";
   private isDestroyed = false;
@@ -596,6 +597,17 @@ export class BitgetWebSocketService {
     // The branches below therefore keep handling what the socket delivers; what
     // we refuse is asking for more of it.
     const channel = msg.arg.channel;
+    // Account data counts only from the socket whose login the venue confirmed (BUG-1104).
+    if (
+      (PRIVATE_CHANNELS as readonly string[]).includes(channel) &&
+      !(this.isPrivateSocket && this.isAuthenticated)
+    ) {
+      if (!this.warnedUnconfirmedData) {
+        this.warnedUnconfirmedData = true;
+        logger.warn("network", `[WS-Bitget] Dropped "${channel}" data without a confirmed login`, undefined, true);
+      }
+      return;
+    }
     // BUG-0598: V2 pushes are keyed by the bare pair (`BTCUSDT`), and since
     // BUG-0599 `normalizeSymbol` produces exactly that, so the wire spelling and
     // the store key are the same string. Writing under the wire spelling can no
