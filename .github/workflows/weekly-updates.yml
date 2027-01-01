@@ -92,7 +92,10 @@ jobs:
         if: steps.update.outputs.has_updates == 'true'
         uses: peter-evans/create-pull-request@v8
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          # GITHUB_TOKEN makes github-actions[bot] the PR author, which the
+          # first_time_contributors approval policy parks as action_required;
+          # its checks never run. A user token starts them like any other PR.
+          token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           commit-message: "chore(deps): weekly dependency updates"
           title: "chore(deps): weekly dependency updates"
           branch: "chore/weekly-updates"
