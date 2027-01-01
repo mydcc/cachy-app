@@ -39,6 +39,7 @@ import { accountState } from "../stores/account.svelte";
 import { marketState } from "../stores/market.svelte";
 import { settingsState } from "../stores/settings.svelte";
 import { connectionManager } from "./connectionManager";
+import { logger } from "./logger";
 
 const V2_PRIVATE_URL = "wss://ws.bitget.com/v2/ws/private";
 const V2_PUBLIC_URL = "wss://ws.bitget.com/v2/ws/public";
@@ -145,38 +146,88 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
       expect(typeof login?.args?.[0]?.sign).toBe("string");
     });
 
-    function connectTwiceDuringHandshake(between: () => void = () => {}) {
+    type Keys = { key: string; secret: string; passphrase?: string };
+
+    function useKeys(keys: Keys) {
+      settingsState.accounts = [{ id: "acct-1", name: "Bitget", exchange: "bitget", keys }];
+    }
+
+    function lastSocket(): MockWebSocket {
+      return MockWebSocket.instances[MockWebSocket.instances.length - 1];
+    }
+
+    function startHandshake(keys: Keys = { key: "k", secret: "s", passphrase: "p" }): MockWebSocket {
       withCredentials();
+      useKeys(keys);
       service = new BitgetWebSocketService({ url: V2_PRIVATE_URL, isPrivate: true });
       internals = service as unknown as WsInternals;
       internals.connect();
-      const socket = MockWebSocket.instances[MockWebSocket.instances.length - 1];
+      const socket = lastSocket();
       socket.readyState = MockWebSocket.CONNECTING;
-      between();
-      internals.connect();
-      socket.readyState = MockWebSocket.OPEN;
-      socket.onopen?.();
-      return socket.frames().filter((f) => f.op === "login");
+      return socket;
     }
 
+    function open(socket: MockWebSocket) {
+      socket.readyState = MockWebSocket.OPEN;
+      socket.onopen?.();
+    }
+
+    function logins(socket: MockWebSocket) {
+      return socket.frames().filter((f) => f.op === "login").map((f) => f.args?.[0]);
+    }
+
+    const changes: Array<[string, Keys]> = [
+      ["account", { key: "k2", secret: "s2", passphrase: "p2" }],
+      ["secret", { key: "k", secret: "s2", passphrase: "p" }],
+      ["passphrase", { key: "k", secret: "s", passphrase: "p2" }],
+    ];
+
     it("still logs in when connect() is called again during the handshake (BUG-1105)", () => {
-      expect(connectTwiceDuringHandshake()).toHaveLength(1);
+      const socket = startHandshake();
+      internals.connect();
+      open(socket);
+
+      expect(logins(socket)).toHaveLength(1);
       expect(MockWebSocket.instances).toHaveLength(1);
       // The secret is gone once the frame is on the wire.
       expect((service as unknown as { pendingKeys: unknown }).pendingKeys).toBeNull();
     });
 
-    it("sends no login with the keys of an account left during the handshake", () => {
-      const logins = connectTwiceDuringHandshake(() => {
-        settingsState.accounts = [{
-          id: "acct-1",
-          name: "Bitget",
-          exchange: "bitget",
-          keys: { key: "k2", secret: "s2", passphrase: "p2" },
-        }];
-      });
+    it.each(changes)("reconnects at once when connect() sees another %s mid-handshake", (_what, keys) => {
+      const stale = startHandshake();
+      useKeys(keys);
+      internals.connect();
 
-      expect(logins).toHaveLength(0);
+      expect(stale.close).toHaveBeenCalled();
+      expect(MockWebSocket.instances).toHaveLength(2);
+      open(stale);
+      open(lastSocket());
+      expect(logins(stale)).toHaveLength(0);
+      expect(logins(lastSocket())).toMatchObject([{ apiKey: keys.key, passphrase: keys.passphrase }]);
+    });
+
+    it.each(changes)("sends no login with an outdated %s when the socket opens", (_what, keys) => {
+      const stale = startHandshake();
+      const warn = vi.spyOn(logger, "warn");
+      useKeys(keys);
+      open(stale);
+
+      expect(logins(stale)).toHaveLength(0);
+      expect(stale.close).toHaveBeenCalled();
+      expect(MockWebSocket.instances).toHaveLength(2);
+      open(lastSocket());
+      expect(logins(lastSocket())).toMatchObject([{ apiKey: keys.key, passphrase: keys.passphrase }]);
+      expect(warn).toHaveBeenCalledWith("network", expect.stringContaining("credentials changed"));
+    });
+
+    it("takes a missing and an empty passphrase for the same", () => {
+      const socket = startHandshake({ key: "k", secret: "s", passphrase: "" });
+      useKeys({ key: "k", secret: "s" });
+      internals.connect();
+      open(socket);
+
+      expect(MockWebSocket.instances).toHaveLength(1);
+      expect(logins(socket)).toHaveLength(1);
     });
 
     it("refuses to connect without credentials instead of retry-looping", () => {

@@ -42,6 +42,8 @@ long the secret is held beyond the login frame.
 - [x] A test reproduces the defect and fails without the fix
 - [x] A second `connect()` during the handshake still ends in one login
 - [x] The secret is cleared once the login frame is sent or the socket is torn down
+- [x] Credentials that changed during the handshake reconnect at once, and no
+      login is sent with the old ones
 
 ## Out of scope
 

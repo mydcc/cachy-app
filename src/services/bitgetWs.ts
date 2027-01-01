@@ -188,6 +188,16 @@ export class BitgetWebSocketService {
     );
   }
 
+  /** Whether these are still the credentials of the active account. */
+  private isStillActive(held: { key: string; secret: string; passphrase?: string }): boolean {
+    const active = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, "bitget");
+    return (
+      held.key === active.key &&
+      held.secret === active.secret &&
+      (held.passphrase ?? "") === (active.passphrase ?? "")
+    );
+  }
+
   private isWanted(): boolean {
     if (settingsState.apiProvider !== "bitget") return false;
     if (!settingsState.entitlement?.capabilities?.marketData) return false;
@@ -271,14 +281,11 @@ export class BitgetWebSocketService {
         (this.ws.readyState === WebSocket.OPEN ||
           this.ws.readyState === WebSocket.CONNECTING)
       ) {
-        // BUG-1105: a handshake in flight still needs its login, but never
-        // with the keys of an account the trader has left since.
-        const held = this.pendingKeys;
-        const active = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, "bitget");
-        if (held && (held.key !== active.key || held.secret !== active.secret || held.passphrase !== active.passphrase)) {
-          this.pendingKeys = null;
-        }
-        return;
+        // BUG-1105: a handshake in flight keeps its login and finishes.
+        if (!this.pendingKeys || this.isStillActive(this.pendingKeys)) return;
+        // The account changed under it: waiting for the supervisor would
+        // leave the trader without account data for seconds.
+        logger.warn("network", "[WS-Bitget] The credentials changed during the handshake, reconnecting");
       }
       // FEAT-0026: `force` was accepted and then ignored here, unlike
       // `bitunixWs.connectPrivate`, which honours it for exactly this
@@ -332,6 +339,15 @@ export class BitgetWebSocketService {
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
+
+        // The settings may have changed since `connect()` read the keys, and
+        // a login with the old ones would book the wrong account's data.
+        if (this.pendingKeys && !this.isStillActive(this.pendingKeys)) {
+          logger.warn("network", "[WS-Bitget] The credentials changed before the login, reconnecting");
+          this.cleanup();
+          this.connect();
+          return;
+        }
 
         if (settingsState.enableNetworkLogs) {
           logger.log("network", "[WS-Bitget] Connected");
