@@ -727,7 +727,8 @@ class AccountManager {
       if (index !== -1) rows.splice(index, 1);
     } else if (index !== -1) {
       const row = rows[index];
-      const side = (data.side?.toLowerCase() as Position["side"] | undefined) ?? row.side;
+      // An empty side says nothing, as on the live path.
+      const side = data.side ? (data.side.toLowerCase() as Position["side"]) : row.side;
       rows[index] = {
         ...updatedPosition(row, data, side),
         positionId: row.positionId,

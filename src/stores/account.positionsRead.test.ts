@@ -44,7 +44,16 @@ describe("hydratePositions with pushes that arrived during the read", () => {
         expect(accountState.positions[0].liquidationPrice.toString()).toBe("50");
     });
 
-    it("removes the row a close push belongs to", () => {
+    it("keeps the side of a row when the push sends an empty one", () => {
+    const read = accountState.beginPositionsRead();
+    accountState.hydratePositions(restRows("2"), "live");
+    accountState.updatePositionFromWs({ ...push("3"), side: "" });
+    accountState.hydratePositions(restRows("2"), "live", read);
+
+    expect(accountState.positions.map((p) => p.side)).toEqual(["long"]);
+  });
+
+  it("removes the row a close push belongs to", () => {
         const read = accountState.beginPositionsRead();
         accountState.updatePositionFromWs(push("0"));
         accountState.hydratePositions(restRows("2"), "live", read);
