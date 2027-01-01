@@ -52,7 +52,7 @@ BUG-1046 moved the order panel size and close delay into
 
 - [x] Every component under `src/` was checked and the findings are listed
 - [x] No raw palette colour classes or hardcoded colours remain, apart from
-      those listed with a reason in the colour tests and two rules in
+      those listed with a reason in the colour tests and five rules in
       `themes.css` (BUG-1097)
 - [x] Spacing, size, font-size and layer values come from tokens, or carry a
       reason: the remaining literals are counted in the token tests, which the
@@ -125,7 +125,7 @@ Open at that point: literal colours in chart or canvas code, including fallbacks
   lights, 3D tints, the classic fire, the brand mark, user defaults).
   `scriptColours.structure.test.ts` lists the files with count and reason and
   names the forms it does not see. `themes.css` is read by neither colour test;
-  two rules in it still hold a literal. Not checked in a browser.
+  five rules in it still hold literals (BUG-1097). Not checked in a browser.
 - Visual comparison before closing: steps 5a to 6 were compared in Chromium,
   the build before step 5a against `develop`. 120 views in the dark, light and
   VIP themes showed no different pixel, computed style or element. Not covered:
