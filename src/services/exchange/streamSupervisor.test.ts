@@ -273,6 +273,17 @@ describe("StreamSupervisor", () => {
     expect(socket.drops).toBe(1);
   });
 
+  it("gives a socket that has not delivered yet 6 s", () => {
+    const { socket, supervisor } = make();
+    supervisor.start();
+    supervisor.attempt();
+    supervisor.opened();
+    vi.advanceTimersByTime(5750);
+    expect(socket.drops).toBe(0);
+    vi.advanceTimersByTime(500);
+    expect(socket.drops).toBe(1);
+  });
+
   it("watches again after stop and start", () => {
     const { socket, supervisor } = make();
     connect(supervisor);

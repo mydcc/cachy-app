@@ -284,8 +284,48 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                     socket.onmessage?.({ data: "pong" });
                     expect(marketState.accountStreamStatus).not.toBe("connected");
 
-                    await vi.advanceTimersByTimeAsync(4500);
+                    await vi.advanceTimersByTimeAsync(6500);
                     expect(socket.close).toHaveBeenCalled();
+                });
+
+                /** The next market socket, as soon as the supervisor opens one. */
+                const nextSocket = async (previous?: MockWebSocket) => {
+                    for (let t = 0; t < 60_000; t += 250) {
+                        const socket = publicSocket();
+                        if (socket && socket !== previous) return socket;
+                        await vi.advanceTimersByTimeAsync(250);
+                    }
+                    throw new Error("no new market socket within 60 s");
+                };
+
+                it("retries a failing venue every second, then every 5 s", async () => {
+                    vi.spyOn(Math, "random").mockReturnValue(0.5);
+                    const opens: number[] = [];
+                    let socket: MockWebSocket | undefined;
+                    for (let i = 0; i < 35; i++) {
+                        socket = await nextSocket(socket);
+                        opens.push(Date.now());
+                        socket.onclose?.({ code: 1006, reason: "" });
+                    }
+
+                    expect(opens[20] - opens[19]).toBeLessThanOrEqual(1250);
+                    expect(opens[34] - opens[33]).toBeGreaterThanOrEqual(5000);
+                    expect(opens[34] - opens[33]).toBeLessThanOrEqual(5250);
+                });
+
+                it("pauses 30 s when the venue keeps dropping fresh connections", async () => {
+                    vi.spyOn(Math, "random").mockReturnValue(0.5);
+                    let socket: MockWebSocket | undefined;
+                    for (let i = 0; i < 5; i++) {
+                        socket = await nextSocket(socket);
+                        socket.onopen?.();
+                        deliver();
+                        socket.onclose?.({ code: 1008, reason: "" });
+                    }
+                    const dropped = Date.now();
+                    await nextSocket(socket);
+
+                    expect(Date.now() - dropped).toBeGreaterThanOrEqual(30_000);
                 });
 
                 it("says so once when the venue rejects the key, and stops trying", async () => {

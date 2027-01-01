@@ -63,6 +63,8 @@ export const STREAM_TIMING = {
   /** A venue that keeps closing fresh connections may block the address. */
   rejectionsBeforePause: 5,
   rejectedRetryMs: 30_000,
+  /** A socket that has not delivered yet gets longer than an established one. */
+  firstFrameMs: 6000,
   market: { pingIdleMs: 500, quietMs: 1500, restartMs: 3000, deadMs: 5000 },
   account: { pingIdleMs: 500, quietMs: 3000, restartMs: 4000, deadMs: 5000 },
 } as const;
@@ -254,7 +256,8 @@ export class StreamSupervisor {
   };
 
   private watch(now: number): void {
-    const { pingIdleMs, restartMs } = STREAM_TIMING[this.kind];
+    const { pingIdleMs } = STREAM_TIMING[this.kind];
+    const restartMs = this.fresh ? STREAM_TIMING[this.kind].restartMs : STREAM_TIMING.firstFrameMs;
     const silent = now - Math.max(this.lastFrameAt, this.openedAt);
 
     // Silence alone is not enough: a ping must have had its time to come back.

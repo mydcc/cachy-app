@@ -523,7 +523,13 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             let answer: () => void = () => undefined;
             venue.holdPending = new Promise<void>((resolve) => (answer = resolve));
 
-            (bitunixWs as unknown as { cleanup: (type: "private") => void }).cleanup("private");
+            const ws = bitunixWs as unknown as {
+                wsPrivate: { close: () => void } | null;
+                cleanup: (type: "private") => void;
+            };
+            // A drop has a socket to lose; without one there is no gap to report.
+            ws.wsPrivate = { close: () => undefined };
+            ws.cleanup("private");
             openPosition(openings[openings.length - 1]);
 
             await vi.waitFor(() => expect(venue.pendingReads).toBeGreaterThan(readsBefore), { timeout: 5_000 });

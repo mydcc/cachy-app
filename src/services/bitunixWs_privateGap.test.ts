@@ -52,12 +52,22 @@ describe("the private stream names its gaps", () => {
   it("tells a listener when the private stream is torn down", () => {
     const gap = vi.fn();
     unsubscribe = onPrivateStreamGap(gap);
+    internals.wsPrivate = { close: vi.fn() } as unknown as WebSocket;
 
     internals.cleanup("private");
 
     expect(gap).toHaveBeenCalledTimes(1);
     // FEAT-0967: no session had authenticated, so nothing was lost.
     expect(gap).toHaveBeenCalledWith("aborted");
+  });
+
+  it("names no gap when there was neither a socket nor a session", () => {
+    const gap = vi.fn();
+    unsubscribe = onPrivateStreamGap(gap);
+
+    internals.cleanup("private");
+
+    expect(gap).not.toHaveBeenCalled();
   });
 
   it("names a teardown of an authenticated stream as such", () => {
@@ -119,6 +129,7 @@ describe("the private stream names its gaps", () => {
       throw new Error("listener broke");
     });
     onPrivateStreamGap(gap)();
+    internals.wsPrivate = { close: vi.fn() } as unknown as WebSocket;
 
     expect(() => internals.cleanup("private")).not.toThrow();
     expect(gap).not.toHaveBeenCalled();

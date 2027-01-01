@@ -616,6 +616,7 @@ export class BitunixWebSocketService {
       }
       this.wsPublic = null;
     } else {
+      const hadSocket = this.wsPrivate !== null;
       if (this.wsPrivate) {
         this.wsPrivate.onopen = null;
         this.wsPrivate.onmessage = null;
@@ -636,7 +637,8 @@ export class BitunixWebSocketService {
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
       // see the onclose hook above for why this is also needed there.
       accountState.markBalanceUnmeasured();
-      announcePrivateStreamGap(hadSession ? "teardown" : "aborted");
+      // Without a socket or a session there was nothing to miss.
+      if (hadSocket || hadSession) announcePrivateStreamGap(hadSession ? "teardown" : "aborted");
     }
   }
 

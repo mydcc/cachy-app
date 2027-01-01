@@ -34,6 +34,8 @@ reports `opened`, `frame` and `lost`. The numbers live in `STREAM_TIMING`.
 - **Private socket.** It says nothing while nothing happens, so it is pinged
   once a second while silent: quiet after 3 s, replaced after 4 s, dead after
   5 s.
+- **New socket.** A socket that has not delivered yet is replaced after 6 s,
+  so that a high latency link can connect.
 - **Reconnect.** Automatic and without an end: at once, then every second,
   after 30 failures every 5 s, each spread by ±20 %. An attempt that hangs is
   abandoned after 10 s. A venue that closes fresh connections five times is left
