@@ -18,6 +18,16 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { compile } from "tailwindcss";
+import {
+  parseBlocks,
+  readThemesCss,
+  resolveToken,
+  themeScopes,
+} from "../../tests/helpers/themeCss";
+import { contrastRatio, parseColorToRgb } from "../../lib/themeColors";
 import en from "../../locales/locales/en.json";
 import OfflineBanner from "./OfflineBanner.svelte";
 import { marketState } from "../../stores/market.svelte";
@@ -76,6 +86,20 @@ vi.mock("../../locales/i18n", () => {
   };
 });
 
+/** Tailwind's default theme plus the `@theme` blocks of `app.css`. */
+function utilityCompiler() {
+  const read = (path: string) => readFileSync(join(process.cwd(), path), "utf-8");
+  const app = read("src/app.css").match(/@theme(?: static)? \{[^}]*\}/g) ?? [];
+  return compile(
+    [read("node_modules/tailwindcss/theme.css"), ...app, "@tailwind utilities;"].join("\n"),
+  );
+}
+
+/** The class names that a piece of CSS selects, unescaped. */
+function classesIn(css: string): string[] {
+  return [...css.matchAll(/\.((?:\\.|[\w-])+)/g)].map((m) => m[1].replace(/\\/g, ""));
+}
+
 describe("BUG-0250: OfflineBanner Component Tests", () => {
   let target: HTMLElement;
   let component: ReturnType<typeof mount> | null = null;
@@ -117,6 +141,108 @@ describe("BUG-0250: OfflineBanner Component Tests", () => {
 
     const banner = target.querySelector('[data-testid="offline-banner"]');
     expect(banner).not.toBeNull();
+  });
+
+  const mountOffline = () => {
+    marketState.connectionStatus = "disconnected";
+    component = mount(OfflineBanner, { target });
+    flushSync();
+    return target.querySelector('[data-testid="offline-banner"]') as HTMLElement;
+  };
+
+  // BUG-1099: colour classes that no token defines painted nothing at all.
+  it("carries no class that compiles to nothing", async () => {
+    const banner = mountOffline();
+    const elements = [banner, ...banner.querySelectorAll("*")];
+    const classes = [...new Set(elements.flatMap((el) => [...el.classList]))].filter(
+      (name) => !name.startsWith("svelte-"),
+    );
+    const utilities = new Set(classesIn((await utilityCompiler()).build(classes)));
+    // A theme rule counts only where one element carries all of its classes:
+    // `.btn-accent` paints nothing without `.btn-base`.
+    const themeRules = parseBlocks(readThemesCss())
+      .flatMap((block) => block.selector.split(","))
+      .map((selector) => selector.trim())
+      .filter((selector) => /^(\.[\w-]+)+$/.test(selector))
+      .map(classesIn);
+    const paints = (el: Element, name: string) =>
+      utilities.has(name) ||
+      themeRules.some(
+        (rule) => rule.includes(name) && rule.every((part) => el.classList.contains(part)),
+      );
+    const dead = classes.filter((name) =>
+      elements.some((el) => el.classList.contains(name) && !paints(el, name)),
+    );
+
+    expect(classes.length).toBeGreaterThan(10);
+    expect(dead).toEqual([]);
+  });
+
+  // A red panel is ruled out by design: the warning is a neutral surface with a
+  // red edge and icon.
+  it("is a neutral surface with a red accent and buttons that carry their own fill", () => {
+    const banner = mountOffline();
+    const panel = [...banner.classList];
+
+    expect(panel).toEqual(
+      expect.arrayContaining([
+        "bg-bg-secondary",
+        "text-text-primary",
+        "border-b-4",
+        "border-[var(--danger-ink)]",
+      ]),
+    );
+    expect([...(banner.querySelector("svg")?.classList ?? [])]).toContain(
+      "text-[var(--danger-ink)]",
+    );
+    expect([...(banner.querySelector("span")?.classList ?? [])]).toContain(
+      "text-text-secondary",
+    );
+    expect(panel.filter((c) => /^bg-.*(danger|red)/.test(c))).toEqual([]);
+    expect(
+      [...banner.querySelectorAll("button")].map((button) =>
+        [...button.classList].filter((c) => c.startsWith("btn-")),
+      ),
+    ).toEqual([
+      ["btn-base", "btn-accent", "btn-sm"],
+      ["btn-base", "btn-default", "btn-sm"],
+      ["btn-base", "btn-default", "btn-sm"],
+    ]);
+  });
+
+  it("stays opaque and readable in every theme", () => {
+    const { root, themes } = themeScopes(parseBlocks(readThemesCss()));
+    const scopes = [{ name: "dark", scope: root }, ...themes];
+    const opaque = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+    const failures = scopes.flatMap(({ name, scope }) => {
+      const value = (token: string) => resolveToken(`var(${token})`, scope) ?? "";
+      const seeThrough = [
+        "--bg-secondary",
+        "--btn-accent-bg",
+        "--btn-accent-hover-bg",
+        "--btn-default-bg",
+        "--btn-default-hover-bg",
+      ]
+        .filter((token) => !opaque.test(value(token)))
+        .map((token) => `${name} ${token} ${value(token)}`);
+      const surface = parseColorToRgb(value("--bg-secondary"));
+      // Text needs 4.5:1; the edge and the icon are graphics and need 3:1.
+      const faint = (
+        [
+          ["--text-primary", 4.5],
+          ["--text-secondary", 4.5],
+          ["--danger-ink", 3],
+        ] as const
+      ).flatMap(([token, minimum]) => {
+        const colour = parseColorToRgb(value(token));
+        const ratio = surface && colour ? contrastRatio(colour, surface) : 0;
+        return ratio >= minimum ? [] : [`${name} ${token} ${ratio.toFixed(2)}`];
+      });
+      return [...seeThrough, ...faint];
+    });
+
+    expect(scopes.length).toBeGreaterThan(25);
+    expect(failures).toEqual([]);
   });
 
   it("is hidden when connectionStatus is connected", async () => {

@@ -2,7 +2,7 @@
 id: BUG-1099
 title: The connection-lost banner has no background and no warning colour
 type: bug
-status: specced
+status: done
 priority: P2
 milestone: none
 editions: [community, pro, private]
@@ -41,17 +41,41 @@ does not carry. No workflow runs that spec. It was not run here either.
 
 ## Fix
 
-Use the theme's paired classes (`AGENTS.md`, Theming) and give the banner an
-opaque background. Make the e2e spec select something the banner carries.
+Give the banner an opaque, neutral theme surface with a red edge and icon, and
+use the button classes. A red background is ruled out (maintainer, 2027-01-01).
+Make the e2e spec select something the banner carries.
 
 ## Acceptance criteria
 
-- [ ] A test fails before the fix because a class on the banner compiles to
+- [x] A test fails before the fix because a class on the banner compiles to
       nothing
-- [ ] The banner has an opaque background and the danger colour in the dark,
-      light and VIP themes
-- [ ] The buttons are readable on that background in those themes
-- [ ] The e2e spec finds the banner
+- [x] The banner has an opaque neutral surface with a red edge and icon, no red
+      background
+- [x] Title and message are readable on it in every theme
+- [x] The buttons are readable on that background in the dark, light and VIP
+      themes
+- [x] The e2e spec finds the banner
+
+## Result
+
+The surface is the theme's `--bg-secondary`: dark grey-blue in the dark theme,
+dark grey in VIP, white in light. Edge and icon use `--danger-ink`; the VIP
+theme defines its danger colour as grey, so there they are grey. A test holds
+4.5:1 for title and message and 3:1 for edge and icon in every theme. Enabled
+button labels measured 5.7:1 or more by hand; no test holds that figure.
+
+Now that it is opaque it hides what lies below it: 72px on desktop, up to 180px
+on a phone. On a phone this includes the close button of the settings window,
+which the banner already blocked for clicks while it was transparent.
+
+The three banner tests of the e2e spec passed in five repeats, on a machine
+without access to an exchange. The banner is up before the app has connected, so
+the first test may see it without the offline step having done anything. With
+access the app reconnects on its own, so the reconnect test may fail; that was
+not run. The rapid-transition test does not prove that the banner left in
+between. The fourth test looks for `.connection-status`, which nothing in
+`src/` carries; it failed before and is now marked `fixme`. No workflow runs
+the spec.
 
 ## Out of scope
 
