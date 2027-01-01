@@ -19,12 +19,10 @@
     import { onDestroy, onMount } from "svelte";
     import { CONSTANTS, icons } from "../../../lib/constants";
     const majorsSet = new Set(CONSTANTS.MAJORS);
-    import { _, locale } from "../../../locales/i18n";
-    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
+    import { _ } from "../../../locales/i18n";
+    import { formatDecimalFixed, groupThousands } from "../../../lib/i18n/formatDecimal";
     import { Decimal } from "decimal.js";
     // FEAT-0998 - figures are written in the app's language.
-    const intlTag = $derived(intlTagFor($locale));
     import { tradeState } from "../../../stores/trade.svelte";
     import { activeExchange } from "../../../services/exchange";
     import { marketWatcher } from "../../../services/marketWatcher";
@@ -268,7 +266,7 @@
             </div>
 
             <div class="text-xs text-[var(--text-secondary)] font-mono">
-                {$_("symbolPicker.pairsCount", { values: { count: sortedAndFilteredSymbols.length } })}
+                {$_("symbolPicker.pairsCount", { values: { count: groupThousands(String(sortedAndFilteredSymbols.length)) } })}
             </div>
         </div>
 
@@ -326,7 +324,7 @@
         </div>
     </div>
 
-    <div class="symbol-grid overflow-y-auto max-h-[500px] scrollbar-thin pr-1">
+    <div class="symbol-grid overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin pr-1">
         {#if sortedAndFilteredSymbols.length === 0}
             <div class="text-center py-12 text-[var(--text-secondary)]">
                 {$_("symbolPicker.noSymbolsFound")}
@@ -356,15 +354,15 @@
 
                         {#if change !== null}
                             <span
-                                class="text-[10px] mt-1 px-1.5 py-0.5 rounded {change >=
+                                class="text-10px mt-1 px-1.5 py-0.5 rounded {change >=
                                 0
-                                    ? 'text-green-400 bg-green-400/10'
-                                    : 'text-red-400 bg-red-400/10'}"
+                                    ? 'text-[var(--success-ink)] bg-success/10'
+                                    : 'text-[var(--danger-ink)] bg-danger/10'}"
                             >
-                                {change >= 0 ? "+" : ""}{formatDecimalFixed(new Decimal(change), 2, intlTag)}%
+                                {change >= 0 ? "+" : ""}{formatDecimalFixed(new Decimal(change), 2)}%
                             </span>
                         {:else}
-                            <span class="text-[10px] mt-1 text-[var(--text-secondary)]">--%</span>
+                            <span class="text-10px mt-1 text-[var(--text-secondary)]">--%</span>
                         {/if}
                     </div>
                 {/each}
@@ -379,10 +377,10 @@
     }
 
     .header-btn {
-        background: rgba(255, 255, 255, 0.03);
-        border: 1px solid rgba(255, 255, 255, 0.05);
-        border-radius: 6px;
-        padding: 4px 10px;
+        background: color-mix(in srgb, var(--on-shade) 3%, transparent);
+        border: 1px solid color-mix(in srgb, var(--on-shade) 5%, transparent);
+        border-radius: var(--radius-md);
+        padding: var(--space-1) 10px;
         cursor: pointer;
         transition: all 0.2s;
         color: var(--text-secondary);
@@ -398,11 +396,11 @@
     .sort-pill {
         background: none;
         border: none;
-        font-size: 10px;
+        font-size: var(--text-10px);
         font-weight: 700;
         cursor: pointer;
         padding: 2px 6px;
-        border-radius: 4px;
+        border-radius: var(--radius-sm);
         color: var(--text-secondary);
         text-transform: uppercase;
         letter-spacing: 0.5px;
@@ -414,15 +412,15 @@
     }
 
     .symbol-item:hover {
-        background: rgba(var(--accent-color-rgb), 0.1);
+        background: color-mix(in srgb, var(--accent-color) 10%, transparent);
         transform: translateY(-2px);
     }
 
     .scrollbar-thin::-webkit-scrollbar {
-        width: 4px;
+        width: var(--scrollbar-size-thin);
     }
     .scrollbar-thin::-webkit-scrollbar-thumb {
-        background: rgba(255, 255, 255, 0.1);
+        background: color-mix(in srgb, var(--on-shade) 10%, transparent);
         border-radius: 2px;
     }
 </style>

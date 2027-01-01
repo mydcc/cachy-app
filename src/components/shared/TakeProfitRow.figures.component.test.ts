@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
+import { app } from "../../services/app";
 import type { Writable } from "svelte/store";
 
 const settingsStateMock = vi.hoisted(() => ({ showTooltips: true }));
@@ -97,30 +98,70 @@ describe("TakeProfitRow figures", () => {
         expect(header()).toContain("R/R: 2.50");
     });
 
-    it("writes the same figures with German separators", () => {
+    it("writes English-format numbers in the German UI", () => {
         holder.locale.set("de");
         render("1234.5", "2.5");
 
-        expect(header()).toContain("+$1.235");
-        expect(header()).toContain("R/R: 2,50");
+        expect(header()).toContain("+$1,235");
+        expect(header()).toContain("R/R: 2.50");
     });
 
     it("does not stack a plus on a negative profit", () => {
         holder.locale.set("de");
         render("-12.345", "1");
 
-        expect(header()).toContain("$-12,35");
+        expect(header()).toContain("$-12.35");
         expect(header()).not.toContain("+$");
     });
 
     it("keeps four places for a profit below 0.1 and two below 1000", () => {
         holder.locale.set("de");
         render("0.05", "1");
-        expect(header()).toContain("+$0,0500");
+        expect(header()).toContain("+$0.0500");
         unmount(component as Record<string, unknown>);
         component = null;
 
         render("12.345", "1");
-        expect(header()).toContain("+$12,35");
+        expect(header()).toContain("+$12.35");
+    });
+});
+
+describe("BUG-1028 — an unreadable share changes no other row", () => {
+    it("keeps the text and redistributes nothing", () => {
+        tradeStateMock.targets = [{ price: "70000", percent: "30", isLocked: false }];
+        render("1", "1");
+        const input = Array.from(host.querySelectorAll("input")).find((i) => i.value === "30")!;
+        vi.mocked(app.adjustTpPercentages).mockClear();
+
+        input.value = "3..0";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        flushSync();
+
+        expect(app.adjustTpPercentages).not.toHaveBeenCalled();
+        expect(input.value).toBe("3..0");
+        // Stored as nothing: further down, "3..0" would be read as 30.
+        const write = tradeStateMock.update.mock.lastCall![0] as (s: object) => {
+            targets: Array<{ percent: unknown }>;
+        };
+        expect(write({ targets: tradeStateMock.targets }).targets[0].percent).toBeNull();
+    });
+});
+
+describe("BUG-1028 — an unreadable target price", () => {
+    it("stores nothing and keeps the text", () => {
+        tradeStateMock.targets = [{ price: "70000", percent: "30", isLocked: false }];
+        render("1", "1");
+        const input = host.querySelector<HTMLInputElement>("#tp-price-0")!;
+        tradeStateMock.update.mockClear();
+
+        input.value = "1.000,5";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        flushSync();
+
+        const write = tradeStateMock.update.mock.lastCall![0] as (s: object) => {
+            targets: Array<{ price: unknown }>;
+        };
+        expect(write({ targets: tradeStateMock.targets }).targets[0].price).toBeNull();
+        expect(input.value).toBe("1.000,5");
     });
 });

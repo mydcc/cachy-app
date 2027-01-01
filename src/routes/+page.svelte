@@ -21,6 +21,7 @@
   import GeneralInputs from "../components/inputs/GeneralInputs.svelte";
   import PortfolioInputs from "../components/inputs/PortfolioInputs.svelte";
   import TagInputs from "../components/inputs/TagInputs.svelte";
+  import ClearedInputsNotice from "../components/inputs/ClearedInputsNotice.svelte";
   import TradeSetupInputs from "../components/inputs/TradeSetupInputs.svelte";
   import TakeProfitTargets from "../components/inputs/TakeProfitTargets.svelte";
   import VisualBar from "../components/shared/VisualBar.svelte";
@@ -30,7 +31,7 @@
   import { app } from "../services/app";
   import { liveBalanceSync } from "../stores/liveBalanceSync.svelte";
   import { bitunixAccountShadow } from "../stores/bitunixAccountShadow.svelte";
-  import { onPrivateStreamGap } from "../services/bitunixWs";
+  import { onPrivateLoginRejected, onPrivateStreamGap } from "../services/bitunixWs";
   import { tradeState } from "../stores/trade.svelte";
   import { resultsState } from "../stores/results.svelte";
   import { presetState } from "../stores/preset.svelte";
@@ -48,7 +49,7 @@
   import { favoritesState } from "../stores/favorites.svelte";
   import { onMount } from "svelte";
   import { _, locale } from "../locales/i18n"; // Import locale
-  import { formatDynamicDecimal } from "../utils/utils";
+  import { formatDecimalDynamic, groupThousands } from "../lib/i18n/formatDecimal";
   import { trackClick } from "../actions/tracking";
 
   import SummaryResults from "../components/results/SummaryResults.svelte";
@@ -91,7 +92,7 @@
   onMount(() => {
     app.init();
     // BUG-0947 — owns the live account balance while the calculator is open.
-    const stopBalanceSync = liveBalanceSync.start();
+    const stopBalanceSync = liveBalanceSync.start(onPrivateLoginRejected);
     // FEAT-0967 — Bitunix account sync in shadow mode: records, refuses nothing.
     const stopAccountShadow = bitunixAccountShadow.start(onPrivateStreamGap);
     effectsState.triggerDuckEvent({ type: "daily_login" });
@@ -500,6 +501,7 @@
       </div>
 
       <div>
+        <ClearedInputsNotice />
         <TradeSetupInputs
           bind:symbol={tradeState.symbol}
           bind:entryPrice={tradeState.entryPrice}
@@ -574,7 +576,7 @@
                 id="riskAmountCurrency"
                 class="result-value"
                 style:color="var(--danger-ink)"
-                >{resultsState.riskAmountCurrency}</span
+                >{groupThousands(resultsState.riskAmountCurrency)}</span
               >
             </div>
             <div class="result-item">
@@ -584,7 +586,7 @@
                 </Tooltip>
               </span>
               <span id="totalFees" class="result-value"
-                >{resultsState.totalFees}</span
+                >{groupThousands(resultsState.totalFees)}</span
               >
             </div>
             <div class="result-item">
@@ -597,7 +599,7 @@
                 id="maxPotentialProfit"
                 class="result-value"
                 style:color="var(--success-ink)"
-                >{resultsState.maxPotentialProfit}</span
+                >{groupThousands(resultsState.maxPotentialProfit)}</span
               >
             </div>
             <div class="result-item">
@@ -607,7 +609,7 @@
                 </Tooltip>
               </span>
               <span id="totalRR" class="result-value"
-                >{resultsState.totalRR}</span
+                >{groupThousands(resultsState.totalRR)}</span
               >
             </div>
             <div class="result-item">
@@ -620,7 +622,7 @@
                 id="totalNetProfit"
                 class="result-value"
                 style:color="var(--success-ink)"
-                >{resultsState.totalNetProfit}</span
+                >{groupThousands(resultsState.totalNetProfit)}</span
               >
             </div>
             <div class="result-item">
@@ -641,7 +643,7 @@
           <div class="result-group">
             <h2 class="section-header">
               {$_("dashboard.takeProfit")}
-              {tpDetail.index + 1} ({tpDetail.percentSold.toFixed(0)}%)
+              {tpDetail.index + 1} ({tpDetail.percentSold.toDecimalPlaces(2).toString()}%)
             </h2>
             <div class="result-item">
               <span class="result-label">
@@ -656,7 +658,7 @@
                   : tpDetail.riskRewardRatio.gte(1.5)
                     ? "var(--warning-ink)"
                     : "var(--danger-ink)"}
-                >{formatDynamicDecimal(tpDetail.riskRewardRatio, 2)}</span
+                >{formatDecimalDynamic(tpDetail.riskRewardRatio, 2)}</span
               >
             </div>
             <div class="result-item">
@@ -666,7 +668,7 @@
                 </Tooltip>
               </span>
               <span class="result-value" style:color="var(--success-ink)"
-                >+{formatDynamicDecimal(tpDetail.netProfit, 2)}</span
+                >+{formatDecimalDynamic(tpDetail.netProfit, 2)}</span
               >
             </div>
             <div class="result-item">
@@ -680,7 +682,7 @@
                 style:color={tpDetail.priceChangePercent.gt(0)
                   ? "var(--success-ink)"
                   : "var(--danger-ink)"}
-                >{formatDynamicDecimal(tpDetail.priceChangePercent, 2)}%</span
+                >{formatDecimalDynamic(tpDetail.priceChangePercent, 2)}%</span
               >
             </div>
             <div class="result-item">
@@ -694,7 +696,7 @@
                 style:color={tpDetail.returnOnCapital.gt(0)
                   ? "var(--success-ink)"
                   : "var(--danger-ink)"}
-                >{formatDynamicDecimal(tpDetail.returnOnCapital, 2)}%</span
+                >{formatDecimalDynamic(tpDetail.returnOnCapital, 2)}%</span
               >
             </div>
             <div class="result-item">
@@ -704,7 +706,7 @@
                 </Tooltip>
               </span>
               <span class="result-value"
-                >{formatDynamicDecimal(tpDetail.partialVolume, 4)}</span
+                >{formatDecimalDynamic(tpDetail.partialVolume, 4)}</span
               >
             </div>
             <div class="result-item">
@@ -714,7 +716,7 @@
                 </Tooltip>
               </span>
               <span class="result-value"
-                >{formatDynamicDecimal(tpDetail.exitFee, 4)}</span
+                >{formatDecimalDynamic(tpDetail.exitFee, 4)}</span
               >
             </div>
           </div>

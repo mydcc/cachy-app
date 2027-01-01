@@ -91,7 +91,7 @@ describe("FEAT-0346 — AccountSummary reports the account honestly", () => {
     it("prints the balance and margin in the account currency", () => {
         render({ available: 1000, margin: 250, currency: "USDT" });
 
-        expect(host.textContent).toContain("1000.00 USDT");
+        expect(host.textContent).toContain("1,000.00 USDT");
         expect(host.textContent).toContain("250.00 USDT");
     });
 
@@ -124,7 +124,68 @@ describe("FEAT-0346 — AccountSummary reports the account honestly", () => {
         host.innerHTML = "";
         render({ totalPositionSize: 1500 });
         expect(host.textContent).toContain(lookup("dashboard.account.totalPositionSize"));
-        expect(host.textContent).toContain("1500.00 USDT");
+        expect(host.textContent).toContain("1,500.00 USDT");
+    });
+});
+
+describe("BUG-1020 — figures the account no longer backs are marked", () => {
+    const badges = () => host.querySelectorAll('[data-track-id="account-outdated-badge"]').length;
+
+    it("shows the notice and marks balance and margin", () => {
+        render({ available: 1000, margin: 250, notice: "The key was rejected", noticeUrgent: true });
+
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain("The key was rejected");
+        expect(badges()).toBe(2);
+        expect(host.textContent).toContain("1,000.00 USDT");
+    });
+
+    it("announces a notice that is not urgent politely", () => {
+        render({ notice: "Not read at the moment" });
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        expect(host.querySelector('[role="status"]')?.textContent).toContain("Not read at the moment");
+    });
+
+    it.each([
+        ["balance", { available: 1000 }, "1,000.00 USDT"],
+        ["margin", { margin: 250 }, "250.00 USDT"],
+        ["PnL", { pnl: -7.25 }, "-7.25"],
+        ["position size", { totalPositionSize: 1500 }, "1,500.00 USDT"],
+    ])("marks the %s when only that was read", (_name, props, figure) => {
+        render({ ...props, notice: "The key was rejected" });
+        expect(badges()).toBe(1);
+        const badge = host.querySelector('[data-track-id="account-outdated-badge"]')!;
+        expect(badge.parentElement!.textContent).toContain(figure);
+    });
+
+    it("marks the details once the balance was read", () => {
+        const outdated = () => host.querySelector('[data-testid="account-details-outdated"]');
+        const openDetails = () => {
+            host.querySelector("button")!.click();
+            flushSync();
+            expect(host.textContent).toContain(lookup("dashboard.account.totalEquity"));
+        };
+        render({ available: 1000, notice: "The key was rejected" });
+        openDetails();
+        expect(outdated()).not.toBeNull();
+
+        for (const props of [{ available: 1000 }, { notice: "The key was rejected" }]) {
+            unmount(component as never);
+            component = null;
+            render(props);
+            openDetails();
+            expect(outdated()).toBeNull();
+        }
+    });
+
+    it("marks no figure that was never read", () => {
+        render({ notice: "The key was rejected" });
+        expect(badges()).toBe(0);
+    });
+
+    it("shows neither without a problem", () => {
+        render({ available: 1000, margin: 250, pnl: 5, totalPositionSize: 1500 });
+        expect(host.querySelector('[data-testid="account-notice"]')).toBeNull();
+        expect(badges()).toBe(0);
     });
 });
 
@@ -189,7 +250,7 @@ describe("BUG-0562 — account details are a disclosure, not a hover", () => {
         expect(trigger().hasAttribute("tabindex")).toBe(false);
         const name = trigger().textContent ?? "";
         expect(name).toContain(lookup("dashboard.account.balance"));
-        expect(name).toContain("1000.00 USDT");
+        expect(name).toContain("1,000.00 USDT");
     });
 
     it("opens and closes with Enter", () => {
@@ -249,15 +310,14 @@ describe("BUG-0562 — account details are a disclosure, not a hover", () => {
         expect(text).toContain("20.0");
     });
 
-    // FEAT-0998 slice 4 - a German trader must not read 1.250,00 as 1.25.
-    it("writes the equity with German separators", () => {
+    it("writes English-format numbers in the German UI", () => {
         uiLocale.store.set("de");
         render({ available: 1000, margin: 250, currency: "USDT" });
 
         activate(trigger());
         const text = panel()?.textContent ?? "";
-        expect(text).toContain("1.250,00");
-        expect(text).toContain("20,0%");
+        expect(text).toContain("1,250.00");
+        expect(text).toContain("20.0%");
     });
 
     it("opens on focus alone and closes on blur", () => {

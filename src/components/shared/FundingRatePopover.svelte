@@ -23,9 +23,8 @@
     offset,
     arrow,
   } from "@floating-ui/dom";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { fundingRateService } from "../../services/fundingRateService.svelte";
   import type { FundingRateHistoryItem } from "../../services/exchange";
   import { Decimal } from "decimal.js";
@@ -47,7 +46,6 @@
   }: Props = $props();
 
   const popoverId = $props.id();
-  const intlTag = $derived(intlTagFor($locale));
 
   let visible = $state(false);
   let popoverEl: HTMLElement | undefined = $state();
@@ -224,7 +222,7 @@
     >
       <div class="flex items-center justify-between border-b border-[var(--border-color)] pb-1.5 mb-2">
         <span class="font-bold text-xs">{$_("marketOverview.fundingRateHistory")}</span>
-        <span class="font-mono text-[10px] text-[var(--text-secondary)]">{symbol}</span>
+        <span class="font-mono text-10px text-[var(--text-secondary)]">{symbol}</span>
       </div>
 
       {#if historyData?.isLoading && (!historyData.items || historyData.items.length === 0)}
@@ -239,25 +237,25 @@
         <!-- Current rate and average of up to 7 days -->
         <div class="grid grid-cols-2 gap-2 mb-2">
           <div class="flex flex-col">
-            <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRate")}</span>
+            <span class="text-10px text-[var(--text-secondary)]">{$_("marketOverview.fundingRate")}</span>
             <span
               class="font-medium text-xs"
               class:text-[var(--success-ink)]={currentFundingRate && currentFundingRate.gt(0)}
               class:text-[var(--danger-ink)]={currentFundingRate && currentFundingRate.lt(0)}
             >
-              {currentFundingRate ? `${formatDecimalDynamic(currentFundingRate.times(100), 4, intlTag)}%` : "-"}
+              {currentFundingRate ? `${formatDecimalDynamic(currentFundingRate.times(100), 4)}%` : "-"}
             </span>
           </div>
 
           {#if averageDays > 0}
             <div class="flex flex-col text-right">
-              <span class="text-[10px] text-[var(--text-secondary)]">{$_("marketOverview.fundingRateAvg", { values: { days: averageDays } })}</span>
+              <span class="text-10px text-[var(--text-secondary)]">{$_("marketOverview.fundingRateAvg", { values: { days: averageDays } })}</span>
               <span
                 class="font-medium text-xs"
                 class:text-[var(--success-ink)]={historyData?.avg7d && historyData.avg7d.gt(0)}
                 class:text-[var(--danger-ink)]={historyData?.avg7d && historyData.avg7d.lt(0)}
               >
-                {historyData?.avg7d ? `${formatDecimalDynamic(historyData.avg7d.times(100), 4, intlTag)}%` : "-"}
+                {historyData?.avg7d ? `${formatDecimalDynamic(historyData.avg7d.times(100), 4)}%` : "-"}
               </span>
             </div>
           {/if}
@@ -302,7 +300,7 @@
                 />
               {/if}
             </svg>
-            <div class="flex justify-between text-[9px] text-[var(--text-secondary)] px-1 mt-0.5">
+            <div class="flex justify-between text-9px text-[var(--text-secondary)] px-1 mt-0.5">
               <span>{$_("marketOverview.fundingRateSparklineStart", { values: { days: averageDays } })}</span>
               <span>{$_("marketOverview.fundingRateSparklineEnd")}</span>
             </div>
@@ -310,7 +308,7 @@
         {/if}
 
         <!-- Next Settlement & Interval -->
-        <div class="pt-1.5 border-t border-[var(--border-color)] grid grid-cols-2 gap-1 text-[10px]">
+        <div class="pt-1.5 border-t border-[var(--border-color)] grid grid-cols-2 gap-1 text-10px">
           <div>
             <span class="text-[var(--text-secondary)]">{$_("marketOverview.fundingRateNextSettlement")}: </span>
             <span class="font-mono">{countdownText || "-"}</span>
@@ -321,7 +319,7 @@
           </div>
         </div>
 
-        <div class="mt-1.5 text-[9px] text-[var(--text-secondary)] italic">
+        <div class="mt-1.5 text-9px text-[var(--text-secondary)] italic">
           {$_("marketOverview.fundingRatePredictedHint")}
         </div>
       {/if}
@@ -340,7 +338,7 @@
   .funding-popover-content {
     width: 240px;
     position: absolute;
-    z-index: 100;
+    z-index: var(--z-anchored);
     left: 0;
     top: 0;
     pointer-events: auto;

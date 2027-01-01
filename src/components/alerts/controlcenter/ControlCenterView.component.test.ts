@@ -29,7 +29,7 @@ import { setPaperLeverageFeed } from "../../../services/paperExchange";
 import { Decimal } from "decimal.js";
 import { flushSync, mount, tick, unmount } from "svelte";
 import en from "../../../locales/locales/en.json";
-import { resolvePlurals } from "../../../tests/helpers/i18nMessages";
+import { translateFrom } from "../../../tests/helpers/i18nMessages";
 import ControlCenterView from "./ControlCenterView.svelte";
 import { ControlCenterWindow } from "../../../lib/windows/implementations/ControlCenterWindow.svelte";
 import { modalState } from "../../../stores/modal.svelte";
@@ -43,18 +43,9 @@ import { clearShadowLedger, recordFiring } from "../../../services/alertEngine/s
 
 const dictionary = en as Record<string, unknown>;
 
+/** Throws on a missing key or placeholder value instead of rendering it. */
 function translate(key: string, options?: { values?: Record<string, unknown> }): string {
-    let current: unknown = dictionary;
-    for (const part of key.split(".")) {
-        if (!current || typeof current !== "object") return key;
-        current = (current as Record<string, unknown>)[part];
-    }
-    if (typeof current !== "string") return key;
-    const resolved = resolvePlurals(current, options?.values);
-    return Object.entries(options?.values ?? {}).reduce(
-        (out, [name, value]) => out.replace(`{${name}}`, String(value)),
-        resolved,
-    );
+    return translateFrom(key, dictionary, options?.values);
 }
 
 vi.mock("../../../locales/i18n", async () => {

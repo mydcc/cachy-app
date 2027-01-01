@@ -25,6 +25,38 @@
  */
 import type { TranslationKey } from "../../locales/schema";
 import type { GridLiquidationRisk } from "../../lib/calculators/gridLiquidationGate";
+import { ORDER_UNCONFIRMED, type GridPlacementRefusal } from "../../services/alertEngine/gridPlacementRefusal";
+import { translateRefusal } from "../../services/orderGate";
+
+/** BUG-1034 — why a pass placed nothing, or what the runtime could not do. */
+const PLACEMENT_KEYS: Readonly<Record<string, TranslationKey>> = {
+  "reconcile-pending": "botsList.grid.refusal.reconcilePending",
+  "venue-stop-missing": "botsList.grid.refusal.venueStopMissing",
+  "venue-position-reduced": "botsList.grid.refusal.venuePositionReduced",
+  "venue-exit-unexplained": "botsList.grid.refusal.venueExitUnexplained",
+  "executing-account-changed": "botsList.grid.refusal.accountChanged",
+  "exposure-remaining": "botsList.grid.refusal.exposureRemaining",
+  "account-still-exists": "botsList.grid.refusal.accountStillExists",
+  "level-not-supported": "botsList.grid.refusal.levelNotSupported",
+  "not-configured": "botsList.grid.refusal.notReady",
+  "range-unresolved": "botsList.grid.refusal.rangeUnresolved",
+  "range-anchor-missing": "botsList.grid.refusal.rangeUnresolved",
+  "range-missing": "botsList.grid.refusal.rangeUnresolved",
+  "start-price-missing": "botsList.grid.refusal.rangeUnresolved",
+  "reconcile-validation-failed": "botsList.grid.refusal.invalidGrid",
+  "resume-validation-failed": "botsList.grid.refusal.invalidGrid",
+  "resume-failed": "botsList.grid.refusal.internal",
+  "start-order-refused": "botsList.grid.refusal.internal",
+  "invalid-range": "botsList.grid.refusal.ladderInvalidRange",
+  "levels-collapse": "botsList.grid.refusal.ladderLevelsCollapse",
+  "slot-below-step": "botsList.grid.refusal.ladderSlotBelowStep",
+  "invalid-input": "botsList.grid.refusal.ladderInvalidInput",
+  // The paper book's sentence names the position; a stored refusal has no name.
+  "settings.automation.orderRefusedPositionOpen": "botsList.grid.refusal.positionAlreadyOpen",
+  "tradeErrors.positionNotFound": "botsList.grid.refusal.positionNotFound",
+  "reconcile-order-refused": "botsList.grid.refusal.internal",
+};
+
 export function gridRefusalKey(reason: string, live = false): TranslationKey {
   // BUG-0910: a live grid's failure is never about the paper book.
   if (live) {
@@ -33,7 +65,10 @@ export function gridRefusalKey(reason: string, live = false): TranslationKey {
     if (reason === "close-refused" || reason === "position-remaining") {
       return "botsList.grid.refusal.liveCloseIncomplete";
     }
+    if (reason === ORDER_UNCONFIRMED) return "botsList.grid.refusal.orderUnconfirmed";
   }
+  if (reason === ORDER_UNCONFIRMED) return "botsList.grid.refusal.internal";
+  if (Object.hasOwn(PLACEMENT_KEYS, reason)) return PLACEMENT_KEYS[reason];
   if (reason === "stopless-close:unread") return "botsList.grid.refusal.stoplessUnread";
   if (reason === "stopless-close:gone") return "botsList.grid.refusal.stoplessGone";
   if (reason === "stopless-close:stop-rests") return "botsList.grid.refusal.stoplessStopRests";
@@ -65,6 +100,74 @@ export function gridRefusalKey(reason: string, live = false): TranslationKey {
   if (reason === "botsList.grid.refusal.stalePlacement") return "botsList.grid.refusal.stalePlacement";
   if (reason.startsWith("liquidation-unconfirmed:")) return "botsList.grid.refusal.liquidationUnconfirmed";
   return liveGridRefusalKey(reason) ?? "botsList.grid.refusal.generic";
+}
+
+export type GridTranslate = (
+  key: TranslationKey,
+  options?: { values?: Record<string, string> },
+) => string;
+
+/** The order gate's key for a kill switch that is on. */
+export const KILL_SWITCH_REFUSAL = "orderGate.killSwitch";
+
+/**
+ * BUG-1034 — the sentence for a refused grid action. An order the gate or the
+ * exchange refused says so in their words, with the values they named; a
+ * sentence that is missing, or misses a value, gives way to the generic one.
+ */
+export function gridRefusalText(
+  t: GridTranslate,
+  { reason, refusal }: { reason: string; refusal?: GridPlacementRefusal },
+  live = false,
+): string {
+  if (live && refusal?.detail !== undefined) {
+    return t("botsList.grid.refusal.orderUnconfirmedDetail", { values: { detail: refusal.detail } });
+  }
+  const code = refusal?.reason ?? reason;
+  const key = gridRefusalKey(code, live);
+  if (key !== "botsList.grid.refusal.generic" || !/^[a-zA-Z]\w*(\.\w+)+$/.test(code)) return t(key);
+  const said = translateRefusal({ messageKey: code, values: refusal?.values ?? {} }, (name, options) =>
+    t(name as TranslationKey, options),
+  );
+  return said === "" || said === code || /\{\w+\}/.test(said) ? t(key) : said;
+}
+
+/**
+ * BUG-1034 — why a running grid places no order, in the order that matters.
+ * `held` says that another hint on the row (trend filter, missing leverage)
+ * already explains it; `pending` that an action on the grid is still under way.
+ */
+export function gridPlacementHints(
+  t: GridTranslate,
+  grid: {
+    status: string;
+    live: boolean;
+    record: { placementRefused?: GridPlacementRefusal; openingsWait?: "price" | "no-price" } | undefined;
+    resting: number;
+    killSwitch: boolean;
+    held: boolean;
+    pending: boolean;
+  },
+): string[] {
+  const active = grid.status === "active";
+  if (!active && grid.status !== "paused") return [];
+  const hints: string[] = [];
+  const refused = grid.record?.placementRefused;
+  const byKillSwitch = refused?.reason === KILL_SWITCH_REFUSAL;
+  // It blocks openings only, and a paused grid opens nothing anyway.
+  if (active && grid.killSwitch) hints.push(t("botsList.grid.killSwitchOn"));
+  else if (active && byKillSwitch) hints.push(t("botsList.grid.killSwitchWasOn"));
+  if (refused !== undefined && !byKillSwitch) {
+    hints.push(
+      t("botsList.grid.placementFailed", {
+        values: { reason: gridRefusalText(t, { reason: refused.reason, refusal: refused }, grid.live) },
+      }),
+    );
+  }
+  if (hints.length > 0 || !active || grid.resting > 0 || grid.held || grid.pending) return hints;
+  if (grid.record?.openingsWait === "price") return [t("botsList.grid.waitsForPrice")];
+  if (grid.record?.openingsWait === "no-price") return [t("botsList.grid.waitsNoPrice")];
+  return [t(grid.live ? "botsList.grid.noOrdersUnexplained" : "botsList.grid.noOrdersUnexplainedPaper")];
 }
 
 /** FEAT-0879 — the sentence for a live grid's refusal (ADR-0031), or `null`. */

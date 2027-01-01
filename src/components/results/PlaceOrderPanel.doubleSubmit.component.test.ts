@@ -316,6 +316,40 @@ describe("BUG-0507 — the panel refuses a second submit during confirmation", (
     });
 });
 
+describe("BUG-1041 — the panel refuses a second submit while the order is being placed", () => {
+    it("stays locked until the refusal arrives, shows it, and unlocks", async () => {
+        // The placement may first read the position mode for up to 5 s.
+        const messageKey = "tradeErrors.positionModeUnknownOpen";
+        const placement = deferred<unknown>();
+        showMock.mockResolvedValue(true);
+        placeEntryGroupMock.mockImplementation(() => placement.promise);
+
+        component = mount(PlaceOrderPanel, { target: host }) as never;
+        await settle();
+        click(submitButton());
+        await settle();
+        expect(placeEntryGroupMock).toHaveBeenCalledTimes(1);
+        expect(submitButton().disabled).toBe(true);
+
+        click(submitButton());
+        await settle();
+        expect(showMock).toHaveBeenCalledTimes(1);
+        expect(placeEntryGroupMock).toHaveBeenCalledTimes(1);
+
+        placement.resolve({
+            entryPlaced: false,
+            stopLoss: "none",
+            takeProfit: "none",
+            unprotected: false,
+            errorKey: messageKey,
+            refusal: { field: "positionMode", reason: "missing", messageKey, values: {} },
+        });
+        await settle();
+        expect(submitButton().disabled).toBe(false);
+        expect(host.textContent).toContain(lookup(messageKey));
+    });
+});
+
 describe("unknown trade direction fails closed", () => {
     it("disables submit and never places when the direction is unreadable", async () => {
         mockTradeData.tradeType = "sideways";

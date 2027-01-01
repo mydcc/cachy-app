@@ -23,6 +23,8 @@
 -->
 
 <script lang="ts">
+    import { fromAction } from "svelte/attachments";
+    import { decimalText } from "../../../../utils/inputUtils";
     import { _ } from "../../../../locales/i18n";
     import { REGIME_OPS, type ComboLeafPatch, type RegimeLeaf } from "../../../../lib/alerts/comboConditionForm";
     import type { CompareOp } from "../../../../lib/rules/types";
@@ -83,8 +85,10 @@
 <label class="field">
     <span>{$_("dashboard.alerts.combo.regimeValue")}</span>
     <input
+        {@attach fromAction(decimalText, () => leaf.value)}
         type="text"
         inputmode="decimal"
+        data-signed
         value={leaf.value}
         oninput={(e) => onpatch({ value: e.currentTarget.value })}
     />

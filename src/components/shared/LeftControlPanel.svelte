@@ -21,6 +21,7 @@
   import { quizState } from "../../stores/quiz.svelte";
   import { windowManager } from "../../lib/windows/WindowManager.svelte";
   import { _ } from "../../locales/i18n";
+  import { groupThousands } from "../../lib/i18n/formatDecimal";
   import Tooltip from "./Tooltip.svelte";
   import { trackClick, type TrackClickParams } from "../../actions/tracking";
   import {
@@ -144,7 +145,7 @@
       title={reason ? `${name} — ${reason}` : name}
       aria-label={count > 0 && item.entry.countLabel
         ? $_(item.entry.countLabel, {
-            values: { label: name, count },
+            values: { label: name, count: groupThousands(String(count)) },
           })
         : name}
       use:trackClick={item.enabled ? track(item.entry) : undefined}
@@ -245,8 +246,8 @@
     right: -4px;
     min-width: 16px;
     padding: 0 3px;
-    border-radius: 999px;
-    font-size: 9px;
+    border-radius: var(--radius-full);
+    font-size: var(--text-9px);
     line-height: 16px;
     text-align: center;
     font-weight: 600;

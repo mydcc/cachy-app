@@ -44,7 +44,7 @@
   import { activeExchange } from "../../services/exchange";
   import { projectLiquidation } from "../../lib/calculators/liquidation";
   import { getDisplayMessage } from "../../utils/errorUtils";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import type { OMSPosition } from "../../services/omsTypes";
   import type { TranslationKey } from "../../locales/schema";
   import ModalFrame from "./ModalFrame.svelte";
@@ -246,7 +246,7 @@
     <ActiveAccountChip />
   {/snippet}
 
-  <div class="flex flex-col gap-3 p-4 min-w-[300px]">
+  <div class="flex flex-col gap-3 p-4 min-w-[var(--dialog-min-width)]">
     <div class="text-sm text-[var(--text-secondary)]">
       {$_("journal.symbol")}:
       <span class="text-[var(--text-primary)] font-bold">{position?.symbol}</span>
@@ -262,7 +262,7 @@
           >{$_("modals.adjustMargin.currentMargin")}</span
         >
         <span class="font-mono text-[var(--text-primary)]"
-          >{formatDynamicDecimal(position?.margin)}</span
+          >{formatDecimalDynamic(position?.margin, 4)}</span
         >
       </div>
 
@@ -272,7 +272,7 @@
             >{$_("modals.adjustMargin.liquidation")}</span
           >
           <span class="font-mono text-[var(--warning-ink)]"
-            >{formatDynamicDecimal(position.liquidationPrice)}</span
+            >{formatDecimalDynamic(position.liquidationPrice, 4)}</span
           >
         </div>
       {/if}
@@ -319,11 +319,11 @@
             >{$_("modals.adjustMargin.projectedLiquidation")}</span
           >
           <span class="font-mono text-[var(--text-primary)]"
-            >{formatDynamicDecimal(projection.to)}</span
+            >{formatDecimalDynamic(projection.to, 4)}</span
           >
         </div>
         <p
-          class="text-[11px]"
+          class="text-11px"
           class:text-[var(--danger-ink)]={projection.tighter}
           class:text-[var(--success-ink)]={!projection.tighter}
         >
@@ -333,7 +333,7 @@
         </p>
         {#if requiresConfirmation}
           <label
-            class="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer"
+            class="flex items-start gap-2 text-11px text-[var(--text-secondary)] cursor-pointer"
           >
             <input
               type="checkbox"
@@ -344,21 +344,21 @@
             <span
               >{$_("modals.adjustMargin.confirmReduce", {
                 values: {
-                  currentMargin: formatDynamicDecimal(position?.margin),
-                  newMargin: formatDynamicDecimal(projection.newMargin),
-                  from: formatDynamicDecimal(position?.liquidationPrice),
-                  to: formatDynamicDecimal(projection.to),
+                  currentMargin: formatDecimalDynamic(position?.margin, 4),
+                  newMargin: formatDecimalDynamic(projection.newMargin, 4),
+                  from: formatDecimalDynamic(position?.liquidationPrice, 4),
+                  to: formatDecimalDynamic(projection.to, 4),
                 },
               })}</span
             >
           </label>
         {/if}
       {:else if projection.state === "closing"}
-        <p class="text-[11px] text-[var(--danger-ink)]">
+        <p class="text-11px text-[var(--danger-ink)]">
           {$_("modals.adjustMargin.closingText")}
         </p>
         <label
-          class="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer"
+          class="flex items-start gap-2 text-11px text-[var(--text-secondary)] cursor-pointer"
         >
           <input
             type="checkbox"
@@ -369,19 +369,19 @@
           <span
             >{$_("modals.adjustMargin.confirmClosing", {
               values: {
-                currentMargin: formatDynamicDecimal(position?.margin),
-                newMargin: formatDynamicDecimal(projection.newMargin),
+                currentMargin: formatDecimalDynamic(position?.margin, 4),
+                newMargin: formatDecimalDynamic(projection.newMargin, 4),
               },
             })}</span
           >
         </label>
       {:else if projection.state === "unmeasurable"}
-        <p class="text-[11px] text-[var(--warning-ink)]">
+        <p class="text-11px text-[var(--warning-ink)]">
           {$_("modals.adjustMargin.unmeasurable")}
         </p>
       {/if}
 
-      <p class="text-[10px] text-[var(--text-tertiary)]">
+      <p class="text-10px text-[var(--text-tertiary)]">
         {$_("modals.adjustMargin.hint")}
       </p>
     {/if}

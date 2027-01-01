@@ -23,7 +23,7 @@
 <script lang="ts">
     import { _ } from "../../../locales/i18n";
     import type { TranslationKey } from "../../../locales/schema";
-    import { formatDynamicDecimal } from "../../../utils/utils";
+    import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
     import { hexToRgba } from "../../../utils/colors";
     import { journalState } from "../../../stores/journal.svelte";
     import { calculator } from "../../../lib/calculator";
@@ -527,7 +527,7 @@
             role="status"
         >
             <span
-                class="rounded border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-bold"
+                class="rounded border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-10px font-bold"
                 >{$_("journal.deepDive.simBadge")}</span
             >
             <span>{$_("journal.deepDive.paperBanner")}</span>
@@ -561,7 +561,7 @@
 
     {#if hasClosedTrades}
     <div
-        class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6 min-h-[250px] mt-4"
+        class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6 min-h-[var(--chart-min-height-tall)] mt-4"
     >
         <!-- 1. PERFORMANCE -->
         {#if activeDeepDivePreset === "performance"}
@@ -828,7 +828,7 @@
                     {$_("journal.deepDive.charts.labels.confluence")}
                 </div>
                 <div
-                    class="grid grid-cols-[auto_repeat(24,1fr)] gap-1 text-[10px] overflow-x-auto pb-2 min-w-[560px]"
+                    class="grid grid-cols-[auto_repeat(24,1fr)] gap-1 text-10px overflow-x-auto pb-2 min-w-[560px]"
                 >
                     <div class="h-6"></div>
                     {#each hoursOfDay as hour}
@@ -848,34 +848,26 @@
                         {#each row.hours as cell}
                             <div
                                 class="h-8 rounded w-full flex items-center justify-center relative group"
-                                style="background-color: {cell.pnl > 0
-                                    ? `rgba(var(--success-rgb), ${Math.min(
-                                          cell.pnl / 100,
-                                          1,
-                                      )})`
-                                    : cell.pnl < 0
-                                      ? `rgba(var(--danger-rgb), ${Math.min(
-                                            Math.abs(cell.pnl) / 100,
-                                            1,
-                                        )})`
-                                      : 'var(--bg-tertiary)'};
+                                style="background-color: {cell.pnl === 0
+                                    ? 'var(--bg-tertiary)'
+                                    : `color-mix(in srgb, var(${cell.pnl > 0 ? '--success-color' : '--danger-color'}) ${Math.min(Math.abs(cell.pnl), 100) * 0.4}%, transparent)`};
                                             border: 1px solid {cell.count > 0
                                     ? 'transparent'
                                     : 'var(--border-color)'}"
                             >
                                 {#if cell.count > 0}
                                     <span
-                                        class="text-[9px] font-mono {Math.abs(
+                                        class="text-9px font-mono px-1 rounded bg-[var(--bg-secondary)] text-[var(--text-primary)] {Math.abs(
                                             cell.pnl,
                                         ) > 50
-                                            ? 'text-white font-bold'
-                                            : 'text-[var(--text-primary)]'}"
+                                            ? 'font-bold'
+                                            : ''}"
                                     >
                                         {cell.count}
                                     </span>
                                     <!-- Tooltip -->
                                     <div
-                                        class="hidden group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-50 bg-black text-white p-2 rounded text-xs whitespace-nowrap shadow-lg pointer-events-none"
+                                        class="hidden group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 mb-1 z-50 bg-shade text-on-shade p-2 rounded text-xs whitespace-nowrap shadow-lg pointer-events-none"
                                     >
                                         <div class="font-bold">
                                             {$_(
@@ -892,7 +884,7 @@
                                         >
                                             {$_(
                                                 "journal.deepDive.charts.labels.pnl",
-                                            )}: {formatDynamicDecimal(
+                                            )}: {formatDecimalDynamic(
                                                 cell.pnl,
                                                 2,
                                             )}
@@ -956,7 +948,7 @@
                                 <div
                                     class="text-[var(--text-primary)] font-mono"
                                 >
-                                    ${formatDynamicDecimal(
+                                    ${formatDecimalDynamic(
                                         tagData.pnlData[bestIdx],
                                         2,
                                     )}
@@ -1046,7 +1038,7 @@
                 {/if}
             </div>
             <div
-                class="chart-tile bg-[var(--bg-secondary)] p-4 rounded-lg border border-[var(--border-color)] flex items-center justify-center col-span-1 min-h-[250px]"
+                class="chart-tile bg-[var(--bg-secondary)] p-4 rounded-lg border border-[var(--border-color)] flex items-center justify-center col-span-1 min-h-[var(--chart-min-height-tall)]"
             >
                 {#if sqnMetrics}
                     <div class="text-center p-6" data-testid="deepdive-sqn">

@@ -229,3 +229,68 @@ describe("FEAT-0201: OrderHistoryList Component Tests", () => {
     expect(onloadmore).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("BUG-1063 / BUG-1038: the order history names what did not fill", () => {
+  let target: HTMLElement;
+  let component: ReturnType<typeof mount> | null = null;
+
+  beforeEach(() => {
+    target = document.createElement("div");
+    document.body.appendChild(target);
+  });
+
+  afterEach(() => {
+    if (component) unmount(component);
+    component = null;
+    target.remove();
+  });
+
+  function order(over: Partial<NormalizedOrder>): NormalizedOrder {
+    return {
+      id: "o", orderId: "o", symbol: "BTCUSDT", type: "LIMIT", side: "SELL",
+      price: "50000", amount: "2", filled: "2", status: "FILLED",
+      fee: "0", realizedPNL: "0", time: 1700500000000, ...over,
+    };
+  }
+
+  function row(over: Partial<NormalizedOrder>) {
+    component = mount(OrderHistoryList, { target, props: { orders: [order(over)] } });
+    flushSync();
+    const text = (id: string) =>
+      target.querySelector(`[data-testid="${id}"]`)?.textContent?.replace(/\s+/g, " ").trim();
+    return {
+      status: text("order-status"),
+      quantity: text("order-quantity"),
+      notExecuted: target.querySelector('[data-not-executed="true"]') !== null,
+    };
+  }
+
+  it("shows a completely filled order as before", () => {
+    expect(row({})).toEqual({ status: undefined, quantity: "2", notExecuted: false });
+  });
+
+  it.each([
+    ["CANCELED", "0", "Cancelled", "0 / 2", true],
+    ["EXPIRED", "0", "Expired", "0 / 2", true],
+    ["REJECTED", "0", "Rejected", "0 / 2", true],
+    ["PART_FILLED_CANCELED", "0.5", "Partly filled, cancelled", "0.5 / 2", false],
+    ["CANCELED", "0.5", "Partly filled, cancelled", "0.5 / 2", false],
+    ["EXPIRED", "0.5", "Partly filled, expired", "0.5 / 2", false],
+    ["PART_FILLED", "0.5", "Partly filled", "0.5 / 2", false],
+    ["NEW", "0", "Open", "0 / 2", false],
+    ["SOME_VENUE_STATE", "0", "SOME_VENUE_STATE", "0 / 2", false],
+    ["UNKNOWN", "0", "Status unknown", "0 / 2", false],
+    ["", "0", "Status unknown", "0 / 2", false],
+    ["FILLED", "1", "Filled", "1 / 2", false],
+  ])("%s with %s filled", (status, filled, label, quantity, notExecuted) => {
+    expect(row({ status, filled })).toEqual({ status: label, quantity, notExecuted });
+  });
+
+  it("does not read an unreadable filled quantity as zero", () => {
+    expect(row({ status: "CANCELED", filled: "" })).toEqual({
+      status: "Cancelled",
+      quantity: "— / 2",
+      notExecuted: false,
+    });
+  });
+});

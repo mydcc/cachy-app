@@ -89,9 +89,9 @@ describe("AI addTakeProfit at the four-target cap (BUG-0705)", () => {
     aiState.confirmAction("tp");
 
     // The old code wrote both values to `length - 1`, so the second add
-    // replaced the row the first had just created.
-    expect(tradeState.targets).toHaveLength(4);
-    expect(tradeState.targets[3].price).toBe("998");
+    // replaced the row the first had just created. Since BUG-1067 a batch is
+    // all or nothing: the refused second add takes the first one with it.
+    expect(tradeState.targets).toEqual(FULL_SETUP.slice(0, 3));
     expect(systemNotices()).toContain(CAP_NOTICE);
   });
 

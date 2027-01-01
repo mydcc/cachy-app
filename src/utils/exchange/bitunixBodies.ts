@@ -183,6 +183,26 @@ export function assertBitunixOrderMatchesAccountMode(
 }
 
 /**
+ * Bitunix `place_order` documents LIMIT and MARKET only, and no trigger price
+ * (docs/bitunix-api/07_trade.md). A venue that ignored an unknown trigger would
+ * fill at once what was meant to wait, so both are refused before signing.
+ */
+function assertBitunixPlainOrder(order: {
+  orderType?: unknown;
+  triggerPrice?: unknown;
+  stopPrice?: unknown;
+}): void {
+  const plain = order.orderType === "LIMIT" || order.orderType === "MARKET";
+  if (plain && order.triggerPrice === undefined && order.stopPrice === undefined) return;
+
+  const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);
+  error.code = "VALIDATION_ERROR";
+  error.status = 400;
+  error.details = "Bitunix place-order takes LIMIT or MARKET without a trigger price";
+  throw error;
+}
+
+/**
  * Maps a validated `place-order` request onto the venue payload.
  *
  * The key order is the signature input order — do not reorder, do not spread
@@ -198,6 +218,7 @@ export function assertBitunixOrderMatchesAccountMode(
  */
 export function buildBitunixOrderPayload(payload: PlaceOrderPayload): BitunixOrderPayload {
   assertBitunixPlaceOrderCloseContract(payload, "payload");
+  assertBitunixPlainOrder(payload);
   return {
     symbol: payload.symbol,
     side: payload.side,
@@ -205,7 +226,6 @@ export function buildBitunixOrderPayload(payload: PlaceOrderPayload): BitunixOrd
     qty: payload.qty,
     price: payload.price,
     reduceOnly: Boolean(payload.reduceOnly),
-    triggerPrice: payload.triggerPrice || payload.stopPrice || undefined,
     tradeSide: payload.tradeSide,
     positionId: payload.positionId,
     effect: payload.orderType === "MARKET" ? undefined : payload.effect,
@@ -232,6 +252,7 @@ export function buildBitunixOrderPayload(payload: PlaceOrderPayload): BitunixOrd
  */
 export function buildBitunixPlaceOrderBody(orderData: BitunixOrderPayload): Record<string, unknown> {
   assertBitunixPlaceOrderCloseContract(orderData, "wire");
+  assertBitunixPlainOrder(orderData);
   const safeQty = requirePositiveApiNum(orderData.qty, ORDER_ERRORS.INVALID_QTY);
 
   const payload: BitunixOrderPayload = {
@@ -240,17 +261,10 @@ export function buildBitunixPlaceOrderBody(orderData: BitunixOrderPayload): Reco
   };
 
   const type = payload.orderType;
-  if (type === "LIMIT" || type === "STOP_LIMIT" || type === "TAKE_PROFIT_LIMIT") {
+  if (type === "LIMIT") {
     payload.price = requirePositiveApiNum(orderData.price, ORDER_ERRORS.INVALID_PRICE);
-  } else if (type === "MARKET") {
+  } else {
     payload.price = undefined;
-  }
-
-  if (orderData.triggerPrice !== undefined) {
-    payload.triggerPrice = requirePositiveApiNum(
-      orderData.triggerPrice as string | number | undefined,
-      ORDER_ERRORS.INVALID_TRIGGER,
-    );
   }
 
   // FEAT-0069: attached TP/SL levels go through the same Decimal formatting

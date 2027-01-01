@@ -31,6 +31,8 @@
 -->
 
 <script lang="ts">
+    import { decimalText } from "../../../utils/inputUtils";
+    import { fromAction } from "svelte/attachments";
     import { settingsState } from "../../../stores/settings.svelte";
     import { onDestroy, tick } from "svelte";
     import { SvelteSet } from "svelte/reactivity";
@@ -76,7 +78,11 @@
         readGrids,
         readGridStates,
     } from "../../../services/alertEngine/gridStore";
-    import { deriveGridState, type GridLifeStatus } from "../../../services/alertEngine/gridState";
+    import {
+        deriveGridState,
+        isIdleSwitchedOffPaperGrid,
+        type GridLifeStatus,
+    } from "../../../services/alertEngine/gridState";
     import { promoteAlertToBot } from "../../../services/alertEngine/promoteAlert";
     import {
         executingBotAccount,
@@ -98,7 +104,7 @@
     import { marketState } from "../../../stores/market.svelte";
     import { journalState } from "../../../stores/journal.svelte";
     import { uiState } from "../../../stores/ui.svelte";
-    import { formatDynamicDecimal } from "../../../utils/utils";
+    import { formatDecimalDynamic, groupThousands } from "../../../lib/i18n/formatDecimal";
 
     import { botTrackRecords, entriesForTradeMode } from "../../../lib/botTrackRecord";
     import { logger } from "../../../services/logger";
@@ -120,7 +126,7 @@
     import Toggle from "../../shared/Toggle.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
     import ControlTable from "../controlcenter/ControlTable.svelte";
-    import { gridRefusalKey, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
+    import { gridPlacementHints, gridRefusalKey, gridRefusalText, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import { gridRangeView, type GridRangeView } from "../../shared/gridRangeView";
     import LiveGridConfirm from "./LiveGridConfirm.svelte";
     import RowConfirm from "../../shared/RowConfirm.svelte";
@@ -649,6 +655,10 @@
     async function resetJournal(): Promise<void> {
         const pending = pendingDelete;
         if (!pending || !journalSaved || !journalResetAsked) return;
+        if (journalState.isRestoring) {
+            uiState.showToast($_("journal.restoreInProgress"), "error");
+            return;
+        }
         if (!resetUnreadableJournal(journalText, gridsIdle())) {
             journalText = unreadableJournal() ?? "";
             journalResetAsked = false;
@@ -661,7 +671,7 @@
         // was unreadable waits for the trader's answer like its stored copy: its
         // entry must not reach the new journal first.
         const held = heldFillIds();
-        journalState.deleteEntries(held);
+        journalState.deleteEntriesWhenAllowed(held);
         if (pendingDelete !== pending) return;
         journalText = "";
         journalSaved = false;
@@ -693,7 +703,7 @@
             }
             if (
                 paperState.bookUnreadable ||
-                (current.status !== "armed" && current.status !== "closed") ||
+                (current.status !== "armed" && current.status !== "closed" && !current.idleSwitchedOff) ||
                 current.positions.length > 0 ||
                 current.restingOrderCount > 0
             ) {
@@ -953,6 +963,8 @@
     });
 
     interface ControlGridView {
+        /** BUG-1031 — never started, holds nothing, paper trading off. */
+        idleSwitchedOff: boolean;
         grid: GridDocument;
         status: GridLifeStatus;
         filledCount: number;
@@ -967,10 +979,12 @@
         range: GridRangeView;
         /** FEAT-0872 — steps the run has trailed, of the most it may; null without trailing. */
         trail: { shifts: number; max: number } | null;
-        /** FEAT-0851 — why a triggered start was refused, while the grid is closed on it. */
+        /** FEAT-0851 — the sentence for a refused triggered start, while the grid is closed on it. */
         startRefusedReason: string | null;
         /** The trend filter holds back new entries. */
         trendHint: TranslationKey | null;
+        /** BUG-1034 — why the grid places no order. */
+        placementHints: string[];
     }
 
     /** FEAT-0879 — a live grid bound to an account that no longer exists. */
@@ -991,7 +1005,7 @@
                 settingsState.accounts.some((a) => a.id === id),
             );
             alertState.gridsVersion += 1;
-            if (!res.ok) gridActionError[gridId] = $_(gridRefusalKey(res.reason));
+            if (!res.ok) gridActionError[gridId] = gridRefusalText($_, res);
         } finally {
             pendingGridIds.delete(gridId);
         }
@@ -1040,6 +1054,7 @@
             // Without a venue runtime a live grid reads as account unavailable.
             const own = isLiveGrid(grid) ? (venueBook ?? { ...book, executingAccount: null, positions: [], orders: [] }) : book;
             const life = deriveGridState(grid, rec, own);
+            const idleSwitchedOff = isIdleSwitchedOffPaperGrid(grid, rec, own);
             const positions = own.positions.filter(
                 (p) => p.origin === "bot" && p.botId === grid.id,
             );
@@ -1054,7 +1069,9 @@
                     : Math.max(rec?.openSlots?.length ?? 0, life.counterOrderCount),
             );
             const realizedPnl = gridRealizedById.get(grid.id) ?? new Decimal(0);
+            const trendHint = gridTrendHintKey(grid.trend_filter !== undefined, rec, life.status);
             return {
+                idleSwitchedOff,
                 grid,
                 status: life.status,
                 filledCount,
@@ -1069,9 +1086,23 @@
                     : null,
                 startRefusedReason:
                     life.status === "closed" && rec?.stopReason === "start_refused"
-                        ? (rec.startRefusedReason ?? "")
+                        ? gridRefusalText(
+                              $_,
+                              { reason: rec.startRefusedReason ?? "", refusal: rec.placementRefused },
+                              isLiveGrid(grid),
+                          )
                         : null,
-                trendHint: gridTrendHintKey(grid.trend_filter !== undefined, rec, life.status),
+                trendHint,
+                placementHints: gridPlacementHints($_, {
+                    status: life.status,
+                    live: isLiveGrid(grid),
+                    record: rec,
+                    resting: restingOrderCount,
+                    killSwitch: riskState.isKillSwitchEngaged,
+                    held: trendHint !== null || grid.leverage === undefined,
+                    // A Run live start stores its copy before the orders rest.
+                    pending: pendingGridIds.has(grid.id),
+                }),
             };
         });
     });
@@ -1169,7 +1200,7 @@
                 : await startGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
+                gridActionError[gridId] = gridRefusalText($_, res, isLiveGrid(view.grid));
                 const next = gridRiskOffer(res.reason, "start", view.status);
                 if (next !== null) gridRiskOffers[gridId] = next;
             }
@@ -1201,10 +1232,13 @@
         }
         runningCopyId = paperGridId;
         pendingGridIds.add(paperGridId);
+        // A Run live start stores its copy before the orders rest.
+        const copyId = `grid-${crypto.randomUUID()}`;
+        pendingGridIds.add(copyId);
         try {
             const res = await runGridLive(
                 paperGridId,
-                { start: startGridBot, newId: () => `grid-${crypto.randomUUID()}`, now: Date.now },
+                { start: startGridBot, newId: () => copyId, now: Date.now },
                 {
                     ...options,
                     expectedAccountId: accountId,
@@ -1214,12 +1248,13 @@
             // The account or the grid changed while it ran: the row says what happened.
             const changed = storedGridRevision(paperGridId) !== confirmedRevision;
             if (!res.ok && (liveConfirmId !== paperGridId || changed)) {
-                gridActionError[paperGridId] = $_(gridRefusalKey(res.reason, true));
+                gridActionError[paperGridId] = gridRefusalText($_, res, true);
             }
             return res;
         } finally {
             runningCopyId = null;
             pendingGridIds.delete(paperGridId);
+            pendingGridIds.delete(copyId);
             alertState.gridsVersion += 1;
         }
     }
@@ -1321,7 +1356,7 @@
             });
             const changed = storedGridRevision(asked.id) !== asked.revision;
             if (!res.ok && (liveAsk !== asked || changed)) {
-                gridActionError[asked.id] = $_(gridRefusalKey(res.reason, true));
+                gridActionError[asked.id] = gridRefusalText($_, res, true);
                 const action = asked.mode === "resume" ? "resume" : "start";
                 const next = gridRiskOffer(res.reason, action, asked.status);
                 if (next !== null) gridRiskOffers[asked.id] = next;
@@ -1401,7 +1436,7 @@
             const res = await disarmGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason, gridViews.some((v) => v.grid.id === gridId && isLiveGrid(v.grid))));
+                gridActionError[gridId] = gridRefusalText($_, res, gridViews.some((v) => v.grid.id === gridId && isLiveGrid(v.grid)));
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1424,7 +1459,7 @@
                   : await resumeGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason, isLiveGrid(view.grid)));
+                gridActionError[gridId] = gridRefusalText($_, res, isLiveGrid(view.grid));
                 const next = resuming ? gridRiskOffer(res.reason, "resume", view.status) : null;
                 if (next !== null) gridRiskOffers[gridId] = next;
             }
@@ -1443,7 +1478,7 @@
             const res = await stopGridBot(gridId);
             alertState.gridsVersion += 1;
             if (!res.ok) {
-                gridActionError[gridId] = $_(gridRefusalKey(res.reason, live));
+                gridActionError[gridId] = gridRefusalText($_, res, live);
             }
         } finally {
             pendingGridIds.delete(gridId);
@@ -1641,6 +1676,7 @@
                                 id="promote-size"
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => size)}
                                 bind:value={size}
                                 aria-invalid={promoteRefusedInput === "size" ? "true" : "false"}
                                 aria-describedby={promoteRefusedInput === "size" ? "promote-refusal" : undefined}
@@ -1652,6 +1688,7 @@
                                 id="promote-stop-distance"
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => stopDistance)}
                                 bind:value={stopDistance}
                                 aria-invalid={promoteRefusedInput === "stop" ? "true" : "false"}
                                 aria-describedby={promoteRefusedInput === "stop" ? "promote-refusal" : undefined}
@@ -1844,11 +1881,11 @@
             <div class="section-head">
                 <h2 id="bot-section-{instanceId}-signals" class="section-title">
                     {$_("settings.automation.botView.signals")}
-                    <span class="tab-count">{activeBotCount}/{bots.length}</span>
+                    <span class="tab-count">{groupThousands(String(activeBotCount))}/{groupThousands(String(bots.length))}</span>
                     {#if shownBots.length !== bots.length}
                         <span class="tab-count" data-testid="bots-shown">
                             {$_("dashboard.controlCenter.countShown", {
-                                values: { shown: shownBots.length, total: bots.length },
+                                values: { shown: groupThousands(String(shownBots.length)), total: groupThousands(String(bots.length)) },
                             })}
                         </span>
                     {/if}
@@ -1982,7 +2019,7 @@
                                                 <details data-testid="bot-guard-history-{bot.id}">
                                                     <summary>
                                                         {$_("settings.automation.guardHistory", {
-                                                            values: { count: guardRowsOf(bot.id).length },
+                                                            values: { count: guardRowsOf(bot.id).length, shown: groupThousands(String(guardRowsOf(bot.id).length)) },
                                                         })}
                                                     </summary>
                                                     <ul>
@@ -1990,7 +2027,7 @@
                                                             <li>
                                                                 <span>{guardLabel(guard.reason)}</span>
                                                                 <span class="control-table-mono">
-                                                                    ×{guard.count} · {formatAt(guard.lastAtMs)}
+                                                                    ×{groupThousands(String(guard.count))} · {formatAt(guard.lastAtMs)}
                                                                 </span>
                                                             </li>
                                                         {/each}
@@ -2017,11 +2054,11 @@
             <div class="section-head">
                 <h2 id="bot-section-{instanceId}-grids" class="section-title">
                     {$_("settings.automation.botView.grids")}
-                    <span class="tab-count">{activeGridCount}/{gridViews.length}</span>
+                    <span class="tab-count">{groupThousands(String(activeGridCount))}/{groupThousands(String(gridViews.length))}</span>
                     {#if shownGrids.length !== gridViews.length}
                         <span class="tab-count" data-testid="grids-shown">
                             {$_("dashboard.controlCenter.countShown", {
-                                values: { shown: shownGrids.length, total: gridViews.length },
+                                values: { shown: groupThousands(String(shownGrids.length)), total: groupThousands(String(gridViews.length)) },
                             })}
                         </span>
                     {/if}
@@ -2094,7 +2131,7 @@
                             {@const g = view.grid}
                             {@const offer = gridRiskOffers[g.id]}
                             {@const deletable =
-                                (view.status === "armed" || view.status === "closed") &&
+                                (view.status === "armed" || view.status === "closed" || view.idleSwitchedOff) &&
                                 view.restingOrderCount === 0 &&
                                 view.positions.length === 0}
                             {@const canRunLive = liveAccount !== null && isGridPaperOnly(g)}
@@ -2161,7 +2198,7 @@
                                     {#if view.trail}
                                         <span class="grid-spacing-label" data-testid={`control-grid-trail-${g.id}`}>
                                             {$_("botsList.grid.trailShifts", {
-                                                values: { shifts: view.trail.shifts, max: view.trail.max },
+                                                values: { shifts: groupThousands(String(view.trail.shifts)), max: groupThousands(String(view.trail.max)) },
                                             })}
                                         </span>
                                     {/if}
@@ -2175,7 +2212,7 @@
                                     class:negative={view.realizedPnl.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-realized-${g.id}`}
                                 >
-                                    {formatDecimalFixed(view.realizedPnl, 2, intlTagFor($locale))}
+                                    {formatDecimalFixed(view.realizedPnl, 2)}
                                 </td>
                                 <td
                                     class="control-table-mono col-wide"
@@ -2183,7 +2220,7 @@
                                     class:negative={view.unrealizedPnl?.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-unrealized-${g.id}`}
                                 >
-                                    {view.unrealizedPnl ? formatDecimalFixed(view.unrealizedPnl, 2, intlTagFor($locale)) : "—"}
+                                    {view.unrealizedPnl ? formatDecimalFixed(view.unrealizedPnl, 2) : "—"}
                                 </td>
                                 <td
                                     class="control-table-mono"
@@ -2191,7 +2228,7 @@
                                     class:negative={view.mtmPnl?.toDecimalPlaces(2).lt(0)}
                                     data-testid={`grid-mtm-${g.id}`}
                                 >
-                                    {view.mtmPnl ? formatDecimalFixed(view.mtmPnl, 2, intlTagFor($locale)) : "—"}
+                                    {view.mtmPnl ? formatDecimalFixed(view.mtmPnl, 2) : "—"}
                                 </td>
                                 <td>
                                     <div class="control-table-actions">
@@ -2314,7 +2351,7 @@
                                                             orders: stoppingGrid.restingOrderCount,
                                                             side: stoppingGrid.positions.map((p) => p.side.toUpperCase()).join(" + "),
                                                             amount: stoppingGrid.positions
-                                                                .map((p) => formatDynamicDecimal(gridOwnedAmount(p).toString()))
+                                                                .map((p) => formatDecimalDynamic(gridOwnedAmount(p).toString(), 4))
                                                                 .join(" + "),
                                                             symbol: g.symbol,
                                                         },
@@ -2414,12 +2451,23 @@
                                     </td>
                                 </tr>
                             {/if}
+                            {#if view.placementHints.length > 0}
+                                <tr class="error-row" data-testid={`control-grid-placement-${g.id}`}>
+                                    <td colspan="10">
+                                        <div role="status">
+                                            {#each view.placementHints as hint (hint)}
+                                                <p class="text-xs text-[var(--warning-ink)]">{hint}</p>
+                                            {/each}
+                                        </div>
+                                    </td>
+                                </tr>
+                            {/if}
                             {#if view.startRefusedReason !== null && !gridActionError[g.id]}
                                 <tr class="error-row" data-testid={`control-grid-start-refused-${g.id}`}>
                                     <td colspan="10">
                                         <p class="text-xs text-[var(--warning-ink)]" role="status">
                                             {$_("botsList.grid.startRefused", {
-                                                values: { reason: $_(gridRefusalKey(view.startRefusedReason)) },
+                                                values: { reason: view.startRefusedReason },
                                             })}
                                         </p>
                                     </td>
@@ -2479,7 +2527,7 @@
 
     .tab-count {
         color: var(--text-secondary);
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         font-variant-numeric: tabular-nums;
     }
 
@@ -2503,7 +2551,7 @@
         background: var(--bg-secondary);
         color: var(--text-primary);
         cursor: pointer;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .toolbar-button:hover {
@@ -2518,14 +2566,14 @@
     .toolbar-hint {
         max-inline-size: 18rem;
         color: var(--text-secondary);
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         line-height: 1.35;
     }
 
     .toolbar-icon {
         min-inline-size: 1.75rem;
         padding: 0;
-        font-size: 1rem;
+        font-size: var(--type-base);
     }
 
     .popover-anchor {
@@ -2606,7 +2654,7 @@
         gap: var(--space-1);
         min-inline-size: 0;
         color: var(--text-secondary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .field input,
@@ -2853,7 +2901,7 @@
     .details-content p {
         margin: 0;
         color: var(--text-secondary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .details-content ul {

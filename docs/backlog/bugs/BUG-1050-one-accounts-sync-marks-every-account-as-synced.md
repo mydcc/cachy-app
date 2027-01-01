@@ -2,7 +2,8 @@
 id: BUG-1050
 title: "Syncing one account marks the day as measured for every account"
 type: bug
-status: specced
+status: done
+assignee: opencode
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -54,17 +55,25 @@ account on its own.
 
 ## Acceptance criteria
 
-- [ ] A test with two accounts and one sync leaves the day unmeasured and fails without the fix
-- [ ] The old single time stamp counts for no account after the update, so a new sync is asked for
-- [ ] Entries of a removed account, or without an account, do not block trading forever
-- [ ] With one account nothing changes after the next sync
-- [ ] The switch exists, survives a reload, and starts as "all accounts together"
-- [ ] A missing or unreadable setting is treated as all accounts together
-- [ ] Per account, a loss on account B does not block account A, and a missing sync of B does not either; together, both do
-- [ ] Loosening the limit through the switch needs a confirmation
-- [ ] An entry without an account counts for every account
-- [ ] The refusal names the account
-- [ ] New texts exist in German and English
+- [x] A test with two accounts and one sync leaves the day unmeasured and fails without the fix
+- [x] The old single time stamp counts for no account after the update, so a new sync is asked for
+- [x] Entries of a removed account, or without an account, do not block trading forever
+- [x] With one account nothing changes after the next sync
+- [x] The switch exists, survives a reload, and starts as "all accounts together"
+- [x] A missing or unreadable setting is treated as all accounts together
+- [x] Per account, a loss on account B does not block account A, and a missing sync of B does not either; together, both do
+- [x] Loosening the limit through the switch needs a confirmation
+- [x] An entry without an account counts for every account
+- [x] The refusal names the account
+- [x] New texts exist in German and English
+
+## Done
+
+The stamp is kept per account and the switch is in the risk settings, on branch
+`fix/bug-1050-per-account-sync-mark`. The single stamp stored before counts for
+no account. The automatic kill switch reads the same assessment, so per account it
+measures the account that would send the order; once engaged it still blocks
+every account.
 
 ## Out of scope
 

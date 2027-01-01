@@ -41,8 +41,16 @@ export function setupRealtimeUpdatesEffect(app: any) {
   let lastKeys = settingsState.accounts ? computeKeys(settingsState) : "";
   let lastAccountId = settingsState.activeAccountId || "";
   let currentWatchedSymbol: string | null = null;
+  let livePriceSymbol: string | null = null;
+  let isFirstSymbolRun = true;
   let symbolDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   const knownFundingRateSymbols = new Set<string>();
+
+  /** Reads only what is still missing, so nothing the trader typed is lost. */
+  const refillMarketInputs = () => {
+    if (!tradeState.entryPrice) void app.handleFetchPrice(true);
+    if (tradeState.useAtrSl && !tradeState.atrValue) void app.fetchAtr(true);
+  };
 
   return $effect.root(() => {
     // 1. Settings / Connection Manager
@@ -120,6 +128,8 @@ export function setupRealtimeUpdatesEffect(app: any) {
     // 2. Trade State Symbol -> Market Watcher Registration
     $effect(() => {
       const currentSymbol = tradeState.symbol;
+      const isStart = isFirstSymbolRun;
+      isFirstSymbolRun = false;
       untrack(() => {
         const newSymbol = currentSymbol
           ? normalizeSymbol(currentSymbol, settingsState.apiProvider || "bitunix")
@@ -139,6 +149,10 @@ export function setupRealtimeUpdatesEffect(app: any) {
             marketWatcher.unregister(currentWatchedSymbol, "ticker");
             currentWatchedSymbol = null;
           }
+          // BUG-1016: a change of symbol empties entry and ATR. Most ways to
+          // change it read both again; a chart title or a preset does not. The
+          // app itself reads both for the symbol it starts with.
+          if (newSymbol && !isStart) refillMarketInputs();
         }, 500);
       });
 
@@ -160,7 +174,14 @@ export function setupRealtimeUpdatesEffect(app: any) {
       if (currentSymbol) {
         const normSymbol = normalizeSymbol(currentSymbol, settingsState.apiProvider || "bitunix");
         const marketData = marketState.data[normSymbol];
-        
+
+        // The last live price is the previous symbol's until this one has its
+        // own (BUG-1016).
+        if (normSymbol !== livePriceSymbol) {
+          livePriceSymbol = normSymbol;
+          app.currentMarketPrice = null;
+        }
+
         if (marketData && marketData.lastPrice) {
           const lastPrice = marketData.lastPrice;
           untrack(() => {

@@ -47,9 +47,9 @@
     // Get color based on value and thresholds
     function getColor(value: number, thresholds: [number, number]): string {
         const [warning, critical] = thresholds;
-        if (value >= critical) return "text-red-500";
-        if (value >= warning) return "text-orange-500";
-        return "text-green-500";
+        if (value >= critical) return "text-[var(--danger-ink)]";
+        if (value >= warning) return "text-[var(--warning-ink)]";
+        return "text-[var(--success-ink)]";
     }
 
     // Get status badge
@@ -306,7 +306,7 @@
                 </svg>
                 <span class="metric-label">{$_("settings.performance.networkStatus")}</span>
             </div>
-            <div class="metric-value text-blue-500">
+            <div class="metric-value text-[var(--accent-ink)]">
                 {marketState.telemetry.activeConnections}
                 <span
                     class="text-sm text-[var(--text-secondary)] font-normal ml-1"
@@ -394,7 +394,7 @@
     .performance-monitor {
         display: flex;
         flex-direction: column;
-        gap: 1.5rem;
+        gap: var(--space-6);
     }
 
     .monitor-header {
@@ -419,7 +419,7 @@
     .metrics-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-        gap: 1rem;
+        gap: var(--space-4);
     }
 
     .metric-card {
@@ -429,19 +429,19 @@
         border-radius: var(--radius-xl);
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: var(--space-3);
         transition: all 0.2s;
     }
 
     .metric-card:hover {
         border-color: var(--accent-ink);
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        box-shadow: 0 2px 8px color-mix(in srgb, var(--shade) 10%, transparent);
     }
 
     .metric-header {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     .metric-icon {
@@ -501,13 +501,13 @@
     .tips-list {
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: var(--space-3);
     }
 
     .tip {
         display: flex;
         align-items: flex-start;
-        gap: 0.75rem;
+        gap: var(--space-3);
         padding: var(--space-3);
         border-radius: var(--radius-lg);
         font-size: 0.85rem;

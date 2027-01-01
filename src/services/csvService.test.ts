@@ -21,6 +21,30 @@ import { Decimal } from "decimal.js";
 import type { JournalEntry } from "../stores/types";
 
 describe("csvService", () => {
+  it("keeps the current stop through export and import, and keeps an unknown one unknown (BUG-1045)", () => {
+    const entry = (id: string, currentStopPrice?: Decimal) =>
+      ({
+        id,
+        date: "2023-01-01T12:00:00.000Z",
+        symbol: "BTCUSDT",
+        tradeType: "long",
+        status: "Won",
+        stopLossPrice: new Decimal(49000),
+        currentStopPrice,
+        notes: "",
+        targets: [],
+        tags: [],
+        calculatedTpDetails: [],
+      }) as unknown as JournalEntry;
+
+    const read = csvService.parseCSVContent(
+      csvService.generateCSVContent([entry("1", new Decimal("49700.5")), entry("2")]),
+    );
+
+    expect(read.map((e) => e.currentStopPrice?.toString())).toEqual(["49700.5", undefined]);
+    expect(read.map((e) => String(e.stopLossPrice))).toEqual(["49000", "49000"]);
+  });
+
   it("should generate CSV string correctly", () => {
     const mockJournal: JournalEntry[] = [
       {
@@ -84,9 +108,7 @@ describe("csvService", () => {
     const csvContent = `ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Stop Loss,Notizen,Tags,TP1 Preis,TP1 %
 12345,01.01.2023,12:00:00,BTCUSDT,Long,Won,50000,49000,"Test ""Notes""","tag1;tag2",51000,50`;
 
-    const entries = csvService.parseCSVContent(csvContent, {
-      useUtcDateParsing: true,
-    });
+    const entries = csvService.parseCSVContent(csvContent);
     expect(entries.length).toBe(1);
     const entry = entries[0];
     expect(entry.symbol).toBe("BTCUSDT");
@@ -96,5 +118,31 @@ describe("csvService", () => {
     expect(entry.tags).toEqual(["tag1", "tag2"]);
     expect(entry.targets.length).toBeGreaterThan(0);
     expect(entry.targets[0].price.toNumber()).toBe(51000);
+  });
+});
+
+// BUG-1044 — a fee that was not read must not come back as a fee of zero.
+describe("csvService funding fee round trip", () => {
+  it.each([
+    ["no figure", undefined, undefined],
+    ["a fee of zero", new Decimal(0), "0"],
+    ["a small fee", new Decimal("0.0034"), "0.0034"],
+  ])("keeps %s", (_case, fundingFee, expected) => {
+    const entry = {
+      id: 1,
+      date: "2023-01-01T12:00:00.000Z",
+      symbol: "BTCUSDT",
+      tradeType: "long",
+      status: "Won",
+      entryPrice: new Decimal(50000),
+      stopLossPrice: new Decimal(49000),
+      targets: [],
+      calculatedTpDetails: [],
+      fundingFee,
+    } as unknown as JournalEntry;
+
+    const [parsed] = csvService.parseCSVContent(csvService.generateCSVContent([entry]));
+
+    expect(parsed.fundingFee?.toString()).toBe(expected);
   });
 });

@@ -16,12 +16,12 @@
 -->
 
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { Decimal } from "decimal.js";
   import { settingsState } from "../../stores/settings.svelte";
   import { activeAccountLabel } from "../../stores/settings/activeAccount";
   import { keysForActiveAccount } from "../../stores/settings/accounts";
-  import { accountEpoch } from "../../services/accountEpoch.svelte";
+  import { accountEpoch, type AccountSession } from "../../services/accountEpoch.svelte";
   import { accountReadOrder, pendingOrdersReadOrder, positionsReadOrder } from "../../services/accountReadOrder";
   import {
     accountFetchKey,
@@ -30,6 +30,7 @@
   } from "../../services/accountFetchSingleflight";
   import ActiveAccountChip from "./ActiveAccountChip.svelte";
   import { accountState } from "../../stores/account.svelte";
+  import { liveBalanceSync } from "../../stores/liveBalanceSync.svelte";
   import { marketState } from "../../stores/market.svelte";
   import { marketWatcher } from "../../services/marketWatcher";
   import { normalizeSymbol } from "../../utils/symbolUtils";
@@ -38,7 +39,7 @@
   import { activeExchange } from "../../services/exchange";
   import { paperAccountFeed } from "../../services/paperAccountFeed";
   import { paperState } from "../../stores/paperTrading.svelte";
-  import { getDisplayMessage } from "../../utils/errorUtils";
+  import { containsSensitiveErrorToken, getDisplayMessage } from "../../utils/errorUtils";
   import { logger } from "../../services/logger";
   import { unwrapApiEnvelope } from "../../utils/utils";
   import {
@@ -56,6 +57,7 @@
     buildPendingOrdersQueryParams,
     buildPositionsQueryParams,
   } from "../../utils/exchange/venueQueries";
+  import { readAllPendingOrders } from "../../services/alertEngine/liveGridVenueReads";
   import type { OMSPosition } from "../../services/omsTypes";
   import { calculateLiveUnrealizedPnl } from "../../services/mappers";
   import { resolvePricedMark, totalPricedUnrealizedPnl } from "../../services/priceResolution";
@@ -68,11 +70,13 @@
   import AccountSummary from "./AccountSummary.svelte";
   import OpenOrdersList from "./OpenOrdersList.svelte";
   import OrderHistoryList from "./OrderHistoryList.svelte";
+  import PositionHistoryList from "./PositionHistoryList.svelte";
+  import { isKnownUnfilled } from "../../lib/orderOutcome";
   import TpSlList from "./TpSlList.svelte";
   import ClosePositionModal from "./ClosePositionModal.svelte";
   import ConfirmActionModal from "./ConfirmActionModal.svelte";
   import { confirmationPolicyStore } from "../../stores/confirmationPolicy.svelte";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import AdjustMarginModal from "./AdjustMarginModal.svelte";
   import AddToPositionModal from "./AddToPositionModal.svelte";
   import TpSlCreateModal from "./TpSlCreateModal.svelte";
@@ -105,8 +109,8 @@
     isolationUnrealizedPNL: number | string;
   }
 
-  // Pending orders live in accountState (hydrated from REST on mount/tab
-  // switch below, kept current afterwards by the WS order channel via
+  // Pending orders live in accountState (read over REST below like the
+  // positions, and updated by the WS order channel via
   // accountState.updateOrderFromWs) — mapped back to the NormalizedOrder
   // shape OpenOrdersList already renders, so a new order/fill/cancel shows
   // up immediately instead of only after the next manual tab switch.
@@ -161,6 +165,18 @@
   let accountReadSeq = $state(-1);
   const accountRead = $derived(accountReadSeq === accountEpoch.seq);
 
+  // BUG-1020 — names the account, never the key.
+  const accountNotice = $derived(
+    liveBalanceSync.problem === null
+      ? ""
+      : $_(
+          liveBalanceSync.problem === "rejected"
+            ? "dashboard.account.keyRejected"
+            : "dashboard.account.unconfirmed",
+          { values: { account: activeAccountLabel() } },
+        ),
+  );
+
   // Loading State
   let loadingPositions = $state(false);
   let loadingOrders = $state(false);
@@ -179,6 +195,12 @@
   // Tab State
   type Tab = "positions" | "orders" | "bots" | "tpsl" | "history";
   let activeTab: Tab = $state("positions");
+
+  // BUG-1046 — closed positions are read from Bitunix only; the paper book has none.
+  let historyView: "orders" | "positions" = $state("orders");
+  const hasPositionHistory = $derived(
+    (settingsState.apiProvider || "bitunix") === "bitunix" && !paperState.enabled,
+  );
 
   // FEAT-0808 — the Positions row a "view position" link resolves to. Set by
   // the Bots tab's link, consumed by PositionsList as the row to highlight
@@ -275,7 +297,12 @@
       // Basic check if translation exists (usually if it returns same key, it's missing)
       if (translation && translation !== key) return translation;
     }
-    return data.error || $_("apiErrors.generic");
+    return safeVenueText(data.error);
+  }
+
+  /** Venue text for a banner, without an echoed key or token (BUG-1092). */
+  function safeVenueText(text: string | undefined): string {
+    return !text || containsSensitiveErrorToken(text) ? $_("apiErrors.generic") : text;
   }
 
   // Map AccountState Position to OMSPosition
@@ -421,7 +448,7 @@
   // position opened outside Cachy must appear even when no push arrives.
   const POSITIONS_POLL_MS = 5_000;
   // A hung read must not stop reconciliation for the rest of the session.
-  const POSITIONS_READ_TIMEOUT_MS = 8_000;
+  const READ_TIMEOUT_MS = 8_000;
   let positionsReadStartedAt = 0;
   // The read asked for while one was in flight; run once that one ends. A
   // foreground request (account switch, positionId lookup) must not be lost.
@@ -455,7 +482,7 @@
     // REST-incomplete WS position push — several arriving in a burst (e.g.
     // multiple positions opening near-simultaneously) must not fan out into
     // that many concurrent REST calls.
-    if (positionsReadStartedAt && Date.now() - positionsReadStartedAt < POSITIONS_READ_TIMEOUT_MS) { // audit: safe — epoch-ms age
+    if (positionsReadStartedAt && Date.now() - positionsReadStartedAt < READ_TIMEOUT_MS) { // audit: safe — epoch-ms age
       if (!quiet) {
         positionsReadQueued = { quiet: false };
         loadingPositions = true;
@@ -538,7 +565,16 @@
     }
   }
 
-  async function fetchPendingOrders() {
+  // BUG-1036: every sent order asks for a read, so stopping a grid asks once
+  // per cancel. One read at a time, with a pause after it, leaves the venue's
+  // request limit to the grid. A read asked for meanwhile runs after the pause.
+  const ORDERS_READ_PAUSE_MS = 250;
+  let ordersRead: { startedAt: number; session: AccountSession } | null = null;
+  let ordersReadQueued: { quiet: boolean } | null = null;
+  let ordersReadPause: ReturnType<typeof setTimeout> | undefined;
+
+  /** `quiet` as in `fetchPositions`. */
+  async function fetchPendingOrders({ quiet = false } = {}) {
     // BUG-0587: taken before the first await, like fetchPositions above. This
     // read hydrates the same store and used to take no ticket at all, so a
     // response landing after an account switch was written into the new
@@ -557,10 +593,25 @@
     const keys = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, provider);
     if (!keys?.key || !keys?.secret) return;
 
-    loadingOrders = true;
-    errorOrders = "";
-    const read = accountState.beginOrdersRead();
-    try {
+    // Another account's read answers nothing here, so it is not waited for.
+    if (
+      ordersRead &&
+      accountEpoch.isCurrent(ordersRead.session) &&
+      Date.now() - ordersRead.startedAt < READ_TIMEOUT_MS // audit: safe — epoch-ms age
+    ) {
+      ordersReadQueued = { quiet: quiet && (ordersReadQueued?.quiet ?? true) };
+      if (!quiet) loadingOrders = true;
+      return;
+    }
+
+    const own = { startedAt: Date.now(), session: accountEpoch.current() }; // audit: safe — epoch-ms timestamp
+    ordersRead = own;
+    if (!quiet) {
+      loadingOrders = true;
+      errorOrders = "";
+    }
+    let refusal = "";
+    const readPage = async (skip: number): Promise<NormalizedOrder[]> => {
       // FEAT-0405 A5 — /api/orders is signed in the browser now, so the secret
       // never reaches this side. `action` is required: it is the `?action=` the
       // route resolves the signature *shape* from, and without it this read
@@ -570,37 +621,57 @@
         keys: { apiKey: keys.key, apiSecret: keys.secret, passphrase: keys.passphrase },
         venue: provider,
         action: "pending",
-        payload: { exchange: provider, type: "pending" },
+        payload: { exchange: provider, type: "pending", ...(skip > 0 ? { skip } : {}) },
         // Built through the same function the route rebuilds them from; a
         // second serialiser here is the drift this avoids.
-        queryParams: buildPendingOrdersQueryParams(provider),
+        queryParams: buildPendingOrdersQueryParams(provider, { skip }),
         headers: { "X-Provider": provider },
         fetchFn: appFetch,
       });
       const data = await response.json();
-      if (data.error) {
-        if (!pendingOrdersReadOrder.mayApply(ticket)) return;
-        errorOrders = translateError(data);
-      } else {
-        // Claimed immediately before the write, not before the parse: a read
-        // that produced nothing to apply leaves the slot to whoever did.
-        if (!pendingOrdersReadOrder.mayApply(ticket)) return;
-        // Same reasoning as fetchPositions: hydrate through accountState so
-        // this list is live afterwards (WS order-channel pushes update it),
-        // instead of a snapshot that never changes until the tab is
-        // revisited.
-        accountState.hydrateOpenOrders(data.orders || [], "live", read);
-      }
+      if (data.error) refusal = translateError(data);
+      // An answer without a list is not an empty list.
+      if (data.error || !Array.isArray(data.orders)) throw new Error("open-orders-unread");
+      return data.orders;
+    };
+    const read = accountState.beginOrdersRead();
+    try {
+      // Only Bitunix takes `skip`; any other venue would answer the first page again.
+      const orders = provider === "bitunix" ? await readAllPendingOrders(readPage) : await readPage(0);
+      // Claimed immediately before the write, not before the parse: a read
+      // that produced nothing to apply leaves the slot to whoever did.
+      if (!pendingOrdersReadOrder.mayApply(ticket)) return;
+      errorOrders = "";
+      // Same reasoning as fetchPositions: hydrate through accountState so
+      // WS order-channel pushes go on updating this list.
+      accountState.hydrateOpenOrders(orders, "live", read);
     } catch {
-      // A stale failure must not clear a fresher snapshot's state either.
-      if (pendingOrdersReadOrder.mayApply(ticket)) {
-        errorOrders = $_("apiErrors.failedToLoadOrders");
+      // A stale failure must not clear a fresher snapshot's state either. The
+      // text replaces the list and its cancel buttons, as in fetchPositions.
+      if (pendingOrdersReadOrder.mayApply(ticket) && (!quiet || accountState.openOrders.length === 0)) {
+        errorOrders = refusal || $_("apiErrors.failedToLoadOrders");
       }
     } finally {
       accountState.endOrdersRead(read);
-      loadingOrders = false;
+      if (ordersRead === own) {
+        loadingOrders = ordersReadQueued?.quiet === false;
+        ordersReadPause = setTimeout(() => {
+          if (ordersRead !== own) return;
+          ordersRead = null;
+          const queued = ordersReadQueued;
+          ordersReadQueued = null;
+          // The queued read sets it again, unless it cannot run any more.
+          loadingOrders = false;
+          if (queued) void fetchPendingOrders(queued);
+        }, ORDERS_READ_PAUSE_MS);
+      }
     }
   }
+
+  onDestroy(() => {
+    clearTimeout(ordersReadPause);
+    ordersRead = null;
+  });
 
   async function fetchHistoryOrders(options?: {
     startTime?: number;
@@ -928,10 +999,12 @@
     // first read on API keys is why a paper account with none started empty.
     const provider = settingsState.apiProvider || "bitunix";
     const keys = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, provider);
-    if (paperAccountFeed() || (keys?.key && keys?.secret)) {
+    const paper = paperAccountFeed();
+    if (paper || (keys?.key && keys?.secret)) {
       fetchAccount("mount");
       fetchPositions();
-      fetchPendingOrders();
+      // The key effect below reads the venue's orders.
+      if (paper) fetchPendingOrders();
     }
   });
 
@@ -974,7 +1047,7 @@
         fetchAccount("sync");
         fetchPositions();
       }
-      if (scope !== "account" || activeTab === "orders") fetchPendingOrders();
+      fetchPendingOrders({ quiet: true });
     });
     return () => accountState.registerSyncCallback(null);
   });
@@ -1031,7 +1104,8 @@
       untrack(() => {
         fetchAccount("keys");
         fetchPositions();
-        if (activeTab === "orders") fetchPendingOrders();
+        // One read for both instances: the list is in the shared store.
+        if (fetchEnabled) fetchPendingOrders();
         if (activeTab === "history") fetchHistoryOrders();
       });
     }
@@ -1057,17 +1131,19 @@
       untrack(() => {
         fetchAccount("sync");
         fetchPositions();
+        fetchPendingOrders();
       });
     }
   });
 
-  // BUG-0954: only the visible instance polls (BUG-0423), and only while the
-  // tab is in front; returning to it reads at once.
+  // BUG-0954, BUG-1036: only the visible instance polls (BUG-0423), and only
+  // while the page is in front; returning to it reads at once.
   $effect(() => {
     if (!fetchEnabled) return;
     const reconcile = () => {
       if (document.visibilityState === "hidden" || paperAccountFeed()) return;
       fetchPositions({ quiet: true });
+      fetchPendingOrders({ quiet: true });
     };
     const timer = setInterval(reconcile, POSITIONS_POLL_MS);
     document.addEventListener("visibilitychange", reconcile);
@@ -1080,7 +1156,7 @@
   // Filter History
   let filteredHistoryOrders = $derived(
     settingsState.hideUnfilledOrders
-      ? historyOrders.filter((o) => Number(o.filled || 0) > 0)  // audit: safe — zero test to decide whether a history row has fills; the amount is rendered as Decimal
+      ? historyOrders.filter((o) => !isKnownUnfilled(o))
       : historyOrders,
   );
 
@@ -1186,14 +1262,14 @@
       { label: $_("orderGate.fields.account"), value: activeAccountLabel() },
       { label: $_("positionsList.symbol"), value: pos.symbol },
       { label: $_("positionsList.side"), value: pos.side.toUpperCase() },
-      { label: $_("positionsList.size"), value: formatDynamicDecimal(pos.amount) },
+      { label: $_("positionsList.size"), value: formatDecimalDynamic(pos.amount, 4) },
       {
         label: $_("positionsList.markPrice"),
-        value: pos.markPrice ? formatDynamicDecimal(pos.markPrice) : "—",
+        value: pos.markPrice ? formatDecimalDynamic(pos.markPrice, 4) : "—",
       },
       {
         label: $_("positionsList.unrealizedPnl"),
-        value: `${pnl.gt(0) ? "+" : ""}${formatDynamicDecimal(pnl)}`,
+        value: `${pnl.gt(0) ? "+" : ""}${formatDecimalDynamic(pnl, 4)}`,
         tone: pnl.isNegative() ? ("danger" as const) : ("success" as const),
       },
     ];
@@ -1271,7 +1347,8 @@
     try {
         const res = (await activeExchange().trading.cancelOrder(symbol, orderId)) as { error?: string } | undefined;
         if (res && res.error) {
-            uiState.showError($_("dashboard.alerts.cancelOrderError", { values: { error: res.error } }) || `Cancel failed: ${res.error}`);
+            const error = safeVenueText(res.error);
+            uiState.showError($_("dashboard.alerts.cancelOrderError", { values: { error } }) || `Cancel failed: ${error}`);
         } else {
              uiState.showToast($_("dashboard.alerts.cancelOrderSuccess") || "Order cancelled", "success");
              fetchPendingOrders();
@@ -1522,7 +1599,9 @@
       crossFrozen={activeAsset?.crossFrozen}
       expMoney={activeAsset?.expMoney}
       totalPositionSize={totalPositionSize}
-      error={errorAccount}
+      error={accountNotice ? "" : errorAccount}
+      notice={accountNotice}
+      noticeUrgent={liveBalanceSync.problem === "rejected"}
     />
 
     <!-- Tabs -->
@@ -1600,6 +1679,14 @@
 
     <!-- Content Area -->
     <div class="bg-[var(--bg-secondary)] rounded-b-xl">
+      {#if accountNotice && (activeTab === "positions" || activeTab === "orders" || activeTab === "tpsl")}
+        <p
+          class="px-3 pt-2 text-xs text-[var(--warning-ink)]"
+          data-testid="account-lists-outdated"
+        >
+          {$_("dashboard.account.listsOutdated")}
+        </p>
+      {/if}
       {#if activeTab === "positions"}
         <PositionsList
           positions={mappedPositions}
@@ -1632,6 +1719,29 @@
       {:else if activeTab === "tpsl" && canPlaceStandaloneTpSl}
         <TpSlList isActive={activeTab === "tpsl"} />
       {:else if activeTab === "history"}
+        {#if hasPositionHistory}
+          <div class="flex gap-1 px-2 pt-2">
+            {#each [["orders", $_("dashboard.positionHistory.viewOrders")], ["positions", $_("dashboard.positionHistory.viewPositions")]] as const as [view, label] (view)}
+              <button
+                type="button"
+                class={[
+                  "min-h-6 px-2 py-0.5 text-11px font-medium rounded",
+                  historyView === view
+                    ? "bg-[var(--btn-accent-bg)] text-[var(--btn-accent-text)]"
+                    : "text-[var(--text-secondary)]",
+                ]}
+                aria-pressed={historyView === view}
+                data-testid="history-view-{view}"
+                onclick={() => (historyView = view)}
+              >
+                {label}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        {#if hasPositionHistory && historyView === "positions"}
+          <PositionHistoryList />
+        {:else}
         <OrderHistoryList
           orders={filteredHistoryOrders}
           loading={loadingHistory}
@@ -1642,6 +1752,7 @@
           onloadmore={handleLoadMoreHistory}
           onrangechange={handleHistoryRangeChange}
         />
+        {/if}
       {/if}
     </div>
   {/if}
@@ -1649,7 +1760,7 @@
 
 {#if showContextMenu}
   <div
-    class="fixed z-[10000] bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded py-1 w-40 text-xs"
+    class="fixed z-[var(--z-popover)] bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded py-1 w-40 text-xs"
     style="top: {contextMenuY}px; left: {contextMenuX}px;"
   >
     <div

@@ -2,7 +2,9 @@
 id: BUG-1038
 title: "The history tab shows cancelled orders like executed sells"
 type: bug
-status: specced
+status: done
+assignee: opencode
+branch: fix/bug-1063-cancelled-orders
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -39,9 +41,14 @@ The trader can read a cancelled order as a trade.
 
 ## Acceptance criteria
 
-- [ ] A cancelled order is recognisable as cancelled without reading the quantity
-- [ ] A test with a cancelled and a filled order covers it
+- [x] A cancelled order is recognisable as cancelled without reading the quantity
+- [x] A test with a cancelled and a filled order covers it
 
 ## Out of scope
 
 The journal.
+
+## Done
+
+Fixed together with [BUG-1063](BUG-1063-order-history-hides-that-an-order-was-cancelled.md):
+the sidebar history is the same list.

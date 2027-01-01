@@ -233,7 +233,7 @@
                     {#each recentHistory as entry}
                         <tr>
                             <td class="engine-name">{engineLabel(entry.engine)}</td>
-                            <td>{entry.candleCount.toLocaleString()}</td>
+                            <td>{entry.candleCount.toLocaleString("en-US")}</td>
                             <td>{formatMs(entry.executionTime)}</td>
                             <td>{formatMemory(entry.memoryUsed)}</td>
                         </tr>
@@ -284,7 +284,7 @@
         gap: 0.35rem;
     }
     .cache-line {
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         color: var(--text-secondary);
     }
     .cap {
@@ -314,7 +314,7 @@
     .stats-table {
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
     }
     .usage-badge {
         font-size: 0.6rem;
@@ -359,7 +359,7 @@
     }
     .engine-name {
         font-weight: var(--font-semibold);
-        color: var(--accent-primary);
+        color: var(--accent-ink);
         display: flex;
         align-items: center;
     }

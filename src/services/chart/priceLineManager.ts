@@ -30,6 +30,7 @@
  */
 
 import { Decimal } from "decimal.js";
+import { PRICE_LINE_DEFAULTS as COLORS } from "../../lib/chart/chartColors";
 
 import { roundToTick } from "../../lib/calculators/tpsl";
 
@@ -65,7 +66,14 @@ export type TpSlKind = "takeProfit" | "stopLoss";
 export interface TpSlLineInput {
     /** The resting order's id — required to submit a modification on drop. */
     orderId: string;
+    kind: TpSlKind;
     triggerPrice: Decimal;
+    /** The position the level belongs to; null when that is unknown. */
+    owner: { side: "long" | "short"; entryPrice: Decimal } | null;
+    /** What the level closes; null when unknown, so no amount is named. */
+    quantity: Decimal | null;
+    /** "Long" / "Short", where both sides can hold levels. */
+    sideName?: string;
 }
 
 export interface PositionLinesInput {
@@ -74,8 +82,6 @@ export interface PositionLinesInput {
     liquidationPrice: Decimal;
     /** Entry price adjusted for fees — the price at which the position nets zero PnL. */
     breakEvenPrice: Decimal;
-    /** Position size, for the on-line PnL projection. */
-    size: Decimal;
 }
 
 /** A still-resting (unfilled) limit order for the chart's symbol — shown even without an open position. */
@@ -132,8 +138,8 @@ export interface GridLevelLineInput {
 
 export interface PriceLineUpdateInput {
     position: PositionLinesInput | null;
-    takeProfit: TpSlLineInput | null;
-    stopLoss: TpSlLineInput | null;
+    /** Every resting take-profit and stop of the symbol (BUG-1058). */
+    levels: TpSlLineInput[];
     /** Resting limit orders not yet filled into a position — read-only, no drag/drop. */
     pendingOrders?: PendingOrderLineInput[];
     /** FEAT-0820 — active/paused grid ladder levels for this symbol (read-only). */
@@ -168,16 +174,6 @@ export interface PriceLineManagerCallbacks {
     onDragCancel?: (kind: TpSlKind) => void;
 }
 
-const COLORS = {
-    entry: "#787b86",
-    liquidation: "#ef5350",
-    breakEven: "#ffb300",
-    takeProfit: "#26a69a",
-    stopLoss: "#ef5350",
-    pendingOrder: "#787b86",
-    gridResting: undefined,
-    gridFilled: undefined,
-} as const;
 
 const LINE_STYLE_SOLID = 0;
 const LINE_STYLE_DOTTED = 1;
@@ -240,8 +236,11 @@ export class PriceLineManager {
     private entryLine: PriceLineHandle | null = null;
     private liquidationLine: PriceLineHandle | null = null;
     private breakEvenLine: PriceLineHandle | null = null;
-    private takeProfitLine: PriceLineHandle | null = null;
-    private stopLossLine: PriceLineHandle | null = null;
+    /**
+     * One line per price (BUG-1058). Keyed by the ids of the levels on it, so a
+     * lone level keeps its line under its own order id.
+     */
+    private levelLines = new Map<string, { line: PriceLineHandle; levels: TpSlLineInput[] }>();
     /** Keyed by orderId — unlike the singleton lines above, there can be several resting limit orders at once. */
     private pendingOrderLines = new Map<string, PriceLineHandle>();
     /** Keyed by grid level id — read-only horizontal overlay lines for active/paused grids (FEAT-0820). */
@@ -253,6 +252,7 @@ export class PriceLineManager {
     private drag: {
         kind: TpSlKind;
         orderId: string;
+        level: TpSlLineInput;
         originalPrice: Decimal;
         /**
          * The exact decimal-exact snapped price of the last accepted drag
@@ -263,7 +263,7 @@ export class PriceLineManager {
         snappedPrice: Decimal;
         line: PriceLineHandle;
     } | null = null;
-    private hoveredKind: TpSlKind | null = null;
+    private hovering = false;
 
     private readonly handleMouseMove = (e: MouseEvent) => this.onMouseMove(e);
     private readonly handleMouseDown = (e: MouseEvent) => this.onMouseDown(e);
@@ -321,13 +321,7 @@ export class PriceLineManager {
             colors.breakEven,
         );
 
-        if (this.drag?.kind !== "takeProfit") {
-            this.syncTpSlLine("takeProfit", input, colors);
-        }
-
-        if (this.drag?.kind !== "stopLoss") {
-            this.syncTpSlLine("stopLoss", input, colors);
-        }
+        this.syncLevels(input, colors);
 
         this.syncPendingOrders(input.pendingOrders ?? [], colors, input.labels);
         this.syncGridLevels(input.gridLevels ?? [], {
@@ -337,41 +331,66 @@ export class PriceLineManager {
     }
 
     /**
-     * Synchronously snaps a TP/SL line back to its last known resting level
-     * from `lastInput`. Used on local drop refusals so the chart never keeps a
-     * ghost dragged price even if the background refetch fails or is slow.
+     * Synchronously snaps the TP/SL lines back to their last known resting
+     * levels from `lastInput`. Used on local drop refusals so the chart never
+     * keeps a ghost dragged price even if the background refetch fails or is
+     * slow. A line being dragged stays where it is.
      */
-    public restoreLine(kind: TpSlKind): void {
-        if (!this.lastInput || this.drag?.kind === kind) return;
-        this.syncTpSlLine(kind, this.lastInput, this.lastInput.colors ?? COLORS);
+    public restoreLine(_kind: TpSlKind): void {
+        if (!this.lastInput) return;
+        this.syncLevels(this.lastInput, this.lastInput.colors ?? COLORS);
     }
 
-    private syncTpSlLine(
-        kind: TpSlKind,
-        input: PriceLineUpdateInput,
-        colors: { takeProfit: string; stopLoss: string },
-    ): void {
-        if (kind === "takeProfit") {
-            const tpTitle =
-                input.position && input.takeProfit
-                    ? `${input.labels.takeProfit}: ${input.takeProfit.triggerPrice.toFixed()} (${formatDistance(input.position.entryPrice, input.takeProfit.triggerPrice, input.position.side, input.position.size)})`
-                    : input.labels.takeProfit;
-            this.syncLine(
-                "takeProfitLine",
-                input.takeProfit ? { price: input.takeProfit.triggerPrice, title: tpTitle } : null,
-                colors.takeProfit,
-            );
-            return;
+    private levelTitle(level: TpSlLineInput, price: Decimal, labels: PriceLineLabels): string {
+        const name = level.kind === "takeProfit" ? labels.takeProfit : labels.stopLoss;
+        const side = level.sideName ? ` ${level.sideName}` : "";
+        const distance =
+            level.owner && level.quantity
+                ? ` (${formatDistance(level.owner.entryPrice, price, level.owner.side, level.quantity)})`
+                : "";
+        return `${name}${side}: ${price.toFixed()}${distance}`;
+    }
+
+    private syncLevels(input: PriceLineUpdateInput, colors: { takeProfit: string; stopLoss: string }): void {
+        // A drag in progress owns its line until drop or cancel.
+        const dragged = this.drag?.orderId;
+        const byPrice = new Map<string, TpSlLineInput[]>();
+        for (const level of input.levels) {
+            if (level.orderId === dragged || !level.triggerPrice.isFinite()) continue;
+            const price = level.triggerPrice.toString();
+            byPrice.set(price, [...(byPrice.get(price) ?? []), level]);
         }
-        const slTitle =
-            input.position && input.stopLoss
-                ? `${input.labels.stopLoss}: ${input.stopLoss.triggerPrice.toFixed()} (${formatDistance(input.position.entryPrice, input.stopLoss.triggerPrice, input.position.side, input.position.size)})`
-                : input.labels.stopLoss;
-        this.syncLine(
-            "stopLossLine",
-            input.stopLoss ? { price: input.stopLoss.triggerPrice, title: slTitle } : null,
-            colors.stopLoss,
-        );
+        const seen = new Set<string>(dragged ? [dragged] : []);
+        for (const levels of byPrice.values()) {
+            const key = levels.map((l) => l.orderId).join("+");
+            seen.add(key);
+            const price = levels[0].triggerPrice;
+            const title = levels.map((l) => this.levelTitle(l, price, input.labels)).join(" · ");
+            const color = levels.some((l) => l.kind === "stopLoss") ? colors.stopLoss : colors.takeProfit;
+            const existing = this.levelLines.get(key);
+            if (existing) {
+                existing.levels = levels;
+                existing.line.applyOptions({ price: price.toNumber(), title, color });
+                continue;
+            }
+            this.levelLines.set(key, {
+                levels,
+                line: this.series.createPriceLine({
+                    price: price.toNumber(),
+                    color,
+                    lineWidth: 2,
+                    lineStyle: LINE_STYLE_SOLID,
+                    axisLabelVisible: true,
+                    title,
+                }),
+            });
+        }
+        for (const [key, entry] of this.levelLines) {
+            if (!seen.has(key)) {
+                this.series.removePriceLine(entry.line);
+                this.levelLines.delete(key);
+            }
+        }
     }
 
     /** Diffs read-only grid level lines: distinguishes filled vs resting levels and removes stopped ones. */
@@ -442,7 +461,7 @@ export class PriceLineManager {
             const priceNum = order.price.toNumber();
             const existing = this.pendingOrderLines.get(order.orderId);
             if (existing) {
-                existing.applyOptions({ price: priceNum, title, lineStyle });
+                existing.applyOptions({ price: priceNum, title, lineStyle, color });
             } else {
                 this.pendingOrderLines.set(
                     order.orderId,
@@ -470,8 +489,8 @@ export class PriceLineManager {
         this.syncLine("entryLine", null, COLORS.entry);
         this.syncLine("liquidationLine", null, COLORS.liquidation);
         this.syncLine("breakEvenLine", null, COLORS.breakEven);
-        this.syncLine("takeProfitLine", null, COLORS.takeProfit);
-        this.syncLine("stopLossLine", null, COLORS.stopLoss);
+        for (const entry of this.levelLines.values()) this.series.removePriceLine(entry.line);
+        this.levelLines.clear();
         // lastInput is still set here (it is cleared below), so its labels are
         // available. A null lastInput means update() never ran, which means
         // there are no pending-order lines to clear either.
@@ -481,7 +500,7 @@ export class PriceLineManager {
     }
 
     private syncLine(
-        field: "entryLine" | "liquidationLine" | "breakEvenLine" | "takeProfitLine" | "stopLossLine",
+        field: "entryLine" | "liquidationLine" | "breakEvenLine",
         target: { price: Decimal; title: string } | null,
         color: string,
     ): void {
@@ -499,44 +518,30 @@ export class PriceLineManager {
                 price: priceNum,
                 color,
                 lineWidth: 2,
-                lineStyle:
-                    field === "entryLine" || field === "liquidationLine" || field === "breakEvenLine"
-                        ? LINE_STYLE_DASHED
-                        : 0,
+                lineStyle: LINE_STYLE_DASHED,
                 axisLabelVisible: true,
                 title: target.title,
             });
             return;
         }
-        existing.applyOptions({ price: priceNum, title: target.title });
+        existing.applyOptions({ price: priceNum, title: target.title, color });
     }
 
-    private draggableLineFor(kind: TpSlKind): PriceLineHandle | null {
-        return kind === "takeProfit" ? this.takeProfitLine : this.stopLossLine;
-    }
-
-    /** Y-distance in px from the mouse to a line's current on-screen position, or null if the line isn't rendered. */
-    private distanceToLine(kind: TpSlKind, mouseY: number): number | null {
-        const line = this.draggableLineFor(kind);
-        if (!line) return null;
-        const y = this.series.priceToCoordinate(line.options().price);
-        if (y === null) return null;
-        return Math.abs(y - mouseY);
-    }
-
-    private nearestDraggableLine(mouseY: number): TpSlKind | null {
+    /**
+     * The level under the mouse, or null. Null as well where the mouse is in
+     * reach of more than one level, on one line or on two close ones: a drag
+     * cannot tell which one is meant.
+     */
+    private draggableAt(mouseY: number): { line: PriceLineHandle; level: TpSlLineInput } | null {
         if (!this.lastInput || this.lastInput.readOnly) return null;
-        const candidates: TpSlKind[] = ["takeProfit", "stopLoss"];
-        let best: TpSlKind | null = null;
-        let bestDist = HIT_TEST_PX;
-        for (const kind of candidates) {
-            const d = this.distanceToLine(kind, mouseY);
-            if (d !== null && d <= bestDist) {
-                best = kind;
-                bestDist = d;
-            }
-        }
-        return best;
+        const inReach = [...this.levelLines.values()].filter((entry) => {
+            const y = this.series.priceToCoordinate(entry.line.options().price);
+            return y !== null && Math.abs(y - mouseY) <= HIT_TEST_PX;
+        });
+        const [only] = inReach;
+        return inReach.length === 1 && only.levels.length === 1
+            ? { line: only.line, level: only.levels[0] }
+            : null;
     }
 
     private relativeY(e: MouseEvent): number {
@@ -546,23 +551,19 @@ export class PriceLineManager {
 
     private onMouseDown(e: MouseEvent): void {
         if (!this.container || !this.lastInput) return;
-        const y = this.relativeY(e);
-        const kind = this.nearestDraggableLine(y);
-        if (!kind) return;
+        const hit = this.draggableAt(this.relativeY(e));
+        if (!hit) return;
 
-        const input = this.lastInput;
-        const plan = kind === "takeProfit" ? input.takeProfit : input.stopLoss;
-        const line = this.draggableLineFor(kind);
-        if (!plan || !line) return;
-
+        const { level, line } = hit;
         this.drag = {
-            kind,
-            orderId: plan.orderId,
-            originalPrice: plan.triggerPrice,
-            snappedPrice: plan.triggerPrice,
+            kind: level.kind,
+            orderId: level.orderId,
+            level,
+            originalPrice: level.triggerPrice,
+            snappedPrice: level.triggerPrice,
             line,
         };
-        this.callbacks.onDragStart?.(kind);
+        this.callbacks.onDragStart?.(level.kind);
         e.preventDefault();
     }
 
@@ -585,14 +586,17 @@ export class PriceLineManager {
             // only inspects the sign bit, so it returns true for 0.
             if (!snapped.gt(0)) return;
             this.drag.snappedPrice = snapped;
-            this.drag.line.applyOptions({ price: snapped.toNumber() });
+            this.drag.line.applyOptions({
+                price: snapped.toNumber(),
+                ...(this.lastInput ? { title: this.levelTitle(this.drag.level, snapped, this.lastInput.labels) } : {}),
+            });
             this.callbacks.onDragMove?.(this.drag.kind, snapped);
             return;
         }
 
-        const hovered = this.nearestDraggableLine(y);
-        if (hovered !== this.hoveredKind) {
-            this.hoveredKind = hovered;
+        const hovered = this.draggableAt(y) !== null;
+        if (hovered !== this.hovering) {
+            this.hovering = hovered;
             this.container.style.cursor = hovered ? "ns-resize" : "";
         }
     }
@@ -610,8 +614,11 @@ export class PriceLineManager {
 
     private onKeyDown(e: KeyboardEvent): void {
         if (e.key !== "Escape" || !this.drag) return;
-        const { kind, line, originalPrice } = this.drag;
-        line.applyOptions({ price: originalPrice.toNumber() });
+        const { kind, line, level, originalPrice } = this.drag;
+        line.applyOptions({
+            price: originalPrice.toNumber(),
+            ...(this.lastInput ? { title: this.levelTitle(level, originalPrice, this.lastInput.labels) } : {}),
+        });
         this.drag = null;
         this.callbacks.onDragCancel?.(kind);
     }

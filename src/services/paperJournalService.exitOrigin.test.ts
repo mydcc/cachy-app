@@ -29,6 +29,8 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
+// Before the store: it opens the database as soon as it is imported.
+import "fake-indexeddb/auto";
 import { Decimal } from "decimal.js";
 
 vi.mock("$app/env", () => ({ browser: true, dev: true }));
@@ -44,6 +46,7 @@ import { paperExchange, setPaperPriceFeed } from "./paperExchange";
 import { paperJournalService } from "./paperJournalService";
 import { paperState } from "../stores/paperTrading.svelte";
 import { journalState } from "../stores/journal.svelte";
+import { journalStorageService, JournalStorageService } from "./journalStorageService";
 
 const PRICE = new Decimal(50000);
 const HASH = "ab".repeat(32);
@@ -116,6 +119,231 @@ function crossTheStop(price: string): void {
 function entryFor(positionId: string) {
     return journalState.entries.find((e) => e.tradeId === positionId);
 }
+
+describe("BUG-1081 — a paper change another tab's write kept out", () => {
+    it("writes the bot's exit verdict again", async () => {
+        const positionId = await open(BOT_STAMP);
+        expect(await journalState.flush()).toBe(true);
+        // Another tab has the trade closed by hand meanwhile.
+        const other = new JournalStorageService();
+        await other.loadAll();
+        const theirs = entryFor(positionId)!;
+        await other.commitChanges({ upserts: [{ ...theirs, exitOrigin: "manual" }] });
+
+        paperJournalService.recordBotExit(positionId);
+        // The first save is kept out; the verdict is owed again.
+        expect(await journalState.flush()).toBe(false);
+
+        await vi.waitFor(async () => {
+            await journalState.flush();
+            expect((await other.exportAllRecords())[0]).toMatchObject({ exitOrigin: "bot" });
+        });
+        await other.close();
+    });
+
+    it("applies the verdict again after the book is read from storage", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperJournalService.recordBotExit(positionId);
+        journalState.updateEntry({ ...entryFor(positionId)!, exitOrigin: "manual" });
+
+        paperState.reloadFromStorage();
+        paperJournalService.reconcile();
+
+        expect(entryFor(positionId)?.exitOrigin).toBe("bot");
+    });
+
+    it("applies the verdict once a new session has read the journal", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperJournalService.recordBotExit(positionId);
+        // What a tab closed before its save leaves behind.
+        journalState.updateEntry({ ...entryFor(positionId)!, exitOrigin: "manual" });
+        expect(await journalState.flush()).toBe(true);
+
+        vi.resetModules();
+        await import("./paperJournalService");
+        const fresh = (await import("../stores/journal.svelte")).journalState;
+        await fresh.ready;
+
+        await vi.waitFor(() => {
+            expect(fresh.entries.find((e) => e.tradeId === positionId)?.exitOrigin).toBe("bot");
+        });
+    });
+
+    it("leaves a later change alone once the verdict is stored", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperJournalService.recordBotExit(positionId);
+        await vi.waitFor(() => expect(paperState.botExitEntries).toHaveLength(0), { timeout: 3000 });
+        // Gone from the stored book as well, not only from memory.
+        paperState.reloadFromStorage();
+        expect(paperState.botExitEntries).toHaveLength(0);
+
+        journalState.updateEntry({ ...entryFor(positionId)!, exitOrigin: "manual" });
+        paperJournalService.reconcile();
+
+        expect(entryFor(positionId)?.exitOrigin).toBe("manual");
+    });
+
+    it("drops the mark although the entry changes right after the save", async () => {
+        const positionId = await open(BOT_STAMP);
+        expect(await journalState.flush()).toBe(true);
+        const stop = journalStorageService.subscribeCommits(() => {
+            stop();
+            journalState.updateEntry({ ...entryFor(positionId)!, exitOrigin: "manual" });
+        });
+        paperJournalService.recordBotExit(positionId);
+        await journalState.flush();
+
+        expect(paperState.botExitEntries).toHaveLength(0);
+        expect(entryFor(positionId)?.exitOrigin).toBe("manual");
+    });
+
+    it("keeps the mark while the verdict is not stored", async () => {
+        const positionId = await open(BOT_STAMP);
+        expect(await journalState.flush()).toBe(true);
+        const failing = vi
+            .spyOn(journalStorageService, "commitChanges")
+            .mockRejectedValue(new Error("disk full"));
+        try {
+            paperJournalService.recordBotExit(positionId);
+            expect(await journalState.flush()).toBe(false);
+            expect(paperState.botExitEntries).toHaveLength(1);
+        } finally {
+            failing.mockRestore();
+            await journalState.flush();
+        }
+    });
+
+    it("keeps a verdict whose entry this tab has not read yet", async () => {
+        const positionId = await open(BOT_STAMP);
+        const entry = entryFor(positionId)!;
+        journalState.set([]);
+        paperJournalService.recordBotExit(positionId);
+        journalState.addEntry(entry);
+
+        paperJournalService.reconcile();
+
+        expect(entryFor(positionId)?.exitOrigin).toBe("bot");
+        expect(paperState.owedBotExits).toHaveLength(0);
+    });
+
+    it("forgets the verdicts once a restore replaced the journal", async () => {
+        paperState.markBotExit("old-entry");
+        paperState.oweBotExit("old-position");
+
+        journalStorageService.beginRestore();
+        await journalStorageService.endRestore({ discardPending: true });
+        paperState.reloadFromStorage();
+
+        expect(paperState.botExitEntries).toHaveLength(0);
+        expect(paperState.owedBotExits).toHaveLength(0);
+    });
+
+    it("keeps a verdict that arrives before the journal is read", async () => {
+        const positionId = await open(BOT_STAMP);
+        const entry = entryFor(positionId)!;
+        journalState.set([]);
+        journalState.hydrationState = "loading";
+        try {
+            paperJournalService.recordBotExit(positionId);
+            paperState.reloadFromStorage();
+        } finally {
+            journalState.hydrationState = "ready";
+        }
+        journalState.addEntry(entry);
+
+        paperJournalService.reconcile();
+
+        expect(entryFor(positionId)?.exitOrigin).toBe("bot");
+    });
+
+    it("does not move a kept-out verdict onto a later trade of the same position id", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperJournalService.recordBotExit(positionId);
+        const first = entryFor(positionId)!;
+        journalState.addEntry({ ...first, id: "later-book", exitOrigin: "manual" });
+
+        journalStorageService.announceKeptOut([String(first.id)]);
+
+        expect(journalState.entries.find((e) => e.id === "later-book")?.exitOrigin).toBe("manual");
+    });
+
+    it("links the entry another tab booked instead of booking it again", async () => {
+        const positionId = await open(BOT_STAMP);
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(1);
+        expect(paperState.journalLink(positionId)).toBe(String(entryFor(positionId)?.id));
+    });
+
+    it("links an entry closed by hand in another tab instead of booking it again", async () => {
+        const positionId = await open(BOT_STAMP);
+        journalState.updateEntry({ ...entryFor(positionId)!, status: "Won" });
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(1);
+    });
+
+    it("links a closed entry without an exit time although a part was closed", async () => {
+        const positionId = await open(BOT_STAMP);
+        await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "0.01",
+            reduceOnly: true,
+        });
+        // Closing stamps an exit time, so an older record without one takes two steps.
+        journalState.updateEntry({ ...entryFor(positionId)!, status: "Won" });
+        journalState.updateEntry({ ...entryFor(positionId)!, exitDate: undefined });
+        expect(entryFor(positionId)?.exitDate).toBeUndefined();
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(1);
+    });
+
+    it.each([
+        ["an earlier book's position of the same id", { entryDate: "2020-01-01T00:00:00.000Z" }],
+        ["another bot's position of the same id", { botId: "rule-bot-2" }],
+    ])("books its own entry beside %s", async (_name, other) => {
+        const positionId = await open(BOT_STAMP);
+        journalState.updateEntry({ ...entryFor(positionId)!, ...other });
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(2);
+    });
+
+    it("books a new entry beside one that a closing fill completed", async () => {
+        const positionId = await open(BOT_STAMP);
+        await paperExchange.handle("/api/orders", {
+            type: "place-order",
+            symbol: "BTCUSDT",
+            side: "BUY",
+            orderType: "MARKET",
+            qty: "0.01",
+            reduceOnly: true,
+        });
+        const closing = paperState.fills.find((f) => f.tradeSide === "CLOSE")!;
+        journalState.updateEntry({
+            ...entryFor(positionId)!,
+            status: "Won",
+            exitDate: new Date(closing.createdAt).toISOString(),
+        });
+        paperState.clearJournalLink(positionId);
+
+        paperJournalService.reconcile();
+
+        expect(journalState.entries.filter((e) => e.tradeId === positionId)).toHaveLength(2);
+    });
+});
 
 describe("FEAT-0812 — exit attribution on a completed entry", () => {
     it("marks a bot-opened position closed by hand as a manual exit", async () => {
@@ -225,5 +453,31 @@ describe("FEAT-0812 — a book reset must not rewrite old attribution", () => {
         expect(journalState.entries.find((e) => e.id === "legacy-1")?.exitOrigin).toBe(
             "manual",
         );
+    });
+});
+
+describe("a restore and a bot's exit verdict", () => {
+    it("keeps the verdict of a trade the restore kept out of the journal", async () => {
+        journalStorageService.beginRestore();
+        try {
+            const positionId = await open(BOT_STAMP);
+            paperJournalService.recordBotExit(positionId);
+            await closeByHand();
+        } finally {
+            await journalStorageService.endRestore();
+        }
+        expect(journalState.entries.map((e) => [e.status !== "Open", e.exitOrigin])).toEqual([[true, "bot"]]);
+    });
+
+    it("keeps the verdict a restore refused (BUG-1083)", async () => {
+        const positionId = await open(BOT_STAMP);
+        journalStorageService.beginRestore();
+        try {
+            paperJournalService.recordBotExit(positionId);
+        } finally {
+            await journalStorageService.endRestore();
+        }
+        await closeByHand();
+        expect(journalState.entries[0].exitOrigin).toBe("bot");
     });
 });

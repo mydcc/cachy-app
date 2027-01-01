@@ -94,17 +94,24 @@ async function readList<T extends object>(source: SyncOrderSource, readPage: Rea
 }
 
 /**
- * The account's order history from the venue's three lists (BUG-1049). Each is
+ * The account's order history from the venue's order lists (BUG-1049). Each is
  * walked by its own times, as one cursor for all would follow the densest list
  * and skip orders of the others. A list that cannot be read to its end is named.
  */
 export async function readOrderHistory<T extends object>(
   readPage: ReadPage<T>,
-): Promise<{ orders: T[]; incomplete: SyncOrderSource[]; completeFrom: number }> {
+): Promise<{
+  orders: T[];
+  incomplete: SyncOrderSource[];
+  lists: Record<SyncOrderSource, { orders: T[]; completeFrom: number }>;
+}> {
   const lists = await Promise.all(SYNC_ORDER_SOURCES.map((source) => readList(source, readPage)));
   return {
     orders: lists.flatMap((list) => list.orders),
     incomplete: SYNC_ORDER_SOURCES.filter((_, i) => lists[i].completeFrom > 0),
-    completeFrom: Math.max(...lists.map((list) => list.completeFrom)),
+    lists: Object.fromEntries(SYNC_ORDER_SOURCES.map((source, i) => [source, lists[i]])) as Record<
+      SyncOrderSource,
+      (typeof lists)[number]
+    >,
   };
 }

@@ -25,8 +25,6 @@
 <script lang="ts">
     import { Decimal } from "decimal.js";
     import InfoTip from "../../shared/InfoTip.svelte";
-    import { locale } from "../../../locales/i18n";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
     import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
     import { settingsState } from "../../../stores/settings.svelte";
     import type {
@@ -54,14 +52,14 @@
     let { preview, side, price, openOnStart, relative, live, t }: Props = $props();
 
     let sharePct = $derived(live ? null : preview.worstCaseSharePct);
-    let intlTag = $derived(intlTagFor($locale));
 
     function money(value: Decimal): string {
-        return formatDecimalFixed(value, 2, intlTag, { rounding: Decimal.ROUND_HALF_UP });
+        return formatDecimalFixed(value, 2, { rounding: Decimal.ROUND_HALF_UP });
     }
 
     function priceText(value: Decimal): string {
-        return value.toSignificantDigits(8).toFixed();
+        const shown = value.toSignificantDigits(8);
+        return formatDecimalFixed(shown, shown.decimalPlaces());
     }
 
     type MarkerKind = "price" | "stop" | "liquidation" | "liquidation-danger" | "buffer";
@@ -79,7 +77,7 @@
     /** Only the buffer line explains itself; the other markers are labelled. */
     function markerTitle(marker: Marker): string | undefined {
         return marker.kind === "buffer"
-            ? t("settings.automation.grid.bufferLine", { price: marker.price.toFixed() })
+            ? t("settings.automation.grid.bufferLine", { price: priceText(marker.price) })
             : undefined;
     }
 
@@ -147,7 +145,7 @@
         const pct = liquidationDistancePct(liq, direction);
         return pct === null
             ? priceText(liq.price)
-            : t("settings.automation.grid.tileBeyondRange", { pct: formatDecimalFixed(pct, 1, intlTag, { rounding: Decimal.ROUND_DOWN }) });
+            : t("settings.automation.grid.tileBeyondRange", { pct: formatDecimalFixed(pct, 1, { rounding: Decimal.ROUND_DOWN }) });
     }
 
     function liquidationTip(liq: GridLiquidationPreview): string {
@@ -170,7 +168,7 @@
         if (dir.worstCase && dir.stopOutPrice) {
             return t(long ? "settings.automation.grid.worstCaseLong" : "settings.automation.grid.worstCaseShort", {
                 count: dir.levels,
-                stopPrice: dir.stopOutPrice.toFixed(),
+                stopPrice: formatDecimalFixed(dir.stopOutPrice, dir.stopOutPrice.decimalPlaces()),
                 loss: money(dir.worstCase.loss),
             });
         }
@@ -183,12 +181,12 @@
             text =
                 sharePct !== null
                     ? t("settings.automation.grid.worstCaseWithShare", {
-                          stopPrice: preview.stopOutPrice.toFixed(),
+                          stopPrice: formatDecimalFixed(preview.stopOutPrice, preview.stopOutPrice.decimalPlaces()),
                           loss: money(preview.worstCase.loss),
                           share: money(sharePct),
                       })
                     : t("settings.automation.grid.worstCaseNoShare", {
-                          stopPrice: preview.stopOutPrice.toFixed(),
+                          stopPrice: formatDecimalFixed(preview.stopOutPrice, preview.stopOutPrice.decimalPlaces()),
                           loss: money(preview.worstCase.loss),
                       });
         } else {
@@ -431,14 +429,14 @@
     .legend-item {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: var(--space-1);
         font-variant-numeric: tabular-nums;
     }
 
     .dot {
         display: inline-block;
-        width: 8px;
-        height: 8px;
+        width: var(--dot-size);
+        height: var(--dot-size);
         border-radius: 50%;
     }
 
@@ -470,7 +468,7 @@
     .tile-label {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: var(--space-1);
         color: var(--text-secondary);
     }
 
@@ -490,14 +488,14 @@
     }
 
     .tile-side {
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         font-weight: 500;
         color: var(--text-secondary);
     }
 
     .tile-unit {
         color: var(--text-secondary);
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
     }
 
     .risk-notes {

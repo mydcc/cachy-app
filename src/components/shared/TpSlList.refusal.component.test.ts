@@ -247,7 +247,7 @@ describe("BUG-1039 — looking at the plans changes none", () => {
         }
 
         // The history was read, so the clicks reached the component.
-        expect(tradeServiceMock.fetchTpSlOrders).toHaveBeenCalledWith("history");
+        expect(tradeServiceMock.fetchTpSlOrders).toHaveBeenCalledWith("history", undefined);
         const { fetchTpSlOrders: _read, ...writes } = tradeServiceMock;
         for (const write of Object.values(writes)) expect(write).not.toHaveBeenCalled();
     });
@@ -278,7 +278,7 @@ describe("BUG-0941 — the list says when its rows may be old", () => {
             await settle();
             expect(host.textContent).toContain(en.dashboard.tpslManager.incomplete);
             // The held row is still listed.
-            expect(host.textContent).toContain("50000");
+            expect(host.textContent).toContain("50,000");
         } finally {
             state.hasStaleSymbols = false;
         }
@@ -300,7 +300,7 @@ describe("BUG-0941 — the list says when its rows may be old", () => {
         history?.click();
         await settle();
         expect(host.textContent).toContain(en.dashboard.tpslManager.incomplete);
-        expect(host.textContent).toContain("50000");
+        expect(host.textContent).toContain("50,000");
     });
 
     it("does not claim 'no orders' when the history read is partial and empty", async () => {

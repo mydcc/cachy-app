@@ -468,7 +468,7 @@
                                     )}>{preset.name}</span
                                 >
                                 <span
-                                    class="text-[10px] text-[var(--text-secondary)]"
+                                    class="text-10px text-[var(--text-secondary)]"
                                     >{preset.url}</span
                                 >
                             </div>
@@ -587,8 +587,8 @@
         padding: var(--space-4);
     }
     .status-dot {
-        width: 8px;
-        height: 8px;
+        width: var(--dot-size);
+        height: var(--dot-size);
         border-radius: 50%;
         background: var(--text-secondary);
         opacity: 0.3;

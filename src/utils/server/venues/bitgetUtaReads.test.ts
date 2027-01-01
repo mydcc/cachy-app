@@ -352,6 +352,23 @@ describe("Bitget signed reads on UTA (BUG-0596)", () => {
       expect(result.orders[0].realizedPNL).toBe("0");
     });
 
+    it.each([
+      [undefined, ""],
+      ["0", "0"],
+    ])("a history read maps quantities of %j to %j (BUG-1063)", async (venue, ours) => {
+      fetchMock.mockResolvedValue(
+        ok({ code: "00000", data: { list: [{ ...UTA_ORDER_FILLED, qty: venue, cumExecQty: venue }] } }),
+      );
+
+      const result = (await bitgetVenue.executeOrder(
+        envelope,
+        { exchange: "bitget", type: "history", limit: 10 } as never,
+        "",
+      )) as { orders: Array<{ amount: string; filled: string }> };
+
+      expect([result.orders[0].amount, result.orders[0].filled]).toEqual([ours, ours]);
+    });
+
     it("asks the UTA history endpoint for history reads", async () => {
       fetchMock.mockResolvedValue(ok(restFixture("history-orders-empty")));
 

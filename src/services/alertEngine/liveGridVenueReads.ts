@@ -46,6 +46,11 @@ const STATUS: Record<string, string> = {
 /** No account rests more than this many orders: a list this long is read as broken. */
 const MAX_PENDING_PAGES = 20;
 
+/** How many orders a page repeats of the one before, which shows that none was missed between them. */
+const PENDING_PAGE_OVERLAP = 10;
+/** Reads of a list that moved too far between two pages, before it counts as unread. */
+const MAX_PENDING_READS = 3;
+
 const positive = (value: string | undefined): string | undefined => {
   if (value === undefined || value.trim() === "") return undefined;
   try {
@@ -93,15 +98,36 @@ export function liveBookOrderOf(order: NormalizedOrder): LiveBookOrder {
   };
 }
 
-/** Reads every page of the account's pending orders. */
+/**
+ * Reads every page of the account's pending orders, each order once.
+ *
+ * The venue counts `skip` from the newest order, so one that ends between two
+ * pages moves the rest up and the next page would start too late (BUG-1036).
+ * If a page repeats an order already read, no ended order opened a gap; if it
+ * repeats none, one may have, and the list is read again. An order placed
+ * after the first page was read can be missing: its push or the next read
+ * brings it.
+ */
 export async function readAllPendingOrders(
   readPage: (skip: number) => Promise<readonly NormalizedOrder[]>,
 ): Promise<NormalizedOrder[]> {
-  const all: NormalizedOrder[] = [];
+  for (let attempt = 0; attempt < MAX_PENDING_READS; attempt += 1) {
+    const all = await readJoinedPages(readPage);
+    if (all !== null) return all;
+  }
+  throw new Error("pending-orders-moved");
+}
+
+/** `null` when two pages do not join. */
+async function readJoinedPages(
+  readPage: (skip: number) => Promise<readonly NormalizedOrder[]>,
+): Promise<NormalizedOrder[] | null> {
+  const all = new Map<string, NormalizedOrder>();
   for (let page = 0; page < MAX_PENDING_PAGES; page += 1) {
-    const orders = await readPage(page * PENDING_ORDERS_PAGE);
-    all.push(...orders);
-    if (orders.length < PENDING_ORDERS_PAGE) return all;
+    const orders = await readPage(page * (PENDING_ORDERS_PAGE - PENDING_PAGE_OVERLAP));
+    if (page > 0 && !orders.some((order) => all.has(order.orderId))) return null;
+    for (const order of orders) all.set(order.orderId, order);
+    if (orders.length < PENDING_ORDERS_PAGE) return [...all.values()];
   }
   throw new Error("pending-orders-unbounded");
 }
@@ -376,6 +402,6 @@ export interface ClosedPositionExpectation {
 }
 
 /** How far the venue's and the device's clocks may differ. */
-const CLOCK_SKEW_MS = 5 * 60_000;
+export const CLOCK_SKEW_MS = 5 * 60_000;
 /** Tighter after a run's end: what the venue changes later is not the run's. */
 const END_SKEW_MS = 60_000;

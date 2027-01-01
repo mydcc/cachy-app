@@ -40,6 +40,7 @@
 <script lang="ts">
   import { Decimal } from "decimal.js";
   import { _ } from "../../locales/i18n";
+  import { groupThousands } from "../../lib/i18n/formatDecimal";
   import type { TranslationKey } from "../../locales/schema";
   import RangeSlider from "./RangeSlider.svelte";
   import {
@@ -108,13 +109,13 @@
    * that keeps computation out of an `{#each}` body applies to a line that
    * recomputes on every drag frame.
    */
-  const resultingSizeText = $derived(preview ? preview.resultingAmount.toString() : "—");
+  const resultingSizeText = $derived(preview ? groupThousands(preview.resultingAmount.toString()) : "—");
   const newEntryText = $derived(
-    preview ? preview.resultingEntryPrice.toDecimalPlaces(entryDecimals).toString() : "—",
+    preview ? groupThousands(preview.resultingEntryPrice.toDecimalPlaces(entryDecimals).toString()) : "—",
   );
   const shiftText = $derived(
     preview
-      ? `${preview.entryShift.gt(0) ? "+" : ""}${preview.entryShift.toDecimalPlaces(entryDecimals)}`
+      ? groupThousands(`${preview.entryShift.gt(0) ? "+" : ""}${preview.entryShift.toDecimalPlaces(entryDecimals)}`)
       : "",
   );
 
@@ -125,11 +126,11 @@
    * the note below says the add is unprotected instead.
    */
   const riskText = $derived(
-    preview?.riskUnderStop ? preview.riskUnderStop.toDecimalPlaces(2).toString() : null,
+    preview?.riskUnderStop ? groupThousands(preview.riskUnderStop.toDecimalPlaces(2).toString()) : null,
   );
   const riskPctText = $derived(
     preview?.riskUnderStop && accountSize && accountSize.gt(0)
-      ? preview.riskUnderStop.div(accountSize).times(100).toDecimalPlaces(2).toString()
+      ? groupThousands(preview.riskUnderStop.div(accountSize).times(100).toDecimalPlaces(2).toString())
       : null,
   );
 
@@ -222,7 +223,7 @@
   <div class="flex items-center gap-2">
     <label
       for="add-position-qty"
-      class="text-[10px] font-bold text-[var(--text-secondary)] shrink-0 w-20"
+      class="text-10px font-bold text-[var(--text-secondary)] shrink-0 w-20"
     >
       {$_("positionsList.addQuantity")}
     </label>
@@ -242,7 +243,7 @@
     />
   </div>
   {#if draftErrorKey}
-    <p role="alert" class="text-[10px] text-[var(--danger-ink)]">{$_(draftErrorKey)}</p>
+    <p role="alert" class="text-10px text-[var(--danger-ink)]">{$_(draftErrorKey)}</p>
   {/if}
 
   <RangeSlider
@@ -260,7 +261,7 @@
   />
 
   <!-- What the position becomes. An estimate, and labelled as one. -->
-  <div class="text-[10px] font-mono flex flex-col gap-0.5">
+  <div class="text-10px font-mono flex flex-col gap-0.5">
     <p class="text-[var(--text-secondary)]">
       {$_("positionsList.resultingSize")}: {resultingSizeText}
     </p>

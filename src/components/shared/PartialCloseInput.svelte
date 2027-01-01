@@ -37,11 +37,9 @@
 
 <script lang="ts">
   import { Decimal } from "decimal.js";
-  import { _, locale } from "../../locales/i18n";
-  import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
+  import { _ } from "../../locales/i18n";
+  import { formatDecimalFixed, groupThousands } from "../../lib/i18n/formatDecimal";
   // FEAT-0998 - figures are written in the app's language.
-  const intlTag = $derived(intlTagFor($locale));
   import type { TranslationKey } from "../../locales/schema";
   import RangeSlider from "./RangeSlider.svelte";
   import {
@@ -93,7 +91,7 @@
    * recomputes on every drag frame.
    */
   const remainingText = $derived(remaining.toString());
-  const pnlText = $derived(`${pnl.gt(0) ? "+" : ""}${formatDecimalFixed(pnl, 2, intlTag)}`);
+  const pnlText = $derived(`${pnl.gt(0) ? "+" : ""}${formatDecimalFixed(pnl, 2)}`);
   const pnlTone = $derived(
     pnl.gt(0)
       ? "text-[var(--success-ink)]"
@@ -182,7 +180,7 @@
   <div class="flex items-center gap-2">
     <label
       for="partial-close-qty"
-      class="text-[10px] font-bold text-[var(--text-secondary)] shrink-0 w-20"
+      class="text-10px font-bold text-[var(--text-secondary)] shrink-0 w-20"
     >
       {$_("positionsList.closeQuantity")}
     </label>
@@ -202,7 +200,7 @@
     />
   </div>
   {#if draftErrorKey}
-    <p role="alert" class="text-[10px] text-[var(--danger-ink)]">{$_(draftErrorKey)}</p>
+    <p role="alert" class="text-10px text-[var(--danger-ink)]">{$_(draftErrorKey)}</p>
   {/if}
 
   <RangeSlider
@@ -237,12 +235,12 @@
     carries it to a screen reader moving the handle, which is the same
     predictability problem one layer down.
   -->
-  <p id="partial-close-basis" class="text-[10px] text-[var(--text-secondary)]">
+  <p id="partial-close-basis" class="text-10px text-[var(--text-secondary)]">
     {$_("positionsList.closePercentBasis")}
   </p>
 
   <!-- What the close leaves behind, and what it books -->
-  <div class="text-[10px] font-mono flex flex-col gap-0.5">
+  <div class="text-10px font-mono flex flex-col gap-0.5">
     <p class="text-[var(--text-secondary)]">
       {$_("positionsList.remainingAfter")}: {remainingText}
     </p>
@@ -251,7 +249,7 @@
     </p>
     {#if ctx.minTradeVolume !== undefined}
       <p class="text-[var(--text-secondary)]">
-        {$_("positionsList.minimumTradeVolume", { values: { min: ctx.minTradeVolume.toString() } })}
+        {$_("positionsList.minimumTradeVolume", { values: { min: groupThousands(ctx.minTradeVolume.toString()) } })}
       </p>
     {/if}
     {#if closesEverything}

@@ -80,7 +80,7 @@
 >
   {#each safeTags as tag}
     <span
-      class="bg-[var(--bg-secondary)] text-[var(--text-primary)] text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 border border-[var(--border-color)] whitespace-nowrap"
+      class="bg-[var(--bg-secondary)] text-[var(--text-primary)] text-10px font-bold px-1.5 py-0.5 rounded flex items-center gap-1 border border-[var(--border-color)] whitespace-nowrap"
     >
       #{tag}
       <!-- FEAT-0613 escape: a 10px inline glyph inside a tag pill; a 24px

@@ -21,6 +21,8 @@
 -->
 
 <script lang="ts">
+    import { fromAction } from "svelte/attachments";
+    import { decimalText } from "../../../../utils/inputUtils";
     import { _ } from "../../../../locales/i18n";
     import {
         INDICATOR_CATALOGUE,
@@ -223,7 +225,12 @@
         <label class="field narrow">
             <span>{$_(key(paramKey(param.name)))}</span>
             <input
-                type="number"
+                type={param.kind === "period" ? "number" : "text"}
+                inputmode={param.kind === "period" ? "numeric" : "decimal"}
+                {@attach param.kind === "period"
+                    ? undefined
+                    : fromAction(decimalText, () => String(leaf.form.subject.params[param.name] ?? ""))}
+                data-signed
                 value={leaf.form.subject.params[param.name]}
                 aria-invalid={invalidParams[param.name] ? "true" : undefined}
                 aria-describedby={invalidParams[param.name] ? hintId(param.name) : undefined}
@@ -328,8 +335,10 @@
     <label class="field narrow">
         <span class="visually-hidden">{$_("dashboard.alerts.combo.reference.constant")}</span>
         <input
+            {@attach fromAction(decimalText, () => (leaf.form.reference.kind === "constant" ? leaf.form.reference.value : ""))}
             type="text"
             inputmode="decimal"
+            data-signed
             value={leaf.form.reference.value}
             onchange={(e) => setReference({ kind: "constant", value: e.currentTarget.value })}
         />
@@ -383,6 +392,6 @@
     }
     .field .invalid-hint {
         color: var(--danger-ink);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 </style>

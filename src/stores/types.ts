@@ -129,7 +129,10 @@ export interface JournalEntry {
   /** Absent when the venue named none; a zero would read as a price (BUG-1048). */
   entryPrice?: Decimal;
   exitPrice?: Decimal;
+  /** The stop R counts with, from the entry; 0 means unknown (BUG-1045). */
   stopLossPrice: Decimal;
+  /** The stop the exchange holds, or last held; absent when unknown. Never counts for R. */
+  currentStopPrice?: Decimal;
   atrValue?: Decimal;
   mae?: Decimal;
   mfe?: Decimal;
@@ -256,6 +259,8 @@ export interface JournalGroupSummary {
   entryPrice: Decimal;
   totalNetProfit: Decimal;
   totalRR: Decimal;
+  /** No trade of the group has a known R, so `totalRR` says nothing. */
+  rrUnknown?: boolean;
 }
 
 export type JournalTableRow = JournalEntry | JournalGroupSummary;

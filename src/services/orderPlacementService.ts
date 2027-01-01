@@ -54,6 +54,7 @@ import { OrderRefusedError, type OrderRefusal, type OrderOrigin, type BotAttribu
 // Shared with the resting-stop read (review on PR #3551) so the two cannot drift.
 import { planSideMatchesEntry as sideCompatible } from "./tpslNormalize";
 import { extractEntryErrorDetail, getDisplayMessage } from "../utils/errorUtils";
+import { BitunixApiError } from "./trade/tradeErrors";
 import { isTradeDirection, normalizeTradeDirection } from "../lib/tradeDirection";
 
 export type ProtectionState =
@@ -101,6 +102,8 @@ export interface PlacementResult {
     refusal?: OrderRefusal;
     /** Untranslated detail from the exchange, for the error surface. */
     errorDetail?: string;
+    /** Translation key of the venue code behind `errorDetail` (BUG-1091). */
+    errorDetailKey?: string;
 }
 
 export interface EntryPlan {
@@ -362,6 +365,7 @@ class OrderPlacementService {
                 // the i18n key "apiErrors.generic" in `message` and the exchange's
                 // own text — or code — in `rawMessage` / `code` (BUG-0953).
                 errorDetail: isStatusUnknown ? undefined : extractEntryErrorDetail(e),
+                errorDetailKey: e instanceof BitunixApiError ? e.messageKey : undefined,
             };
         }
 
@@ -430,6 +434,8 @@ class OrderPlacementService {
         };
 
         let replacedOnce = false;
+        // A stop that rests at least as close as the wanted one was left alone.
+        let stopHeld = false;
         for (let attempt = 0; attempt <= STOP_RETRY_ATTEMPTS; attempt++) {
             const read = await this.readOrders(plan.symbol);
             // BUG-0941: rows held from an earlier read prove nothing.
@@ -441,7 +447,7 @@ class OrderPlacementService {
             // entry's position (BUG-0524). Read over the whole list, not
             // first-pick per leg: in hedge mode both sides hold plans and
             // the first one is an arbitrary one.
-            const stop = want.wantsStop
+            const onPlan = want.wantsStop
                 ? await this.anyOnPosition(
                       orders.filter(
                           (o) =>
@@ -451,6 +457,7 @@ class OrderPlacementService {
                       resolveEntryPosition,
                   )
                 : false;
+            const stop = onPlan || stopHeld;
             const target = want.wantsTarget
                 ? await this.anyOnPosition(
                       orders.filter(
@@ -464,14 +471,11 @@ class OrderPlacementService {
 
             // BUG-0941: the plans could not be read, so nothing below can say
             // whether the stop is there. Try to place it once, then report
-            // unknown. No further reads: each is a full multi-symbol request
-            // against a venue that just failed to answer. The place endpoint
-            // replaces the one position-wide plan (BUG-0687), so a re-place
-            // must carry the requested target leg or it drops it —
-            // `replaceStop` receives `want` for exactly that.
+            // unknown. `replaceStop` reads the plan once more; only when that
+            // fails too does the stop go out unread (BUG-1040).
             if (unknown) {
                 if (want.wantsStop && replacePossible && !replacedOnce) {
-                    await this.replaceStop(plan, want);
+                    await this.replaceStop(plan, want, { unreadOk: true });
                 }
                 // Nothing wanted → nothing unknown to report. Claiming
                 // "stop unknown" for a deliberately bare entry would be a
@@ -510,7 +514,7 @@ class OrderPlacementService {
                     `[Placement] Stop not present for ${plan.symbol}, retry ${attempt + 1}/${STOP_RETRY_ATTEMPTS}`,
                 );
                 replacedOnce = true;
-                await this.replaceStop(plan, want);
+                stopHeld = await this.replaceStop(plan, want);
                 await new Promise((resolve) => setTimeout(resolve, STOP_RETRY_DELAY_MS));
                 continue;
             }
@@ -590,8 +594,10 @@ class OrderPlacementService {
      * Places a stop on its own, for the retry path and for exchanges that
      * cannot attach one at entry.
      *
-     * Goes through the position-wide TP/SL placement (`tpsl/place_order`,
-     * FEAT-0070). Whether that path exists is `tpSlStandalone` — the
+     * Goes through `holdPositionStop`, which reads the position's plan right
+     * before it writes: placing a position plan replaces the one that rests,
+     * so a take-profit or a closer stop the trader set meanwhile must be seen
+     * (BUG-1040). Whether that path exists is `tpSlStandalone` — the
      * standalone half of the capability split — not `tpSlAtEntry`: a venue
      * that attaches nothing but takes a standalone plan must still be
      * retried here, and a venue with neither skips straight to the honest
@@ -600,10 +606,12 @@ class OrderPlacementService {
      */
     private async replaceStop(
         plan: EntryPlan,
-        want?: { wantsTarget: boolean },
-    ): Promise<void> {
+        want: { wantsTarget: boolean },
+        /** Send without a readable plan, for a position that was just opened. */
+        opts: { unreadOk?: boolean } = {},
+    ): Promise<boolean> {
         if (!capabilitiesOf(plan.exchange).tpSlStandalone) {
-            return;
+            return false;
         }
 
         const positionId = await this.resolvePositionId(plan);
@@ -612,23 +620,30 @@ class OrderPlacementService {
                 "market",
                 `[Placement] No position id for ${plan.symbol}, cannot re-place stop`,
             );
-            return;
+            return false;
         }
 
         try {
-            await tradeService.placePositionTpSl({
+            const held = await tradeService.holdPositionStop({
                 symbol: plan.symbol,
                 positionId,
-                stopLoss: { price: plan.stopLossPrice },
-                // The place endpoint replaces the position's one plan
-                // (BUG-0687): re-placing the stop without the requested
-                // target leg would silently drop that leg. Re-sending the
-                // identical target price is harmless either way.
-                ...(want?.wantsTarget && plan.takeProfits[0]
-                    ? { takeProfit: { price: plan.takeProfits[0] } }
+                side: plan.tradeType,
+                price: plan.stopLossPrice,
+                own: plan.stopLossPrice,
+                entryPrice: plan.entryPrice,
+                mark: () => null,
+                first: opts.unreadOk === true,
+                // Set only where no take-profit rests.
+                ...(want.wantsTarget && plan.takeProfits[0]
+                    ? { takeProfit: plan.takeProfits[0] }
                     : {}),
-                context: { side: plan.tradeType, entryPrice: plan.entryPrice },
             });
+            if (held.kind !== "sent") {
+                logger.warn("market", `[Placement] Stop for ${plan.symbol} not sent: ${held.kind}`);
+            } else if (held.takeProfitMayBeLost) {
+                logger.warn("market", `[Placement] Stop for ${plan.symbol} sent unread; check the take-profit`);
+            }
+            return held.kind === "kept";
         } catch (error) {
             // The retry window ends in the loud UNPROTECTED result either way;
             // this only explains why the re-place did not go through.
@@ -636,6 +651,7 @@ class OrderPlacementService {
                 "market",
                 `[Placement] Re-placing stop for ${plan.symbol} failed: ${getDisplayMessage(error)}`,
             );
+            return false;
         }
     }
 

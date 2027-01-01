@@ -123,6 +123,8 @@ beforeEach(() => {
     // The flipped state: the bot's pre-check saw paper on, the transport
     // reads it off.
     paperState.setEnabled(false);
+    // A live open needs a known position mode (BUG-1041).
+    accountState.setPositionMode("ONE_WAY");
 });
 
 afterEach(() => {
@@ -147,6 +149,16 @@ describe("BUG-0494 — paper provenance", () => {
                 refusal: { messageKey: BOT_PAPER_ONLY_MESSAGE_KEY },
             });
         }
+    });
+
+    it("names paper trading, not the position mode, when both are missing (BUG-1041)", async () => {
+        // Switching paper off also clears the account's position mode.
+        accountState.reset();
+
+        await expect(tradeService.placeOrder(entryParams("bot"))).rejects.toMatchObject({
+            refusal: { messageKey: BOT_PAPER_ONLY_MESSAGE_KEY },
+        });
+        expect(exchangeSignedFetchMock).not.toHaveBeenCalled();
     });
 
     it("still sends a manual order while paper is off", async () => {

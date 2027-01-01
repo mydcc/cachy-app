@@ -1,0 +1,82 @@
+name: Exchange API Watch
+
+# Opens an issue per exchange for change log entries nobody has taken note of:
+#   Bitunix: headings missing from docs/bitunix-api/10_change_log.md
+#   Bitget:  lines missing from docs/bitget-api/changelog-reviewed.txt
+on:
+  schedule:
+    - cron: '17 6 * * 1'   # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: exchange-api-watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    strategy:
+      # One vendor being unreachable must not hide news from the other.
+      fail-fast: false
+      matrix:
+        include:
+          - exchange: bitunix
+            name: Bitunix
+            record: docs/bitunix-api/10_change_log.md
+          - exchange: bitget
+            name: Bitget
+            record: docs/bitget-api/changelog-reviewed.txt
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+
+      - name: Look for unnoticed change log entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXCHANGE: ${{ matrix.exchange }}
+          NAME: ${{ matrix.name }}
+          RECORD: ${{ matrix.record }}
+        run: |
+          set +e
+          node scripts/check-exchange-changelog.mjs "$EXCHANGE" > found.txt 2> error.txt
+          status=$?
+          set -e
+          [ "$status" -eq 0 ] && { echo "No new entries."; exit 0; }
+
+          if [ "$status" -eq 1 ]; then
+            title="$NAME API change log has new entries"
+            {
+              echo "Not yet in \`$RECORD\`:"
+              echo
+              echo '```'
+              cat found.txt
+              echo '```'
+              echo
+              echo "Check the code against each entry, then add it to that file and close this issue."
+            } > body.md
+          else
+            title="$NAME API change log could not be checked"
+            {
+              echo "The check failed, so changes may be going unnoticed:"
+              echo
+              sed 's/^/    /' error.txt
+            } > body.md
+          fi
+
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -z "$number" ]; then
+            gh issue create --title "$title" --body-file body.md
+          else
+            gh issue edit "$number" --body-file body.md
+          fi
+          # A check that could not run must not show as green.
+          [ "$status" -eq 1 ] || exit 1

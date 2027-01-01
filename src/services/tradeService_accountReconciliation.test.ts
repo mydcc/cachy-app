@@ -72,6 +72,8 @@ describe("BUG-0249 — post-action account reconciliation", () => {
     let requestSyncSpy: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
+        // A live open needs a known position mode (BUG-1041).
+        accountState.setPositionMode("HEDGE");
         vi.spyOn(tradeService, "signedRequest").mockImplementation(async () => ({
             code: "0",
             data: { orderId: "o-1" },

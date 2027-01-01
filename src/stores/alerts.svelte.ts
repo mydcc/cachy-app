@@ -431,6 +431,21 @@ export function botOrderEnvironment(
         exchange: () => settingsState.apiProvider,
         closeAt,
         livePrice,
+        quotePrecision: (symbol) => {
+            const venue = settingsState.apiProvider === "bitget" ? "bitget" : "bitunix";
+            const cached = () => marketState.activeSymbolMeta(symbol)?.quotePrecision;
+            // BUG-0961: the cached entry may belong to the other venue.
+            if (!marketState.shouldFetchMeta(normalizeSymbol(symbol, venue), venue)) return cached();
+            return (async () => {
+                try {
+                    const { tradeService } = await import("../services/tradeService");
+                    await tradeService.fetchTradingPairInfo(symbol);
+                } catch (e) {
+                    logger.warn("alerts", `[BotOrders] Failed to fetch pair metadata for ${symbol}`, e);
+                }
+                return cached();
+            })();
+        },
         // FEAT-0488 — the open-position guard asks the bot's own account's
         // book. FEAT-0825 / ADR-0028 removed the live arm this used to carry:
         // a bot's account is the paper account (`botAccount.ts`), so a guard
@@ -538,6 +553,8 @@ const BOT_REFUSAL_KEYS: Record<BotOrderRefusal, TranslationKey> = {
     "stale-anchor-price": "settings.automation.orderRefusedStaleAnchor",
     "no-equity": "settings.automation.orderRefusedOther",
     "size-not-positive": "settings.automation.orderRefusedOther",
+    "no-price-precision": "settings.automation.orderRefusedNoPricePrecision",
+    "stop-inside-tick": "settings.automation.orderRefusedStopInsideTick",
     // The caps cannot bind over a book the app cannot read — fail-closed,
     // with its own word so the trader is not sent looking for a stop or a
     // price that was never the problem.

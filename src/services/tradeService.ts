@@ -125,12 +125,13 @@ import {
     createTpSlService,
     type HeldPositionStop,
     type HoldPositionStopParams,
-    type ModifyPositionTpSlParams,
     type ModifyTpSlParams,
-    type PlacePositionTpSlParams,
     type PlaceTpSlParams,
+    type SavedPositionTpSl,
+    type SavePositionTpSlParams,
 } from "./trade/tpSlService";
-import { createAccountSettingsService } from "./trade/accountSettings";
+import { openPositionSize } from "./trade/positionStopPlan";
+import { createAccountSettingsService, reconcileReadSignal } from "./trade/accountSettings";
 import { createPositionLifecycleService } from "./trade/positionLifecycle";
 import { createFlashCloseService } from "./trade/flashClose";
 import { createModifyOrderService } from "./trade/modifyOrder";
@@ -254,7 +255,8 @@ class TradeService {
             pass?: GatePass,
             queryParams?: Record<string, string>,
             origin?: OrderOrigin,
-        ) => this.signedRequest<T>(endpoint, payload, pass, queryParams, origin),
+            beforeSend?: () => Promise<void>,
+        ) => this.signedRequest<T>(endpoint, payload, pass, queryParams, origin, undefined, undefined, beforeSend),
         // Both fallbacks kept, deliberately: `apiProvider` is typed
         // `"bitunix" | "bitget"` and can never be empty today, so the `||` is
         // dead on both sides — but two reads of the same store disagreeing in
@@ -271,6 +273,8 @@ class TradeService {
         },
         isPaperMode: () => paperState.enabled,
         activeSymbol: () => tradeState.symbol,
+        readPositionSize: async (positionId) =>
+            openPositionSize(await this.readVenuePositions(), positionId),
     });
 
     /**
@@ -292,6 +296,7 @@ class TradeService {
         sessionFetch: () =>
             this.dispatchUnderSession(accountEpoch.current(), readDispatchContext()),
         isPaperMode: () => paperState.enabled,
+        activeSymbol: () => tradeState.symbol,
         applyRemoteLeverageMargin: (leverage, marginMode) => {
             tradeState.remoteLeverage = leverage;
             tradeState.remoteMarginMode = marginMode;
@@ -373,6 +378,17 @@ class TradeService {
         activeVenue: () => settingsState.apiProvider || "bitunix",
         lookupSymbolMeta: (symbol) => this.lookupSymbolMeta(symbol),
         usdtBalance: () => this.usdtBalance(),
+        isPaperMode: () => this.paperMode,
+        pinSession: () => this.pinSession(),
+        accountPositionMode: () => ({
+            mode: accountState.positionMode,
+            // A mode read with a previous API key says nothing about this account.
+            at: accountEpoch.isCurrent(accountState.positionModeSession)
+                ? accountState.positionModeAt
+                : undefined,
+        }),
+        // With a deadline: a confirmed order must not go out long after the click.
+        refreshAccountPositionMode: () => this.fetchPositionMode(reconcileReadSignal()),
     });
 
     /**
@@ -536,6 +552,12 @@ class TradeService {
         attribution?: BotAttribution,
         /** Optional caller cancellation signal, combined with the client deadline. */
         signal?: AbortSignal,
+        /**
+         * Awaited on the live path only, before anything is signed: how a
+         * caller spaces out venue requests (BUG-1060). A simulated request
+         * sends nothing and is not held.
+         */
+        beforeSend?: () => Promise<void>,
     ): Promise<T> {
         // Implementation for real app (simplified)
         // In test this is mocked
@@ -696,6 +718,8 @@ class TradeService {
                 ? buildTpslWriteBody(params as Record<string, unknown>)
                 : signedPayload;
 
+        await beforeSend?.();
+
         // PA-01: a client-side deadline on the money path. The server already
         // caps the upstream call at 8 s, but the browser->node leg has none;
         // a half-open link used to leave `submitting` true for minutes. A
@@ -816,8 +840,8 @@ class TradeService {
     /** Read-only: the account-wide position mode (FEAT-0068), straight from the
      * exchange. What populates the mode chip is on
      * ./trade/accountSettings.fetchPositionMode. */
-    public async fetchPositionMode(): Promise<void> {
-        return this.accountSettings.fetchPositionMode();
+    public async fetchPositionMode(signal?: AbortSignal): Promise<void> {
+        return this.accountSettings.fetchPositionMode(signal);
     }
 
     /** Leverage for one symbol, on the exchange (FEAT-0068).
@@ -1606,8 +1630,11 @@ class TradeService {
         return paperState.enabled;
     }
 
-    public async fetchTpSlOrders(view: "pending" | "history" = "pending"): Promise<TpSlOrder[]> {
-        return this.tpSl.fetchTpSlOrders(view);
+    public async fetchTpSlOrders(
+        view: "pending" | "history" = "pending",
+        options?: { background?: boolean },
+    ): Promise<TpSlOrder[]> {
+        return this.tpSl.fetchTpSlOrders(view, options);
     }
 
     public async cancelTpSlOrder(order: TpSlOrder) {
@@ -1624,27 +1651,9 @@ class TradeService {
         return this.tpSl.modifyTpSlOrder(params);
     }
 
-    /**
-     * Creates the one position-wide TP/SL plan a position may carry
-     * (FEAT-0070).
-     *
-     * Why this counts as a "modify" rather than an "open", and how it differs
-     * from the fixed-quantity plan below, is documented on the module that
-     * builds it, ./trade/tpSlService.
-     */
-    public async placePositionTpSl(params: PlacePositionTpSlParams): Promise<unknown> {
-        return this.tpSl.placePositionTpSl(params);
-    }
-
-    /**
-     * Adds a leg to the existing position-wide plan — BUG-0687.
-     *
-     * The venue allows one position-wide plan per position, so creating the
-     * missing leg again through `placePositionTpSl` would replace the leg
-     * that is already there. Both legs travel in one modify instead.
-     */
-    public async modifyPositionTpSl(params: ModifyPositionTpSlParams): Promise<unknown> {
-        return this.tpSl.modifyPositionTpSl(params);
+    /** BUG-1040 — the trader's levels for the whole position; see ./trade/tpSlService. */
+    public async savePositionTpSl(params: SavePositionTpSlParams): Promise<SavedPositionTpSl> {
+        return this.tpSl.savePositionTpSl(params);
     }
 
     /** BUG-1039 — a bot's stop on its position, unless a closer one rests. */

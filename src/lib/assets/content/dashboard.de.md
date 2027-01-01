@@ -98,12 +98,12 @@ Dies ist der häufigste Anwendungsfall. Du gibst vor, wie viel Prozent deines Ka
 
 **Deine Eingaben:**
 
-- **Account Balance:** 10.000 €
+- **Account Balance:** 10,000 €
 - **Risk per Trade:** 1% (= 100 €)
 - **Symbol:** BTC/USDT
 - **Trade Type:** Long
-- **Entry Price:** 50.000 €
-- **Stop-Loss:** 49.500 €
+- **Entry Price:** 50,000 €
+- **Stop-Loss:** 49,500 €
 
 #### Die Berechnung in 3 Schritten
 
@@ -111,24 +111,24 @@ Dies ist der häufigste Anwendungsfall. Du gibst vor, wie viel Prozent deines Ka
 
 ```
 Risikobetrag = Account Balance × (Risk % / 100)
-Beispiel: 10.000 € × 0.01 = 100 €
+Beispiel: 10,000 € × 0.01 = 100 €
 ```
 
 **Schritt 2: Risiko pro Einheit**
 
 ```
 Risiko pro Einheit = |Entry Price - Stop-Loss Price|
-Beispiel: |50.000 - 49.500| = 500 €
+Beispiel: |50,000 - 49,500| = 500 €
 ```
 
 **Schritt 3: Positionsgröße**
 
 ```
 Position Size = Risikobetrag / Risiko pro Einheit
-Beispiel: 100 € / 500 € = 0,2 BTC
+Beispiel: 100 € / 500 € = 0.2 BTC
 ```
 
-**✅ Ergebnis:** Du kaufst **0,2 BTC** bei 50.000 €, mit einem Stop-Loss bei 49.500 €. Dein maximales Risiko beträgt exakt 100 € (1% deines Kapitals).
+**✅ Ergebnis:** Du kaufst **0.2 BTC** bei 50,000 €, mit einem Stop-Loss bei 49,500 €. Dein maximales Risiko beträgt exakt 100 € (1% deines Kapitals).
 
 ---
 
@@ -152,7 +152,7 @@ Wenn du in **festen Geldbeträgen** denkst: "Ich riskiere heute 50 €" (statt i
 #### Szenario B: Position Size sperren
 
 **Wann nutzen?**
-Wenn du eine **feste Positionsgröße** handeln möchtest (z.B. immer 1 ganze Coin, immer 0,5 ETH).
+Wenn du eine **feste Positionsgröße** handeln möchtest (z.B. immer 1 ganze Coin, immer 0.5 ETH).
 
 **Wie es funktioniert:**
 
@@ -194,7 +194,7 @@ ATR = Durchschnitt der 14 True Ranges
 2. **Wähle den Modus:**
    - **Auto:** Der Calculator holt die neuesten Kerzen vom Exchange und berechnet den ATR lokal (14 Perioden)
    - **Manual:** Du gibst einen eigenen ATR-Wert ein
-3. **Setze den Multiplikator** (typisch: 1,5 - 2,5)
+3. **Setze den Multiplikator** (typisch: 1.5 - 2.5)
 4. **Stop-Loss wird berechnet:**
 
    ```
@@ -204,10 +204,10 @@ ATR = Durchschnitt der 14 True Ranges
 
 #### Beispiel
 
-- Entry: 50.000 €
+- Entry: 50,000 €
 - ATR: 800 €
 - Multiplikator: 2
-- **Stop-Loss (Long):** 50.000 - (800 × 2) = **48.400 €**
+- **Stop-Loss (Long):** 50,000 - (800 × 2) = **48,400 €**
 
 **Vorteil:** Dein Stop passt sich intelligent an:
 
@@ -228,19 +228,19 @@ Professionelle Trader verkaufen ihre Position nicht auf einmal, sondern **schrit
 
 **Take-Profit 1:**
 
-- Price: 52.000 €
+- Price: 52,000 €
 - Exit %: 50% (Du verkaufst die Hälfte)
 - R/R: 4:1
 
 **Take-Profit 2:**
 
-- Price: 54.000 €
+- Price: 54,000 €
 - Exit %: 30%
 - R/R: 8:1
 
 **Take-Profit 3:**
 
-- Price: 56.000 €
+- Price: 56,000 €
 - Exit %: 20%
 - R/R: 12:1
 
@@ -276,7 +276,7 @@ Das R/R-Verhältnis zeigt dir, wie viel du im Verhältnis zu deinem Risiko gewin
 
 Mit **50% Win Rate** und **2:1 R/R**:
 
-- 10 Trades: 5 Gewinner × 200 € = 1.000 €
+- 10 Trades: 5 Gewinner × 200 € = 1,000 €
 - 10 Trades: 5 Verlierer × 100 € = -500 €
 - **Netto: +500 € Gewinn**
 
@@ -475,7 +475,7 @@ Erfolgreiches Trading ist ein **wiederholbarer Prozess**:
 **2. Das 2%-Maximum**
 
 - Riskiere nie mehr als 2% pro Trade
-- Besser: 0,5% - 1% für Anfänger
+- Besser: 0.5% - 1% für Anfänger
 - Nur erfahrene Trader: bis 2%
 
 **3. Die 6%-Regel**

@@ -86,8 +86,8 @@
     .drawing-summary {
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
-        padding: 0.25rem 0.125rem;
+        gap: var(--space-3);
+        padding: var(--space-1) 0.125rem;
     }
 
     .lead {

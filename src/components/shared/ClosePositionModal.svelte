@@ -190,7 +190,7 @@
     <ActiveAccountChip />
   {/snippet}
 
-  <div class="flex flex-col gap-4 p-4 min-w-[300px]">
+  <div class="flex flex-col gap-4 p-4 min-w-[var(--dialog-min-width)]">
     <div class="text-sm text-[var(--text-secondary)]">
       {$_("journal.symbol")}:
       <span class="text-[var(--text-primary)] font-bold">{position?.symbol}</span>
@@ -201,7 +201,7 @@
           from the venue snapshot. Never presented as live.
         -->
         <span
-          class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
+          class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
           title={$_("positionsList.stalePriceHint")}
         >
           {$_("positionsList.stalePriceBadge")}

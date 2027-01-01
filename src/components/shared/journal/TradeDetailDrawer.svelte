@@ -16,9 +16,9 @@
 -->
 
 <script lang="ts">
-  import { _, locale } from "../../../locales/i18n";
+  import { journalSymbol } from "../../../lib/journalSymbol";
+  import { _ } from "../../../locales/i18n";
   import { formatDecimalDynamic, formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../../lib/i18n/intlTag";
   import { Decimal } from "decimal.js";
   import { directionOfSide } from "../../../lib/tradeDirection";
   import type { JournalEntry } from "../../../stores/types";
@@ -26,7 +26,7 @@
   import { withResultAsked } from "../../../lib/journalEntry";
   import { modalState } from "../../../stores/modal.svelte";
   import { windowManager } from "../../../lib/windows/WindowManager.svelte";
-  import { isClosedTradeStatus, calculateTradeRMultiple } from "../../../lib/calculators/stats";
+  import { isClosedTradeStatus, calculateTradeRMultiple, isRiskUnknown } from "../../../lib/calculators/stats";
   import {
     dataRepairService,
     type RepairFailureReason,
@@ -254,6 +254,8 @@
   let fundingFeeVal = $derived(
     trade?.fundingFee ? new Decimal(trade.fundingFee) : new Decimal(0)
   );
+  /** BUG-1044 — no figure is not a fee of zero. */
+  let fundingUnknown = $derived(trade?.fundingFee === undefined || trade.fundingFee === null);
   /** BUG-1047 — closed without a result: the stored amount is from while it was open. */
   let unresolved = $derived(trade?.unresolvedSince !== undefined);
   let netPnlVal = $derived(
@@ -290,7 +292,6 @@
   }
 
   // FEAT-0998 — every figure below is written in the app's language.
-  let intlTag = $derived(intlTagFor($locale));
 
   let slAtrVal = $derived.by(() => {
     if (!trade?.entryPrice || !trade?.stopLossPrice || !trade?.atrValue) return "—";
@@ -300,7 +301,7 @@
     if (atr.isZero() || sl.isZero()) return "—";
     const dist = ep.minus(sl).abs();
     // FEAT-0998 — written in the app's language, like the journal table.
-    return `${formatDecimalFixed(dist.div(atr), 2, intlTag)}x`;
+    return `${formatDecimalFixed(dist.div(atr), 2)}x`;
   });
 
   function handleKeydown(e: KeyboardEvent) {
@@ -319,7 +320,7 @@
 {#if isOpen && trade}
   <!-- Backdrop -->
   <div
-    class="drawer-backdrop fixed inset-0 bg-black/50 backdrop-blur-sm z-50 transition-opacity"
+    class="drawer-backdrop fixed inset-0 bg-shade/50 backdrop-blur-sm z-50 transition-opacity"
     role="presentation"
     onclick={close}
   ></div>
@@ -336,7 +337,7 @@
       <div class="flex items-center gap-3">
         <div class="flex items-center gap-2">
           <h3 id="trade-drawer-title" class="text-lg font-bold">
-            {trade.symbol}
+            {journalSymbol(trade.symbol)}
           </h3>
           <span
             class="text-xs px-2 py-0.5 rounded font-bold uppercase"
@@ -352,7 +353,7 @@
                 : $_("journal.labels.short")}
           </span>
           {#if trade.isPaper}
-            <span class="text-[10px] px-1.5 py-0.5 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
+            <span class="text-10px px-1.5 py-0.5 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
               SIM
             </span>
           {/if}
@@ -404,7 +405,7 @@
       <!-- PnL Summary Banner -->
       <div class="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-primary)] grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
         <div>
-          <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
+          <span class="text-11px text-[var(--text-secondary)] font-medium block">
             {$_("journal.drawer.netPnL")}
           </span>
           <span
@@ -413,11 +414,11 @@
             class:text-[var(--success-ink)]={!unresolved && netPnlVal.gte(0)}
             class:text-[var(--danger-ink)]={!unresolved && netPnlVal.lt(0)}
           >
-            {unresolved ? "—" : `${netPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(netPnlVal, 2, intlTag)} ${currency}`}
+            {unresolved ? "—" : `${netPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(netPnlVal, 2)} ${currency}`}
           </span>
         </div>
         <div>
-          <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
+          <span class="text-11px text-[var(--text-secondary)] font-medium block">
             {$_("journal.table.rr")}
           </span>
           <span
@@ -426,23 +427,23 @@
             class:text-[var(--warning-ink)]={rrVal && rrVal.gt(1) && rrVal.lte(2)}
             class:text-[var(--danger-ink)]={rrVal?.lt(0)}
           >
-            {rrVal ? `${formatDecimalDynamic(rrVal, 2, intlTag)}R` : "—"}
+            {rrVal ? `${formatDecimalDynamic(rrVal, 2)}R` : "—"}
           </span>
         </div>
         <div>
-          <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
+          <span class="text-11px text-[var(--text-secondary)] font-medium block">
             {$_("journal.drawer.totalFees")}
           </span>
           <span class="text-base font-bold font-mono text-[var(--warning-ink)]">
-            -{formatDecimalDynamic(totalFeesVal, 2, intlTag)} {currency}
+            -{formatDecimalDynamic(totalFeesVal, 2)} {currency}
           </span>
         </div>
         <div>
-          <span class="text-[11px] text-[var(--text-secondary)] font-medium block">
+          <span class="text-11px text-[var(--text-secondary)] font-medium block">
             {$_("journal.drawer.grossPnL")}
           </span>
           <span class="text-base font-bold font-mono text-[var(--text-secondary)]" data-testid="trade-detail-gross-pnl">
-            {unresolved ? "—" : `${grossPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(grossPnlVal, 2, intlTag)} ${currency}`}
+            {unresolved ? "—" : `${grossPnlVal.gte(0) ? "+" : ""}${formatDecimalDynamic(grossPnlVal, 2)} ${currency}`}
           </span>
         </div>
       </div>
@@ -455,19 +456,25 @@
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs">
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.entry")}</span>
-            <span class="font-mono font-bold" data-testid="trade-detail-entry">{trade.entryPrice?.gt(0) ? `${formatDecimalDynamic(trade.entryPrice, 4, intlTag)} ${currency}` : "—"}</span>
+            <span class="font-mono font-bold" data-testid="trade-detail-entry">{trade.entryPrice?.gt(0) ? `${formatDecimalDynamic(trade.entryPrice, 4)} ${currency}` : "—"}</span>
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.exit")}</span>
-            <span class="font-mono font-bold">{trade.exitPrice ? `${formatDecimalDynamic(trade.exitPrice, 4, intlTag)} ${currency}` : "—"}</span>
+            <span class="font-mono font-bold">{trade.exitPrice ? `${formatDecimalDynamic(trade.exitPrice, 4)} ${currency}` : "—"}</span>
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.sl")}</span>
-            <span class="font-mono font-bold text-[var(--danger-ink)]">{formatDecimalDynamic(trade.stopLossPrice, 4, intlTag)} {currency}</span>
+            <span class="font-mono font-bold text-[var(--danger-ink)]">{trade.stopLossPrice && !trade.stopLossPrice.isZero() ? `${formatDecimalDynamic(trade.stopLossPrice, 4)} ${currency}` : "—"}</span>
           </div>
+          {#if trade.currentStopPrice?.gt(0)}
+            <div>
+              <span class="text-[var(--text-secondary)] block">{$_("journal.currentStop")}</span>
+              <span class="font-mono font-bold" data-testid="trade-detail-current-stop">{formatDecimalDynamic(trade.currentStopPrice, 4)} {currency}</span>
+            </div>
+          {/if}
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.size")}</span>
-            <span class="font-mono font-bold">{trade.positionSize ? formatDecimalDynamic(trade.positionSize, 4, intlTag) : "—"}</span>
+            <span class="font-mono font-bold">{trade.positionSize ? formatDecimalDynamic(trade.positionSize, 4) : "—"}</span>
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("dashboard.generalInputs.leverage")}</span>
@@ -497,7 +504,7 @@
           {#if trade.atrValue}
             <div>
               <span class="text-[var(--text-secondary)] block">{$_("journal.table.atr")}</span>
-              <span class="font-mono font-bold">{formatDecimalDynamic(trade.atrValue, 4, intlTag)}</span>
+              <span class="font-mono font-bold">{formatDecimalDynamic(trade.atrValue, 4)}</span>
             </div>
           {/if}
         </div>
@@ -515,10 +522,10 @@
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.atr")}</span>
-            <span class="font-mono font-bold">{trade.atrValue ? formatDecimalDynamic(trade.atrValue, 4, intlTag) : "—"}</span>
+            <span class="font-mono font-bold">{trade.atrValue ? formatDecimalDynamic(trade.atrValue, 4) : "—"}</span>
             {#if !trade.atrValue}
               {#if atrRepairStatus === "loading"}
-                <span class="block text-[10px] text-[var(--accent-ink)] mt-0.5" aria-live="polite">
+                <span class="block text-10px text-[var(--accent-ink)] mt-0.5" aria-live="polite">
                   {$_("journal.drawer.repairDiagnostics.loadingAtr")}
                 </span>
               {:else if repairDiagnostic}
@@ -532,7 +539,7 @@
                 {#if atrDiagText}
                   <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                     <span
-                      class="text-[10px] {effectiveAtrDiag.status === 'failed' || atrRepairStatus === 'error'
+                      class="text-10px {effectiveAtrDiag.status === 'failed' || atrRepairStatus === 'error'
                         ? 'text-[var(--danger-ink)]'
                         : 'text-[var(--text-secondary)]'}"
                     >
@@ -542,7 +549,7 @@
                       <!-- FEAT-0613 escape: inline text link beside the ATR value, not a control-height button -->
                       <button
                         type="button"
-                        class="text-[10px] underline text-[var(--accent-ink)] cursor-pointer"
+                        class="text-10px underline text-[var(--accent-ink)] cursor-pointer"
                         onclick={() => triggerSingleTradeAtrRepair(trade.id)}
                       >
                         {$_("journal.drawer.repairDiagnostics.retryAtr")}
@@ -555,11 +562,11 @@
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.mae")}</span>
-            <span class="font-mono font-bold text-[var(--danger-ink)]">{trade.mae ? formatDecimalDynamic(trade.mae, 2, intlTag) : "—"}</span>
+            <span class="font-mono font-bold text-[var(--danger-ink)]">{trade.mae ? formatDecimalDynamic(trade.mae, 2) : "—"}</span>
             {#if !trade.mae && repairDiagnostic}
               {@const maeDiagText = diagnosticLabel(repairDiagnostic.mfeMae)}
               {#if maeDiagText}
-                <span class="block text-[10px] text-[var(--text-secondary)] mt-0.5">
+                <span class="block text-10px text-[var(--text-secondary)] mt-0.5">
                   {maeDiagText}
                 </span>
               {/if}
@@ -567,11 +574,11 @@
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.table.mfe")}</span>
-            <span class="font-mono font-bold text-[var(--success-ink)]">{trade.mfe ? formatDecimalDynamic(trade.mfe, 2, intlTag) : "—"}</span>
+            <span class="font-mono font-bold text-[var(--success-ink)]">{trade.mfe ? formatDecimalDynamic(trade.mfe, 2) : "—"}</span>
             {#if !trade.mfe && repairDiagnostic}
               {@const mfeDiagText = diagnosticLabel(repairDiagnostic.mfeMae)}
               {#if mfeDiagText}
-                <span class="block text-[10px] text-[var(--text-secondary)] mt-0.5">
+                <span class="block text-10px text-[var(--text-secondary)] mt-0.5">
                   {mfeDiagText}
                 </span>
               {/if}
@@ -587,11 +594,11 @@
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.riskAmount")}</span>
-            <span class="font-mono font-bold">{trade.riskAmount ? `${formatDecimalDynamic(trade.riskAmount, 2, intlTag)} ${currency}` : "—"}</span>
+            <span class="font-mono font-bold">{trade.riskAmount && !isRiskUnknown(trade) ? `${formatDecimalDynamic(trade.riskAmount, 2)} ${currency}` : "—"}</span>
           </div>
           <div>
             <span class="text-[var(--text-secondary)] block">{$_("journal.maxProfit")}</span>
-            <span class="font-mono font-bold">{trade.maxPotentialProfit ? `${formatDecimalDynamic(trade.maxPotentialProfit, 2, intlTag)} ${currency}` : "—"}</span>
+            <span class="font-mono font-bold">{trade.maxPotentialProfit ? `${formatDecimalDynamic(trade.maxPotentialProfit, 2)} ${currency}` : "—"}</span>
           </div>
         </div>
       </section>
@@ -600,19 +607,19 @@
       <section class="space-y-2">
         <h4 class="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider flex items-center justify-between">
           <span>{$_("journal.drawer.feeBreakdown")}</span>
-          <span class="text-[10px] font-normal text-[var(--text-secondary)]">{$_("journal.makerTakerRates")}</span>
+          <span class="text-10px font-normal text-[var(--text-secondary)]">{$_("journal.makerTakerRates")}</span>
         </h4>
         <div class="p-4 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] space-y-2.5 text-xs">
           <div class="flex items-center justify-between">
             <span class="flex items-center gap-2">
               <span>{$_("journal.drawer.entryFee")}</span>
-              <span class="text-[9px] px-1.5 py-0.2 rounded font-bold uppercase bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+              <span class="text-9px px-1.5 py-0.2 rounded font-bold uppercase bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                 {trade.entryFeeType === "maker" || (!trade.entryFeeType && trade.feeMode?.startsWith("maker")) ? $_("journal.table.maker") : $_("journal.table.taker")}
               </span>
             </span>
             <span class="font-mono font-bold text-[var(--warning-ink)]">
               {#if entryFeeVal.gt(0)}
-                -{formatDecimalDynamic(entryFeeVal, 4, intlTag)} {currency}
+                -{formatDecimalDynamic(entryFeeVal, 4)} {currency}
               {:else}
                 —
               {/if}
@@ -622,32 +629,36 @@
           <div class="flex items-center justify-between">
             <span class="flex items-center gap-2">
               <span>{$_("journal.drawer.exitFee")}</span>
-              <span class="text-[9px] px-1.5 py-0.2 rounded font-bold uppercase bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+              <span class="text-9px px-1.5 py-0.2 rounded font-bold uppercase bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                 {trade.exitFeeType === "maker" || (!trade.exitFeeType && trade.feeMode?.endsWith("maker")) ? $_("journal.table.maker") : $_("journal.table.taker")}
               </span>
             </span>
             <span class="font-mono font-bold text-[var(--warning-ink)]">
               {#if exitFeeVal.gt(0)}
-                -{formatDecimalDynamic(exitFeeVal, 4, intlTag)} {currency}
+                -{formatDecimalDynamic(exitFeeVal, 4)} {currency}
               {:else}
                 —
               {/if}
             </span>
           </div>
 
-          {#if fundingFeeVal.abs().gt(0)}
-            <div class="flex items-center justify-between">
-              <span>{$_("journal.drawer.fundingFee")}</span>
-              <span class="font-mono font-bold" data-testid="trade-detail-funding" class:text-[var(--danger-ink)]={fundingFeeVal.gt(0)} class:text-[var(--success-ink)]={fundingFeeVal.lt(0)}>
-                {fundingFeeVal.gt(0) ? "-" : "+"}{formatDecimalDynamic(fundingFeeVal.abs(), 4, intlTag)} {currency}
-              </span>
-            </div>
-          {/if}
+          <div class="flex items-center justify-between">
+            <span>{$_("journal.drawer.fundingFee")}</span>
+            <span class="font-mono font-bold" data-testid="trade-detail-funding" class:text-[var(--danger-ink)]={fundingFeeVal.gt(0)} class:text-[var(--success-ink)]={fundingFeeVal.lt(0)}>
+              {#if fundingUnknown}
+                —
+              {:else if fundingFeeVal.isZero()}
+                0 {currency}
+              {:else}
+                {fundingFeeVal.gt(0) ? "-" : "+"}{formatDecimalDynamic(fundingFeeVal.abs(), 4)} {currency}
+              {/if}
+            </span>
+          </div>
 
           <div class="pt-2 border-t border-[var(--border-color)] flex items-center justify-between font-bold">
             <span>{$_("journal.drawer.totalFees")}</span>
             <span class="font-mono text-[var(--warning-ink)]">
-              -{formatDecimalDynamic(totalFeesVal, 4, intlTag)} {currency}
+              -{formatDecimalDynamic(totalFeesVal, 4)} {currency}
             </span>
           </div>
         </div>
@@ -663,7 +674,7 @@
             {#each trade.targets as target, idx}
               <div class="flex items-center justify-between p-2 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs">
                 <span class="text-[var(--text-secondary)]">TP {idx + 1} ({target.percent}%)</span>
-                <span class="font-mono font-bold text-[var(--success-ink)]">{formatDecimalDynamic(target.price, 4, intlTag)} {currency}</span>
+                <span class="font-mono font-bold text-[var(--success-ink)]">{formatDecimalDynamic(target.price, 4)} {currency}</span>
               </div>
             {/each}
           </div>
@@ -753,7 +764,7 @@
 
 {#if showScreenshotModal && trade?.screenshot}
   <div
-    class="fixed inset-0 bg-black/80 z-[60] flex items-center justify-center p-4"
+    class="fixed inset-0 bg-shade/80 z-[60] flex items-center justify-center p-4"
     role="presentation"
     onclick={() => (showScreenshotModal = false)}
   >
@@ -771,7 +782,7 @@
     >
       <!-- FEAT-0613 escape: overlay chrome (fixed dark fill, floating close) — not a themed control -->
       <button
-        class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-colors"
+        class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-shade/60 text-on-shade flex items-center justify-center hover:bg-shade/80 transition-colors"
         onclick={() => (showScreenshotModal = false)}
         aria-label={$_("journal.drawer.close")}
       >

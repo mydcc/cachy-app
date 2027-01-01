@@ -212,7 +212,7 @@
                     "settings.connections.placeholders.url",
                 )}
             />
-            <p class="text-[10px] text-[var(--text-secondary)]">
+            <p class="text-10px text-[var(--text-secondary)]">
                 {$_("settings.profile.background.urlHelper")}
             </p>
         </div>
@@ -475,7 +475,7 @@
                         >{$_("settings.visuals.autoCenter")}</span
                     >
                     <span
-                        class="text-[10px] text-[var(--text-secondary)]"
+                        class="text-10px text-[var(--text-secondary)]"
                         >{$_(
                             "settings.visuals.autoCenterDesc",
                         )}</span
@@ -626,7 +626,7 @@
                         >{$_("settings.visuals.gyroscope")}</span
                     >
                     <span
-                        class="text-[10px] text-[var(--text-secondary)]"
+                        class="text-10px text-[var(--text-secondary)]"
                         >{$_(
                             "settings.visuals.gyroscopeDesc",
                         )}</span
@@ -758,7 +758,7 @@
                         {/each}
                     </div>
                     <label class="flex items-center gap-2 cursor-pointer">
-                        <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.visuals.tradeFlow.dynamicAtmosphere")}</span>
+                        <span class="text-10px text-[var(--text-secondary)]">{$_("settings.visuals.tradeFlow.dynamicAtmosphere")}</span>
                         <InfoTip text={$_("settings.visuals.tradeFlow.tooltipDynamicAtmosphere")} />
                         <Toggle bind:checked={settingsState.tradeFlowSettings.enableAtmosphere} />
                     </label>
@@ -870,7 +870,7 @@
                     <!-- Min Volume -->
                     <div class="field-group">
                         <div class="flex items-center gap-1.5">
-                            <label for="tf-minvol">{$_("settings.visuals.tradeFlow.minVolumeLabel")}: {settingsState.tradeFlowSettings.minVolume.toLocaleString()}</label>
+                            <label for="tf-minvol">{$_("settings.visuals.tradeFlow.minVolumeLabel")}: {settingsState.tradeFlowSettings.minVolume.toLocaleString("en-US")}</label>
                             <InfoTip text={$_("settings.visuals.tradeFlow.tooltipMinVolume")} />
                         </div>
                         <input id="tf-minvol" type="range" min="0" max="250000" step="100"
@@ -881,7 +881,7 @@
                     <!-- Scene Rotation (Block only, decorative) -->
                     {#if settingsState.tradeFlowSettings.flowMode === 'block'}
                     <div class="field-group flex items-center justify-between gap-2 col-span-full">
-                        <span class="flex items-center gap-1.5 text-[10px] text-[var(--text-secondary)]">
+                        <span class="flex items-center gap-1.5 text-10px text-[var(--text-secondary)]">
                             {$_("settings.visuals.tradeFlow.sceneRotation")}
                             <InfoTip text={$_("settings.visuals.tradeFlow.tooltipRotation")} />
                         </span>
@@ -1053,7 +1053,7 @@
                 >
                     <div class="flex flex-col">
                         <span class="text-sm font-medium">{$_("settings.visuals.autoCenter")}</span>
-                        <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.visuals.autoCenterDesc")}</span>
+                        <span class="text-10px text-[var(--text-secondary)]">{$_("settings.visuals.autoCenterDesc")}</span>
                     </div>
                     <Toggle bind:checked={settingsState.tradeFlowSettings.galaxyFlow.autoCenter} />
                 </div>
@@ -1111,7 +1111,7 @@
                 >
                     <div class="flex flex-col">
                         <span class="text-sm font-medium">{$_("settings.visuals.gyroscope")}</span>
-                        <span class="text-[10px] text-[var(--text-secondary)]">{$_("settings.visuals.gyroscopeDesc")}</span>
+                        <span class="text-10px text-[var(--text-secondary)]">{$_("settings.visuals.gyroscopeDesc")}</span>
                     </div>
                     <Toggle
                         bind:checked={settingsState.tradeFlowSettings.galaxyFlow
@@ -1126,7 +1126,7 @@
                 <h3 class="text-sm font-semibold mb-3 text-[var(--text-primary)] pt-3 border-t border-[var(--border-color)]">{$_("settings.visuals.tradeFlow.marketCoupling")}</h3>
 
                 <div class="field-group flex items-center justify-between gap-2 mb-3">
-                    <span class="flex items-center gap-1.5 text-[10px] text-[var(--text-secondary)]">
+                    <span class="flex items-center gap-1.5 text-10px text-[var(--text-secondary)]">
                         {$_("settings.visuals.tradeFlow.priceAxis")}
                         <InfoTip text={$_("settings.visuals.tradeFlow.tooltipPriceAxis")} />
                     </span>
@@ -1135,7 +1135,7 @@
 
                 {#if settingsState.tradeFlowSettings.galaxyFlow.priceAxis}
                 <div class="field-group flex items-center justify-between gap-2 mb-3">
-                    <span class="flex items-center gap-1.5 text-[10px] text-[var(--text-secondary)]">
+                    <span class="flex items-center gap-1.5 text-10px text-[var(--text-secondary)]">
                         {$_("settings.visuals.tradeFlow.atrBands")}
                         <InfoTip text={$_("settings.visuals.tradeFlow.tooltipAtrBands")} />
                     </span>
@@ -1298,7 +1298,7 @@
     .field-group {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .field-group label {
         font-size: var(--text-xs);
@@ -1306,7 +1306,7 @@
         color: var(--text-secondary);
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .input-field {
         background-color: var(--bg-secondary);

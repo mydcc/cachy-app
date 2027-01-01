@@ -104,6 +104,9 @@ Gortex and jCodeMunch are required MCP servers — both mandatory for every agen
 - **Store hygiene** — keeps generations and store growth bounded. The store file never shrinks (freed pages are reused); there is no reset routine:
   - Linked worktrees are automatic checkouts: never `gortex track` them. After `git worktree add`, run `gortex repos reconcile <abs-main-checkout>` and `gortex repos explain-view <abs-worktree>`. Gortex CLI resolves relative paths against the daemon's cwd, not yours — pass absolute paths.
   - Edit in batches; wait for the write receipt before the next batch. Do not edit a checkout while its generation is building.
+  - Before an edit batch, if WAL is at/over the 256 MB mark, new `failed` generations appeared, or the build lane has been held > 5 min: stop stacking edits, poll drain ≤ 10 min (60 s), then report a blocker.
+  - Fast interactive answers with queueing background builds are the pause signal, not a cue to add more edits.
+  - Hand off and close the session between major tasks; a day-long session holding leases blocks retirement for everyone.
   - Open MCP sessions hold generations. Close sessions you no longer use. If `retiring` in `gortex daemon status` does not fall after that, report it; restarting the OpenCode server or the daemon is a human decision.
   - After work stops, `retiring` must drain to 0 within minutes. If it does not, check in this order: WAL size (`store.sqlite-wal`, over the 256 MB retirement mark pauses deletion), `leases`, open sessions (close unused ones).
   - Before changing Gortex config, check the key's scope in Gortex `docs/configuration.md`. Daemon-only keys (`views.*`, `semantic.*`) in the repo `.gortex.yaml` are ignored; an unknown-key warning means the change did nothing — revert it. Daemon settings live on the machine, not in this repo.
@@ -115,6 +118,8 @@ Gortex and jCodeMunch are required MCP servers — both mandatory for every agen
 - `route { "query": "your task in a sentence" }` picks the action; `menu { "query": "…" }` discovers actions; `jcodemunch_guide` is the full catalogue.
 - Prefer `route`/`order` over grep/Glob/find for code understanding; never fall back to raw file search (integration failure, same as Gortex).
 - After editing files: `order { "action": "register_edit", "args": { "paths": ["<edited-file>"] } }` (skip when PostToolUse hooks reindex automatically).
+
+**Subagent models:** start review subagents explicitly with model `opencode/muse-ember-1.1-free#high`, and every other subagent with `opencode-go/muse-ember-1.1#xhigh`, in every harness (OpenCode native and Claude/other agents spawning through MCP subagent tools), also when continuing an existing session. Never omit the model parameter: omitted means the calling session's model, not the agent's configured model — OpenCode agent definitions (`opencode.jsonc` `agent`/`agents`, `~/.config/opencode/agents/*.md`) only default OpenCode-native spawning and are bypassed by MCP-bridge calls. This replaces `opencode-go/deepseek-v4.1-flash#max`. Verify by sampling recent transcripts: any subagent call without an explicit model is a rule violation, no matter what the agent config says.
 
 ## Decision rule: protect the money first
 

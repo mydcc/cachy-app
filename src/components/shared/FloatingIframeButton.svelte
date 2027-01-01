@@ -103,7 +103,7 @@
         <!-- Context Menu -->
         <div
             in:scale={{ duration: 100, start: 0.95 }}
-            class="absolute bottom-full right-0 mb-2 w-48 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded shadow-xl z-[100] overflow-hidden flex flex-col py-1"
+            class="absolute bottom-full right-0 mb-2 w-48 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded shadow-xl z-[var(--z-anchored)] overflow-hidden flex flex-col py-1"
         >
             <div
                 class="px-3 py-2 text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider border-b border-[var(--border-color)] mb-1"

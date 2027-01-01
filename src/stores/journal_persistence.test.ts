@@ -105,6 +105,14 @@ function createTestEntry(id: string, pnl = "100", isPaper = false): JournalEntry
   } as JournalEntry;
 }
 
+// Every block starts with fresh call records and ends with the real methods.
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("JournalManager — Debounced Persistence (FEAT-0258)", () => {
   beforeEach(async () => {
     journalState.destroy();
@@ -566,5 +574,402 @@ describe("JournalManager.load — BUG-0499 (legacy migration is explicit)", () =
     } finally {
       journal.destroy();
     }
+  });
+
+  it("saves again after a flush that had nothing to save (BUG-1084)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    await manager.flush();
+    const internals = manager as unknown as { save: () => Promise<void> };
+    const original = internals.save.bind(manager);
+    let calls = 0;
+    // Bounded, so the defect fails the test instead of exhausting the worker.
+    vi.spyOn(internals, "save").mockImplementation(() => {
+      calls += 1;
+      return calls > 20 ? Promise.reject(new Error("save() keeps calling itself")) : original();
+    });
+    manager.addEntry(createTestEntry("after-empty-flush"));
+    await manager.flush();
+    expect(
+      (await journalStorageService.exportAllRecords()).map((r) => r.id),
+    ).toContain("after-empty-flush");
+    manager.destroy();
+  });
+
+  it("does not report a save that never ran (FEAT-1079)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    manager.destroy();
+    expect(await manager.flush()).toBe(false);
+  });
+
+  it("does not report a skipped commit as saved (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    const spy = vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    manager.addEntry(createTestEntry("skipped"));
+    expect(await manager.flush()).toBe(false);
+    // Nothing more is committed: it would land on what superseded the commit.
+    const calls = spy.mock.calls.length;
+    manager.addEntry(createTestEntry("after-skip"));
+    await manager.flush();
+    expect(spy.mock.calls.length).toBe(calls);
+    // Closing the tab still keeps what was entered since, but never the skipped batch.
+    const wal = vi.spyOn(journalStorageService, "appendWalOpsSync");
+    expect(manager.persistNow()).toBe(true);
+    expect(wal.mock.calls[0][0].upserts?.map((e) => e.id)).toEqual(["after-skip"]);
+    spy.mockRestore();
+    // A reload reads the stored journal again, so the store can be trusted again.
+    await manager.reload();
+    expect(await manager.flush()).toBe(true);
+    manager.destroy();
+  });
+
+  it("does not report a save that a reload overtook (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    let reloaded: Promise<void> = Promise.resolve();
+    const spy = vi.spyOn(journalStorageService, "commitChanges").mockImplementationOnce(async () => {
+      reloaded = manager.reload();
+      return true;
+    });
+    manager.addEntry(createTestEntry("overtaken"));
+    expect(await manager.flush()).toBe(false);
+    await reloaded;
+    spy.mockRestore();
+    manager.destroy();
+  });
+
+  it("says at once that a skipped save needs a reload (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    vi.useFakeTimers();
+    manager.addEntry(createTestEntry("skipped"));
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+    expect(mockUiState.showError).toHaveBeenCalledWith("journal.saveBlockedReload");
+    manager.destroy();
+  });
+
+  it("never writes the whole journal to the WAL while blocked (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    manager.addEntry(createTestEntry("skipped"));
+    await manager.flush();
+    const wal = vi.spyOn(journalStorageService, "appendWalOpsSync");
+    expect(manager.set([createTestEntry("whole")])).toBe(true);
+    expect(manager.persistNow()).toBe(false);
+    expect(wal).not.toHaveBeenCalled();
+    manager.destroy();
+  });
+
+  it("saves the skipped batch after a reload that keeps pending edits (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    manager.addEntry(createTestEntry("skipped"));
+    await manager.flush();
+    await manager.reload();
+    expect(await manager.flush()).toBe(true);
+    expect((await journalStorageService.loadAll()).entries.map((e) => e.id)).toContain("skipped");
+    manager.destroy();
+  });
+
+  it("drops the skipped batch after a restore (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    manager.addEntry(createTestEntry("skipped"));
+    await manager.flush();
+    await manager.reload({ discardPending: true });
+    expect(await manager.flush()).toBe(true);
+    expect((await journalStorageService.loadAll()).entries.map((e) => e.id)).not.toContain("skipped");
+    manager.destroy();
+  });
+
+  it("stays usable when a reload starts while a commit is being skipped (BUG-1082)", async () => {
+    const manager = new JournalManager();
+    await manager.ready;
+    let release: (value: boolean) => void = () => {};
+    vi.spyOn(journalStorageService, "commitChanges").mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (release = resolve)),
+    );
+    manager.addEntry(createTestEntry("late"));
+    const flushed = manager.flush();
+    const reloaded = manager.reload();
+    release(false);
+    expect(await flushed).toBe(false);
+    await reloaded;
+    expect(await manager.flush()).toBe(true);
+    manager.destroy();
+  });
+});
+
+describe("JournalManager — flush() only reports what is stored (BUG-1085)", () => {
+  beforeEach(async () => {
+    journalState.destroy();
+    // Unused one-time failures must not reach the next test.
+    mockUiState.showError.mockReset();
+    localStorageMock.clear();
+    mockSettings.journalPaperTrades = true;
+    await resetJournalDb();
+  });
+
+  /** Makes every commit run `during` while it is still in flight. */
+  function onCommit(during: (call: number) => void) {
+    const real = journalStorageService.commitChanges.bind(journalStorageService);
+    let call = 0;
+    return vi.spyOn(journalStorageService, "commitChanges").mockImplementation(async (...args) => {
+      during(++call);
+      return real(...args);
+    });
+  }
+
+  const storedIds = async () =>
+    (await journalStorageService.exportAllRecords()).map((e) => String(e.id)).sort();
+
+  it("stores a change made while its write was running before it reports success", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    onCommit((call) => {
+      if (call === 1) journal.addEntry(createTestEntry("late"));
+    });
+
+    journal.addEntry(createTestEntry("first"));
+    expect(await journal.flush()).toBe(true);
+
+    expect(await storedIds()).toEqual(["first", "late"]);
+    journal.destroy();
+  });
+
+  it("reports failure when changes keep arriving during its writes", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    const commit = onCommit((call) => {
+      if (call < 20) journal.addEntry(createTestEntry(`more-${call}`));
+    });
+    // No debounced save beside the flush, so the writes are its own.
+    vi.spyOn(journal, "scheduleSave").mockImplementation(() => {});
+
+    journal.addEntry(createTestEntry("first"));
+    expect(await journal.flush()).toBe(false);
+
+    // Three rounds, then the caller is answered.
+    expect(commit).toHaveBeenCalledTimes(3);
+    journal.destroy();
+  });
+
+  it("does not report success while another save still holds the change", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    const real = journalStorageService.commitChanges.bind(journalStorageService);
+    const release: Array<() => void> = [];
+    const commit = vi
+      .spyOn(journalStorageService, "commitChanges")
+      .mockImplementation(async (...args) => {
+        await new Promise<void>((resolve) => release.push(resolve));
+        return real(...args);
+      });
+    const writing = (n: number) => vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(n));
+
+    journal.addEntry(createTestEntry("first"));
+    const one = journal.flush();
+    await writing(1);
+    journal.addEntry(createTestEntry("second"));
+    let result: boolean | undefined;
+    const two = journal.flush().then((ok) => (result = ok));
+    release[0]();
+    await writing(2);
+    // Added during the last write of that run: the first flush takes it next.
+    journal.addEntry(createTestEntry("third"));
+    release[1]();
+    await writing(3);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(result).toBeUndefined();
+
+    release[2]();
+    expect(await one).toBe(true);
+    await two;
+    expect(result).toBe(true);
+    expect(await storedIds()).toEqual(["first", "second", "third"]);
+    journal.destroy();
+  });
+
+  it("keeps a waiting save when the running one is rejected", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let fail!: (error: Error) => void;
+    const commit = vi
+      .spyOn(journalStorageService, "commitChanges")
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    // The error handler itself throws, so the running save rejects.
+    mockUiState.showError.mockImplementationOnce(() => {
+      throw new Error("toast failed");
+    });
+
+    journal.addEntry(createTestEntry("first"));
+    const running = journal.flush();
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+    const waiting = journal.flush();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fail(new Error("IDB failed"));
+
+    expect(await running).toBe(false);
+    expect(await waiting).toBe(true);
+    expect(await storedIds()).toEqual(["first"]);
+    journal.destroy();
+  });
+
+  const failToast = () => {
+    throw new Error("toast failed");
+  };
+  const noticesOf = (key: string) =>
+    mockUiState.showError.mock.calls.filter(([shown]) => shown === key).length;
+
+  it("tells about a failing save once, and again after it worked in between", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const commit = vi.spyOn(journalStorageService, "commitChanges");
+
+    commit
+      .mockRejectedValueOnce(new Error("IDB failed"))
+      .mockRejectedValueOnce(new Error("IDB failed"));
+    journal.addEntry(createTestEntry("first"));
+    expect(await journal.flush()).toBe(false);
+    expect(await journal.flush()).toBe(false);
+    expect(noticesOf("journal.saveError")).toBe(1);
+
+    expect(await journal.flush()).toBe(true);
+    commit.mockRejectedValueOnce(new Error("IDB failed"));
+    journal.addEntry(createTestEntry("second"));
+    expect(await journal.flush()).toBe(false);
+    expect(noticesOf("journal.saveError")).toBe(2);
+    journal.destroy();
+  });
+
+  it("repeats a failure notice that could not be shown", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(journalStorageService, "commitChanges")
+      .mockRejectedValueOnce(new Error("IDB failed"))
+      .mockRejectedValueOnce(new Error("IDB failed"));
+    mockUiState.showError.mockImplementationOnce(failToast);
+
+    journal.addEntry(createTestEntry("first"));
+    expect(await journal.flush()).toBe(false);
+    expect(await journal.flush()).toBe(false);
+
+    expect(noticesOf("journal.saveError")).toBe(2);
+    journal.destroy();
+  });
+
+  it("answers false, and does not reject, when the skipped-write notice throws", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(journalStorageService, "commitChanges").mockResolvedValueOnce(false);
+    mockUiState.showError.mockImplementationOnce(failToast).mockImplementationOnce(failToast);
+
+    journal.addEntry(createTestEntry("first"));
+    await expect(journal.flush()).resolves.toBe(false);
+
+    // Not throttled away: it was never shown.
+    expect(noticesOf("journal.saveBlockedReload")).toBeGreaterThanOrEqual(2);
+    journal.destroy();
+  });
+
+  it("answers false when the unreadable-journal notice throws", async () => {
+    localStorageMock.setItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY, "{broken");
+    const journal = new JournalManager();
+    await journal.ready;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockUiState.showError.mockImplementationOnce(failToast);
+
+    journal.addEntry(createTestEntry("first"));
+    await expect(journal.flush()).resolves.toBe(false);
+    journal.destroy();
+  });
+
+  it("answers false when the storage-full notice of the unload save throws", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(journalStorageService, "appendWalOpsSync").mockReturnValue({
+      ok: false,
+      reason: "quota",
+    });
+    mockUiState.showError.mockImplementationOnce(failToast);
+
+    journal.addEntry(createTestEntry("first"));
+    expect(journal.persistNow()).toBe(false);
+    journal.destroy();
+  });
+
+  it("keeps a change it could not store through a reload", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(journalStorageService, "commitChanges").mockRejectedValueOnce(new Error("IDB failed"));
+    vi.spyOn(journalStorageService, "appendWalOpsSync").mockReturnValue({ ok: false, reason: "quota" });
+
+    journal.addEntry(createTestEntry("first"));
+    expect(await journal.flush()).toBe(false);
+    expect(journal.persistNow()).toBe(false);
+    // What a failed restore does: read the device again without discarding.
+    await journal.reload();
+
+    expect(journal.entries.map((e) => String(e.id))).toEqual(["first"]);
+    expect(await journal.flush()).toBe(true);
+    expect(await storedIds()).toEqual(["first"]);
+    journal.destroy();
+  });
+
+  it("schedules the retry even when the failure notice throws", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(journalStorageService, "commitChanges").mockRejectedValueOnce(new Error("IDB failed"));
+    mockUiState.showError.mockImplementationOnce(() => {
+      throw new Error("toast failed");
+    });
+
+    journal.addEntry(createTestEntry("first"));
+    expect(await journal.flush()).toBe(false);
+
+    await vi.waitFor(async () => expect(await storedIds()).toEqual(["first"]), { timeout: 2000 });
+    journal.destroy();
+  });
+
+  it("retries and reloads although the failure notice throws", async () => {
+    const journal = new JournalManager();
+    await journal.ready;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let fail!: (error: Error) => void;
+    const commit = vi
+      .spyOn(journalStorageService, "commitChanges")
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    mockUiState.showError.mockImplementationOnce(() => {
+      throw new Error("toast failed");
+    });
+
+    journal.addEntry(createTestEntry("first"));
+    const running = journal.flush();
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+    const reloading = journal.reload();
+    fail(new Error("IDB failed"));
+
+    await expect(reloading).resolves.toBe(true);
+    expect(console.error).toHaveBeenCalledWith(
+      "[Journal] Reload: the running save failed:",
+      expect.any(Error),
+    );
+    expect(await running).toBe(false);
+    await vi.waitFor(async () => expect(await storedIds()).toEqual(["first"]), { timeout: 2000 });
+    journal.destroy();
   });
 });

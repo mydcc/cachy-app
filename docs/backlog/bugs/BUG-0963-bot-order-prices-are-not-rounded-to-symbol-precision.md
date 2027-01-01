@@ -2,7 +2,8 @@
 id: BUG-0963
 title: "Bot order prices are not rounded to the symbol's price precision (paper today, must be before bots trade live)"
 type: bug
-status: ready
+status: done
+assignee: opencode
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -43,11 +44,20 @@ moved.
 
 ## Acceptance criteria
 
-- [ ] A bot entry and its stop are formatted at symbol precision (unit test on
+- [x] A bot entry and its stop are formatted at symbol precision (unit test on
       the wire form)
-- [ ] Rounding is towards the entry; the sized risk cannot grow through it
-- [ ] Missing `quotePrecision` refuses the submit (fail closed)
-- [ ] No live path can send an unrounded bot price (test)
+- [x] Rounding is towards the entry; the sized risk cannot grow through it
+- [x] Missing `quotePrecision` refuses the submit (fail closed)
+- [x] No live path can send an unrounded bot price (test)
+
+## Done
+
+On branch `fix/bug-0963-bot-price-precision`. `pricesAtPrecision` in
+`botOrders.ts` rounds the entry against the trader (buy up, sell down) and the
+stop towards it, and size and risk are computed from that pair. An unknown
+precision refuses with `no-price-precision`, a stop that rounds onto the entry
+with `stop-inside-tick`. No live path exists: a bot order with paper trading
+off is refused by the lane, the gate and the transport.
 
 ## Out of scope
 

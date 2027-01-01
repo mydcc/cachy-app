@@ -122,9 +122,9 @@ item are develop's.
   URL 404s; sidebar has no plan section). Trailing exists in App/Web UI and
   venue responses carry order type `5` (`TRAILING_STOP_MARKET`, already mapped
   in `OpenOrdersList`/`OrderDetailsTooltip`/`OrderHistoryList`), but no
-  placement route is documented. The `/api/v1/futures/plan/` family is real
-  (`get_history_plan_orders` is used by the journal sync) yet place/cancel/
-  pending remain uncrawled — see the TODO in `INTEGRATION_STATUS.md`.
+  placement route is documented. The `/api/v1/futures/plan/` family is not
+  documented by the vendor, and `get_history_plan_orders` answered "Not Found"
+  on a live account (BUG-1045) — see `INTEGRATION_STATUS.md`.
 - Decision 2026-09-25 (spent 2026-09-28): document only; the item stays blocked
   until Bitunix publishes a placement endpoint **or** a Bitget-only build is
   commissioned. The second condition is now met, so only the Bitunix half

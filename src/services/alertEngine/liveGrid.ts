@@ -35,6 +35,7 @@ import { isGridPaperOnly, isLiveGrid } from "./botAccount";
 import type { GridLifecycleStatus, GridRuntimeRecord } from "./gridStore";
 import type { JournalEntry } from "../../stores/types";
 import { liveGridReadiness, type LiveGridLimits, type LiveGridRefusal } from "./liveGridReadiness";
+import { CLOCK_SKEW_MS } from "./liveGridVenueReads";
 
 /** Decision 3 — the only venue a live grid trades until another passes the conformance tests. */
 export const LIVE_GRID_VENUE = "bitunix";
@@ -141,6 +142,14 @@ export function checkLiveGrid(grid: GridDocument, ctx: LiveGridContext): LiveGri
   if (venue === null) return refuse("live-venue-settings-unknown");
   const mismatch = venueSettingsRefusal(grid, venue);
   return mismatch === null ? { ok: true, accountId } : refuse(mismatch);
+}
+
+/** The account's position mode as Cachy last read it, or `null` when it states none. */
+export function positionModeOf(raw: string | undefined): LiveVenueSettings["positionMode"] | null {
+  const text = (raw ?? "").toUpperCase().replace("-", "_");
+  if (text === "HEDGE") return "HEDGE";
+  if (text === "ONE_WAY" || text === "ONEWAY") return "ONE_WAY";
+  return null;
 }
 
 /** Decision 7 — why the account's settings for the symbol do not fit the grid, or `null`. */
@@ -291,6 +300,54 @@ export function createLiveGridHold(ports: LiveGridHoldPorts): (intent: OrderInte
 /** The clock difference allowed between a fill's time and its position's. */
 const POSITION_TIME_SLACK_MS = 5_000;
 
+/** A symbol as rows and positions are compared; an imported row or a venue record can lack it. */
+const symbolKey = (symbol: string | undefined): string => String(symbol ?? "").trim().toUpperCase();
+
+/** How long after a grid's end a read it began before can still write a row. */
+const LATE_ROW_MS = 10 * 60_000;
+
+/** A closed position as `liveGridMayBook` reads it; a time that cannot be read is 0 or NaN. */
+export interface ClosedVenuePosition {
+  symbol: string | undefined;
+  side: "long" | "short" | undefined;
+  /** Venue clock. */
+  openedAt: number;
+}
+
+/**
+ * BUG-1055 — whether a live grid may still journal this closed position itself.
+ * One that owes the journal a fill (`owing`) may, whatever became of its run
+ * since. Otherwise it runs or ended only just now, and the position opened
+ * during that run: a start refuses a position already on the grid's side.
+ * Whatever is not known, the account included, counts as the grid's.
+ */
+export function liveGridMayBook(
+  grids: readonly GridDocument[],
+  records: Readonly<Record<string, GridRuntimeRecord>>,
+  owing: ReadonlySet<string>,
+  accountId: string | undefined,
+  position: ClosedVenuePosition,
+  now = Date.now(),
+): boolean {
+  const symbol = symbolKey(position.symbol);
+  return grids.some((grid) => {
+    if (!isLiveGrid(grid)) return false;
+    if (symbol !== "" && symbolKey(grid.symbol) !== symbol) return false;
+    if (position.side !== undefined && grid.side !== "neutral" && grid.side !== position.side) return false;
+    const record = records[grid.id];
+    const boundTo = record?.liveAccountId;
+    if (accountId !== undefined && boundTo !== undefined && boundTo !== accountId) return false;
+    if (owing.has(grid.id)) return true;
+    if (record === undefined) return false;
+    const { startedAt, endedAt } = record;
+    if (!LIVE_GRID_RUNNING.has(record.status)) {
+      if (endedAt === undefined || now - endedAt > LATE_ROW_MS) return false;
+      if (position.openedAt > endedAt + CLOCK_SKEW_MS) return false;
+    }
+    return startedAt === undefined || !(position.openedAt > 0) || position.openedAt >= startedAt - CLOCK_SKEW_MS;
+  });
+}
+
 /**
  * Whether a live grid already journalled this closed venue position, though no
  * row learned its id (a round trip inside a socket gap). The venue holds one
@@ -321,7 +378,7 @@ export function createLiveGridJournalIndex(
     if (row.origin !== "bot" || row.botId === undefined || row.isPaper !== false) continue;
     if (row.provider !== LIVE_GRID_VENUE || row.accountId !== accountId) continue;
     if (row.venuePositionId !== undefined || row.tradeType === undefined) continue;
-    const key = `${row.symbol.trim().toUpperCase()}:${row.tradeType}`;
+    const key = `${symbolKey(row.symbol)}:${row.tradeType}`;
     const at = times.get(key) ?? [];
     for (const iso of [row.entryDate, row.exitDate]) {
       if (iso === undefined) continue;
@@ -334,7 +391,7 @@ export function createLiveGridJournalIndex(
   return {
     matches(position) {
       if (position.openedAt <= 0) return false;
-      const at = times.get(`${position.symbol.trim().toUpperCase()}:${position.side}`);
+      const at = times.get(`${symbolKey(position.symbol)}:${position.side}`);
       if (at === undefined) return false;
       const from = position.openedAt - POSITION_TIME_SLACK_MS;
       const to = position.closedAt + POSITION_TIME_SLACK_MS;

@@ -16,7 +16,7 @@
 -->
 
 <script lang="ts">
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { _ } from "../../locales/i18n";
   import AccountTooltip from "./AccountTooltip.svelte";
   import { Decimal } from "decimal.js";
@@ -55,6 +55,10 @@
     // left every field at its all-zero default with nothing in the UI
     // distinguishing that from a genuinely empty account.
     error?: string;
+    /** BUG-1020: why the account no longer backs these figures; marks them. */
+    notice?: string;
+    /** Announce the notice at once instead of waiting for a pause. */
+    noticeUrgent?: boolean;
   }
 
   let {
@@ -73,7 +77,9 @@
     crossFrozen,
     expMoney,
     totalPositionSize = 0,
-    error = ""
+    error = "",
+    notice = "",
+    noticeUrgent = false
   }: Props = $props();
 
   // BUG-0562: equity and margin details are a disclosure, not a hover.
@@ -170,9 +176,27 @@
   });
 </script>
 
+{#snippet outdatedBadge()}
+  <span
+    class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
+    data-track-id="account-outdated-badge"
+  >
+    {$_("dashboard.account.outdated")}
+  </span>
+{/snippet}
+
 <div
-  class="p-3 bg-[var(--bg-tertiary)] border-b border-[var(--border-primary)] flex flex-col gap-2 relative"
+  class="p-3 bg-[var(--bg-tertiary)] border-b border-[var(--border-color)] flex flex-col gap-2 relative"
 >
+  {#if notice}
+    <div
+      role={noticeUrgent ? "alert" : "status"}
+      class="text-xs text-[var(--danger-ink)]"
+      data-testid="account-notice"
+    >
+      {notice}
+    </div>
+  {/if}
   {#if error}
     <div class="text-xs text-[var(--danger-ink)] flex justify-between items-center gap-2">
       <span>{error}</span>
@@ -206,7 +230,7 @@
         >
       </span>
       <span class="text-sm font-bold text-[var(--text-primary)]"
-        >{formatDynamicDecimal(available, 2)} {currency}</span
+        >{formatDecimalDynamic(available, 2)} {currency}{#if notice && available !== null}{@render outdatedBadge()}{/if}</span
       >
     </button>
 
@@ -217,11 +241,12 @@
         id={ACCOUNT_DETAILS_PANEL_ID}
         bind:this={panelEl}
         role="group"
-        class="absolute z-[100] left-0 top-full pt-2"
+        class="absolute z-[var(--z-anchored)] left-0 top-full pt-2"
         onmouseenter={() => (pointerOverPanel = true)}
         onmouseleave={() => (pointerOverPanel = false)}
       >
         <AccountTooltip
+          outdated={notice !== "" && available !== null}
           account={{
             available,
             margin,
@@ -247,12 +272,12 @@
       >{$_("dashboard.account.margin")}</span
     >
     <span class="text-sm font-bold text-[var(--text-primary)]"
-      >{formatDynamicDecimal(margin, 2)} {currency}</span
+      >{formatDecimalDynamic(margin, 2)} {currency}{#if notice && margin !== null}{@render outdatedBadge()}{/if}</span
     >
   </div>
 
   <div
-    class="flex justify-between items-center pt-1 border-t border-[var(--border-primary)] border-dashed"
+    class="flex justify-between items-center pt-1 border-t border-[var(--border-color)] border-dashed"
   >
     <span class="text-xs text-[var(--text-secondary)]"
       >{$_("dashboard.account.pnl")}</span
@@ -264,11 +289,12 @@
       aria-live="off"
     >
       <!-- Ticking PnL should have aria-live="off" to prevent overwhelming screen reader users -->
-      {new Decimal(pnl || 0).gt(0) ? "+" : ""}{formatDynamicDecimal(pnl, 2)}
+      {new Decimal(pnl || 0).gt(0) ? "+" : ""}{formatDecimalDynamic(pnl, 2)}
       {currency}
+      {#if notice && !new Decimal(pnl || 0).isZero()}{@render outdatedBadge()}{/if}
       {#if pnlStale}
         <span
-          class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
+          class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)] ml-1"
           title={$_("positionsList.staleTotalHint")}
           data-track-id="stale-price-badge"
         >
@@ -284,7 +310,7 @@
         >{$_("dashboard.account.totalPositionSize")}</span
       >
       <span class="text-sm font-bold text-[var(--text-primary)]"
-        >{formatDynamicDecimal(totalPositionSize, 2)} {currency}</span
+        >{formatDecimalDynamic(totalPositionSize, 2)} {currency}{#if notice}{@render outdatedBadge()}{/if}</span
       >
     </div>
   {/if}

@@ -144,7 +144,7 @@
                     <div class="field-group">
                         <label
                             for="glass-blur"
-                            class="text-[10px] uppercase font-bold text-[var(--text-secondary)]"
+                            class="text-10px uppercase font-bold text-[var(--text-secondary)]"
                         >
                             {$_("settings.profile.glass.blur")}: {settingsState.glassBlur}px
                         </label>
@@ -160,7 +160,7 @@
                     <div class="field-group">
                         <label
                             for="glass-opacity"
-                            class="text-[10px] uppercase font-bold text-[var(--text-secondary)]"
+                            class="text-10px uppercase font-bold text-[var(--text-secondary)]"
                         >
                             {$_("settings.profile.glass.opacity")}: {Math.round(
                                 settingsState.glassOpacity * 100,
@@ -179,7 +179,7 @@
                     <div class="field-group">
                         <label
                             for="glass-saturate"
-                            class="text-[10px] uppercase font-bold text-[var(--text-secondary)]"
+                            class="text-10px uppercase font-bold text-[var(--text-secondary)]"
                         >
                             {$_("settings.profile.glass.saturate")}: {settingsState.glassSaturate}%
                         </label>
@@ -614,7 +614,7 @@
                                 )}
                             </span>
                             <span
-                                class="text-[11px] text-[var(--text-secondary)]"
+                                class="text-11px text-[var(--text-secondary)]"
                             >
                                 {$_(
                                     "settings.appearance.ambientToplineBurstsDesc" as TranslationKey,
@@ -667,7 +667,7 @@
     .field-group {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .field-group label {
         font-size: var(--text-xs);
@@ -675,7 +675,7 @@
         color: var(--text-secondary);
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .input-field {
         background-color: var(--bg-secondary);

@@ -15,15 +15,15 @@
   along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { ORDER_POPOVER } from "../config/orderPopover";
+
 /**
  * Shared positioning helpers for the pending-order details popover. Every
  * anchor path (pointer, focus, keyboard) uses the same clamp so the dialog
  * lands inside the viewport on small screens (BUG-0562).
  */
 
-const TOOLTIP_WIDTH = 320;
-const TOOLTIP_HEIGHT = 400;
-const EDGE_PADDING = 10;
+const { width: TOOLTIP_WIDTH, height: TOOLTIP_HEIGHT, edgePadding: EDGE_PADDING } = ORDER_POPOVER;
 
 /**
  * Clamp a desired popover top-left position so the dialog stays inside

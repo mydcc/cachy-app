@@ -36,6 +36,8 @@ vi.mock("../../services/app", () => ({
 }));
 
 import JournalContent from "./JournalContent.svelte";
+import { app } from "../../services/app";
+import { importReview } from "../../stores/importReview.svelte";
 import WindowContainer from "./windows/WindowContainer.svelte";
 import { journalState } from "../../stores/journal.svelte";
 import { i18nReady, setLocale, updateEffectiveLocale } from "../../locales/i18n";
@@ -135,6 +137,26 @@ afterAll(() => {
 });
 
 describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
+    it("sorts a symbol group without any known R after the one with a known R (BUG-1045)", () => {
+        journalState.entries = [
+            makeEntry({ id: "unknown", symbol: "ETHUSDT", isManual: false, stopLossPrice: new Decimal(0), riskAmount: new Decimal(0), totalRR: new Decimal(0) }),
+            makeEntry({ id: "known", symbol: "BTCUSDT", isManual: false, stopLossPrice: new Decimal(90), riskAmount: new Decimal(10), totalRR: new Decimal("1") }),
+        ];
+        render();
+        // Sort by R/R first: the column is hidden in grouped mode, the sort remains.
+        const header = [...host.querySelectorAll("thead th")].find((th) => th.textContent?.trim().startsWith("R/R"));
+        expect(header).toBeDefined();
+        // Twice, ascending: by its zero alone the unknown group would then come first.
+        header!.click();
+        flushSync();
+        header!.click();
+        flushSync();
+        host.querySelector<HTMLInputElement>('.pivot-toggle input[role="switch"]')!.click();
+        flushSync();
+        const order = [...host.querySelectorAll("tbody tr.group-header-row")].map((row) => row.querySelector(".col-symbol")?.textContent?.trim());
+        expect(order.at(-1)).toContain("ETHUSDT");
+    });
+
     it("renders zero native <select> elements in Tab I and keeps visible labels on filter dropdowns inside the filter popover", () => {
         render();
 
@@ -275,7 +297,7 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
             flushSync();
             host.querySelector<HTMLInputElement>('.pivot-toggle input[type="checkbox"]')!.click();
             flushSync();
-            host.querySelector('[data-testid="journal-select-group-BTCUSDT"]')!.closest("tr")!.querySelector("button")!.click();
+            host.querySelector('[data-testid="journal-select-group-BTCUSDT.P"]')!.closest("tr")!.querySelector("button")!.click();
             flushSync();
             const nested = [...host.querySelectorAll("tr.nested-trade-row")].find((tr) => tr.textContent?.includes("#e-wave1"))!;
             expect(nested.textContent).toContain("Geschlossen");
@@ -284,6 +306,37 @@ describe("FEAT-0949 — Trading Journal Tab I UI/UX Wave 1", () => {
             setLocale("en");
             await updateEffectiveLocale(false);
         }
+    });
+
+    it("finds a trade stored without .P under the written name (FEAT-1077)", async () => {
+        journalState.entries = [makeEntry(), makeEntry({ id: "e-eth", symbol: "ETHUSDT" })];
+        render();
+        const search = host.querySelector<HTMLInputElement>(".journal-filters input")!;
+        search.value = "btcusdt.p";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        await vi.waitFor(() => {
+            flushSync();
+            const rows = [...host.querySelectorAll("tbody td.col-symbol")].map((td) => td.textContent!.trim());
+            expect(rows).toEqual([expect.stringContaining("BTCUSDT.P")]);
+        });
+    });
+
+    it("cancels an import whose journal window is already gone (FEAT-1078)", async () => {
+        vi.mocked(app.importFromCSV).mockClear();
+        render();
+        const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+        Object.defineProperty(input, "files", { value: [new File(["a"], "a.csv")] });
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        const review = vi.mocked(app.importFromCSV).mock.calls[0][1];
+
+        unmount(component!);
+        component = null;
+        const answer = await Promise.race([
+            review("", {}),
+            new Promise((resolve) => setTimeout(resolve, 20, "waiting")),
+        ]);
+        importReview.finish(null);
+        expect(answer).toBeNull();
     });
 
     it("does not clutter Tab I with a manual Data Maintenance modal button", () => {

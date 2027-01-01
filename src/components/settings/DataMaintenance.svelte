@@ -17,6 +17,7 @@
 
 <script lang="ts">
     import { onMount } from "svelte";
+    import { groupThousands } from "../../lib/i18n/formatDecimal";
     import { dataRepairService } from "../../services/dataRepairService";
     import {
         journalStorageService,
@@ -64,12 +65,12 @@
 
             if (totalIssues === 0 && blockedAtrCount > 0) {
                 statusMessage = $_("settings.data.atrBlockedStatus", {
-                    values: { count: blockedAtrCount },
+                    values: { count: groupThousands(String(blockedAtrCount)) },
                 });
             } else if (totalIssues === 0) {
                 statusMessage = $_("settings.data.statusClean");
             } else {
-                statusMessage = $_("settings.data.statusIssues", { values: { count: totalIssues } });
+                statusMessage = $_("settings.data.statusIssues", { values: { count: groupThousands(String(totalIssues)) } });
             }
         } finally {
             isScanning = false;
@@ -169,7 +170,7 @@
                 {#if blockedAtrCount > 0}
                     <p class="text-xs text-[var(--warning-ink)] mt-1">
                         {$_("settings.data.atrBlockedHint", {
-                            values: { count: blockedAtrCount },
+                            values: { count: groupThousands(String(blockedAtrCount)) },
                         })}
                     </p>
                 {/if}

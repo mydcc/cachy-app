@@ -31,10 +31,15 @@ class ModalManager {
    * HTML, so `<br>` is allowed. Translating here would double-translate the
    * copy every caller already passes. The strings are frozen at open time —
    * a locale switch while the dialog is open does not re-render them.
+   *
+   * BUG-1023 — `message` may be a function instead. It is then re-run whenever
+   * the state it reads changes, so a dialog that states facts about the book
+   * keeps stating the current ones until it is answered. The sentence
+   * about frozen strings holds for plain strings only.
    */
   show(
     title: string,
-    message: string,
+    message: string | (() => string),
     type: "alert" | "confirm" | "prompt" | "symbolPicker",
     defaultValue: string = "",
     extraClasses: string = "",
@@ -58,15 +63,26 @@ class ModalManager {
               resolve(false);
               return;
           }
+          let stopUpdates: (() => void) | undefined;
           const win = new DialogWindow(
               title,
-              message,
+              typeof message === "function" ? message() : message,
               type as 'alert' | 'confirm' | 'prompt',
               defaultValue,
-              resolve,
+              (value) => {
+                  stopUpdates?.();
+                  resolve(value);
+              },
               extraClasses
           );
           windowManager.open(win);
+          if (typeof message === "function") {
+              stopUpdates = $effect.root(() => {
+                  $effect(() => {
+                      win.message = message();
+                  });
+              });
+          }
       }
     });
   }

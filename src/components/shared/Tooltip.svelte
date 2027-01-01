@@ -185,12 +185,12 @@
     border-radius: var(--radius-md);
     padding: 0.4rem 0.65rem;
     position: absolute;
-    z-index: 100;
+    z-index: var(--z-anchored);
     left: 0;
     top: 0;
     font-size: var(--text-xs);
     font-weight: var(--font-medium);
-    box-shadow: var(--shadow-tooltip, 0 4px 12px rgba(0,0,0,0.3));
+    box-shadow: var(--shadow-tooltip);
     border: 1px solid var(--border-color);
     pointer-events: none;
     text-transform: none;

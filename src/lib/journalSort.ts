@@ -28,6 +28,8 @@
  */
 
 import Decimal from "decimal.js";
+import { isRiskUnknown } from "./calculators/stats";
+import type { JournalEntry } from "../stores/types";
 
 type SortableValue = string | number | Decimal | undefined | null;
 type RawRow = Record<string, SortableValue>;
@@ -125,9 +127,14 @@ export function sortJournalRows<T>(rows: T[], field: string, direction: SortDire
                 }
             }
 
-            return { row, val };
+            // BUG-1045: an unknown R stays behind the known ones in both directions.
+            const unknown =
+                field === "totalRR" &&
+                ((row as { rrUnknown?: boolean }).rrUnknown === true || isRiskUnknown(raw as Partial<JournalEntry>));
+            return { row, val, unknown };
         })
         .sort((a, b) => {
+            if (a.unknown !== b.unknown) return a.unknown ? 1 : -1;
             const comparison = compareKeys(a.val, b.val);
 
             return direction === "asc" ? comparison : -comparison;
@@ -162,7 +169,7 @@ export function sortJournalEntries<T extends SlAtrInput>(
             let val: SortableValue = raw[field];
 
             if (field === "slAtr") {
-                if (!entry.entryPrice || !entry.stopLossPrice || !entry.atrValue) {
+                if (!entry.entryPrice || !entry.stopLossPrice || new Decimal(entry.stopLossPrice).isZero() || !entry.atrValue) {
                     val = -1;
                 } else {
                     const entryPrice = new Decimal(entry.entryPrice);
@@ -170,6 +177,8 @@ export function sortJournalEntries<T extends SlAtrInput>(
                     const atr = new Decimal(entry.atrValue);
                     val = atr.isZero() ? -1 : entryPrice.minus(stopLoss).abs().div(atr);
                 }
+            } else if (field === "totalRR" && isRiskUnknown(entry as Partial<JournalEntry>)) {
+                val = null;
             }
 
             return { entry, val };

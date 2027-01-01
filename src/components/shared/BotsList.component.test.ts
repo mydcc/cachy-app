@@ -45,7 +45,7 @@ import type { RuleDocument } from "../../lib/rules/types";
 import { CONSTANTS } from "../../lib/constants";
 import { RULES_STORAGE_KEY } from "../../services/alertEngine/migrateAlertsToRules";
 import { paperExchange, setPaperPriceFeed } from "../../services/paperExchange";
-import { recordBotEntry } from "../../services/alertEngine/ruleStateStore";
+import { recordBotEntry, RULE_STATE_STORAGE_KEY } from "../../services/alertEngine/ruleStateStore";
 import { recordBotGuard } from "../../services/alertEngine/botGuardStore";
 
 const closeBotOwnedPositionsMock = vi.hoisted(() =>
@@ -109,19 +109,12 @@ function lookup(bundle: Record<string, unknown>, key: string): string {
 }
 
 vi.mock("../../locales/i18n", async () => {
-    const { readable } = await import("svelte/store");
-    const { resolvePlurals } = await import("../../tests/helpers/i18nMessages");
-    const translate = (key: string, options?: { values?: Record<string, unknown> }) => {
-        const template = resolvePlurals(lookup(en, key) ?? key, options?.values);
-        return Object.entries(options?.values ?? {}).reduce(
-            (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
-            template,
-        );
-    };
-    return { _: readable(translate), locale: readable("en"), setLocale: vi.fn() };
+    const { i18nModule } = await import("../../tests/helpers/i18nMessages");
+    return i18nModule();
 });
 
 import BotsList from "./BotsList.svelte";
+import { accountState } from "../../stores/account.svelte";
 import { alertState } from "../../stores/alerts.svelte";
 import { botsState } from "../../stores/botsState.svelte";
 import { paperState } from "../../stores/paperTrading.svelte";
@@ -750,6 +743,18 @@ describe("FEAT-0822 — firing limits and the kill switch", () => {
         );
     });
 
+    it("groups firing and guard counts from 1,000 up (BUG-1074)", () => {
+        seedBots(botDocument("bot-1"));
+        localStorage.setItem(RULE_STATE_STORAGE_KEY, JSON.stringify({ "bot-1": { fired_count: 1234, last_fired_ms: 1 } }));
+        for (let i = 0; i < 1001; i++) recordBotGuard("bot-1", "slot-reserved", i * 60_000);
+        alertState.guardsVersion += 1;
+        render();
+
+        const row = rowOf("bot-1")!;
+        expect(row.textContent).toContain("Fired 1,234 times");
+        expect(row.querySelector('[data-testid="bot-guard-line"]')?.textContent).toContain("×1,001");
+    });
+
     it("shows awaiting confirmation while a signal waits for its candle", () => {
         seedBots(botDocument("bot-1", { entry_trigger: "confirmation" }));
 
@@ -865,7 +870,7 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
 
         const row = host.querySelector<HTMLElement>('[data-testid="grid-row-grid-1"]')!;
         // 90000–100000 in five steps of 2000, moved up two.
-        expect(row.textContent).toContain("94000 – 104000");
+        expect(row.textContent).toContain("94,000 – 104,000");
         expect(row.querySelector('[data-testid="grid-trail-shifts"]')!.textContent).toContain("trailed 2/5");
     });
 
@@ -1492,6 +1497,58 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
             expect(has("grid-trend-blocked")).toBe(shown);
         });
 
+        it("BUG-1034: says why an active grid places no order", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+            grids[0].leverage = "2";
+            localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+            const states = JSON.parse(localStorage.getItem("cachy_grid_state_v1")!);
+            states["grid-live"].placementRefused = { reason: "order-unconfirmed", detail: "Insufficient balance" };
+            localStorage.setItem("cachy_grid_state_v1", JSON.stringify(states));
+            alertState.gridsVersion += 1;
+            render();
+            const hint = () => row()!.querySelector('[data-testid="grid-placement"]')?.textContent;
+
+            expect(hint()).toContain("Insufficient balance");
+            expect(hint()).not.toContain(en.botsList.grid.killSwitchOn);
+
+            riskState.engageKillSwitch();
+            try {
+                flushSync();
+                expect(hint()).toContain(en.botsList.grid.killSwitchOn);
+            } finally {
+                riskState.releaseKillSwitch({ confirmed: true });
+            }
+        });
+
+        it("BUG-1034: gives the live grid's answer, and none while held or a press is in flight", () => {
+            vi.spyOn(gridRuntime, "liveBook").mockReturnValue(venueBook());
+            seedLive("active");
+            const setLeverage = (leverage: string | undefined) => {
+                const grids = JSON.parse(localStorage.getItem("cachy_grids_v1")!);
+                grids[0].leverage = leverage;
+                localStorage.setItem("cachy_grids_v1", JSON.stringify(grids));
+                alertState.gridsVersion += 1;
+                flushSync();
+            };
+            const hint = () => row()!.querySelector('[data-testid="grid-placement"]')?.textContent;
+            setLeverage("2");
+            render();
+
+            expect(hint()).toContain(en.botsList.grid.noOrdersUnexplained);
+
+            // Without a leverage the row already says what holds the grid back.
+            setLeverage(undefined);
+            expect(hint()).toBeUndefined();
+            setLeverage("2");
+
+            pauseGridBotMock.mockImplementationOnce(() => new Promise(() => {}));
+            row()!.querySelector<HTMLButtonElement>('[data-testid="grid-pause-toggle"]')!.click();
+            flushSync();
+            expect(hint()).toBeUndefined();
+        });
+
         /** Opens the live resume question on the bound account. */
         function askToResume(): () => void {
             const before = { id: settingsState.activeAccountId, accounts: settingsState.accounts };
@@ -1513,6 +1570,20 @@ describe("FEAT-0819 stage 5 + FEAT-0820 — grid bot rows, controls, stop confir
                 settingsState.activeAccountId = before.id;
             };
         }
+
+        it("BUG-1033 — warns of a one-way account in the resume question", () => {
+            accountState.setPositionMode("ONE_WAY");
+            const restore = askToResume();
+            try {
+                const question = row()!.querySelector('[data-testid="live-grid-confirm"]')!;
+                expect(question.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+                    en.botsList.grid.refusal.liveHedgeModeRequired,
+                );
+            } finally {
+                restore();
+                accountState.reset();
+            }
+        });
 
         it("withdraws the resume question once the grid is edited", () => {
             const restore = askToResume();

@@ -18,13 +18,16 @@
 <script lang="ts">
   import { settingsState } from "../../stores/settings.svelte";
   import { formatDecimalDynamic, formatDecimalFixed } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { Decimal } from "decimal.js";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   // FEAT-0998 - figures are written in the app's language.
-  const intlTag = $derived(intlTagFor($locale));
   import type { OMSPosition } from "../../services/omsTypes";
   import { tpSlState } from "../../stores/tpsl.svelte";
+  import { marketState } from "../../stores/market.svelte";
+  import { paperState } from "../../stores/paperTrading.svelte";
+  import { surfaceTriggerPrice } from "../../services/priceResolution";
+  import { firstToFire, levelKindOf, ownerOf, triggerOf, type LevelKind } from "../../services/chart/tpSlLevels";
+  import type { TpSlOrder } from "../../services/trade/tradeParams";
   import type { TranslationKey } from "../../locales/schema";
   import {
     aggregateFleet,
@@ -124,9 +127,9 @@
     if (mode === "percent" || mode === "bar") {
       if (!pos.margin || pos.margin.isZero()) return "ROI: N/A";
       const roi = val.div(pos.margin).mul(100);
-      return `${formatDecimalFixed(roi, 2, intlTag)}%`;
+      return `${formatDecimalFixed(roi, 2)}%`;
     }
-    return `${val.gt(0) ? "+" : ""}${formatDecimalDynamic(val, 4, intlTag)}`;
+    return `${val.gt(0) ? "+" : ""}${formatDecimalDynamic(val, 4)}`;
   }
 
   function togglePnlMode() {
@@ -239,8 +242,49 @@
   // `positions`, so they follow the book on every update with no polling.
   let aggregate = $derived(aggregateFleet(fleetRows, stopFor));
 
+  // BUG-1058 — per card, the level of each kind that fires first and how many
+  // there are. The clock lets a price that has gone stale drop the claim.
+  type LevelSummary = { first: TpSlOrder | null; count: number };
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 2_000);
+    return () => clearInterval(timer);
+  });
+
+  function summarize(pos: OMSPosition, levels: TpSlOrder[], kind: LevelKind): LevelSummary | undefined {
+    const own = levels.filter((level) => levelKindOf(level) === kind && triggerOf(level));
+    if (own.length === 0) return undefined;
+    const first = firstToFire(own, kind, pos.side, (type) =>
+      surfaceTriggerPrice(marketState.data[pos.symbol], paperState.enabled, type, now),
+    );
+    return { first, count: own.length };
+  }
+
+  let levelSummaries = $derived(
+    new Map(
+      safePositions.flatMap((pos) => {
+        const samePosition = safePositions.filter((p) => p.symbol === pos.symbol);
+        const levels = tpSlState
+          .ordersFor(pos.symbol)
+          .filter((plan) => ownerOf(plan, samePosition) === pos);
+        const takeProfit = summarize(pos, levels, "takeProfit");
+        const stopLoss = summarize(pos, levels, "stopLoss");
+        return takeProfit || stopLoss ? [[pos, { takeProfit, stopLoss }] as const] : [];
+      }),
+    ),
+  );
+
+  function levelText(name: string, summary: LevelSummary): string {
+    const trigger = summary.first && triggerOf(summary.first);
+    if (!trigger) return `${name} ${$_("positionsList.tpslLevels", { values: { count: summary.count } })}`;
+    const price = formatDecimalDynamic(trigger, 4);
+    const more =
+      summary.count > 1 ? ` ${$_("positionsList.tpslMore", { values: { count: summary.count - 1 } })}` : "";
+    return `${name} ${price}${more}`;
+  }
+
   function signed(value: Decimal): string {
-    return `${value.gt(0) ? "+" : ""}${formatDecimalDynamic(value, 4, intlTag)}`;
+    return `${value.gt(0) ? "+" : ""}${formatDecimalDynamic(value, 4)}`;
   }
 
   /** Accessible name of a row: what a screen reader needs before any control. */
@@ -290,7 +334,7 @@
 </script>
 
 <div
-  class="relative p-2 overflow-y-auto max-h-[500px] scrollbar-thin"
+  class="relative p-2 overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin"
   bind:this={listHost}
 >
   {#if loading && safePositions.length === 0}
@@ -312,7 +356,7 @@
       {#if showFleetControls}
         <!-- FEAT-0824 — book totals, over every position whatever the filter. -->
         <dl
-          class="grid grid-cols-2 gap-x-3 gap-y-0.5 p-2 text-[10px] rounded-lg bg-[var(--bg-primary)] border border-[var(--border-color)]"
+          class="grid grid-cols-2 gap-x-3 gap-y-0.5 p-2 text-10px rounded-lg bg-[var(--bg-primary)] border border-[var(--border-color)]"
           data-testid="fleet-aggregates"
           aria-label={$_("positionsList.fleetLabel")}
         >
@@ -334,13 +378,13 @@
           <div class="flex justify-between gap-2">
             <dt class="text-[var(--text-secondary)]">{$_("positionsList.fleetExposure")}</dt>
             <dd class="font-mono" data-testid="fleet-exposure">
-              {formatDecimalDynamic(aggregate.exposure, 4, intlTag)}
+              {formatDecimalDynamic(aggregate.exposure, 4)}
             </dd>
           </div>
           <div class="flex justify-between gap-2">
             <dt class="text-[var(--text-secondary)]">{$_("positionsList.fleetOpenRisk")}</dt>
             <dd class="font-mono" data-testid="fleet-open-risk">
-              {formatDecimalDynamic(aggregate.openRisk, 4, intlTag)}
+              {formatDecimalDynamic(aggregate.openRisk, 4)}
             </dd>
           </div>
           {#if aggregate.unprotectedCount > 0}
@@ -363,7 +407,7 @@
           {/if}
         </dl>
 
-        <div class="flex flex-wrap items-center gap-2 text-[10px]" data-testid="fleet-toolbar">
+        <div class="flex flex-wrap items-center gap-2 text-10px" data-testid="fleet-toolbar">
           <label class="flex items-center gap-1 text-[var(--text-secondary)]">
             {$_("positionsList.sortLabel")}
             <select
@@ -414,7 +458,7 @@
       {#if oncloseAll}
         <button
           type="button"
-          class="w-full py-1.5 text-[11px] font-bold bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded-lg border border-[var(--btn-danger-bg)] transition-colors"
+          class="w-full py-1.5 text-11px font-bold bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded-lg border border-[var(--btn-danger-bg)] transition-colors"
           onclick={() => oncloseAll?.()}
         >
           {$_("positionsList.closeAll")}
@@ -459,17 +503,15 @@
                     >{pos.symbol}</span
                   >
                   <span
-                    class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider"
-                    class:bg-green-900={pos.side.toLowerCase() === "long"}
-                    class:text-green-300={pos.side.toLowerCase() === "long"}
-                    class:bg-red-900={pos.side.toLowerCase() === "short"}
-                    class:text-red-300={pos.side.toLowerCase() === "short"}
+                    class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider"
+                    class:bg-success-paired={pos.side.toLowerCase() === "long"}
+                    class:bg-danger-paired={pos.side.toLowerCase() === "short"}
                   >
                     {pos.leverage}x
                   </span>
                   {#if pos.marginMode}
                     <span
-                      class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
+                      class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
                     >
                       {pos.marginMode}
                     </span>
@@ -484,7 +526,7 @@
                     -->
                     <button
                       type="button"
-                      class="text-[9px] px-1 py-0.5 rounded font-bold bg-accent-paired max-w-[10rem] truncate"
+                      class="text-9px px-1 py-0.5 rounded font-bold bg-accent-paired max-w-[10rem] truncate"
                       data-testid="bot-owner-badge"
                       title={owner.name !== null
                         ? $_("positionsList.botOwnerHintName", { values: { name: owner.name } })
@@ -497,7 +539,7 @@
                     <!-- FEAT-0824 — among bot positions a manual one says so,
                          so it is told apart without opening anything. -->
                     <span
-                      class="text-[9px] px-1 py-0.5 rounded font-bold bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
+                      class="text-9px px-1 py-0.5 rounded font-bold bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
                       data-testid="manual-badge"
                     >
                       {$_("positionsList.ownerManual")}
@@ -548,7 +590,7 @@
                       ></div>
                       <!-- Ticking PnL should have aria-live="off" to prevent overwhelming screen reader users -->
                       <span
-                        class="text-[10px] font-bold z-10 relative"
+                        class="text-10px font-bold z-10 relative"
                         aria-live="off"
                         class:text-[var(--success-ink)]={pos.unrealizedPnl.gt(0)}
                         class:text-[var(--danger-ink)]={pos.unrealizedPnl.lt(0)}
@@ -573,7 +615,7 @@
                       design — a stale number that looks live is the defect.
                     -->
                     <span
-                      class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)]"
+                      class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider bg-[var(--bg-secondary)] text-[var(--warning-ink)] border border-[var(--border-color)]"
                       title={$_("positionsList.stalePriceHint")}
                       data-track-id="stale-price-badge"
                     >
@@ -586,48 +628,48 @@
               <!-- Row 1: Size & Notional Value | Entry -> Mark -->
               <div class="grid grid-cols-2 gap-2 text-xs py-1">
                 <div class="flex flex-col">
-                  <span class="text-[var(--text-secondary)] text-[10px]"
+                  <span class="text-[var(--text-secondary)] text-10px"
                     >{$_("positionsList.size")}</span
                   >
                   <span class="font-mono">
-                    {formatDecimalDynamic(pos.amount, 4, intlTag)}
+                    {formatDecimalDynamic(pos.amount, 4)}
                     <!-- Quote-equivalent size. Base quantity alone does not
                          answer "how much am I actually risking" at a glance,
                          which is the question this panel exists for. Mark
                          price when there is one; entry otherwise, matching
                          how the account summary derives its total. -->
-                    <span class="text-[10px] text-[var(--text-tertiary)]"
-                      >≈ {formatDecimalDynamic(positionNotional(pos), 4, intlTag)}</span
+                    <span class="text-10px text-[var(--text-tertiary)]"
+                      >≈ {formatDecimalDynamic(positionNotional(pos), 4)}</span
                     >
                   </span>
                 </div>
                 <div class="flex flex-col items-end">
-                  <span class="text-[var(--text-secondary)] text-[10px]"
+                  <span class="text-[var(--text-secondary)] text-10px"
                     >{$_("dashboard.orderHistory.details.entry")} → {$_("dashboard.orderHistory.details.mark")}</span
                   >
-                  <div class="flex items-center gap-1 text-[10px] font-mono">
+                  <div class="flex items-center gap-1 text-10px font-mono">
                     <span class="text-[var(--text-primary)]"
-                      >{formatDecimalDynamic(pos.entryPrice, 4, intlTag)}</span
+                      >{formatDecimalDynamic(pos.entryPrice, 4)}</span
                     >
                     <span class="text-[var(--text-tertiary)]">→</span>
                     <span class="text-[var(--text-primary)]"
-                      >{pos.markPrice ? formatDecimalDynamic(pos.markPrice, 4, intlTag) : "?"}</span
+                      >{pos.markPrice ? formatDecimalDynamic(pos.markPrice, 4) : "?"}</span
                     >
                   </div>
                 </div>
               </div>
 
               <!-- Row 2: Margin | Liquidation Price -->
-              <div class="grid grid-cols-2 gap-2 text-[10px] py-1 border-t border-[var(--border-color)] border-opacity-30">
+              <div class="grid grid-cols-2 gap-2 text-10px py-1 border-t border-[var(--border-color)] border-opacity-30">
                 <div class="flex justify-between items-center pr-2 border-r border-[var(--border-color)] border-opacity-30">
                   <span class="text-[var(--text-secondary)]">{$_("positionsList.margin")}:</span>
-                  <span class="font-mono text-[var(--text-primary)]">{formatDecimalDynamic(pos.margin, 4, intlTag)}</span>
+                  <span class="font-mono text-[var(--text-primary)]">{formatDecimalDynamic(pos.margin, 4)}</span>
                 </div>
                 <div class="flex justify-between items-center pl-1">
                   <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.liq")}:</span>
                   {#if pos.liquidationPrice && pos.liquidationPrice.gt(0)}
                     <span class="font-mono text-[var(--warning-ink)] font-medium">
-                      {formatDecimalDynamic(pos.liquidationPrice, 4, intlTag)}
+                      {formatDecimalDynamic(pos.liquidationPrice, 4)}
                     </span>
                   {:else}
                     <span class="font-mono text-[var(--text-tertiary)]">-</span>
@@ -637,11 +679,11 @@
 
               <!-- Row 3: Margin Rate & Realized PnL (if available) -->
               {#if pos.marginRate || (pos.realizedPnl !== undefined && pos.realizedPnl !== null)}
-                <div class="grid grid-cols-2 gap-2 text-[10px] py-1 border-t border-[var(--border-color)] border-opacity-30">
+                <div class="grid grid-cols-2 gap-2 text-10px py-1 border-t border-[var(--border-color)] border-opacity-30">
                   {#if pos.marginRate}
                     <div class="flex justify-between items-center pr-2 border-r border-[var(--border-color)] border-opacity-30">
                       <span class="text-[var(--text-secondary)]">{$_("positionsList.marginRate")}:</span>
-                      <span class="font-mono text-[var(--text-secondary)]">{formatDecimalDynamic(pos.marginRate.mul(100), 4, intlTag)}%</span>
+                      <span class="font-mono text-[var(--text-secondary)]">{formatDecimalDynamic(pos.marginRate.mul(100), 4)}%</span>
                     </div>
                   {:else}
                     <div></div>
@@ -655,7 +697,7 @@
                         class:text-[var(--danger-ink)]={pos.realizedPnl.lt(0)}
                         class:text-[var(--text-secondary)]={pos.realizedPnl.isZero()}
                       >
-                        {pos.realizedPnl.gt(0) ? "+" : ""}{formatDecimalDynamic(pos.realizedPnl, 4, intlTag)}
+                        {pos.realizedPnl.gt(0) ? "+" : ""}{formatDecimalDynamic(pos.realizedPnl, 4)}
                       </span>
                     </div>
                   {:else}
@@ -669,7 +711,7 @@
                    while the venue's figure has not been read. -->
               {#if pos.funding !== undefined}
                 <div
-                  class="flex justify-between items-center text-[10px] py-1 border-t border-[var(--border-color)] border-opacity-30"
+                  class="flex justify-between items-center text-10px py-1 border-t border-[var(--border-color)] border-opacity-30"
                 >
                   <span class="text-[var(--text-secondary)]"
                     >{$_("positionsList.funding")}:</span
@@ -678,7 +720,7 @@
                     class="font-mono text-[var(--text-secondary)]"
                     title={$_("positionsList.fundingHint")}
                   >
-                    {formatDecimalDynamic(pos.funding, 4, intlTag)}
+                    {formatDecimalDynamic(pos.funding, 4)}
                   </span>
                 </div>
               {/if}
@@ -688,28 +730,24 @@
                    fetch resolves: there is nothing to show in either case,
                    so neither gets a row. -->
               {#if tpSlState.isStale(pos.symbol)}
-                <div class="text-[10px] text-[var(--danger-ink)] py-1" role="status">
+                <div class="text-10px text-[var(--danger-ink)] py-1" role="status">
                   {$_("chartView.tpSlStale", { values: { symbol: pos.symbol } })}
                 </div>
               {/if}
-              {#if tpSlState.hasPlansFor(pos.symbol)}
-                {@const plans = tpSlState.plansFor(pos.symbol)}
+              {#if levelSummaries.get(pos)}
+                {@const levels = levelSummaries.get(pos)}
                 <div
-                  class="flex justify-between items-center text-[10px] py-1 border-t border-[var(--border-color)] border-opacity-30"
+                  class="flex justify-between items-center text-10px py-1 border-t border-[var(--border-color)] border-opacity-30"
                 >
                   <span class="text-[var(--text-tertiary)]"
                     >{$_("positionsList.tpslActive")}</span
                   >
                   <span class="flex gap-2 font-mono">
-                    {#if plans.profit}
-                      <span class="text-[var(--success-ink)]"
-                        >TP {formatDecimalDynamic(new Decimal(plans.profit.triggerPrice || 0), 4, intlTag)}</span
-                      >
+                    {#if levels?.takeProfit}
+                      <span class="text-[var(--success-ink)]">{levelText("TP", levels.takeProfit)}</span>
                     {/if}
-                    {#if plans.loss}
-                      <span class="text-[var(--danger-ink)]"
-                        >SL {formatDecimalDynamic(new Decimal(plans.loss.triggerPrice || 0), 4, intlTag)}</span
-                      >
+                    {#if levels?.stopLoss}
+                      <span class="text-[var(--danger-ink)]">{levelText("SL", levels.stopLoss)}</span>
                     {/if}
                   </span>
                 </div>
@@ -727,7 +765,7 @@
                 -->
                 {#if ontpSl}
                   <button
-                    class="flex-1 py-1 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                    class="flex-1 py-1 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                     data-track-id="btn-tp-sl"
                     onclick={() => ontpSl(pos)}
                   >
@@ -736,7 +774,7 @@
                 {/if}
                 {#if canAdjustMargin(pos)}
                   <button
-                    class="flex-1 py-1 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                    class="flex-1 py-1 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                     data-track-id="btn-adjust-margin"
                     onclick={() => onadjustMargin?.(pos)}
                   >
@@ -753,7 +791,7 @@
                 -->
                 {#if onadd}
                   <button
-                    class="flex-1 py-1 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                    class="flex-1 py-1 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                     data-track-id="btn-add-to-position"
                     onclick={() => onadd(pos)}
                     title={$_("positionsList.addToPositionHint")}
@@ -773,7 +811,7 @@
                   looks reversed: there the X is last and stays on the edge.
                 -->
                 <button
-                  class="flex-1 py-1 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--btn-danger-bg)] transition-colors font-bold"
+                  class="flex-1 py-1 text-10px bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--btn-danger-bg)] transition-colors font-bold"
                   data-track-id="btn-flash-close"
                   onclick={() => onflashClose?.(pos)}
                   title={$_("positionsList.flashCloseHint")}
@@ -781,7 +819,7 @@
                   {$_("positionsList.flashClose")}
                 </button>
                 <button
-                  class="flex-1 py-1 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--btn-danger-bg)] transition-colors font-bold"
+                  class="flex-1 py-1 text-10px bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--btn-danger-bg)] transition-colors font-bold"
                   data-track-id="btn-close-position"
                   onclick={() => handleClose(pos)}
                 >
@@ -819,7 +857,7 @@
               <!-- Symbol -->
               <div class="flex flex-col items-center px-2">
                 <span class="font-bold text-xs">{pos.symbol}</span>
-                <span class="text-[9px] text-[var(--text-secondary)]"
+                <span class="text-9px text-[var(--text-secondary)]"
                   >{pos.side.toUpperCase()}</span
                 >
               </div>
@@ -830,7 +868,7 @@
                      ownership stays visible when the row is at its densest. -->
                 <button
                   type="button"
-                  class="text-[9px] px-1 py-0.5 rounded font-bold bg-accent-paired max-w-[8rem] truncate mr-1"
+                  class="text-9px px-1 py-0.5 rounded font-bold bg-accent-paired max-w-[8rem] truncate mr-1"
                   data-testid="bot-owner-badge"
                   title={owner.name !== null
                     ? $_("positionsList.botOwnerHintName", { values: { name: owner.name } })
@@ -843,7 +881,7 @@
                     <!-- FEAT-0824 — among bot positions a manual one says so,
                          so it is told apart without opening anything. -->
                     <span
-                      class="text-[9px] px-1 py-0.5 rounded font-bold bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
+                      class="text-9px px-1 py-0.5 rounded font-bold bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
                       data-testid="manual-badge"
                     >
                       {$_("positionsList.ownerManual")}

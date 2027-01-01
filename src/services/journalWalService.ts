@@ -28,6 +28,7 @@ import { Decimal } from "decimal.js";
 import { CONSTANTS } from "../lib/constants";
 import type { JournalEntry } from "../stores/types";
 import { generateId } from "../utils/utils";
+import { INTERNAL_REV_FIELD } from "./journalConflict";
 
 export const INTERNAL_ORDER_FIELD = "_order";
 export const JOURNAL_WAL_MAX_OPS = 500;
@@ -37,11 +38,22 @@ export const JOURNAL_GRID_RECEIPT_MAX_IDS = 1000;
 
 export type StoredJournalRecord = Record<string, unknown> & { id: string };
 
+/**
+ * BUG-1081: `seen` is the revision the writing tab had read (`null`: not on the
+ * device), `asOf` when it last read the journal. Absent before it has loaded.
+ */
 export type JournalWalOp =
-  | { seq: number; opId: string; tabId?: string; op: "put"; entry: StoredJournalRecord; order?: number }
-  | { seq: number; opId: string; tabId?: string; op: "delete"; id: string }
-  | { seq: number; opId: string; tabId?: string; op: "replace"; entries: StoredJournalRecord[] }
-  | { seq: number; opId: string; tabId?: string; op: "clear" };
+  | { seq: number; opId: string; tabId?: string; op: "put"; entry: StoredJournalRecord; order?: number; seen?: string | null }
+  | { seq: number; opId: string; tabId?: string; op: "delete"; id: string; seen?: string | null }
+  // `known`: the ids the writer had seen on the device, to tell a deletion apart.
+  | { seq: number; opId: string; tabId?: string; op: "replace"; entries: StoredJournalRecord[]; asOf?: number; known?: string[] }
+  | { seq: number; opId: string; tabId?: string; op: "clear"; asOf?: number };
+
+/** What this tab has read, for the WAL to carry. */
+export interface JournalReadMarks {
+  seenRev(id: string): string | null | undefined;
+  asOf: number | undefined;
+}
 
 export interface JournalWalState {
   version: 1;
@@ -116,6 +128,7 @@ export function toStoredJournalRecord(
     throw new Error("Journal entry is missing a valid id");
   }
   plain.id = id;
+  delete plain[INTERNAL_REV_FIELD];
   if (typeof order === "number" && Number.isFinite(order)) {
     plain[INTERNAL_ORDER_FIELD] = order;
   } else {
@@ -131,11 +144,12 @@ export function stripInternalOrder(raw: Record<string, unknown>): {
   const orderVal = raw[INTERNAL_ORDER_FIELD];
   const order =
     typeof orderVal === "number" && Number.isFinite(orderVal) ? orderVal : undefined;
-  if (!(INTERNAL_ORDER_FIELD in raw)) {
+  if (!(INTERNAL_ORDER_FIELD in raw) && !(INTERNAL_REV_FIELD in raw)) {
     return { clean: raw as StoredJournalRecord, order };
   }
   const copy = { ...raw };
   delete copy[INTERNAL_ORDER_FIELD];
+  delete copy[INTERNAL_REV_FIELD];
   return { clean: copy as StoredJournalRecord, order };
 }
 
@@ -341,6 +355,7 @@ export class JournalWalHelper {
     resetOrderTracking: (entries: JournalEntry[]) => StoredJournalRecord[],
     deleteOrderTracking: (id: string) => void,
     isResetting: boolean,
+    marks?: JournalReadMarks,
   ): WalWriteResult {
     try {
       if (isResetting) return { ok: false, reason: "reset" };
@@ -390,8 +405,18 @@ export class JournalWalHelper {
         writtenOpIds.push(opId);
         ops =
           stored.length === 0
-            ? [{ seq, opId, tabId: this.tabId, op: "clear" }]
-            : [{ seq, opId, tabId: this.tabId, op: "replace", entries: stored }];
+            ? [{ seq, opId, tabId: this.tabId, op: "clear", asOf: marks?.asOf }]
+            : [
+                {
+                  seq,
+                  opId,
+                  tabId: this.tabId,
+                  op: "replace",
+                  entries: stored,
+                  asOf: marks?.asOf,
+                  known: stored.map((record) => record.id).filter((id) => marks?.seenRev(id) != null),
+                },
+              ];
       } else {
         const upsertMap = new Map<string, JournalWalOp>();
         let baseOps: JournalWalOp[] = [];
@@ -423,6 +448,7 @@ export class JournalWalHelper {
               op: "put",
               entry: record,
               order,
+              seen: marks?.seenRev(record.id),
             });
           }
         }
@@ -435,7 +461,7 @@ export class JournalWalHelper {
             maxWrittenSeq = seq;
             const opId = `${this.tabId}:${seq}`;
             writtenOpIds.push(opId);
-            upsertMap.set(id, { seq, opId, tabId: this.tabId, op: "delete", id });
+            upsertMap.set(id, { seq, opId, tabId: this.tabId, op: "delete", id, seen: marks?.seenRev(id) });
           }
         }
 

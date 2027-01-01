@@ -42,7 +42,7 @@
   import { untrack } from "svelte";
   import { Decimal } from "decimal.js";
   import { _ } from "../../locales/i18n";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { projectLiquidation } from "../../lib/calculators/liquidation";
   import { normalizeMarginMode } from "../../utils/marginMode";
   import ModalFrame from "./ModalFrame.svelte";
@@ -209,7 +209,7 @@
     <ActiveAccountChip />
   {/snippet}
 
-  <div class="flex flex-col gap-3 p-4 min-w-[300px]">
+  <div class="flex flex-col gap-3 p-4 min-w-[var(--dialog-min-width)]">
     <!-- A verified fact, not reassurance — see the header comment. -->
     <p class="note-info" data-track-id="note-leverage-anytime">
       {$_("exchange.accountSettings.leverageAnytime")}
@@ -253,7 +253,7 @@
         aria-label={$_("exchange.accountSettings.leverageEdit")}
         class="w-full accent-[var(--accent-color)] cursor-pointer"
       />
-      <div class="flex justify-between text-[10px] text-[var(--text-tertiary)]">
+      <div class="flex justify-between text-10px text-[var(--text-tertiary)]">
         {#each ticks as tick}
           <span>{tick}x</span>
         {/each}
@@ -279,19 +279,19 @@
             >
             <span class="font-mono">
               <span class="text-[var(--text-tertiary)]"
-                >{formatDynamicDecimal(row.projection.from)}</span
+                >{formatDecimalDynamic(row.projection.from, 4)}</span
               >
               <span class="text-[var(--text-tertiary)]">→</span>
               <span
                 class={row.projection.tighter
                   ? "text-[var(--warning-ink)]"
                   : "text-[var(--text-primary)]"}
-                >{formatDynamicDecimal(row.projection.to)}</span
+                >{formatDecimalDynamic(row.projection.to, 4)}</span
               >
             </span>
           </div>
         {/each}
-        <p class="text-[10px] text-[var(--text-tertiary)]">
+        <p class="text-10px text-[var(--text-tertiary)]">
           {$_("exchange.accountSettings.liquidationEstimateNote")}
         </p>
       </div>
@@ -303,7 +303,7 @@
         instead of going silently empty.
       -->
       <div class="flex flex-col gap-0.5" data-track-id="leverage-liquidation-cross">
-        <p class="text-[10px] text-[var(--text-tertiary)]">
+        <p class="text-10px text-[var(--text-tertiary)]">
           {$_("exchange.accountSettings.liquidationCrossMarginNote")}
         </p>
       </div>
@@ -343,7 +343,7 @@
 
 <style>
   .note-info {
-    padding: 0.5rem 0.625rem;
+    padding: var(--space-2) 0.625rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-color);
     background-color: var(--bg-tertiary);

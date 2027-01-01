@@ -69,11 +69,15 @@
   import { OrderStatusUnknownError, TradeError } from "../../services/trade/tradeErrors";
   import { logger } from "../../services/logger";
   import { extractEntryErrorDetail, formatVenueActionError } from "../../utils/errorUtils";
+  import { BitunixApiError, venueCodeText } from "../../services/trade/tradeErrors";
   import ActiveAccountChip from "../shared/ActiveAccountChip.svelte";
-  import { translateRefusal, MAX_ACCOUNT_STATE_AGE_MS } from "../../services/orderGate";
+  import { translateRefusal, isAccountStateCurrent } from "../../services/orderGate";
   import { marketState, META_FETCH_RETRY_MS } from "../../stores/market.svelte";
   import { normalizeSymbol } from "../../utils/symbolUtils";
-  import { formatDynamicDecimal, parseDecimal } from "../../utils/utils";
+  import { isSameSymbol } from "../../lib/symbolInputs";
+  import { normalizeMarginMode } from "../../utils/marginMode";
+  import { parseDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic, groupThousands } from "../../lib/i18n/formatDecimal";
   import { describeStaleness } from "../../lib/tradeStaleness";
   import { tradeCalculator } from "../../services/tradeCalculator.svelte";
   import type { TranslationKey } from "../../locales/schema";
@@ -417,10 +421,15 @@
       hasMeta &&
       tradingAvailable &&
       volumeValid &&
+      !resultsState.refused &&
       marginFunded &&
       liveMarginFunded &&
       !accountUnverified,
   );
+
+  // BUG-1021 — `submit()` refuses stale figures and says why, so the button
+  // stays clickable for that, but it does not look ready.
+  const blockedByStale = $derived(ready && staleInputs && !calcPending);
 
   // An unreadable trade direction is not a long: the control stays
   // disabled, the summary falls back to notReady, and submit returns
@@ -501,6 +510,16 @@
     });
   }
 
+  /** The venue's detail, led by the translation of its code when one exists. */
+  function venueDetail(r: PlacementResult): string {
+    const detail = detailText(r.errorDetail);
+    if (!detail) return detail;
+    return (
+      venueCodeText(r.errorDetailKey, detail, (key) => $_(key as TranslationKey)) ??
+      detail
+    );
+  }
+
   function rejectionToastText(r: PlacementResult): string {
     const base = errorText(r);
     if (
@@ -510,7 +529,7 @@
     ) {
       return base;
     }
-    const detail = detailText(r.errorDetail);
+    const detail = venueDetail(r);
     if (!detail || detail === base) {
       return base;
     }
@@ -520,8 +539,7 @@
   }
 
   function isAccountStateStale(): boolean {
-    const at = tradeState.remoteAccountStateAt;
-    return at === undefined || Date.now() - at > MAX_ACCOUNT_STATE_AGE_MS;
+    return !isAccountStateCurrent(tradeState.remoteAccountStateAt);
   }
 
   async function submit() {
@@ -586,6 +604,8 @@
       const leveragePresent =
         leverage instanceof Decimal && leverage.gt(0);
       const marginMode = tradeState.remoteMarginMode;
+      const venueLeverage = tradeState.remoteLeverage;
+      const { accountSize, riskPercentage } = data;
       const facts = {
         symbol: data.symbol,
         tradeType: data.tradeType,
@@ -608,7 +628,7 @@
                   $_("orderEntry.confirm.takeProfitLeg", {
                     values: {
                       index: String(i + 1),
-                      price: formatDynamicDecimal(t.price, quotePrecision),
+                      price: formatDecimalDynamic(t.price, quotePrecision),
                       percent: formatLegPercent(t.percent),
                     },
                   }),
@@ -616,7 +636,7 @@
                 .join(", ")
             : $_("orderEntry.confirm.noTakeProfit"),
         stopText: stopPresent
-          ? formatDynamicDecimal(stopLossPrice, quotePrecision)
+          ? formatDecimalDynamic(stopLossPrice, quotePrecision)
           : $_("orderEntry.confirm.noStopLoss"),
         leverageText: leveragePresent
           ? marginMode
@@ -663,7 +683,31 @@
       // Re-read it here instead. A failed read leaves the old timestamp to
       // age out, so the gate still refuses rather than being talked round.
       if (!isPaper && isAccountStateStale()) {
-        await activeExchange().account.fetchLeverageMarginMode(data.symbol);
+        await activeExchange().account.fetchLeverageMarginMode(facts.symbol);
+      }
+
+      // BUG-1016: the trader confirmed these figures for this symbol. If the
+      // form has moved on, nothing is sent. Nor is it when the venue names a
+      // margin mode the dialog did not, or a leverage that is neither the
+      // form's nor the one it had already named when the dialog opened.
+      const readLeverage = tradeState.remoteLeverage;
+      const leverageMoved =
+        readLeverage !== undefined &&
+        !(venueLeverage !== undefined && readLeverage.eq(venueLeverage)) &&
+        !(leveragePresent && readLeverage.eq(leverage));
+      const marginModeMoved =
+        tradeState.remoteMarginMode !== undefined &&
+        normalizeMarginMode(tradeState.remoteMarginMode) !== normalizeMarginMode(marginMode);
+      if (
+        !isSameSymbol(tradeState.symbol, facts.symbol) ||
+        (!isPaper && (leverageMoved || marginModeMoved))
+      ) {
+        uiState.showError(
+          $_("orderEntry.errors.staleCalculation", {
+            values: { reason: $_("orderEntry.notes.staleCalculation") },
+          }),
+        );
+        return;
       }
 
       result = await orderPlacementService.placeEntryGroup({
@@ -683,8 +727,8 @@
         entryPrice: facts.entryPrice,
         stopLossPrice: facts.stopLossPrice,
         takeProfits: facts.takeProfits,
-        accountSize: data.accountSize,
-        riskPercentage: data.riskPercentage,
+        accountSize,
+        riskPercentage,
         leverage: facts.leverage,
         marginMode: facts.marginMode,
         accountStateAt: tradeState.remoteAccountStateAt,
@@ -736,6 +780,7 @@
         unprotected: false,
         errorKey: isStatusUnknown ? "orderEntry.errors.statusUnknown" : "orderEntry.errors.entryRejected",
         errorDetail: isStatusUnknown ? undefined : extractEntryErrorDetail(e),
+        errorDetailKey: e instanceof BitunixApiError ? e.messageKey : undefined,
       };
     } finally {
       submitting = false;
@@ -816,14 +861,18 @@
   </div>
 
   <!-- What will be sent, from the calculator -->
-  {#if data && data.positionSize instanceof Decimal && data.positionSize.gt(0) && tradeDirectionKnown}
+  <!-- BUG-1021: a refused calculation names its reason in the app's error
+       line. The figures of an earlier one, and a second note, stay away. -->
+  {#if resultsState.refused}
+    <!-- nothing -->
+  {:else if data && data.positionSize instanceof Decimal && data.positionSize.gt(0) && tradeDirectionKnown}
     <dl class="summary">
-      <div><dt>{$_("orderEntry.summary.size")}</dt><dd>{formatDynamicDecimal(data.positionSize, meta?.basePrecision ?? 4)}</dd></div>
+      <div><dt>{$_("orderEntry.summary.size")}</dt><dd>{formatDecimalDynamic(data.positionSize, meta?.basePrecision ?? 4)}</dd></div>
       {#if marginCost}
-        <div><dt>{$_("dashboard.margin")}</dt><dd>{formatDynamicDecimal(marginCost, 2)}</dd></div>
+        <div><dt>{$_("dashboard.margin")}</dt><dd>{formatDecimalDynamic(marginCost, 2)}</dd></div>
       {/if}
-      <div><dt>{$_("orderEntry.summary.entry")}</dt><dd>{formatDynamicDecimal(data.entryPrice, meta?.quotePrecision ?? 2)}</dd></div>
-      <div><dt>{$_("orderEntry.summary.stop")}</dt><dd>{formatDynamicDecimal(data.stopLossPrice, meta?.quotePrecision ?? 2)}</dd></div>
+      <div><dt>{$_("orderEntry.summary.entry")}</dt><dd>{formatDecimalDynamic(data.entryPrice, meta?.quotePrecision ?? 2)}</dd></div>
+      <div><dt>{$_("orderEntry.summary.stop")}</dt><dd>{formatDecimalDynamic(data.stopLossPrice, meta?.quotePrecision ?? 2)}</dd></div>
     </dl>
 
     <!--
@@ -884,15 +933,15 @@
       <p class="note warn">
         {$_("orderEntry.notes.liveMarginShortfall", {
           values: {
-            actual: data.requiredMargin.toString(),
-            limit: liveAvailable.toString(),
+            actual: groupThousands(data.requiredMargin.toString()),
+            limit: groupThousands(liveAvailable.toString()),
           },
         })}
       </p>
     {:else if isBelowMinVolume}
-      <p class="note warn">{$_("orderEntry.errors.belowMinTradeVolume", { values: { min: meta?.minTradeVolume ?? "" } })}</p>
+      <p class="note warn">{$_("orderEntry.errors.belowMinTradeVolume", { values: { min: groupThousands(String(meta?.minTradeVolume ?? "")) } })}</p>
     {:else if isAboveMaxVolume}
-      <p class="note warn">{$_("orderEntry.errors.exceedsMaxOrderVolume", { values: { max: (entryType === "market" ? meta?.maxMarketOrderVolume : meta?.maxLimitOrderVolume) ?? "" } })}</p>
+      <p class="note warn">{$_("orderEntry.errors.exceedsMaxOrderVolume", { values: { max: groupThousands(String((entryType === "market" ? meta?.maxMarketOrderVolume : meta?.maxLimitOrderVolume) ?? "")) } })}</p>
     {/if}
   {:else}
     <p class="note">{$_("orderEntry.notReady")}</p>
@@ -904,7 +953,8 @@
   <Button
     variant={paperState.enabled ? "success" : "accent"}
     size="lg"
-    extraClasses="submit-btn w-full uppercase tracking-[0.03em]"
+    extraClasses={`submit-btn w-full uppercase tracking-[0.03em]${blockedByStale ? " opacity-50 cursor-not-allowed" : ""}`}
+    refusesWithReason={blockedByStale}
     disabled={!ready || !tradeDirectionKnown || submitting}
     onClick={submit}
   >
@@ -946,7 +996,7 @@
         result.errorDetail &&
         !result.refusal &&
         result.errorKey !== "orderEntry.errors.statusUnknown"
-          ? detailText(result.errorDetail)
+          ? venueDetail(result)
           : ""}
       <div class="outcome danger" role="alert">
         {errorText(result)}
@@ -1012,7 +1062,7 @@
     word-break: break-all;
   }
   .note {
-    font-size: 0.7rem;
+    font-size: var(--type-2xs);
     color: var(--text-secondary);
     margin-bottom: var(--space-3);
   }

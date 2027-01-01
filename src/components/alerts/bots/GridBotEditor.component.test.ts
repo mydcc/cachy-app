@@ -316,7 +316,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(fact("symbol")).toBe("BTCUSDT");
             expect(fact("side")).toBe(lookup(en as Record<string, unknown>, "settings.automation.grid.sideLong"));
             expect(fact("range")).toBe("40000 – 44000 · 4 levels");
-            expect(fact("budget")).toBe("4000 USDT");
+            expect(fact("budget")).toBe("4,000 USDT");
             expect(fact("leverage")).toBe("10x");
             expect(dialog.textContent).not.toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.trendFilterHint"),
@@ -563,8 +563,8 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
 
         const stepNotice = host.querySelector<HTMLElement>('[data-testid="grid-step-rounding-notice"]');
         expect(stepNotice).not.toBeNull();
-        expect(stepNotice!.textContent).toContain("100010");
-        expect(stepNotice!.textContent).toContain("100190");
+        expect(stepNotice!.textContent).toContain("100,010");
+        expect(stepNotice!.textContent).toContain("100,190");
 
         const feeWarning = host.querySelector<HTMLElement>('[data-testid="grid-fee-warning"]');
         expect(feeWarning).not.toBeNull();
@@ -740,6 +740,46 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
         }
 
+        it.each([".5", ",5"])("BUG-1028: completes %s on leaving and saves it as 0.5", (typed) => {
+            const onsave = mountCreate();
+            chooseRelative();
+            const below = host.querySelector<HTMLInputElement>("#grid-create-below")!;
+            setInput(below, typed);
+            below.dispatchEvent(new Event("blur"));
+            flushSync();
+            expect(below.value).toBe("0.5");
+
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-above")!, "6");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-stop")!, "9");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+
+            expect(onsave).toHaveBeenCalledTimes(1);
+            const doc = onsave.mock.calls[0][0] as GridDocument;
+            expect(doc.relative_range?.below_pct).toBe("0.5");
+        });
+
+        it("BUG-1028: keeps unreadable text, marks it and saves nothing", () => {
+            const onsave = mountCreate();
+            chooseRelative();
+            const below = host.querySelector<HTMLInputElement>("#grid-create-below")!;
+            setInput(below, "1.000,5");
+            below.dispatchEvent(new Event("blur"));
+            flushSync();
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-above")!, "6");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-stop")!, "9");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-levels")!, "4");
+            setInput(host.querySelector<HTMLInputElement>("#grid-create-budget")!, "4000");
+            host.querySelector<HTMLButtonElement>('[data-testid="grid-editor-save"]')!.click();
+            flushSync();
+
+            expect(below.value).toBe("1.000,5");
+            expect(below.dataset.unreadable).toBe("true");
+            expect(onsave).not.toHaveBeenCalled();
+        });
+
         it("writes a relative range and a start trigger instead of prices, and drops an empty stop-out row", () => {
             const onsave = mountCreate();
             chooseRelative();
@@ -889,15 +929,15 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             const onsave = mountNeutral();
 
             expect(spoken(host.querySelector('[data-testid="grid-buffer-line"]'))).toContain(
-                "Buffer line at 42000",
+                "Buffer line at 42,000",
             );
             const long = spoken(host.querySelector('[data-testid="grid-worst-case-long"]'));
             const short = spoken(host.querySelector('[data-testid="grid-worst-case-short"]'));
             // The test translator leaves ICU plurals unresolved; the app resolves them.
             expect(long).toContain("Long side");
-            expect(long).toContain("38000");
+            expect(long).toContain("38,000");
             expect(short).toContain("Short side");
-            expect(short).toContain("46000");
+            expect(short).toContain("46,000");
             // Nothing lies on the losing side of the price a neutral grid splits at.
             expect(host.querySelector("#grid-create-open-on-start")).toBeNull();
             // Nor a profitable direction to trail in (FEAT-0872).
@@ -966,7 +1006,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
             // 40000–44000 in steps of 1000: the limit allows six, max_shifts five.
             expect(host.querySelector('[data-testid="grid-trail-reach"]')!.textContent).toContain(
-                "At most 5 steps; the range then spans about 45000 – 49000",
+                "At most 5 steps; the range then spans about 45,000 – 49,000",
             );
             save();
             const saved = onsave.mock.calls[0][0] as GridDocument;
@@ -993,7 +1033,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             flushSync();
             save();
             expect(onsave).not.toHaveBeenCalled();
-            expect(host.querySelector('[data-testid="grid-editor-refusal"]')?.textContent).toContain("1 to 1000");
+            expect(host.querySelector('[data-testid="grid-editor-refusal"]')?.textContent).toContain("1 to 1,000");
         });
 
         it("drops trailing when the grid becomes neutral", () => {
@@ -1313,7 +1353,7 @@ describe("GridBotEditor — FEAT-0819 stage 5 + FEAT-0820", () => {
             expect(warning?.textContent).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationInsideRange"),
             );
-            expect(warning?.textContent).toContain("stop-out at 38000");
+            expect(warning?.textContent).toContain("stop-out at 38,000");
             // No tiers were supplied, so the estimate says it assumes no maintenance.
             expect(estimate).toContain(
                 lookup(en as Record<string, unknown>, "settings.automation.grid.liquidationMaintenanceUnknown"),

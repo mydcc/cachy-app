@@ -145,7 +145,9 @@
                 if (result.success) {
                     await modalState.show(
                         $_("settings.system.dataMaintenance"),
-                        result.message,
+                        result.message.startsWith("app.")
+                            ? $_(result.message as TranslationKey)
+                            : result.message,
                         "alert",
                     );
                     window.location.reload();
@@ -296,7 +298,7 @@
                                 {$_("settings.system.networkLogs")}
                             </div>
                             <div
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                             >
                                 {$_("settings.system.networkLogsDesc")}
                             </div>
@@ -316,7 +318,7 @@
                                 {$_("settings.system.debugMode")}
                             </div>
                             <div
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                             >
                                 {$_("settings.system.debugModeDesc")}
                             </div>
@@ -336,7 +338,7 @@
                                 {$_("settings.system.telemetry")}
                             </div>
                             <div
-                                class="flex items-start gap-1.5 text-[10px] text-[var(--text-secondary)]"
+                                class="flex items-start gap-1.5 text-10px text-[var(--text-secondary)]"
                             >
                                 <span>{$_("settings.system.telemetryNote")}</span>
                                 <InfoTip text={$_("settings.system.telemetryDesc")} />
@@ -403,7 +405,7 @@
                         <span class="text-sm font-medium"
                             >{$_("settings.system.englishTechnicalTerms")}</span
                         >
-                        <span class="text-[10px] text-[var(--text-secondary)]"
+                        <span class="text-10px text-[var(--text-secondary)]"
                             >{$_("settings.system.avoidTranslating")}</span
                         >
                     </div>
@@ -444,20 +446,20 @@
                             <div class="font-bold text-sm flex items-center gap-2">
                                 <span>{$_("settings.system.autoBackupTitle")}</span>
                                 {#if autoBackupState.isOpfsSupported}
-                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-500">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-10px font-semibold bg-success/10 text-[var(--success-ink)]">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
                                         {$_("settings.system.active")}
                                     </span>
                                 {:else}
-                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--btn-warning-bg)] text-[var(--btn-warning-text)]">
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-10px font-semibold bg-[var(--btn-warning-bg)] text-[var(--btn-warning-text)]">
                                         {$_("settings.system.unsupported")}
                                     </span>
                                 {/if}
                             </div>
-                            <div class="text-[10px] text-[var(--text-secondary)] mt-0.5">
+                            <div class="text-10px text-[var(--text-secondary)] mt-0.5">
                                 {$_("settings.system.autoBackupDesc")}
                                 {#if autoBackupState.lastSnapshotTime}
-                                    <span class="block text-[10px] text-[var(--text-secondary)] mt-1">
+                                    <span class="block text-10px text-[var(--text-secondary)] mt-1">
                                         {$_("settings.system.lastSnapshot")}: {new Date(autoBackupState.lastSnapshotTime).toLocaleTimeString()}
                                     </span>
                                 {/if}
@@ -485,12 +487,12 @@
                     <div class="font-bold text-sm">
                         {$_("settings.system.fileTargetTitle")}
                     </div>
-                    <div class="text-[10px] text-[var(--text-secondary)] mt-0.5 mb-3">
+                    <div class="text-10px text-[var(--text-secondary)] mt-0.5 mb-3">
                         {$_("settings.system.fileTargetDesc")}
                     </div>
 
                     {#if !fsaSupported}
-                        <div class="text-[10px] text-[var(--warning-ink)]">
+                        <div class="text-10px text-[var(--warning-ink)]">
                             {$_("settings.system.fileTargetUnsupported")}
                         </div>
                     {:else}
@@ -503,36 +505,36 @@
                                             {$_("settings.system.fileTargetSlot", { values: { slot } })}
                                         </span>
                                         {#if info.isConfigured}
-                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold {info.needsPermission ? 'bg-[var(--btn-warning-bg)] text-[var(--btn-warning-text)]' : 'bg-emerald-500/10 text-emerald-500'}">
-                                                <span class="w-1.5 h-1.5 rounded-full {info.needsPermission ? 'bg-[var(--btn-warning-text)]' : 'bg-emerald-500'}"></span>
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-10px font-semibold {info.needsPermission ? 'bg-[var(--btn-warning-bg)] text-[var(--btn-warning-text)]' : 'bg-success/10 text-[var(--success-ink)]'}">
+                                                <span class="w-1.5 h-1.5 rounded-full {info.needsPermission ? 'bg-[var(--btn-warning-text)]' : 'bg-success'}"></span>
                                                 {info.needsPermission ? ($_("settings.system.unsupported")) : ($_("settings.system.active"))}
                                             </span>
                                         {/if}
                                     </div>
 
                                     {#if info.isConfigured}
-                                        <div class="text-[10px] text-[var(--text-secondary)] truncate" title={info.fileName ?? ""}>
+                                        <div class="text-10px text-[var(--text-secondary)] truncate" title={info.fileName ?? ""}>
                                             {info.fileName}
                                         </div>
-                                        <div class="text-[10px] text-[var(--text-secondary)] mt-1">
+                                        <div class="text-10px text-[var(--text-secondary)] mt-1">
                                             {$_("settings.system.fileTargetLastWrite")}:
                                             {info.lastWriteTime ? new Date(info.lastWriteTime).toLocaleTimeString() : $_("settings.system.fileTargetNever")}
                                         </div>
 
                                         {#if info.needsPermission}
-                                            <div class="text-[10px] text-[var(--warning-ink)] mt-1">
+                                            <div class="text-10px text-[var(--warning-ink)] mt-1">
                                                 {$_("settings.system.fileTargetPermissionNeeded")}
                                             </div>
                                             <Button variant="outline" size="sm" extraClasses="mt-2 w-full" onClick={() => handleReconnect(slot as FileTargetSlot)}>
                                                 {$_("settings.system.fileTargetReconnect")}
                                             </Button>
                                         {:else if info.lastError}
-                                            <div class="text-[10px] text-[var(--danger-ink)] mt-1">
+                                            <div class="text-10px text-[var(--danger-ink)] mt-1">
                                                 {$_("settings.system.fileTargetWriteFailed")}
                                             </div>
                                         {/if}
 
-                                        <label class="flex items-center gap-2 mt-2 text-[10px] text-[var(--text-secondary)]">
+                                        <label class="flex items-center gap-2 mt-2 text-10px text-[var(--text-secondary)]">
                                             {$_("settings.system.fileTargetInterval")}
                                             <input
                                                 type="number"
@@ -540,7 +542,7 @@
                                                 max={MAX_INTERVAL_MINUTES}
                                                 value={info.intervalMinutes}
                                                 onchange={(e) => handleIntervalChange(slot as FileTargetSlot, e)}
-                                                class="w-14 px-1.5 py-0.5 rounded border border-[var(--input-border-color)] bg-[var(--bg-secondary)] text-[var(--text-primary)] text-[10px]"
+                                                class="w-14 px-1.5 py-0.5 rounded border border-[var(--input-border-color)] bg-[var(--bg-secondary)] text-[var(--text-primary)] text-10px"
                                             />
                                             {$_("settings.system.fileTargetIntervalMinutes")}
                                         </label>
@@ -554,7 +556,7 @@
                                             </Button>
                                         </div>
                                     {:else}
-                                        <div class="text-[10px] text-[var(--text-secondary)] mb-2">
+                                        <div class="text-10px text-[var(--text-secondary)] mb-2">
                                             {$_("settings.system.fileTargetNotConfigured")}
                                         </div>
                                         <Button variant="outline" size="sm" extraClasses="w-full" onClick={() => handlePickFileTarget(slot as FileTargetSlot)}>
@@ -579,7 +581,7 @@
                             onclick={handleBackup}
                     >
                         <div
-                            class="p-2 rounded-md bg-blue-500/10 text-blue-500 group-hover:bg-blue-500 group-hover:text-white transition-colors"
+                            class="p-2 rounded-md bg-accent/10 text-[var(--accent-ink)] group-hover:bg-[var(--btn-accent-bg)] group-hover:text-[var(--btn-accent-text)] transition-colors"
                         >
                             <svg
                                 xmlns="http://www.w3.org/2000/svg"
@@ -606,7 +608,7 @@
                                 {$_("settings.system.backup")}
                             </div>
                             <div
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                             >
                                 {$_("settings.system.backupDesc")}
                             </div>
@@ -622,7 +624,7 @@
                         onclick={() => restoreInput?.click()}
                     >
                         <div
-                            class="p-2 rounded-md bg-emerald-500/10 text-emerald-500 group-hover:bg-emerald-500 group-hover:text-white transition-colors"
+                            class="p-2 rounded-md bg-success/10 text-[var(--success-ink)] group-hover:bg-[var(--btn-success-bg)] group-hover:text-[var(--btn-success-text)] transition-colors"
                         >
                             <svg
                                 xmlns="http://www.w3.org/2000/svg"
@@ -649,7 +651,7 @@
                                 {$_("settings.system.restore")}
                             </div>
                             <div
-                                class="text-[10px] text-[var(--text-secondary)]"
+                                class="text-10px text-[var(--text-secondary)]"
                             >
                                 {$_("settings.system.restoreDesc")}
                             </div>
@@ -679,7 +681,7 @@
                 </h3>
 
                 <div
-                    class="p-4 border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] rounded-lg flex items-center justify-between gap-4"
+                    class="p-4 border border-[var(--border-color)] bg-[var(--bg-tertiary)] rounded-lg flex items-center justify-between gap-4"
                 >
                     <div class="flex items-center gap-2">
                         <span aria-hidden="true">🧭</span>
@@ -701,19 +703,19 @@
 
             <!-- Danger Zone -->
             <section class="settings-section animate-fade-in">
-                <h3 class="section-title text-red-500 mb-4">
+                <h3 class="section-title text-[var(--danger-ink)] mb-4">
                     {$_("settings.system.dangerZone")}
                 </h3>
 
                 <div
                     data-setting-id="system.maintenance.factoryReset"
-                    class="p-4 border border-red-500/30 bg-red-500/5 rounded-lg flex items-center justify-between"
+                    class="p-4 border border-danger/30 bg-danger/5 rounded-lg flex items-center justify-between"
                 >
                     <div>
-                        <div class="font-bold text-sm text-red-500">
+                        <div class="font-bold text-sm text-[var(--danger-ink)]">
                             {$_("settings.system.factoryReset")}
                         </div>
-                        <div class="text-[10px] text-[var(--text-secondary)]">
+                        <div class="text-10px text-[var(--text-secondary)]">
                             {$_("settings.system.factoryResetDesc")}
                         </div>
                     </div>

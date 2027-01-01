@@ -131,7 +131,7 @@
     .window-backdrop {
         position: fixed;
         inset: 0;
-        background-color: rgba(0, 0, 0, 0.7);
+        background-color: var(--window-scrim);
         pointer-events: auto;
     }
 
@@ -160,7 +160,7 @@
 
     .dock-inner {
         display: flex;
-        gap: 8px;
+        gap: var(--space-2);
         pointer-events: auto;
         justify-content: center;
         max-width: 100%;

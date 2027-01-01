@@ -250,7 +250,7 @@
                 >
               </label>
               <div class="flex items-start gap-1.5">
-                <span class="text-[10px] text-[var(--text-secondary)]">
+                <span class="text-10px text-[var(--text-secondary)]">
                   {$_("settings.ai.customProviders.relayNote")}
                 </span>
                 <InfoTip text={$_("settings.ai.customProviders.relayDesc")} />
@@ -268,12 +268,12 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
   .key-link {
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: var(--space-1);
     font-size: var(--text-xs);
     font-weight: var(--font-semibold);
     color: var(--accent-ink);
@@ -303,20 +303,20 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.75rem;
+    padding: var(--space-3);
     background: var(--bg-secondary);
     border-bottom: 1px solid var(--border-color);
   }
   .card-body {
-    padding: 1rem;
+    padding: var(--space-4);
     display: grid;
     grid-template-columns: 1fr;
-    gap: 0.75rem;
+    gap: var(--space-3);
   }
   .field-group {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
   .field-group label {
     font-size: var(--text-xs);
@@ -335,7 +335,7 @@
   .relay-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     cursor: pointer;
   }
   .relay-label {

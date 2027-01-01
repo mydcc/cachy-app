@@ -257,6 +257,13 @@ describe("FEAT-0334 — the gate's add path", () => {
         expect(verdict.approved).toBe(false);
     });
 
+    it("refuses an add on a read stamped ahead of the clock (BUG-1056)", () => {
+        const intent = addIntent();
+        intent.displayed.accountStateAt = Date.now() + 1_000;
+
+        expect(orderGate.verify(intent).refusal?.field).toBe("accountState");
+    });
+
     it("still compares the limit price against the one displayed", () => {
         const intent = addIntent();
         intent.payload.price = "49000";

@@ -17,10 +17,8 @@
 
 <script lang="ts">
   import { formatDecimalDynamic, formatDecimalFixed } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   // FEAT-0998 - figures are written in the app's language.
-  const intlTag = $derived(intlTagFor($locale));
   import { Decimal } from "decimal.js";
 
   type FinancialValue = number | string | Decimal;
@@ -44,9 +42,11 @@
 
   interface Props {
     account: AccountData;
+    /** BUG-1020: the account no longer backs these figures. */
+    outdated?: boolean;
   }
 
-  let { account }: Props = $props();
+  let { account, outdated = false }: Props = $props();
 
   // The disclosure must tell the same truth as the balance row above it: a
   // pending read is a dash, not a zero — and no green health bar for it.
@@ -89,6 +89,11 @@
 <div
   class="bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded-lg p-3 text-xs text-[var(--text-primary)] w-[260px] pointer-events-auto z-50"
 >
+  {#if outdated}
+    <p class="mb-2 text-[var(--warning-ink)]" data-testid="account-details-outdated">
+      {$_("dashboard.account.listsOutdated")}
+    </p>
+  {/if}
   <!-- Header: Equity -->
   <div class="flex flex-col mb-2 border-b border-[var(--border-color)] pb-2">
     <div class="flex justify-between items-center mb-1">
@@ -96,7 +101,7 @@
         >{$_("dashboard.account.totalEquity")}</span
       >
       <span class="font-bold text-sm"
-        >{formatDecimalDynamic(equity, 2, intlTag)} {account.marginCoin || "USDT"}</span
+        >{formatDecimalDynamic(equity, 2)} {account.marginCoin || "USDT"}</span
       >
     </div>
 
@@ -111,10 +116,10 @@
 ></div>
       </div>
       <div
-        class="flex justify-between mt-1 text-[10px] text-[var(--text-secondary)]"
+        class="flex justify-between mt-1 text-10px text-[var(--text-secondary)]"
       >
         <span>{$_("dashboard.account.marginLevel")}</span>
-        <span style="color: {healthColor}">{formatDecimalFixed(new Decimal(marginLevel ?? 0), 1, intlTag)}%</span>
+        <span style="color: {healthColor}">{formatDecimalFixed(new Decimal(marginLevel ?? 0), 1)}%</span>
       </div>
     {/if}
   </div>
@@ -125,30 +130,30 @@
       <span class="text-[var(--text-secondary)]"
         >{$_("dashboard.account.walletBalance")}:</span
       >
-      <span>{formatDecimalDynamic(walletBalance, 2, intlTag)}</span>
+      <span>{formatDecimalDynamic(walletBalance, 2)}</span>
     </div>
 
     <div
-      class="pl-2 border-l-2 border-[var(--border-primary)] ml-1 flex flex-col gap-0.5 my-1"
+      class="pl-2 border-l-2 border-[var(--border-color)] ml-1 flex flex-col gap-0.5 my-1"
     >
       <div class="flex justify-between">
-        <span class="text-[var(--text-secondary)] text-[10px]"
+        <span class="text-[var(--text-secondary)] text-10px"
           >{$_("dashboard.account.transferable")}:</span
         >
-        <span class="text-[10px]">{pending ? "-" : formatDecimalDynamic(account.transfer, 4, intlTag)}</span
+        <span class="text-10px">{pending ? "-" : formatDecimalDynamic(account.transfer, 4)}</span
         >
       </div>
       <div class="flex justify-between">
-        <span class="text-[var(--text-secondary)] text-[10px]"
+        <span class="text-[var(--text-secondary)] text-10px"
           >{$_("dashboard.account.bonus")}:</span
         >
-        <span class="text-[10px]">{pending ? "-" : formatDecimalDynamic(account.bonus, 4, intlTag)}</span>
+        <span class="text-10px">{pending ? "-" : formatDecimalDynamic(account.bonus, 4)}</span>
       </div>
       <div class="flex justify-between">
-        <span class="text-[var(--text-secondary)] text-[10px]"
+        <span class="text-[var(--text-secondary)] text-10px"
           >{$_("dashboard.account.frozen")}:</span
         >
-        <span class="text-[10px]">{pending ? "-" : formatDecimalDynamic(account.frozen, 4, intlTag)}</span>
+        <span class="text-10px">{pending ? "-" : formatDecimalDynamic(account.frozen, 4)}</span>
       </div>
     </div>
 
@@ -171,7 +176,7 @@
         aria-live="off"
       >
         <!-- Ticking PnL should have aria-live="off" to prevent overwhelming screen reader users -->
-        {formatDecimalDynamic(account.crossUnrealizedPNL, 4, intlTag)}
+        {formatDecimalDynamic(account.crossUnrealizedPNL, 4)}
       </span>
     </div>
     {#if !new Decimal(account.isolationUnrealizedPNL || 0).isZero()}
@@ -185,7 +190,7 @@
           aria-live="off"
         >
           <!-- Ticking PnL should have aria-live="off" to prevent overwhelming screen reader users -->
-          {formatDecimalDynamic(account.isolationUnrealizedPNL, 4, intlTag)}
+          {formatDecimalDynamic(account.isolationUnrealizedPNL, 4)}
         </span>
       </div>
     {/if}
@@ -198,7 +203,7 @@
         <span class="text-[var(--text-secondary)]"
           >{$_("dashboard.account.isolationFrozen")}:</span
         >
-        <span>{formatDecimalDynamic(account.isolationFrozen, 4, intlTag)}</span>
+        <span>{formatDecimalDynamic(account.isolationFrozen, 4)}</span>
       </div>
     {/if}
     {#if account.crossFrozen !== undefined}
@@ -206,7 +211,7 @@
         <span class="text-[var(--text-secondary)]"
           >{$_("dashboard.account.crossFrozen")}:</span
         >
-        <span>{formatDecimalDynamic(account.crossFrozen, 4, intlTag)}</span>
+        <span>{formatDecimalDynamic(account.crossFrozen, 4)}</span>
       </div>
     {/if}
     {#if account.expMoney !== undefined && !new Decimal(account.expMoney || 0).isZero()}
@@ -214,7 +219,7 @@
         <span class="text-[var(--text-secondary)]"
           >{$_("dashboard.account.expMoney")}:</span
         >
-        <span>{formatDecimalDynamic(account.expMoney, 4, intlTag)}</span>
+        <span>{formatDecimalDynamic(account.expMoney, 4)}</span>
       </div>
     {/if}
   </div>

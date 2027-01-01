@@ -576,8 +576,9 @@ async function fetchBitunixHistoryOrders(
     type: o.type ?? o.orderType ?? "",
     side: o.side,
     price: formatApiNum(o.price) || "0",
-    amount: formatApiNum(o.qty) || "0",
-    filled: formatApiNum(o.tradeQty) || "0",
+    amount: formatApiNum(o.qty) ?? "",
+    // BUG-1063 - "" when not read: "0" would be shown as "never executed".
+    filled: formatApiNum(o.tradeQty) ?? "",
     avgPrice: formatApiNum(o.avgPrice ?? o.averagePrice) || "0",
     realizedPNL: formatApiNum(o.realizedPNL) || "0",
     fee: formatApiNum(o.fee) || "0",
@@ -820,7 +821,9 @@ async function fetchBitunixKlines(
     interval: mappedInterval,
     limit: limit.toString(),
   };
-  if (start) params.startTime = start.toString();
+  // No `startTime`: the venue dropped it and counts backward from `endTime`
+  // (BUG-1087). `start` only filters the one page asked for below; a window
+  // wider than a page is the caller's to walk, as the client does.
   if (end) params.endTime = end.toString();
   // Only sent for a mark request. The endpoint defaults to `LAST_PRICE`, so
   // omitting it keeps every existing call byte-identical on the wire — the
@@ -936,7 +939,9 @@ async function fetchBitunixKlines(
     mapped.reverse();
   }
 
-  return mapped;
+  return start
+    ? mapped.filter((k: { timestamp: string | number }) => Number(k.timestamp) >= start) // audit: safe — epoch-ms
+    : mapped;
 }
 
 // --- Positions ---

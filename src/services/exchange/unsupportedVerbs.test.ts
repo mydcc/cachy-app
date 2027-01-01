@@ -65,8 +65,7 @@ const tradeServiceMock = vi.hoisted(() => ({
     fetchTpSlOrders: vi.fn(async () => [{ orderId: "1" }]),
     cancelTpSlOrder: vi.fn(async () => ({ ok: true })),
     modifyTpSlOrder: vi.fn(async () => ({ ok: true })),
-    placePositionTpSl: vi.fn(async () => ({ ok: true })),
-    modifyPositionTpSl: vi.fn(async () => ({ ok: true })),
+    savePositionTpSl: vi.fn(async () => ({ lost: [] })),
     placeTpSlOrder: vi.fn(async () => ({ ok: true })),
     fetchLeverageMarginMode: vi.fn(async () => undefined),
     // The real accessor reads the store; this mirrors it so the adapter's
@@ -121,17 +120,18 @@ describe("FEAT-0229 — a write the venue cannot do never reaches the transport"
         expect(tradeServiceMock.modifyTpSlOrder).not.toHaveBeenCalled();
     });
 
-    it("refuses modifyPositionTpSl without calling tradeService (BUG-0687)", async () => {
+    it("refuses savePositionTpSl without calling tradeService (BUG-0687)", async () => {
         // The new verb must sit behind the same flag as its siblings: without
         // this a Bitget session would sign a Bitunix-only envelope.
         await expect(
-            bitget().trading.modifyPositionTpSl({
+            bitget().trading.savePositionTpSl({
                 symbol: "BTCUSDT",
                 positionId: "1",
                 stopLoss: { price: new Decimal(49000) },
+                shown: {},
             }),
         ).rejects.toBeInstanceOf(ExchangeUnsupportedError);
-        expect(tradeServiceMock.modifyPositionTpSl).not.toHaveBeenCalled();
+        expect(tradeServiceMock.savePositionTpSl).not.toHaveBeenCalled();
     });
 
     it("names the venue and the feature on the error", async () => {
@@ -173,7 +173,7 @@ describe("FEAT-0229 — a read resolves empty instead of throwing", () => {
         await expect(bitget().trading.fetchTpSlOrders("pending")).resolves.toEqual([
             { orderId: "1" },
         ]);
-        expect(tradeServiceMock.fetchTpSlOrders).toHaveBeenCalledWith("pending");
+        expect(tradeServiceMock.fetchTpSlOrders).toHaveBeenCalledWith("pending", undefined);
     });
 
     it("resolves the account reads locally rather than sending them", async () => {
@@ -340,13 +340,7 @@ const TRADING_VERBS: Record<string, VerbSpec> = {
         args: [{ orderId: asVenueOrderId("1"), symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "1" }],
         transport: "modifyTpSlOrder",
     },
-    placePositionTpSl: {
-        gate: "tpSl",
-        kind: "write",
-        args: [{ symbol: "BTCUSDT", positionId: "1", takeProfit: { price: new Decimal(70000) } }],
-        transport: "placePositionTpSl",
-    },
-    modifyPositionTpSl: {
+    savePositionTpSl: {
         gate: "tpSl",
         kind: "write",
         args: [
@@ -355,9 +349,10 @@ const TRADING_VERBS: Record<string, VerbSpec> = {
                 positionId: "1",
                 takeProfit: { price: new Decimal(70000) },
                 stopLoss: { price: new Decimal(55000) },
+                shown: {},
             },
         ],
-        transport: "modifyPositionTpSl",
+        transport: "savePositionTpSl",
     },
     placeTpSlOrder: {
         gate: "tpSl",

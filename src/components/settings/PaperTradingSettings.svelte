@@ -24,6 +24,7 @@
 
 <script lang="ts">
   import { _ } from "../../locales/i18n";
+  import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
   import { paperState, type PaperFailureMode } from "../../stores/paperTrading.svelte";
   import { paperTradingService } from "../../services/paperTradingService";
   import Button from "../shared/Button.svelte";
@@ -136,9 +137,9 @@
       </p>
 
       {#if paperState.enabled}
-        <p class="text-[11px] mt-2">
+        <p class="text-11px mt-2">
           {$_("settings.paper.balance", {
-            values: { amount: paperState.balance.toFixed(2) },
+            values: { amount: formatDecimalFixed(paperState.balance, 2) },
           })}
         </p>
       {/if}
@@ -187,7 +188,7 @@
               value={paperState.config[field.key]}
               oninput={(e) => onNumericInput(field.key, e)}
             />
-            <span class="text-[11px] text-[var(--text-secondary)] w-10 shrink-0"
+            <span class="text-11px text-[var(--text-secondary)] w-10 shrink-0"
               >{field.unit}</span
             >
           </div>
@@ -196,7 +197,7 @@
     </SettingsGrid>
 
     {#if rejected}
-      <p class="text-[11px] mt-3 font-semibold text-[var(--danger-ink)]">
+      <p class="text-11px mt-3 font-semibold text-[var(--danger-ink)]">
         {$_("settings.paper.invalidValue")}
       </p>
     {/if}
@@ -205,7 +206,7 @@
   <!-- Failure injection -->
   <section class="settings-section" data-setting-id="trading.paper.failureMode">
     <h3 class="section-title mb-3">{$_("settings.paper.failureTitle")}</h3>
-    <p class="text-[11px] mb-3 text-[var(--text-secondary)]">
+    <p class="text-11px mb-3 text-[var(--text-secondary)]">
       {$_("settings.paper.failureDescription")}
     </p>
     <div class="flex flex-wrap gap-2">
@@ -236,7 +237,7 @@
   .field-group {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
   .field-group label {
     font-size: var(--text-xs);

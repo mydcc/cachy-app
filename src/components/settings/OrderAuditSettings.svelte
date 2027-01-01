@@ -26,6 +26,7 @@
 
 <script lang="ts">
   import { _ } from "../../locales/i18n";
+  import { groupThousands } from "../../lib/i18n/formatDecimal";
   import {
     orderAuditService,
     MAX_AUDIT_ENTRIES,
@@ -103,7 +104,7 @@
       a JSON export, so it stays visible. The full wording — including the
       redaction of keys and signatures — remains one hover away.
     -->
-    <p class="text-[11px] text-[var(--text-secondary)]">
+    <p class="text-11px text-[var(--text-secondary)]">
       {$_("settings.audit.retentionShort")}
       <InfoTip
         text={$_("settings.audit.retention", {
@@ -142,12 +143,12 @@
 
   <section class="settings-section">
     {#if entries.length === 0}
-      <p class="text-[11px] text-[var(--text-secondary)]">
+      <p class="text-11px text-[var(--text-secondary)]">
         {$_("settings.audit.empty")}
       </p>
     {:else}
-      <p class="text-[11px] mb-2 text-[var(--text-secondary)]">
-        {$_("settings.audit.count", { values: { count: String(entries.length) } })}
+      <p class="text-11px mb-2 text-[var(--text-secondary)]">
+        {$_("settings.audit.count", { values: { count: groupThousands(String(entries.length)) } })}
       </p>
 
       <div class="audit-list">
@@ -163,19 +164,19 @@
               <span class="badge {outcomeClass(entry.outcome)}"
                 >{outcomeLabel(entry.outcome)}</span
               >
-              <span class="font-mono text-[11px]">{entry.action}</span>
-              <span class="text-[11px] text-[var(--text-secondary)]"
+              <span class="font-mono text-11px">{entry.action}</span>
+              <span class="text-11px text-[var(--text-secondary)]"
                 >{entry.mode === "paper"
                   ? $_("settings.audit.modePaper")
                   : $_("settings.audit.modeLive")}</span
               >
-              <span class="text-[10px] text-[var(--text-secondary)] ml-auto"
+              <span class="text-10px text-[var(--text-secondary)] ml-auto"
                 >{when(entry.at)}</span
               >
             </button>
 
             {#if entry.refusal}
-              <p class="refusal-line text-[11px] px-2 pb-1 text-[var(--danger-ink)]">
+              <p class="refusal-line text-11px px-2 pb-1 text-[var(--danger-ink)]">
                 {$_("settings.audit.refusedField", {
                   values: { field: refusedFieldLabel(entry.refusal.field) },
                 })}
@@ -215,7 +216,7 @@
   .audit-head {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     width: 100%;
     padding: var(--space-2);
     text-align: left;

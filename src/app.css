@@ -25,6 +25,16 @@
   The @theme block replaces the 'theme.extend' section from tailwind.config.js.
   All theme variables are now defined here using CSS variables.
 */
+/*
+ * Fixed text sizes below the type scale (BUG-1066). They set the size only and
+ * do not follow a window's font size. `static`: component styles read them too.
+ */
+@theme static {
+  --text-9px: 9px;
+  --text-10px: 10px;
+  --text-11px: 11px;
+}
+
 @theme {
   /* Colors */
   --color-primary: var(--bg-primary);
@@ -61,6 +71,10 @@
   --color-text-on-accent: var(--text-on-accent);
   --color-text-on-success: var(--text-on-success);
   --color-text-on-danger: var(--text-on-danger);
+
+  /* Overlay Colors */
+  --color-shade: var(--shade);
+  --color-on-shade: var(--on-shade);
 
   /* Border Colors */
   --color-border-color: var(--border-color);
@@ -221,8 +235,8 @@ html {
 
 /* Global Premium Scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
 }
 
 ::-webkit-scrollbar-track {
@@ -230,32 +244,32 @@ html {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, rgba(255, 255, 255, 0.15));
+  background: var(--scrollbar-thumb);
   border-radius: 10px;
   border: 1px solid var(--scrollbar-track, var(--bg-primary));
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-color, rgba(255, 255, 255, 0.25));
+  background: var(--accent-color);
 }
 
 /* Theme-aware text selection: follows the active theme's accent pairing
    instead of the browser/OS default, so marked text stays harmonious
    in every theme (light, dark, and all custom themes define both tokens). */
 ::selection {
-  background-color: var(--accent-color, #0ea5e9);
-  color: var(--text-on-accent, #0f172a);
+  background-color: var(--btn-accent-bg);
+  color: var(--btn-accent-text);
 }
 
 ::-moz-selection {
-  background-color: var(--accent-color, #0ea5e9);
-  color: var(--text-on-accent, #0f172a);
+  background-color: var(--btn-accent-bg);
+  color: var(--btn-accent-text);
 }
 
 /* Firefox */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb, rgba(255, 255, 255, 0.15)) var(--scrollbar-track, var(--bg-primary));
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track, var(--bg-primary));
 }
 
 /*
@@ -282,4 +296,10 @@ html {
 option {
   background-color: var(--bg-secondary);
   color: var(--text-primary);
+}
+
+/* BUG-1028: a number field whose text cannot be read. */
+input[data-unreadable] {
+    border-color: var(--danger-ink) !important;
+    color: var(--danger-ink) !important;
 }

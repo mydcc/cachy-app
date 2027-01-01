@@ -295,7 +295,7 @@
   .option {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: var(--space-2);
     padding: 0.625rem;
     border-radius: var(--radius-lg);
     border: 1px solid var(--border-color);
@@ -328,15 +328,15 @@
   .diagram {
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: var(--space-1);
   }
   .row {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.25rem;
+    gap: var(--space-1);
   }
   .node {
-    padding: 0.1875rem 0.25rem;
+    padding: 0.1875rem var(--space-1);
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-color);
     background-color: var(--bg-tertiary);
@@ -355,7 +355,7 @@
   .arrows {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.25rem;
+    gap: var(--space-1);
     height: 0.5rem;
   }
   .arrow {

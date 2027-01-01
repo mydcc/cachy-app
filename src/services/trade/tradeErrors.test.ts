@@ -11,6 +11,7 @@
  * Extracted error shapes (FEAT-0342): names, codes, and message fallbacks
  * must survive the move out of tradeService.ts unchanged.
  */
+import { getDisplayMessage } from "../../utils/errorUtils";
 import { describe, it, expect } from "vitest";
 import {
   BitunixApiError,
@@ -109,6 +110,33 @@ describe("tradeErrors", () => {
       expect(failure?.rawMessage).toBe("Bitget Error: 40001");
     });
 
+    it("shows a Bitunix venue code translated, with the venue message (BUG-1091)", () => {
+      const t = (key: string) => (key === "bitunixErrors.10009" ? "Still in progress." : key);
+      const failure = venueEnvelopeFailure({ ...base, code: "10009", msg: "Another order operation" });
+      expect(failure?.messageKey).toBe("bitunixErrors.10009");
+      expect(getDisplayMessage(failure, t as never)).toBe("Still in progress. (Another order operation)");
+    });
+
+    it("keeps the venue message without a usable translation (BUG-1091)", () => {
+      const failure = venueEnvelopeFailure({ ...base, code: "10008", msg: "qty is wrong" });
+      expect(getDisplayMessage(failure, ((key: string) => key) as never)).toBe("qty is wrong");
+      expect(getDisplayMessage(failure, (() => "{value} does not comply") as never)).toBe("qty is wrong");
+    });
+
+    it("sets no translation key for Bitget or a bare HTTP status (BUG-1091)", () => {
+      expect(venueEnvelopeFailure({ ...base, code: "10009", venueLabel: "Bitget" })?.messageKey).toBeUndefined();
+      expect(venueEnvelopeFailure({ ...base, ok: false, status: 403 })?.messageKey).toBeUndefined();
+    });
+
+    it("sets no translation key for Cachy's own proxy codes (BUG-1091)", () => {
+      expect(venueEnvelopeFailure({ ...base, code: "VALIDATION_ERROR" })?.messageKey).toBeUndefined();
+    });
+
+    it("keeps the venue message when the translator throws (BUG-1091)", () => {
+      const failure = venueEnvelopeFailure({ ...base, code: "10009", msg: "busy" });
+      expect(failure?.formatDisplayMessage(() => { throw new Error("broken"); })).toBeNull();
+    });
+
     it("keeps a non-JSON response's status in code and rawMessage", () => {
       const err = invalidVenueResponseError(502, "Bitunix");
       expect(err.code).toBe(502);
@@ -121,6 +149,7 @@ describe("tradeErrors", () => {
     expect(TRADE_ERRORS).toEqual({
       POSITION_NOT_FOUND: "tradeErrors.positionNotFound",
       POSITION_MODE_UNKNOWN: "tradeErrors.positionModeUnknown",
+      POSITION_MODE_UNKNOWN_OPEN: "tradeErrors.positionModeUnknownOpen",
       ORDER_NOT_FOUND: "tradeErrors.orderNotFound",
       FETCH_FAILED: "trade.fetchFailed",
       CLOSE_ALL_FAILED: "trade.closeAllFailed",

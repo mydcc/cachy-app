@@ -37,10 +37,8 @@
   import { externalLinkService } from "../../services/externalLinkService";
   import { icons } from "../../lib/constants";
   import DOMPurify from "dompurify";
-  import { _, locale } from "../../locales/i18n";
-  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { _ } from "../../locales/i18n";
+  import { formatDecimalDynamic, groupThousands } from "../../lib/i18n/formatDecimal";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { getCoinglassUrl, getCoinankUrl } from "../../utils/heatmapUtils";
   import { Decimal } from "decimal.js";
@@ -141,7 +139,7 @@
   );
 
   // Performance Optimization: Memoize string conversion to prevent downstream re-calcs
-  let currentPriceStr = $derived(currentPrice ? currentPrice.toString() : "0.0000");
+  let currentPriceStr = $derived(currentPrice ? groupThousands(currentPrice.toString()) : "0.0000");
 
   // Helper to get changed parts of price
   // Now depends on the primitive string rather than the Decimal object
@@ -338,7 +336,7 @@
     decimals: number = 2,
   ) {
     if (val === undefined || val === null) return "-";
-    return formatDynamicDecimal(val, decimals);
+    return formatDecimalDynamic(val, decimals);
   }
 
   function getDisplaySymbol(rawSymbol: string | undefined): string {
@@ -669,7 +667,7 @@
       </div>
       {#if quote.stale}
         <div
-          class="text-[10px] font-semibold text-[var(--warning-ink)]"
+          class="text-10px font-semibold text-[var(--warning-ink)]"
           role="status"
         >
           {$_("marketOverview.staleQuote", {
@@ -785,7 +783,7 @@
                     class:text-[var(--success-ink)]={fundingRate.gt(0)}
                     class:text-[var(--danger-ink)]={fundingRate.lt(0)}
                   >
-                    {formatDecimalDynamic(fundingRate.times(100), 4, intlTagFor($locale))}%
+                    {formatDecimalDynamic(fundingRate.times(100), 4)}%
                   </span>
                 </div>
                 <div class="flex flex-col text-right">
@@ -810,7 +808,7 @@
             {#if settingsState.showTvLink}
               <a
                 href={tvLink}
-                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--accent-ink)] transition-colors"
+                class="text-10px uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--accent-ink)] transition-colors"
                 title={$_("marketOverview.tooltips.tradingViewChart")}
                 onclick={(e) => {
                   e.preventDefault();
@@ -822,7 +820,7 @@
             {#if settingsState.showCgHeatLink}
               <a
                 href={cgHeatmapLink}
-                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--danger-ink)] transition-colors"
+                class="text-10px uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--danger-ink)] transition-colors"
                 title={$_("marketOverview.tooltips.liquidationHeatmap")}
                 onclick={handleHeatmapClick}
                 >{$_("marketOverview.heatmapShort")}</a
@@ -831,7 +829,7 @@
             {#if settingsState.showBrokerLink}
               <a
                 href={brokerLink}
-                class="text-[10px] uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--success-ink)] transition-colors"
+                class="text-10px uppercase font-bold text-[var(--text-secondary)] hover:text-[var(--success-ink)] transition-colors"
                 title={$_("marketOverview.tooltips.openOnProvider", {
                   values: { provider: provider.toUpperCase() },
                 })}

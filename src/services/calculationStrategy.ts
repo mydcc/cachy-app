@@ -22,6 +22,7 @@
  * Implementation of Production Hardening Roadmap (Step 4 & 5)
  */
 
+import { groupThousands } from "../lib/i18n/formatDecimal";
 import type { IndicatorSettings } from '../types/indicators';
 import { toastService } from './toastService.svelte';
 import { getCapabilities, type BrowserCapabilities } from './capabilityDetection';
@@ -169,13 +170,13 @@ export class CalculationStrategy {
         console.error(`[ACE] CRITICAL: Engine ${engine} took ${duration.toFixed(2)}ms`);
         if (Date.now() - this.lastLagToastAt > 30_000) {
             this.lastLagToastAt = Date.now();
-            toastService.error(get(_)("calculationStrategy.criticalLag", { values: { engine: engine.toUpperCase(), duration: duration.toFixed(0) } }));
+            toastService.error(get(_)("calculationStrategy.criticalLag", { values: { engine: engine.toUpperCase(), duration: groupThousands(duration.toFixed(0)) } }));
         }
     } else if (duration > 100) {
         console.warn(`[ACE] Warning: Engine ${engine} took ${duration.toFixed(2)}ms`);
         if (Date.now() - this.lastLagToastAt > 30_000) {
             this.lastLagToastAt = Date.now();
-            toastService.warning(get(_)("calculationStrategy.slowCalc", { values: { engine: engine.toUpperCase(), duration: duration.toFixed(0) } }), 2000);
+            toastService.warning(get(_)("calculationStrategy.slowCalc", { values: { engine: engine.toUpperCase(), duration: groupThousands(duration.toFixed(0)) } }), 2000);
         }
     }
   }

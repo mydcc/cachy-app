@@ -118,7 +118,17 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/get_histo
 
 ### Cachy normalization
 
-One venue row carries both legs; the app splits it into `${id}-tp` / `${id}-sl` legs (`tpslNormalize.ts`). Cancel/modify must use `sourceOrderId`; scope (position-wide vs partial) is a guess from the presence of qty, not a venue field.
+One venue row carries both legs; the app splits it into `${id}-tp` / `${id}-sl` legs (`tpslNormalize.ts`). Cancel/modify must use `sourceOrderId`; no field says whether a row covers the whole position or a part of it, so `tpSlRowScope.ts` reads it from both legs (BUG-1040).
+
+Rows seen on a live account (2026-12-27):
+
+| Plan | `tpQty` / `slQty` |
+|---|---|
+| Position plan set in Bitunix's own window | both set, also for a leg without a price, equal to the position size |
+| Position plan placed through `position/place_order` | none |
+| Partial plan with one leg | only that leg's |
+
+A row with both legs and one and the same quantity can be either; only the position size tells. `position/place_order` **replaces** the position plan: a leg the request does not name is deleted. The row `id` never equals the `positionId`.
 
 Before a modify, Cachy re-reads the pending rows and repeats the untouched leg at its resting value (`tpSlRestingPlan.ts`, BUG-1003): the vendor does not say what happens to a leg a modify omits. The edited leg changes its trigger price only; trigger type and order type stay the resting ones. A resting `LIMIT` leg is refused, because its `OrderPrice` would not follow the trigger.
 
@@ -187,7 +197,7 @@ curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/get_pendi
 
 Source: https://www.bitunix.com/api-docs/futures/tp_sl/modify_position_tp_sl_order.html
 
-**Rate Limit**: 10 req/sec/UID
+**Rate Limit**: 20 req/sec/UID
 
 ### Description
 Modifies a position TP/SL order.
@@ -233,7 +243,7 @@ curl -X 'POST' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/position
 
 Source: https://www.bitunix.com/api-docs/futures/tp_sl/modify_tp_sl_order.html
 
-**Rate Limit**: 10 req/sec/UID
+**Rate Limit**: 20 req/sec/UID
 
 ### Description
 Modifies a TP/SL order.
@@ -284,7 +294,7 @@ curl -X 'POST' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/modify_o
 
 Source: https://www.bitunix.com/api-docs/futures/tp_sl/place_position_tp_sl_order.html
 
-**Rate Limit**: 10 req/sec/UID
+**Rate Limit**: 20 req/sec/UID
 
 ### Description
 Places a position TP/SL order. On trigger the position is closed at the
@@ -332,7 +342,7 @@ curl -X 'POST' --location 'https://fapi.bitunix.com/api/v1/futures/tpsl/position
 
 Source: https://www.bitunix.com/api-docs/futures/tp_sl/place_tp_sl_order.html
 
-**Rate Limit**: 10 req/sec/UID
+**Rate Limit**: 20 req/sec/UID
 
 ### Description
 Places a TP/SL order (with a fixed quantity, independent of the

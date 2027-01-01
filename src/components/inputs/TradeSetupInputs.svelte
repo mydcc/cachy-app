@@ -16,14 +16,15 @@
 -->
 
 <script lang="ts">
-  import { debounce, formatDynamicDecimal } from "../../utils/utils";
+  import { debounce } from "../../utils/utils";
   import { untrack } from "svelte";
-  import { numberInput } from "../../utils/inputUtils";
+  import { numberInput, readNumberText } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   import { trackCustomEvent } from "../../services/trackingService";
   import { onboardingService } from "../../services/onboardingService";
   import { normalizeSymbol } from "../../utils/symbolUtils";
+  import { isSameSymbol } from "../../lib/symbolInputs";
   import { tradeState } from "../../stores/trade.svelte";
   import { settingsState } from "../../stores/settings.svelte";
   import { uiState } from "../../stores/ui.svelte";
@@ -31,8 +32,7 @@
   import { resultsState } from "../../stores/results.svelte";
   import { fundingRateService } from "../../services/fundingRateService.svelte";
   import { signedFundingCashFlow24h } from "../../lib/fundingCashFlow";
-  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
+  import { formatDecimalDynamic, groupThousands } from "../../lib/i18n/formatDecimal";
   import { windowManager } from "../../lib/windows/WindowManager.svelte";
   import { SymbolPickerWindow } from "../../lib/windows/implementations/SymbolPickerWindow.svelte";
   import { app } from "../../services/app";
@@ -186,10 +186,9 @@
   let holdingAmount24h = $derived.by(() => {
     const amount = estimatedHoldingCost24h?.abs();
     if (!amount) return "";
-    const tag = intlTagFor($locale);
     const least = "0.0001";
-    if (amount.gt(0) && amount.lt(least)) return `<${formatDecimalDynamic(least, 4, tag)}`;
-    return formatDecimalDynamic(amount, amount.gte(1) ? 2 : 4, tag);
+    if (amount.gt(0) && amount.lt(least)) return `<${formatDecimalDynamic(least, 4)}`;
+    return formatDecimalDynamic(amount, amount.gte(1) ? 2 : 4);
   });
 
   // On symbol change, fetch funding history on demand if not cached
@@ -234,13 +233,28 @@
     });
   });
 
+  // BUG-1016: the text in the price fields belongs to one symbol. When another
+  // one is chosen while a field has the focus (a favourite by hotkey), its old
+  // text goes too, or the next keystroke would write it back for the new symbol.
+  let fieldsSymbol = untrack(() => symbol);
+  $effect(() => {
+    const currentSymbol = symbol;
+    untrack(() => {
+      if (!currentSymbol || isSameSymbol(currentSymbol, fieldsSymbol)) return;
+      fieldsSymbol = currentSymbol;
+      localEntryPrice = format(entryPrice);
+      localStopLossPrice = format(stopLossPrice);
+      localAtrValue = format(atrValue);
+    });
+  });
+
   // Sync Numeric Inputs from Props to Local (One-way sync when NOT focused)
   $effect(() => {
     const currentEntryPrice = format(entryPrice);
     const currentFocused = isEntryPriceFocused;
 
     untrack(() => {
-      if (!currentFocused && currentEntryPrice !== localEntryPrice) {
+      if (!currentFocused && currentEntryPrice !== localEntryPrice && !keepsUnreadable(localEntryPrice, currentEntryPrice)) {
         localEntryPrice = currentEntryPrice;
       }
     });
@@ -251,7 +265,7 @@
     const currentFocused = isStopLossPriceFocused;
 
     untrack(() => {
-      if (!currentFocused && currentStopLossPrice !== localStopLossPrice) {
+      if (!currentFocused && currentStopLossPrice !== localStopLossPrice && !keepsUnreadable(localStopLossPrice, currentStopLossPrice)) {
         localStopLossPrice = currentStopLossPrice;
       }
     });
@@ -262,7 +276,7 @@
     const currentFocused = isAtrValueFocused;
 
     untrack(() => {
-      if (!currentFocused && currentAtrValue !== localAtrValue) {
+      if (!currentFocused && currentAtrValue !== localAtrValue && !keepsUnreadable(localAtrValue, currentAtrValue)) {
         localAtrValue = currentAtrValue;
       }
     });
@@ -273,7 +287,7 @@
     const currentFocused = isAtrMultiplierFocused;
 
     untrack(() => {
-      if (!currentFocused && currentAtrMultiplier !== localAtrMultiplier) {
+      if (!currentFocused && currentAtrMultiplier !== localAtrMultiplier && !keepsUnreadable(localAtrMultiplier, currentAtrMultiplier)) {
         localAtrMultiplier = currentAtrMultiplier;
       }
     });
@@ -374,24 +388,16 @@
   function parseInputVal(val: string): string | null | undefined {
     if (val === "") return null;
 
-    // Normalize dots and commas
-    const normalized = val.replace(",", ".");
+    const read = readNumberText(val);
+    // Unreadable text stands marked in the field; the calculation gets nothing.
+    if (read === null) return null;
+    // "123." is not sent until the next digit, or until the field is left.
+    return /[.,]$/.test(val.trim()) ? undefined : read;
+  }
 
-    // Strict validation:
-    // 1. Must be a valid number
-    // 2. Must not end with a dot (incomplete decimal)
-    // 3. Must not start with a dot without a leading zero (though parseFloat handles .123, APIs might not like it)
-
-    // Regex for complete, valid decimal number:
-    // ^\d+(\.\d+)?$  -> Matches "123", "123.45"
-    // Does NOT match "123.", ".45", "12.3.4"
-    if (/^\d+(\.\d+)?$/.test(normalized)) {
-        return normalized;
-    }
-
-    // Allow partial typing in local state (handled by bind:value), but return undefined for store update
-    // This prevents "123." from being sent to store until "123.4" is typed.
-    return undefined;
+  /** An empty store must not wipe text the trader can still correct (BUG-1028). */
+  function keepsUnreadable(local: string, stored: string): boolean {
+    return (stored === "" || stored === "0") && readNumberText(local) === null;
   }
 
   function handleEntryPriceInput(e: Event) {
@@ -426,7 +432,10 @@
     const value = target.value;
     localAtrMultiplier = value;
 
-    const validated = parseInputVal(value);
+    const parsed = parseInputVal(value);
+    // Not null: the calculator reads an empty multiplier as its default, and
+    // would size from a figure that is not on screen (BUG-1028).
+    const validated = parsed === null && value !== "" ? "0" : parsed;
     if (validated !== undefined && atrMultiplier !== validated) {
       tradeState.update((s) => ({ ...s, atrMultiplier: validated }));
     }
@@ -626,7 +635,7 @@
         name="entryPrice"
         type="text"
         data-track-id="input-entry-price"
-        use:numberInput={{ maxDecimalPlaces: symbolMeta?.quotePrecision ?? 20 }}
+        use:numberInput={{ shown: localEntryPrice, maxDecimalPlaces: symbolMeta?.quotePrecision ?? 20 }}
         use:enhancedInput={{
           step: priceStep,
           min: 0,
@@ -648,7 +657,7 @@
       />
       {#if priceDeviation > 1}
         <div
-          class="absolute -top-6 left-0 text-[10px] text-[var(--orange-500)] font-bold animate-pulse flex items-center gap-1"
+          class="absolute -top-6 left-0 text-10px text-[var(--orange-500)] font-bold animate-pulse flex items-center gap-1"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -691,15 +700,15 @@
 
   {#if symbolMeta}
     <div
-      class="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2 mb-4 text-[10px] text-[var(--text-secondary)]"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2 mb-4 text-10px text-[var(--text-secondary)]"
     >
       {#if symbolMeta.basePrecision !== undefined}
         <span>{$_("dashboard.symbolInfo.precision")}: {symbolMeta.basePrecision}</span>
       {/if}
       {#if symbolMeta.minTradeVolume}
         <span
-          >{$_("dashboard.symbolInfo.minSize")}: {formatDynamicDecimal(
-            symbolMeta.minTradeVolume,
+          >{$_("dashboard.symbolInfo.minSize")}: {formatDecimalDynamic(
+            symbolMeta.minTradeVolume, 4
           )}</span
         >
       {/if}
@@ -728,7 +737,7 @@
     </div>
   {:else if estimatedHoldingCost24h !== null}
     <div
-      class="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2 mb-4 text-[10px] text-[var(--text-secondary)]"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 -mt-2 mb-4 text-10px text-[var(--text-secondary)]"
     >
       {@render fundingEstimate()}
     </div>
@@ -786,7 +795,7 @@
           name="stopLossPrice"
           type="text"
           data-track-id="input-stop-loss-price"
-          use:numberInput={{
+          use:numberInput={{ shown: localStopLossPrice,
             maxDecimalPlaces: symbolMeta?.quotePrecision ?? 20,
           }}
           use:enhancedInput={{
@@ -815,7 +824,7 @@
               name="atrValue"
               type="text"
               data-track-id="input-atr-value"
-              use:numberInput={{ maxDecimalPlaces: 20 }}
+              use:numberInput={{ shown: localAtrValue, maxDecimalPlaces: 20 }}
               use:enhancedInput={{
                 step: 0.1,
                 min: 0,
@@ -835,7 +844,7 @@
               name="atrMultiplier"
               type="text"
               data-track-id="input-atr-multiplier"
-              use:numberInput={{ maxDecimalPlaces: 4 }}
+              use:numberInput={{ shown: localAtrMultiplier, maxDecimalPlaces: 4 }}
               use:enhancedInput={{
                 step: 0.1,
                 min: 0.1,
@@ -857,7 +866,7 @@
       {:else}
         <div class="grid grid-cols-3 gap-2 mt-2 items-end">
           <div>
-            <label for="atr-timeframe" class="text-[11px] font-medium text-[var(--text-secondary)] mb-1 block"
+            <label for="atr-timeframe" class="text-11px font-medium text-[var(--text-secondary)] mb-1 block"
               >{$_("dashboard.tradeSetupInputs.atrTimeframeLabel")}</label
             >
             <!-- Dynamic Dropdown based on Favorites -->
@@ -890,7 +899,7 @@
             </div>
           </div>
           <div>
-            <label for="atr-value-input-auto" class="text-[11px] font-medium text-[var(--text-secondary)] mb-1 block"
+            <label for="atr-value-input-auto" class="text-11px font-medium text-[var(--text-secondary)] mb-1 block"
               >{$_("dashboard.tradeSetupInputs.atrLabel")}</label
             >
             <div class="relative">
@@ -899,7 +908,7 @@
                 name="atrValueAuto"
                 type="text"
                 data-track-id="input-atr-value"
-                use:numberInput={{ maxDecimalPlaces: 20 }}
+                use:numberInput={{ shown: localAtrValue, maxDecimalPlaces: 20 }}
                 use:enhancedInput={{
                   step: 0.1,
                   min: 0,
@@ -942,7 +951,7 @@
           <div>
             <label
               for="atr-multiplier-input-auto"
-              class="text-[11px] font-medium text-[var(--text-secondary)] mb-1 block"
+              class="text-11px font-medium text-[var(--text-secondary)] mb-1 block"
               >{$_("dashboard.tradeSetupInputs.atrMultiplierLabel")}</label
             >
             <div class="relative">
@@ -951,7 +960,7 @@
                 name="atrMultiplierAuto"
                 type="text"
                 data-track-id="input-atr-multiplier"
-                use:numberInput={{ maxDecimalPlaces: 4 }}
+                use:numberInput={{ shown: localAtrMultiplier, maxDecimalPlaces: 4 }}
                 use:enhancedInput={{
                   step: 0.1,
                   min: 0.1,
@@ -976,7 +985,7 @@
           class="text-center text-xs mt-2 whitespace-nowrap"
           style="color: var(--text-primary);"
         >
-          <span>{formula}</span>
+          <span>{groupThousands(formula)}</span>
           <span
             role="button"
             tabindex="0"
@@ -989,7 +998,7 @@
               }
             }}
             title={$_("dashboard.tradeSetupInputs.copyToClipboard")}
-            >{result}</span
+            >{groupThousands(result)}</span
           >
         </div>
       {/if}
@@ -1021,7 +1030,7 @@
     position: fixed;
     font-size: var(--text-2xl);
     pointer-events: none;
-    z-index: var(--z-feedback);
+    z-index: var(--z-toast);
     animation: fadeOut 1s ease-out forwards;
   }
 

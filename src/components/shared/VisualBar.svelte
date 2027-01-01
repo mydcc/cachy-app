@@ -16,12 +16,10 @@
 -->
 
 <script lang="ts">
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { Decimal } from "decimal.js";
   // FEAT-0998 - figures are written in the app's language.
-  const intlTag = $derived(intlTagFor($locale));
   import type { IndividualTpResult } from "../../stores/types";
 
   import { tradeState } from "../../stores/trade.svelte";
@@ -87,8 +85,8 @@
             idx: i + 1,
             x: getX(priceNum),
             rr: detail?.riskRewardRatio
-              ? formatDecimalFixed(detail.riskRewardRatio, 1, intlTag)
-              : formatDecimalFixed(new Decimal(0), 1, intlTag),
+              ? formatDecimalFixed(detail.riskRewardRatio, 1)
+              : formatDecimalFixed(new Decimal(0), 1),
           };
         })
         .filter((t) => t !== null)}
@@ -171,7 +169,7 @@
   .sl-badge {
     background: var(--bg-primary);
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--text-11px);
     font-weight: 900;
     padding: 2px 6px;
     border-radius: var(--radius-sm);
@@ -181,7 +179,7 @@
 
   .title {
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--text-11px);
     font-weight: var(--font-bold);
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -214,7 +212,7 @@
   }
 
   .tp-rr {
-    font-size: 10px;
+    font-size: var(--text-10px);
     font-weight: var(--font-bold);
     color: var(--text-secondary);
     line-height: 1;
@@ -264,9 +262,9 @@
     transform: translate(-50%, -50%);
     width: 4px;
     height: 20px; /* Taller for visibility */
-    background: white;
+    background: var(--on-shade);
     border-radius: 2px;
-    box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--shade) 60%, transparent);
     z-index: 5;
   }
 
@@ -281,7 +279,7 @@
   .entry-label {
     position: absolute;
     transform: translateX(-50%);
-    font-size: 10px;
+    font-size: var(--text-10px);
     font-weight: var(--font-bold);
     color: var(--text-secondary);
     background: var(--bg-primary);

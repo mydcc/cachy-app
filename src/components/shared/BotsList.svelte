@@ -36,6 +36,7 @@
 -->
 
 <script lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
   import { _, locale } from "../../locales/i18n";
   import type { TranslationKey } from "../../locales/schema";
   import { intlTagFor } from "../../lib/i18n/intlTag";
@@ -71,7 +72,7 @@
     stopGridBot,
   } from "../../stores/alerts.svelte";
   import { readBotGuards, BOT_GUARD_REASON_KEYS } from "../../services/alertEngine/botGuardStore";
-  import { gridRefusalKey, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "./gridRefusalKey";
+  import { gridPlacementHints, gridRefusalKey, gridRefusalText, gridTrendHintKey, gridRiskOffer, type GridRiskOffer } from "./gridRefusalKey";
   import { gridRangeView, type GridRangeView } from "./gridRangeView";
   import { gridFilledInWindow } from "../../lib/calculators/gridLadder";
   import { gridOwnedAmount, gridUnrealizedPnl } from "../../lib/gridPositionShare";
@@ -89,7 +90,8 @@
   import { paperState, type PaperPosition } from "../../stores/paperTrading.svelte";
   import { paperAccountFeed } from "../../services/paperAccountFeed";
   import type { OMSPosition } from "../../services/omsTypes";
-  import { formatDynamicDecimal, parseDecimal } from "../../utils/utils";
+  import { parseDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic, groupThousands } from "../../lib/i18n/formatDecimal";
   import { Decimal } from "decimal.js";
 
   interface Props {
@@ -202,9 +204,12 @@
     hasStartTrigger: boolean;
     /** FEAT-0876 — a grid stored before every grid had to state its leverage. */
     leverageMissing: boolean;
+    /** FEAT-0851 — the sentence for a refused triggered start, while the grid is closed on it. */
     startRefusedReason: string | null;
     /** The trend filter holds back new entries; nothing else on the row says so. */
     trendHint: TranslationKey | null;
+    /** BUG-1034 — why the grid places no order. */
+    placementHints: string[];
     spacing: "arithmetic" | "geometric";
     levelCount: number;
     filledCount: number;
@@ -455,6 +460,7 @@
             )
           : Math.max(openSlotsCount, life.counterOrderCount),
       );
+      const trendHint = gridTrendHintKey(grid.trend_filter !== undefined, runtimeRecords[grid.id], life.status);
       gridRows.push({
         kind: "grid",
         id: grid.id,
@@ -473,9 +479,25 @@
         leverageMissing: grid.leverage === undefined,
         startRefusedReason:
           life.status === "closed" && runtimeRecords[grid.id]?.stopReason === "start_refused"
-            ? (runtimeRecords[grid.id]?.startRefusedReason ?? "")
+            ? gridRefusalText(
+                $_,
+                {
+                  reason: runtimeRecords[grid.id]?.startRefusedReason ?? "",
+                  refusal: runtimeRecords[grid.id]?.placementRefused,
+                },
+                live,
+              )
             : null,
-        trendHint: gridTrendHintKey(grid.trend_filter !== undefined, runtimeRecords[grid.id], life.status),
+        trendHint,
+        placementHints: gridPlacementHints($_, {
+          status: life.status,
+          live,
+          record: runtimeRecords[grid.id],
+          resting: restingOrderCount,
+          killSwitch: riskState.isKillSwitchEngaged,
+          held: trendHint !== null || grid.leverage === undefined,
+          pending: pendingGridIds.has(grid.id),
+        }),
         spacing: grid.spacing,
         levelCount: grid.level_count,
         filledCount,
@@ -726,7 +748,7 @@
   let stopConfirmGridId = $state<string | null>(null);
   let stopTrigger: HTMLButtonElement | null = null;
   let gridErrorById = $state<Record<string, string>>({});
-  let pendingGridIds = $state(new Set<string>());
+  const pendingGridIds = new SvelteSet<string>();
 
   /** FEAT-0874/0876 — the risks a refused start or resume named, which the trader may accept. */
   let gridRiskOfferById = $state<Record<string, GridRiskOffer<GridLifeStatus>>>({});
@@ -741,7 +763,7 @@
         ? await startGridBot(row.id, { confirmLiquidationRisk: true, acceptedRisks: offer.risks })
         : await startGridBot(row.id);
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        gridErrorById[row.id] = gridRefusalText($_, res, row.live);
         const next = gridRiskOffer(res.reason, "start", row.life.status);
         if (next !== null) gridRiskOfferById[row.id] = next;
       }
@@ -757,7 +779,7 @@
     try {
       const res = await disarmGridBot(row.id);
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason));
+        gridErrorById[row.id] = gridRefusalText($_, res, row.live);
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -779,7 +801,7 @@
           : await resumeGridBot(row.id);
       alertState.gridsVersion += 1;
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason, row.live));
+        gridErrorById[row.id] = gridRefusalText($_, res, row.live);
         const next = resuming ? gridRiskOffer(res.reason, "resume", row.life.status) : null;
         if (next !== null) gridRiskOfferById[row.id] = next;
       }
@@ -937,7 +959,7 @@
         }
       }
       if (!res.ok && (liveResume !== asked || changed)) {
-        gridErrorById[id] = $_(gridRefusalKey(res.reason, true));
+        gridErrorById[id] = gridRefusalText($_, res, true);
         const next = gridRiskOffer<GridLifeStatus>(res.reason, "resume", "paused");
         if (next !== null) gridRiskOfferById[id] = next;
       }
@@ -1011,7 +1033,7 @@
       const res = await stopGridBot(row.id);
       alertState.gridsVersion += 1;
       if (!res.ok) {
-        gridErrorById[row.id] = $_(gridRefusalKey(res.reason, row.live));
+        gridErrorById[row.id] = gridRefusalText($_, res, row.live);
       }
     } finally {
       pendingGridIds.delete(row.id);
@@ -1073,9 +1095,9 @@
   function stopNoticeText(notice: StopNotice, symbol: string): string {
     const values = { side: notice.side.toUpperCase(), symbol };
     if (notice.kind !== "changed") return $_(STOP_NOTICE_KEYS[notice.kind], { values });
-    const to = formatDynamicDecimal(notice.to);
+    const to = formatDecimalDynamic(notice.to, 4);
     if (notice.from === null) return $_("botsList.grid.stopRestored", { values: { ...values, to } });
-    return $_("botsList.grid.stopChanged", { values: { ...values, from: formatDynamicDecimal(notice.from), to } });
+    return $_("botsList.grid.stopChanged", { values: { ...values, from: formatDecimalDynamic(notice.from, 4), to } });
   }
 
   function showCloseFailure(gridId: string, reason: string): void {
@@ -1108,7 +1130,7 @@
 
 <!-- FEAT-0982: where focus goes when a confirmed question takes its row along. -->
 <div
-  class="relative p-2 overflow-y-auto max-h-[500px] scrollbar-thin"
+  class="relative p-2 overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin"
   data-testid="bots-list"
   data-focus-home
 >
@@ -1191,14 +1213,14 @@
           >
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="flex items-center gap-1.5 min-w-0">
-                <span class="px-1 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-accent-paired">
+                <span class="px-1 py-0.5 rounded text-9px font-bold uppercase tracking-wider bg-accent-paired">
                   {$_("botsList.grid.badge")}
                 </span>
                 <span class="font-bold text-sm text-[var(--text-primary)] truncate">
                   {row.name}
                 </span>
                 <span
-                  class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border"
+                  class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider border"
                   class:border-[var(--warning-color)]={row.live}
                   class:border-[var(--border-color)]={!row.live}
                   data-testid="grid-mode-{row.id}"
@@ -1210,7 +1232,7 @@
                   {row.side === "long" ? $_("botsList.grid.sideLong") : row.side === "short" ? $_("botsList.grid.sideShort") : $_("botsList.grid.sideNeutral")}
                 </span>
                 <span
-                  class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
+                  class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
                   class:bg-success-paired={row.life.status === "active"}
                   class:bg-warning-paired={row.life.status === "stopping"}
                   class:bg-accent-paired={row.life.status === "armed" || row.life.status === "waiting"}
@@ -1228,7 +1250,7 @@
                     <!-- A live start needs the control centre's confirmation. -->
                     <button
                       type="button"
-                      class="py-1 px-2 text-[10px] bg-accent-paired hover-bg-accent-paired rounded transition-colors"
+                      class="py-1 px-2 text-10px bg-accent-paired hover-bg-accent-paired rounded transition-colors"
                       data-testid="grid-start"
                       aria-label={row.hasStartTrigger
                         ? $_("botsList.grid.armNamed", { values: { name: row.name } })
@@ -1242,7 +1264,7 @@
                   {#if row.life.status === "waiting"}
                     <button
                       type="button"
-                      class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                      class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                       data-testid="grid-disarm"
                       aria-label={$_("botsList.grid.disarmNamed", { values: { name: row.name } })}
                       onclick={() => void handleDisarmGrid(row)}
@@ -1254,7 +1276,7 @@
                   {#if row.life.status === "active" || row.life.status === "paused"}
                     <button
                       type="button"
-                      class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                      class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                       data-testid="grid-pause-toggle"
                       aria-label={row.life.status === "paused"
                         ? $_("botsList.resumeNamed", { values: { name: row.name } })
@@ -1271,7 +1293,7 @@
                   {#if row.life.status === "active" || row.life.status === "paused" || row.restingOrderCount > 0 || row.positions.length > 0}
                     <button
                       type="button"
-                      class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                      class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                       data-testid="grid-stop"
                       aria-label={$_("botsList.stopNamed", { values: { name: row.name } })}
                       onclick={(event) => requestStopGrid(row, event.currentTarget)}
@@ -1315,7 +1337,7 @@
                       orders: row.restingOrderCount,
                       side: row.positions.map(({ position }) => position.side.toUpperCase()).join(" + "),
                       amount: row.positions
-                        .map(({ position }) => formatDynamicDecimal(gridOwnedAmount(position).toString()))
+                        .map(({ position }) => formatDecimalDynamic(gridOwnedAmount(position).toString(), 4))
                         .join(" + "),
                       symbol: row.symbol,
                     },
@@ -1359,7 +1381,7 @@
                 {#if row.trail}
                   <span data-testid="grid-trail-shifts">
                     · {$_("botsList.grid.trailShifts", {
-                      values: { shifts: row.trail.shifts, max: row.trail.max },
+                      values: { shifts: groupThousands(String(row.trail.shifts)), max: groupThousands(String(row.trail.max)) },
                     })}
                   </span>
                 {/if}
@@ -1435,7 +1457,7 @@
                     positions: row.positions
                       .map(
                         ({ position }) =>
-                          `${position.side.toUpperCase()} ${formatDynamicDecimal(gridOwnedAmount(position).toString())}`,
+                          `${position.side.toUpperCase()} ${formatDecimalDynamic(gridOwnedAmount(position).toString(), 4)}`,
                       )
                       .join(" + "),
                     symbol: row.symbol,
@@ -1449,6 +1471,14 @@
               <p class="text-xs text-[var(--warning-ink)]" role="status" data-testid="grid-trend-blocked">
                 {$_(row.trendHint)}
               </p>
+            {/if}
+
+            {#if row.placementHints.length > 0}
+              <div class="flex flex-col gap-1" role="status" data-testid="grid-placement">
+                {#each row.placementHints as hint (hint)}
+                  <p class="text-xs text-[var(--warning-ink)]">{hint}</p>
+                {/each}
+              </div>
             {/if}
 
             {#if row.leverageMissing}
@@ -1488,7 +1518,7 @@
             {:else if row.startRefusedReason !== null}
               <p class="text-xs text-[var(--warning-ink)]" role="status" data-testid="grid-start-refused">
                 {$_("botsList.grid.startRefused", {
-                  values: { reason: $_(gridRefusalKey(row.startRefusedReason)) },
+                  values: { reason: row.startRefusedReason },
                 })}
               </p>
             {/if}
@@ -1496,14 +1526,14 @@
             {#if row.runPnl}
               {@const total = row.pnl !== null ? row.runPnl.realized.plus(row.pnl) : null}
               <p class="text-xs text-[var(--text-secondary)]" data-testid="grid-run-pnl">
-                {$_("botsList.grid.gridProfit", { values: { cycles: row.runPnl.cycles } })}
+                {$_("botsList.grid.gridProfit", { values: { cycles: row.runPnl.cycles, shown: groupThousands(String(row.runPnl.cycles)) } })}
                 <span
                   class="font-mono"
                   class:text-[var(--success-ink)]={row.runPnl.gridProfit.gt(0)}
                   class:text-[var(--danger-ink)]={row.runPnl.gridProfit.isNegative()}
                   data-testid="grid-run-profit"
                 >
-                  {row.runPnl.gridProfit.gt(0) ? "+" : ""}{formatDynamicDecimal(row.runPnl.gridProfit)}
+                  {row.runPnl.gridProfit.gt(0) ? "+" : ""}{formatDecimalDynamic(row.runPnl.gridProfit, 4)}
                 </span>
                 · {$_("botsList.grid.realized")}
                 <span
@@ -1512,7 +1542,7 @@
                   class:text-[var(--danger-ink)]={row.runPnl.realized.isNegative()}
                   data-testid="grid-run-realized"
                 >
-                  {row.runPnl.realized.gt(0) ? "+" : ""}{formatDynamicDecimal(row.runPnl.realized)}
+                  {row.runPnl.realized.gt(0) ? "+" : ""}{formatDecimalDynamic(row.runPnl.realized, 4)}
                 </span>
                 {#if total !== null}
                   · {$_("botsList.grid.total")}
@@ -1522,7 +1552,7 @@
                     class:text-[var(--danger-ink)]={total.isNegative()}
                     data-testid="grid-run-total"
                   >
-                    {total.gt(0) ? "+" : ""}{formatDynamicDecimal(total)}
+                    {total.gt(0) ? "+" : ""}{formatDecimalDynamic(total, 4)}
                   </span>
                 {/if}
               </p>
@@ -1537,7 +1567,7 @@
                 {$_("botsList.grid.funding")}
                 <!-- Uncoloured: the venue does not document which sign is paid. -->
                 <span class="font-mono text-[var(--text-primary)]">
-                  {row.funding.total === null ? "—" : formatDynamicDecimal(row.funding.total)}
+                  {row.funding.total === null ? "—" : formatDecimalDynamic(row.funding.total, 4)}
                 </span>
                 {#if row.funding.incomplete}
                   {$_("botsList.grid.fundingIncomplete")}
@@ -1552,11 +1582,11 @@
                   <span class="font-mono text-[var(--text-primary)]">
                     {row.entryDue || !parseDecimal(entry.position.entryPrice).gt(0)
                       ? $_("botsList.grid.entryDue")
-                      : formatDynamicDecimal(entry.position.entryPrice)}
+                      : formatDecimalDynamic(entry.position.entryPrice, 4)}
                   </span>
                   ·
                   <span class="font-mono text-[var(--text-primary)]">
-                    {formatDynamicDecimal(gridOwnedAmount(entry.position).toString())}
+                    {formatDecimalDynamic(gridOwnedAmount(entry.position).toString(), 4)}
                   </span>
                   {#if entry.pnl !== null}
                     · {$_("botsList.grid.pnl")}
@@ -1567,14 +1597,14 @@
                       class:text-[var(--text-primary)]={entry.pnl.isZero()}
                       data-testid="grid-position-pnl"
                     >
-                      {entry.pnl.gt(0) ? "+" : ""}{formatDynamicDecimal(entry.pnl)}
+                      {entry.pnl.gt(0) ? "+" : ""}{formatDecimalDynamic(entry.pnl, 4)}
                     </span>
                   {/if}
                 </p>
                 {#if onshowposition}
                   <button
                     type="button"
-                    class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                    class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                     data-testid="bot-view-position"
                     aria-label={$_("botsList.viewPositionNamed", { values: { name: row.name } })}
                     title={$_("botsList.viewPositionHint")}
@@ -1599,7 +1629,7 @@
                 </span>
                 <span class="text-xs text-[var(--text-secondary)]">{row.symbol}</span>
                 <span
-                  class="text-[9px] px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
+                  class="text-9px px-1 py-0.5 rounded font-bold uppercase tracking-wider border border-[var(--border-color)]"
                   class:bg-success-paired={row.life.state === "in_position"}
                   class:bg-warning-paired={row.life.state === "submitting" ||
                     row.life.state === "closing" || row.life.state === "limit_reached" ||
@@ -1620,7 +1650,7 @@
                      the label alone. -->
                 <button
                   type="button"
-                  class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                  class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                   data-testid="bot-pause-toggle"
                   aria-label={row.paused
                     ? $_("botsList.resumeNamed", { values: { name: row.name } })
@@ -1635,7 +1665,7 @@
                      contract as the pause beside it. -->
                 <button
                   type="button"
-                  class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                  class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                   data-testid="bot-kill"
                   aria-label={$_("botsList.stopNamed", { values: { name: row.name } })}
                   onclick={() => killBot(row)}
@@ -1657,7 +1687,7 @@
                 {$_("botsList.killAsk", { values: { symbol: row.symbol } })}
                 <button
                   type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)]"
+                  class="py-0.5 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)]"
                   data-testid="bot-kill-confirm-keep"
                   onclick={cancelKill}
                 >
@@ -1665,7 +1695,7 @@
                 </button>
                 <button
                   type="button"
-                  class="py-0.5 px-2 text-[10px] bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
+                  class="py-0.5 px-2 text-10px bg-[var(--btn-danger-bg)] text-[var(--btn-danger-text)] hover:bg-[var(--btn-danger-hover-bg)] rounded border border-[var(--border-color)]"
                   data-testid="bot-kill-confirm-close"
                   onclick={() => confirmKill(row)}
                 >
@@ -1680,7 +1710,7 @@
             <p class="text-xs text-[var(--text-secondary)]" data-testid="bot-condition">
               {row.condition}
               <span
-                class="text-[9px] px-1 py-0.5 rounded font-bold border border-[var(--border-color)] text-[var(--text-secondary)]"
+                class="text-9px px-1 py-0.5 rounded font-bold border border-[var(--border-color)] text-[var(--text-secondary)]"
                 data-testid="bot-timeframe"
               >
                 {$_("botsList.timeframe")} {row.timeframe}
@@ -1692,7 +1722,7 @@
 
             <!-- Lifecycle with timestamps: created, fired, and — when the
                  state itself cannot say why — one localized sentence. -->
-            <p class="text-[10px] text-[var(--text-secondary)]">
+            <p class="text-10px text-[var(--text-secondary)]">
               {$_("botsList.created", { values: { when: formatAt(row.createdAtMs) } })}
               ·
               {#if row.firedCount === 0}
@@ -1701,6 +1731,7 @@
                 {$_("botsList.fired", {
                   values: {
                     count: row.firedCount,
+                    shown: groupThousands(String(row.firedCount)),
                     when: row.lastFiredMs !== null ? formatAt(row.lastFiredMs) : "—",
                   },
                 })}
@@ -1736,9 +1767,9 @@
                    ledger holds it durable and reload-safe; this row names
                    the bound in the trader's words, never the lane's
                    vocabulary. -->
-              <p class="text-[10px] text-[var(--warning-ink)]" data-testid="bot-guard-line">
+              <p class="text-10px text-[var(--warning-ink)]" data-testid="bot-guard-line">
                 {$_("botsList.guardLatest", {
-                  values: { reason: guardLabel(row.guard.reason), count: row.guard.count },
+                  values: { reason: guardLabel(row.guard.reason), count: groupThousands(String(row.guard.count)) },
                 })}
               </p>
             {/if}
@@ -1757,7 +1788,7 @@
                 {#if onshowposition}
                   <button
                     type="button"
-                    class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                    class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                     data-testid="bot-view-position"
                     aria-label={$_("botsList.viewPositionNamed", { values: { name: row.name } })}
                     title={$_("botsList.viewPositionHint")}
@@ -1790,7 +1821,7 @@
               {#if onshowposition}
                 <button
                   type="button"
-                  class="py-1 px-2 text-[10px] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
+                  class="py-1 px-2 text-10px bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] rounded border border-[var(--border-color)] transition-colors"
                   data-testid="bot-view-position"
                   aria-label={$_("botsList.viewPositionSymbol", {
                     values: { symbol: row.position.symbol },
@@ -1808,7 +1839,7 @@
               ·
               {$_("botsList.holding", { values: { duration: holdingTime(row.position.openedAt) } })}
             </p>
-            <p class="text-[10px] text-[var(--text-secondary)]">
+            <p class="text-10px text-[var(--text-secondary)]">
               {$_("botsList.lingeringHint")}
             </p>
           </li>

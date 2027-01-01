@@ -17,16 +17,18 @@
 
 /**
  * FEAT-0879 stage 4 — "Run live" (ADR-0031 decision 2): the trader's confirmed
- * action writes a `send` copy of a paper grid and starts it. The start binds
- * the executing account and runs every check; this adds none of its own.
+ * action derives a `send` copy of a paper grid and starts it. The start binds
+ * the executing account, runs every check and stores the copy once they all
+ * passed (BUG-1033); this adds no check of its own.
  */
 
+import { ruleRefusalOf } from "./gridPlacementRefusal";
 import { isRuleRefusedError, ruleSchema } from "../../lib/rules/ruleSchema";
 import type { GridDocument } from "../../lib/rules/types";
 import { logger } from "../logger";
 import { isGridPaperOnly } from "./botAccount";
 import { gridConfirmationRevision, type GridActionResult, type GridStartOptions } from "./gridRuntime";
-import { deleteGrid, getGrid, patchGridState, readGridState, saveGrid } from "./gridStore";
+import { deleteGrid, getGrid, patchGridState, readGridState } from "./gridStore";
 import { deriveLiveGrid } from "./liveGrid";
 import { gridJournalHold } from "./liveGridFillHold";
 
@@ -40,7 +42,7 @@ export interface RunGridLiveOptions extends GridStartOptions {
   /**
    * BUG-0976 (review) — the paper grid the trader confirmed, as
    * `gridConfirmationRevision` returns it. An edit made before the copy is
-   * written refuses the run; the copy's own revision is checked at its start.
+   * derived refuses the run; the copy's own revision is checked at its start.
    */
   expectedPaperRevision?: string;
 }
@@ -69,22 +71,36 @@ export async function runGridLive(
     });
     copyRevision = gridConfirmationRevision(copy);
   } catch (e) {
-    if (isRuleRefusedError(e)) return { ok: false, reason: e.translationKey };
+    if (isRuleRefusedError(e)) return { ok: false, ...ruleRefusalOf(e) };
     logger.error("alerts", `[RunLive] Could not validate the copy of ${paperGridId}`, e);
     return { ok: false, reason: "start-failed" };
   }
-  saveGrid(copy);
-  const result = await ports.start(copy.id, { ...rest, expectedGridRevision: copyRevision });
-  if (result.ok || readGridState(copy.id) !== undefined) return result;
+  const result = await ports.start(copy.id, {
+    ...rest,
+    expectedGridRevision: copyRevision,
+    unsavedGrid: copy,
+  });
+  if (result.ok) return result;
+  try {
+    settleRefusedCopy(copy.id, result.ordersSentOn);
+  } catch (e) {
+    // An unreadable store cannot say what the copy holds, so it stays.
+    logger.error("alerts", `[RunLive] Could not settle the refused copy ${copy.id}`, e);
+  }
+  return result;
+}
+
+/** Removes the copy of a refused start, unless it may still own an order or a fill. */
+function settleRefusedCopy(copyId: string, ordersSentOn: string | undefined): void {
+  if (readGridState(copyId) !== undefined) return;
   // BUG-0887: once a placement was tried (a thrown one may still have reached
   // the venue) only the copy can journal its fill. It stays, closed and bound
   // to that account.
-  if (result.ordersSentOn !== undefined) {
-    patchGridState(copy.id, { status: "closed", liveAccountId: result.ordersSentOn, openSlots: [] });
-    return result;
+  if (ordersSentOn !== undefined) {
+    patchGridState(copyId, { status: "closed", liveAccountId: ordersSentOn, openSlots: [] });
+    return;
   }
-  // A refusal that tried and recorded nothing leaves no copy: asking again
-  // would pile them up.
-  if (gridJournalHold(copy.id) === null) deleteGrid(copy.id);
-  return result;
+  // Stored, but it neither tried nor recorded anything: asking again would
+  // pile such copies up.
+  if (gridJournalHold(copyId) === null) deleteGrid(copyId);
 }

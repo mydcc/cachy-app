@@ -16,7 +16,7 @@
 -->
 
 <script lang="ts">
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { _ } from "../../locales/i18n";
   import { icons } from "../../lib/constants";
   import { OrderType } from "../../types/orderTypes";
@@ -71,7 +71,7 @@
 </script>
 
 <div
-  class="bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded-lg p-3 text-xs text-[var(--text-primary)] w-[320px] max-w-[calc(100vw-20px)] pointer-events-auto"
+  class="bg-[var(--bg-tertiary)] border border-[var(--border-color)] shadow-xl rounded-lg p-3 text-xs text-[var(--text-primary)] w-full pointer-events-auto"
 >
   <div
     class="flex justify-between items-center mb-2 border-b border-[var(--border-color)] pb-1"
@@ -102,25 +102,25 @@
     <!-- Trade Stats -->
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.price")}:</span>
-      <span>{formatDynamicDecimal(order.price)}</span>
+      <span>{formatDecimalDynamic(order.price, 4)}</span>
     </div>
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.avgPrice")}:</span>
-      <span>{formatDynamicDecimal(order.avgPrice || order.averagePrice)}</span>
+      <span>{formatDecimalDynamic(order.avgPrice || order.averagePrice, 4)}</span>
     </div>
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.qty")}:</span>
-      <span>{formatDynamicDecimal(order.amount ?? order.qty)}</span>
+      <span>{formatDecimalDynamic(order.amount ?? order.qty, 4)}</span>
     </div>
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.filled")}:</span>
-      <span>{formatDynamicDecimal(order.tradeQty || order.filled)}</span>
+      <span>{formatDecimalDynamic(order.tradeQty || order.filled, 4)}</span>
     </div>
 
     <!-- Financials -->
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.fee")}:</span>
-      <span>{formatDynamicDecimal(order.fee)}</span>
+      <span>{formatDecimalDynamic(order.fee, 4)}</span>
     </div>
     <div class="flex justify-between">
       <span class="text-[var(--text-secondary)]">{$_("dashboard.orderHistory.details.pnl")}:</span>
@@ -128,7 +128,7 @@
         class:text-[var(--success-ink)]={Number(order.realizedPNL) /* audit: safe — sign test to pick a colour class; the PnL itself is rendered as Decimal */ > 0}
         class:text-[var(--danger-ink)]={Number(order.realizedPNL) /* audit: safe — sign test to pick a colour class; the PnL itself is rendered as Decimal */ < 0}
       >
-        {formatDynamicDecimal(order.realizedPNL)}
+        {formatDecimalDynamic(order.realizedPNL, 4)}
       </span>
     </div>
 
@@ -143,7 +143,7 @@
         <div class="col-span-2 flex justify-between">
           <span class="text-[var(--success-ink)]">{$_("common.tp")}:</span>
           <span
-            >{formatDynamicDecimal(order.tpPrice)} ({order.tpStopType}) -> {order.tpOrderType}</span
+            >{formatDecimalDynamic(order.tpPrice, 4)} ({order.tpStopType}) -> {order.tpOrderType}</span
           >
         </div>
       {/if}
@@ -151,7 +151,7 @@
         <div class="col-span-2 flex justify-between">
           <span class="text-[var(--danger-ink)]">{$_("common.sl")}:</span>
           <span
-            >{formatDynamicDecimal(order.slPrice)} ({order.slStopType}) -> {order.slOrderType}</span
+            >{formatDecimalDynamic(order.slPrice, 4)} ({order.slStopType}) -> {order.slOrderType}</span
           >
         </div>
       {/if}
@@ -166,7 +166,7 @@
       aria-controls={ORDER_MORE_DETAILS_ID}
       onclick={toggleDetails}
     >
-      <span class="text-[10px] font-bold">{$_("dashboard.orderHistory.details.more")}</span>
+      <span class="text-10px font-bold">{$_("dashboard.orderHistory.details.more")}</span>
       <span
         class="transform transition-transform duration-200"
         class:rotate-180={isDetailsOpen}
@@ -181,7 +181,7 @@
         id={ORDER_MORE_DETAILS_ID}
         role="region"
         aria-labelledby={ORDER_MORE_BUTTON_ID}
-        class="col-span-2 flex flex-col gap-1 text-[10px] text-[var(--text-tertiary)] bg-[var(--bg-primary)] p-2 rounded mt-1"
+        class="col-span-2 flex flex-col gap-1 text-10px text-[var(--text-tertiary)] bg-[var(--bg-primary)] p-2 rounded mt-1"
       >
         <div class="flex justify-between">
           <span>{$_("dashboard.orderHistory.details.created")}:</span>
@@ -211,11 +211,11 @@
       class="col-span-2 flex justify-between items-center mt-2 border-t border-[var(--border-color)] pt-2"
     >
       <span
-        class="font-bold px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] text-[10px] uppercase border border-[var(--border-color)]"
+        class="font-bold px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] text-10px uppercase border border-[var(--border-color)]"
         >{order.status}</span
       >
       {#if order.reduceOnly}
-        <span class="text-[10px] text-[var(--warning-ink)] font-bold"
+        <span class="text-10px text-[var(--warning-ink)] font-bold"
           >{$_("dashboard.orderHistory.details.reduceOnly")}</span
         >
       {/if}

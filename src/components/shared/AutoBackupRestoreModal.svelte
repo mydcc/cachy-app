@@ -54,14 +54,14 @@
 
 {#if pending}
   <div
-    class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[var(--z-modal)] flex items-center justify-center p-4"
+    class="fixed inset-0 bg-shade/70 backdrop-blur-sm z-[var(--z-modal)] flex items-center justify-center p-4"
     transition:fade={{ duration: 200 }}
     role="dialog"
     aria-modal="true"
     aria-labelledby="auto-backup-restore-title"
   >
     <div
-      class="bg-[var(--bg-secondary)] border border-[var(--border-primary)] rounded-2xl shadow-2xl max-w-lg w-full p-6 text-[var(--text-primary)] flex flex-col gap-5"
+      class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl shadow-2xl max-w-lg w-full p-6 text-[var(--text-primary)] flex flex-col gap-5"
       transition:scale={{ start: 0.95, duration: 200 }}
     >
       <!-- Header -->
@@ -89,8 +89,8 @@
       </p>
 
       <!-- Snapshot details card -->
-      <div class="bg-[var(--bg-primary)] border border-[var(--border-primary)] rounded-xl p-4 flex flex-col gap-3">
-        <div class="flex items-center justify-between text-xs pb-2 border-b border-[var(--border-primary)]">
+      <div class="bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-xl p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between text-xs pb-2 border-b border-[var(--border-color)]">
           <span class="text-[var(--text-secondary)]">{$_("app.autoBackup.snapshotDate")}:</span>
           <span class="font-semibold text-[var(--text-primary)]">{formatDate(pending.timestamp)}</span>
         </div>
@@ -124,7 +124,7 @@
         <button
           type="button"
           onclick={handleDismiss}
-          class="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-[var(--border-primary)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-sm font-medium transition-colors"
+          class="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-sm font-medium transition-colors"
           disabled={autoBackupState.isRestoring}
         >
           {$_("app.autoBackup.dismissButton")}

@@ -122,8 +122,7 @@ vi.mock("../tradeService", () => ({
     fetchTpSlOrders: vi.fn(async () => []),
     cancelTpSlOrder: vi.fn(),
     modifyTpSlOrder: vi.fn(),
-    placePositionTpSl: vi.fn(),
-    modifyPositionTpSl: vi.fn(),
+    savePositionTpSl: vi.fn(),
     placeTpSlOrder: vi.fn(),
     fetchLeverageMarginMode: vi.fn(),
     fetchTradingPairInfo: vi.fn(),
@@ -196,7 +195,6 @@ const BITUNIX_KEY_ORDER = [
   "qty",
   "price",
   "reduceOnly",
-  "triggerPrice",
   "tradeSide",
   "positionId",
   "effect",
@@ -229,7 +227,7 @@ describe("Bitunix wire body builders properties", () => {
       fc.property(
         symbolArb,
         fc.constantFrom("BUY" as const, "SELL" as const),
-        fc.constantFrom("MARKET" as const, "LIMIT" as const, "STOP_LIMIT" as const, "TAKE_PROFIT_LIMIT" as const),
+        fc.constantFrom("MARKET" as const, "LIMIT" as const),
         positiveNumStrArb,
         positiveNumStrArb,
         fc.boolean(),
@@ -1066,8 +1064,7 @@ describe("Exchange adapter channel vocabulary & capability guards (FEAT-0227, AD
         }),
       () => bitgetAdapter.trading.cancelTpSlOrder({} as never),
       () => bitgetAdapter.trading.modifyTpSlOrder({} as never),
-      () => bitgetAdapter.trading.placePositionTpSl({} as never),
-      () => bitgetAdapter.trading.modifyPositionTpSl({} as never),
+      () => bitgetAdapter.trading.savePositionTpSl({} as never),
       () => bitgetAdapter.trading.placeTpSlOrder({} as never),
     ];
 

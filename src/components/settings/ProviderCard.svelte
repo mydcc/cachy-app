@@ -114,7 +114,7 @@
                 placeholder={baseUrlPlaceholder}
             />
             {#if baseUrlHint}
-                <span class="text-[10px] text-[var(--text-secondary)]">
+                <span class="text-10px text-[var(--text-secondary)]">
                     {baseUrlHint}
                 </span>
             {/if}
@@ -137,7 +137,7 @@
     .field-group {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .field-group label {
         font-size: var(--text-xs);
@@ -148,7 +148,7 @@
         display: flex;
         align-items: baseline;
         justify-content: space-between;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
     .input-field {
         background-color: var(--bg-secondary);
@@ -162,7 +162,7 @@
     .key-link {
         display: inline-flex;
         align-items: center;
-        gap: 0.25rem;
+        gap: var(--space-1);
         font-size: var(--text-xs);
         font-weight: var(--font-semibold);
         color: var(--accent-ink);

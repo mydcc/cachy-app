@@ -4,19 +4,40 @@
 
 Source: https://www.bitunix.com/api-docs/futures/log/change_log.html
 
-This page documents updates to the OpenAPI documentation.
+`.github/workflows/exchange-api-watch.yml` compares that page with the `##` and
+`###` headings below every Monday and opens an issue for entries missing here.
 
-> **This is the complete changelog, and it is genuinely this short.** Verified
-> 2026-09-28: the vendor page carries exactly one entry, dated `2026-06-15`.
->
-> An audit flagged the gap between that date and the `2026-08-08` crawl date as a
-> possible mismatch. It is not one. The crawl date is when the page was *fetched*,
-> not the date of its newest entry, and a documentation changelog that has not
-> moved in seven weeks is ordinary. Do not "correct" the date.
+This page documents updates to the OpenAPI documentation.
 
 ## Cachy amendments (since crawl)
 
 - FEAT-0068/0069/0070, BUG-0292/0293, funding-percent finding, and native close-all / flash-close / Safe-Modify wiring landed after the crawl — see `INTEGRATION_STATUS.md` (reviewed 2026-09-05).
+
+## 2026-10-27
+
+### Get Kline — missing candles fix and query parameter correction
+
+`GET /api/v1/futures/market/kline`
+
+- History klines are filled from the first missing candle in the query window
+- `startTime` is not supported and was removed from the request parameters
+- The query is `endTime` plus `limit`, counting backward; the candle whose open
+  time equals `endTime` is not included
+- Set `endTime` to an interval-aligned candle open time
+
+## 2026-10-15
+
+### Get Kline — MARK_PRICE type fix
+
+`type=MARK_PRICE` now takes effect. Values are `LAST_PRICE` (default) and
+`MARK_PRICE`.
+
+## 2026-10-08
+
+### Get Kline
+
+`time` is the candle open time in Unix ms. The response contains only closed
+candles.
 
 ## 2026-06-15
 

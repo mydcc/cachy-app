@@ -283,7 +283,7 @@
             >
                 <span class="w-2 h-2 rounded-full bg-[var(--success-color)] inline-block"></span>
                 <span>{$_("journal.tradeMode.live")}</span>
-                <span class="text-[10px] text-[var(--text-secondary)] font-normal font-mono">({liveCount})</span>
+                <span class="text-10px text-[var(--text-secondary)] font-normal font-mono">({liveCount})</span>
             </button>
             <!-- FEAT-0613 escape: segmented trade-mode control (class:active) — the primitive has no selected state -->
             <button
@@ -296,7 +296,7 @@
             >
                 <span class="w-2 h-2 rounded-full bg-[var(--accent-color)] inline-block"></span>
                 <span>{$_("journal.tradeMode.paper")}</span>
-                <span class="text-[10px] text-[var(--text-secondary)] font-normal font-mono">({paperCount})</span>
+                <span class="text-10px text-[var(--text-secondary)] font-normal font-mono">({paperCount})</span>
             </button>
             <!-- FEAT-0613 escape: segmented trade-mode control (class:active) — the primitive has no selected state -->
             <button
@@ -577,8 +577,8 @@
     .journal-filters {
         position: relative;
         background: var(--bg-tertiary);
-        border-radius: var(--border-radius);
-        padding: var(--space-2, 0.5rem) var(--space-3, 0.75rem);
+        border-radius: var(--radius-lg);
+        padding: var(--space-2) var(--space-3);
         margin-bottom: var(--space-3);
         box-shadow: var(--shadow-sm);
         border: 1px solid var(--border-color);
@@ -588,7 +588,7 @@
         position: relative;
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
         flex-wrap: wrap;
     }
 
@@ -619,7 +619,7 @@
         border-radius: var(--radius-md, 0.375rem);
         background: var(--bg-secondary);
         color: var(--text-primary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         line-height: 1.25rem;
         transition: border-color 0.15s ease, background-color 0.15s ease;
     }
@@ -648,8 +648,8 @@
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-lg, 0.5rem);
-        box-shadow: var(--shadow-lg, 0 10px 25px rgba(0, 0, 0, 0.35));
-        padding: 0.75rem;
+        box-shadow: var(--shadow-lg);
+        padding: var(--space-3);
     }
 
     .popover-panel-timeframe {
@@ -667,7 +667,7 @@
         width: min(24rem, 100%);
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: var(--space-3);
     }
 
     .popover-section-title {
@@ -687,8 +687,8 @@
     .date-range-inputs {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.5rem;
-        padding-top: 0.5rem;
+        gap: var(--space-2);
+        padding-top: var(--space-2);
         border-top: 1px solid var(--border-color);
     }
 
@@ -699,14 +699,14 @@
     }
 
     .popover-footer {
-        padding-top: 0.5rem;
+        padding-top: var(--space-2);
         border-top: 1px solid var(--border-color);
     }
 
     .filter-field {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
         min-width: 0;
     }
 
@@ -721,12 +721,12 @@
 
     .filter-input {
         width: 100%;
-        padding: 0.35rem 0.5rem;
+        padding: 0.35rem var(--space-2);
         border: 1px solid var(--input-border-color, var(--border-color));
         border-radius: var(--radius-md, 0.375rem);
         background: var(--bg-tertiary);
         color: var(--text-primary);
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         line-height: 1.25rem;
     }
 
@@ -736,13 +736,13 @@
     }
 
     .filter-count-badge {
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     .trailing-group {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
         margin-left: auto;
         flex-wrap: wrap;
     }
@@ -755,14 +755,14 @@
     }
 
     .toggle-text {
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         color: var(--text-secondary);
         font-weight: var(--font-medium);
         white-space: nowrap;
     }
 
     .trade-count {
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         color: var(--text-secondary);
         font-weight: var(--font-medium);
         white-space: nowrap;

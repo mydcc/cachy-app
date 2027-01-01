@@ -47,6 +47,8 @@
 -->
 
 <script lang="ts">
+    import { fromAction } from "svelte/attachments";
+    import { decimalText } from "../../../utils/inputUtils";
     import { _ } from "../../../locales/i18n";
     import { alertPanelState } from "../../../stores/alertPanel.svelte";
     import { alertState } from "../../../stores/alerts.svelte";
@@ -421,6 +423,7 @@
             <label class="prop-label" for="trade-size">{$_("settings.automation.size")}</label>
             <!-- Text, not number: the core parses it as a decimal. -->
             <input
+                {@attach fromAction(decimalText, () => size)}
                 id="trade-size"
                 class="field-input field-input--narrow"
                 type="text"
@@ -432,6 +435,7 @@
 
             <label class="prop-label" for="trade-stop">{$_("settings.automation.stopDistance")}</label>
             <input
+                {@attach fromAction(decimalText, () => stopDistance)}
                 id="trade-stop"
                 class="field-input field-input--narrow"
                 type="text"
@@ -533,7 +537,7 @@
     .field-input {
         min-width: 0;
         max-width: 14rem;
-        padding: 0.25rem 0.4rem;
+        padding: var(--space-1) 0.4rem;
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
         background: var(--bg-primary);

@@ -14,6 +14,7 @@
   import { newsStore } from "../../stores/news.svelte";
   import { windowManager } from "../../lib/windows/WindowManager.svelte";
   import { _ } from "../../locales/i18n";
+  import { groupThousands } from "../../lib/i18n/formatDecimal";
   import { slide } from "svelte/transition";
   import type { NewsItem } from "../../services/newsTypes";
   import { frameSupportService } from "../../services/frameSupportService";
@@ -63,8 +64,8 @@
   // Color mapping based on score
   let sentimentColor = $derived.by(() => {
     if (!analysis) return "var(--text-secondary)";
-    if (analysis.score > 0.15) return "var(--color-long)";
-    if (analysis.score < -0.15) return "var(--color-short)";
+    if (analysis.score > 0.15) return "var(--success-ink)";
+    if (analysis.score < -0.15) return "var(--danger-ink)";
     return "var(--text-secondary)";
   });
 
@@ -242,10 +243,10 @@
               class="flex flex-col gap-1 bg-[var(--bg-tertiary)] p-2 rounded border border-[var(--border-color)]"
             >
               <div class="flex justify-between items-center">
-                <span class="text-[10px] text-[var(--text-secondary)]"
+                <span class="text-10px text-[var(--text-secondary)]"
                   >{$_("news.regime")}</span
                 >
-                <span class="text-[10px] font-bold" style:color={sentimentColor}
+                <span class="text-10px font-bold" style:color={sentimentColor}
                   >{analysis.regime} ({(analysis.score * 100).toFixed(
                     0,
                   )}%)</span
@@ -276,15 +277,15 @@
               >
                 <div class="flex-1 pr-1">
                   <div
-                    class="text-[11px] font-medium group-hover:text-[var(--accent-ink)] leading-snug"
+                    class="text-11px font-medium group-hover:text-[var(--accent-ink)] leading-snug"
                   >
                     {item.title}
                   </div>
                   <div class="flex justify-between items-center mt-1">
-                    <span class="text-[9px] text-[var(--text-tertiary)]"
+                    <span class="text-9px text-[var(--text-tertiary)]"
                       >{item.source}</span
                     >
-                    <span class="text-[9px] text-[var(--text-tertiary)]"
+                    <span class="text-9px text-[var(--text-tertiary)]"
                       >{new Date(item.published_at).toLocaleTimeString([], {
                         hour: "2-digit",
                         minute: "2-digit",
@@ -345,7 +346,7 @@
             <span class="text-xs font-bold block" style:color={sentimentColor}>
               {analysis.regime}
             </span>
-            <span class="text-[10px] text-[var(--text-secondary)]">
+            <span class="text-10px text-[var(--text-secondary)]">
               {$_("news.scoreLabel")} {(analysis.score * 100).toFixed(0)}%
             </span>
           </div>
@@ -367,7 +368,7 @@
       >
         <div class="flex justify-between items-center">
           <span class="text-xs text-[var(--text-secondary)] font-medium">
-            {$_("news.articlesAnalyzed", { values: { count: news.length } })}
+            {$_("news.articlesAnalyzed", { values: { count: groupThousands(String(news.length)) } })}
           </span>
           <button
             type="button"
@@ -427,7 +428,7 @@
                     >{item.title}</span
                   >
                   <span
-                    class="text-[10px] text-[var(--text-secondary)] mt-1 block"
+                    class="text-10px text-[var(--text-secondary)] mt-1 block"
                     >{item.source} • {new Date(
                       item.published_at,
                     ).toLocaleTimeString([], {
@@ -462,7 +463,7 @@
 
 <style>
   .custom-scrollbar::-webkit-scrollbar {
-    width: 4px;
+    width: var(--scrollbar-size-thin);
   }
   .custom-scrollbar::-webkit-scrollbar-track {
     background: transparent;

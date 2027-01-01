@@ -113,7 +113,7 @@
 
 {#if isOffline}
     <div
-        class="fixed top-0 left-0 right-0 z-[var(--z-toast)] bg-danger-bg border-b border-danger-color"
+        class="fixed top-0 left-0 right-0 z-[var(--z-toast)] bg-bg-secondary text-text-primary border-b-4 border-[var(--danger-ink)]"
         data-testid="offline-banner"
         role="alert"
         aria-live="assertive"
@@ -123,7 +123,7 @@
         >
             <div class="flex items-center gap-3">
                 <svg
-                    class="w-5 h-5 text-danger-color"
+                    class="w-5 h-5 text-[var(--danger-ink)]"
                     fill="currentColor"
                     viewBox="0 0 20 20"
                 >
@@ -134,10 +134,10 @@
                     />
                 </svg>
                 <div class="flex flex-col">
-                    <strong class="text-danger-color font-semibold"
+                    <strong class="font-semibold"
                         >{$_("offline.title")}</strong
                     >
-                    <span class="text-sm text-muted-foreground"
+                    <span class="text-sm text-text-secondary"
                         >{$_("offline.message")}</span
                     >
                 </div>
@@ -146,7 +146,7 @@
             <div class="flex gap-2 flex-wrap">
                 <button
                     onclick={handleReconnect}
-                    class="px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 transition-colors"
+                    class="btn-base btn-accent btn-sm"
                 >
                     {$_("offline.reconnect")}
                 </button>
@@ -154,14 +154,14 @@
                 <button
                     onclick={handleSwitchProvider}
                     disabled={accountLeave.busy}
-                    class="px-3 py-1.5 text-sm bg-secondary text-secondary-foreground rounded hover:bg-secondary/90 transition-colors"
+                    class="btn-base btn-default btn-sm"
                 >
                     {$_("offline.switchProvider")}
                 </button>
 
                 <button
                     onclick={handleSettings}
-                    class="px-3 py-1.5 text-sm border border-border rounded hover:bg-accent transition-colors"
+                    class="btn-base btn-default btn-sm"
                 >
                     {$_("offline.checkSettings")}
                 </button>
@@ -173,7 +173,7 @@
 <style>
     /* Ensure banner is above all other content */
     [data-testid="offline-banner"] {
-        box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        box-shadow: 0 4px 6px -1px color-mix(in srgb, var(--shade) 10%, transparent);
     }
 </style>
 

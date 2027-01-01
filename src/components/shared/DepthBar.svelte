@@ -16,7 +16,7 @@
 -->
 
 <script lang="ts">
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { Decimal } from "decimal.js";
   import { _ } from "../../locales/i18n";
 
@@ -68,12 +68,12 @@
   </div>
 
   <!-- Text Labels -->
-  <div class="flex justify-between text-[10px] text-[var(--text-secondary)]">
+  <div class="flex justify-between text-10px text-[var(--text-secondary)]">
     <span class="text-[var(--success-ink)]"
-      >{formatDynamicDecimal(bidVol, 0)} {$_("depthBar.bids")}</span
+      >{formatDecimalDynamic(bidVol, 0)} {$_("depthBar.bids")}</span
     >
     <span class="text-[var(--danger-ink)]"
-      >{formatDynamicDecimal(askVol, 0)} {$_("depthBar.asks")}</span
+      >{formatDecimalDynamic(askVol, 0)} {$_("depthBar.asks")}</span
     >
   </div>
 </div>

@@ -23,10 +23,17 @@ import { cryptoService } from "./cryptoService";
 import { journalStorageService } from "./journalStorageService";
 import { recordExternalBackup } from "./backupReminderService";
 import { safeLocalStorage } from "../utils/storageWrapper";
+import {
+  addUnresolved,
+  exportUnresolved,
+  parseRows,
+} from "../lib/importUnresolvedRows";
 
 // Version 4: PBKDF2 600k Iterations + Strict Data Validation
 // Version 5: bots, rules and grids (BUG-0866)
-export const BACKUP_VERSION = 5;
+export const BACKUP_VERSION = 6;
+/** From this version on a backup is complete, so an absent field was empty. */
+const FULL_REPLACE_SINCE = 5;
 export const APP_NAME = "R-Calculator";
 
 // The structure for the data payload in the backup
@@ -50,6 +57,8 @@ export interface BackupData {
   ruleOrigin?: string | null;
   grids?: string | null;
   gridState?: string | null;
+  // FEAT-1079: without them a restore would lift the daily limit's hold.
+  importUnresolved?: string | null;
 }
 
 /**
@@ -63,6 +72,7 @@ export const BOT_STORAGE_KEYS = {
   ruleOrigin: "cachy_rule_origin_v1",
   grids: "cachy_grids_v1",
   gridState: "cachy_grid_state_v1",
+  importUnresolved: "cachy_import_unresolved_v1",
 } as const;
 
 type BotSection = keyof typeof BOT_STORAGE_KEYS;
@@ -75,11 +85,13 @@ const BOT_SECTION_SHAPE: Record<BotSection, "array" | "object"> = {
   ruleOrigin: "object",
   grids: "array",
   gridState: "object",
+  importUnresolved: "array",
 };
 
 export function validateBotSection(section: BotSection, raw: unknown): boolean {
   if (typeof raw !== "string" || !raw.trim()) return false;
   try {
+    if (section === "importUnresolved") return !parseRows(raw).damaged;
     const parsed: unknown = JSON.parse(raw);
     if (BOT_SECTION_SHAPE[section] === "array") return Array.isArray(parsed);
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
@@ -653,6 +665,7 @@ async function buildBackupPayloadWithMeta(
     ruleOrigin: getValidatedData(BOT_STORAGE_KEYS.ruleOrigin),
     grids: getValidatedData(BOT_STORAGE_KEYS.grids),
     gridState: getValidatedData(BOT_STORAGE_KEYS.gridState),
+    importUnresolved: exportUnresolved(),
   };
 
   const backupFile: BackupFile = {
@@ -722,6 +735,31 @@ export async function createBackup(
   return { downloaded: true, journalIncluded: built.journalIncluded };
 }
 
+const READ_BACK_TIMEOUT_MS = 15_000;
+
+/**
+ * Lifts the restore fence and has the store read the device again. A restored
+ * journal replaces what is in memory; after a failure unsaved changes are kept.
+ * False if the journal was not read back; the store stays closed while it reads.
+ */
+async function resumeJournal(restored: boolean): Promise<boolean> {
+  const readBack = journalStorageService
+    .endRestore(restored ? { discardPending: true } : undefined)
+    .catch((err) => {
+      console.error("Backup Logic: Failed to reload the journal after a restore:", err);
+      return false;
+    });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), READ_BACK_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([readBack, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Restores user data from a JSON backup file content.
  * This function writes the data to localStorage and then triggers a page reload.
@@ -740,6 +778,9 @@ export async function restoreFromBackup(
     };
   }
 
+  let done: { success: boolean; message: string } | undefined;
+  let journalRestored = false;
+  let fenced = false;
   try {
     const backup: BackupFile = JSON.parse(jsonContent);
 
@@ -846,12 +887,13 @@ export async function restoreFromBackup(
     }
 
     // --- Restore to localStorage (Fail-Closed: Only executed after all validations pass) ---
-    // Current-version backups are complete by schema: an absent field means
+    // Backups from FULL_REPLACE_SINCE on are complete by schema: an absent field means
     // "was empty", so remove it (full replace, BUG-0621). Older backups may
     // predate fields, so they keep merge behavior and only write present
     // fields — restoring a pre-feature backup must not wipe newer stores.
-    // When adding a payload field, bump BACKUP_VERSION or restores will wipe it.
-    const fullReplace = backup.backupVersion >= BACKUP_VERSION;
+    // A new payload field needs a BACKUP_VERSION bump and its own threshold here,
+    // or restoring an older backup wipes it.
+    const fullReplace = backup.backupVersion >= FULL_REPLACE_SINCE;
 
     // An unencrypted backup is untrusted input. The export path blanks every
     // credential before writing, so a legitimate unencrypted file carries
@@ -881,9 +923,22 @@ export async function restoreFromBackup(
       }
     };
 
+    // FEAT-1079: rows hold the daily limit until the trader discards them, so a
+    // restore only ever adds to them, so this section is not a full-replace
+    // field. Version 6 makes builds without the hold refuse the file. They are written
+    // before the journal: a failure then leaves a hold too many, never one
+    // missing. Unreadable stored text refuses them, or they would be lost.
+    const heldRows = data.importUnresolved ? parseRows(data.importUnresolved).rows : [];
+    const heldRefused = {
+      success: false,
+      message: "app.backupRejected",
+      messageParams: { sections: "importUnresolved" },
+      rejectedSections: ["importUnresolved"],
+    };
+
     // Restore journal FIRST before mutating settings/presets or clearing WALs so
     // a validation or IDB failure never drops WAL entries or causes partial restore (H1, H4, H6).
-    let journalRestored = false;
+    if (!data.journal && !addUnresolved(heldRows)) return heldRefused;
     if (data.journal) {
       let parsed: unknown;
       try {
@@ -930,14 +985,29 @@ export async function restoreFromBackup(
           };
         }
       }
+      if (!addUnresolved(heldRows)) return heldRefused;
+      // Pending changes are written first where the device accepts them, so a
+      // failed restore cannot lose them. A failing save must not stop the restore
+      // that may be its remedy.
+      await journalStorageService.requestStoreFlush().catch((err) => {
+        console.warn("Backup Logic: Could not save pending changes before restore:", err);
+      });
+      if (!journalStorageService.beginRestore()) {
+        return { success: false, message: "A restore is already running." };
+      }
+      fenced = true;
       if (typeof indexedDB !== "undefined") {
         try {
-          await journalStorageService.commitChanges({
-            replaceAll: entriesArray,
-          });
-          journalStorageService.clearAllWalsSync();
-          safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
+          const committed = await journalStorageService.commitChanges(
+            { replaceAll: entriesArray },
+            undefined,
+            undefined,
+            { restore: true },
+          );
+          if (committed === false) throw new Error("Journal restore was superseded");
+          // From here the device holds the restored journal.
           journalRestored = true;
+          safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
         } catch (err) {
           console.error("Backup Logic: Failed to restore journal to IndexedDB:", err);
           return {
@@ -950,22 +1020,6 @@ export async function restoreFromBackup(
         restoreField(JSON.stringify(entriesArray), CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
         journalRestored = true;
       }
-    } else if (fullReplace && data.journal === "" && !data.journalUnavailable) {
-      // Only treat explicit empty string (never `null`/unavailable, H4) as a clear request.
-      if (typeof indexedDB !== "undefined") {
-        try {
-          await journalStorageService.clearAll({ confirmed: true });
-        } catch (err) {
-          console.error("Backup Logic: Failed to clear journal during full restore:", err);
-          return {
-            success: false,
-            message: "Failed to clear existing journal during restore.",
-          };
-        }
-      }
-      journalStorageService.clearAllWalsSync();
-      safeLocalStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
-      journalRestored = true;
     }
 
     restoreField(settingsPayload, CONSTANTS.LOCAL_STORAGE_SETTINGS_KEY);
@@ -984,22 +1038,33 @@ export async function restoreFromBackup(
     restoreField(data.paperTrading, CONSTANTS.LOCAL_STORAGE_PAPER_KEY);
     restoreField(data.orderAudit, CONSTANTS.LOCAL_STORAGE_ORDER_AUDIT_KEY);
     for (const section of BOT_SECTIONS) {
-      restoreField(data[section], BOT_STORAGE_KEYS[section]);
+      if (section !== "importUnresolved") restoreField(data[section], BOT_STORAGE_KEYS[section]);
     }
 
-    if (journalRestored) {
-      await journalStorageService.requestStoreReload({ discardPending: true });
-    }
-
-    return {
+    done = {
       success: true,
       message: "Restore successful! The application will now reload.",
     };
+    return done;
   } catch (error) {
     console.error("Failed to parse or restore backup file.", error);
-    return {
+    done = {
       success: false,
-      message: "The selected file is not a valid backup file.",
+      message: journalRestored
+        ? "The journal was restored, but the rest of the backup could not be applied."
+        : "The selected file is not a valid backup file.",
     };
+    return done;
+  } finally {
+    // Also when a later section failed: memory must not stay on the old journal.
+    if (fenced || journalRestored) {
+      const readBack = await resumeJournal(journalRestored);
+      // Only a restored journal can be reported as not read back.
+      if (!readBack && journalRestored && done) {
+        done.message = done.success
+          ? "app.restoreReadbackFailed"
+          : "app.restorePartialReadbackFailed";
+      }
+    }
   }
 }

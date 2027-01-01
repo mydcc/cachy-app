@@ -9,6 +9,13 @@
 
 // Stores
 import { withResultAsked } from "../lib/journalEntry";
+import {
+  addUnresolved,
+  releasedBy,
+  removeUnresolved,
+  readUnresolved,
+} from "../lib/importUnresolvedRows";
+import { groupThousands } from "../lib/i18n/formatDecimal";
 import { get } from "svelte/store";
 
 import { tradeState, INITIAL_TRADE_STATE } from "../stores/trade.svelte";
@@ -22,9 +29,16 @@ import { exchangeAdapters, activeExchange } from "./exchange";
 import { favoritesState } from "../stores/favorites.svelte";
 import { marketState } from "../stores/market.svelte";
 import { normalizeSymbol } from "../utils/symbolUtils";
+import { isSameSymbol } from "../lib/symbolInputs";
 import { _ } from "../locales/i18n";
 import { syncService } from "./syncService";
 import { csvService } from "./csvService";
+import {
+  buildImportPlan,
+  emptyChoices,
+  type ImportPlan,
+  type ReviewImport,
+} from "./csvImportReview";
 import { apiService } from "./apiService";
 import { tradeService } from "./tradeService";
 import { calculator } from "../lib/calculator";
@@ -75,6 +89,8 @@ const ATR_FETCH_LIMIT = 30;
 /** The setup's take-profit cap. One value, read by the row button, the AI
  *  executor and the confirmation badge (BUG-0705). */
 export const MAX_TAKE_PROFIT_TARGETS = 4;
+
+const MAX_CSV_BYTES = 5 * 1024 * 1024;
 
 export const app = {
   calculator: calculator,
@@ -402,10 +418,15 @@ export const app = {
       // BUG-0947 — a preset's own account size is a chosen budget, which the
       // live balance must not replace.
       if (p.accountSize) presetBudget.adopt?.(String(p.accountSize));
+      // The live price belongs to the symbol on screen, not to a different
+      // one the preset brings (BUG-1016).
+      const livePrice = isSameSymbol(p.symbol ?? tradeState.symbol, tradeState.symbol)
+        ? app.currentMarketPrice
+        : null;
       tradeState.update((s) => ({
         ...s,
         ...p,
-        entryPrice: app.currentMarketPrice ? new Decimal(app.currentMarketPrice).toString() : s.entryPrice,
+        entryPrice: livePrice ? new Decimal(livePrice).toString() : s.entryPrice,
       }));
       if (p.useAtrSl) tradeState.atrMode = "auto";
       app.calculateAndDisplay();
@@ -448,7 +469,12 @@ export const app = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 
-  importFromCSV: (file: File) => {
+  importFromCSV: (file: File, review: ReviewImport) => {
+    // A full journal export is far smaller; a bigger file only freezes the tab.
+    if (file.size > MAX_CSV_BYTES) {
+      uiState.showToast(get(_)("journal.csvTooLarge"), "error");
+      return;
+    }
     const reader = new FileReader();
     reader.onerror = () => {
       const t = get(_);
@@ -456,43 +482,131 @@ export const app = {
     };
     reader.onload = async (e) => {
       const t = get(_);
+      // Rows that hold the daily limit if something throws before they are saved.
+      let atRisk: ImportPlan["unresolved"] = [];
+      let inJournal = false;
       try {
         const text = typeof e.target?.result === "string" ? e.target.result : "";
-        const { entries, skippedCount } = csvService.parseCSVContentDetailed(
-          text,
-          {
-            useUtcDateParsing: settingsState.useUtcDateParsing,
-          },
-        );
-        if (skippedCount > 0) {
-          uiState.showToast(
-            t("journal.csvSkippedRows", { values: { count: skippedCount } }),
-            "warning",
-          );
-        }
-        if (entries.length > 0) {
-          const confirmed = await modalState.show(
-            t("modals.import.title"),
-            t("modals.import.message", { values: { count: entries.length } }),
-            "confirm",
-          );
-          if (confirmed) {
-            await journalState.ready;
-            const hydration = (journalState as { hydrationState?: string }).hydrationState;
-            if (hydration === "loading" || hydration === "unreadable" || hydration === "error") {
-              uiState.showToast(t("journal.unreadableKept"), "error");
-              return;
-            }
-            const combined = [...journalState.entries, ...entries];
-            const unique = Array.from(
-              new Map(combined.map((item) => [item.id, item])).values(),
-            );
-            if (!journalState.set(unique)) {
-              uiState.showToast(t("journal.unreadableKept"), "error");
-              return;
-            }
-            await journalState.flush();
+        const options = { cache: new Map<string, unknown>() };
+        // Read once without the journal: is there anything to decide on?
+        const found = buildImportPlan(text, [], emptyChoices(), options);
+        const warnSkipped = (plan: ImportPlan) => {
+          if (plan.skippedCount === 0) return;
+          const count = groupThousands(String(plan.skippedCount));
+          const columns = plan.skippedColumns.join(", ");
+          let warning = columns
+            ? t("journal.csvSkippedRowsColumns", { values: { count, columns } })
+            : t("journal.csvSkippedRows", { values: { count } });
+          if (plan.keptStored > 0) {
+            warning += ` ${t("modals.import.skippedKeptNote", {
+              values: { count: plan.keptStored, shown: groupThousands(String(plan.keptStored)) },
+            })}`;
           }
+          uiState.showToast(warning, "warning");
+        };
+        const unreadable = () => {
+          const hydration = (journalState as { hydrationState?: string }).hydrationState;
+          return hydration === "loading" || hydration === "unreadable" || hydration === "error";
+        };
+
+        atRisk = [...found.unresolved, ...found.booking];
+        // Before anything is booked: a row left out has to hold the daily limit.
+        const keepUnresolved = (rows: ImportPlan["unresolved"]) => {
+          if (addUnresolved(rows)) return true;
+          uiState.showToast(t("journal.csvUnresolvedNotStored"), "error");
+          return false;
+        };
+
+        // Another tab may have changed the journal since this one read it.
+        const readDevice = async () => {
+          // A restore reads the device itself once it is done.
+          const current = journalState.isRestoring || (await journalState.reload());
+          if (journalState.isRestoring) {
+            uiState.showToast(t("journal.restoreInProgress"), "error");
+            return false;
+          }
+          // Asked first: the later reload may still be loading.
+          if (!current || journalState.isDeviceResetting) {
+            uiState.showToast(t("journal.csvJournalReloaded"), "error");
+            return false;
+          }
+          if (unreadable()) {
+            uiState.showToast(t("journal.unreadableKept"), "error");
+            return false;
+          }
+          return true;
+        };
+
+        // Stored trades must be loaded to say what the file changes.
+        await journalState.ready;
+        if (
+          found.writes.length === 0 &&
+          found.unknownStatuses.length === 0 &&
+          found.conflicts.length === 0
+        ) {
+          const nothing = buildImportPlan(text, journalState.entries, emptyChoices(), options);
+          if (keepUnresolved(nothing.unresolved)) warnSkipped(nothing);
+          return;
+        }
+        // Given up by the app, not by the trader: the file's rows hold.
+        if (unreadable()) {
+          uiState.showToast(t("journal.unreadableKept"), "error");
+          keepUnresolved(atRisk);
+          return;
+        }
+        if (!(await readDevice())) {
+          keepUnresolved(atRisk);
+          return;
+        }
+        const choices = await review(text, options);
+        if (!choices) return;
+        if (choices.heldOnCancel) {
+          if (keepUnresolved(choices.heldOnCancel)) uiState.showToast(t("journal.csvIdCollision"), "error");
+          return;
+        }
+        if (!(await readDevice())) {
+          // Given up after the trader said yes: what it would have booked holds.
+          const given = buildImportPlan(text, journalState.entries, choices, options);
+          keepUnresolved([...given.unresolved, ...given.booking]);
+          return;
+        }
+        // Planned again from the journal as it is now.
+        const plan = buildImportPlan(text, journalState.entries, choices, options);
+        atRisk = plan.booking;
+        if (!keepUnresolved(plan.unresolved)) return;
+        warnSkipped(plan);
+        if (plan.collision) {
+          uiState.showToast(t("journal.csvIdCollision"), "error");
+          return;
+        }
+        if (plan.writes.length > 0) {
+          if (!journalState.importEntries(plan.writes)) {
+            // A running restore has already said why.
+            // The other refusal left is a journal that is still to be replaced.
+            if (!journalState.isRestoring) {
+              uiState.showToast(t(unreadable() ? "journal.unreadableKept" : "journal.saveError"), "error");
+            }
+            keepUnresolved(plan.booking);
+            return;
+          }
+        }
+        inJournal = plan.writes.length > 0;
+        // Released only against what is saved: a failed save keeps the hold.
+        const beforeSave = new Set(journalState.allStoredEntries());
+        const durable = (await journalState.flush()) && !unreadable();
+        if (durable) atRisk = [];
+        // A trade added or replaced while saving may not be on the device yet.
+        const saved = journalState.allStoredEntries().filter((entry) => beforeSave.has(entry));
+        const stored = !durable || removeUnresolved(releasedBy(plan, saved));
+        // Say so when a row that should be free by now stays held.
+        const due = releasedBy(plan, journalState.allStoredEntries());
+        if (!stored || readUnresolved().rows.some(due)) {
+          uiState.showToast(t("journal.unresolvedImport.notReleased"), "error");
+        }
+        if (!durable && plan.writes.length > 0) {
+          uiState.showToast(t("journal.csvNotSaved"), "error");
+          // The trades are in the journal here, so "nothing imported" would be wrong.
+          if (!addUnresolved(plan.booking)) uiState.showToast(t("journal.csvNotSavedNotHeld"), "error");
         }
       } catch (err) {
         const msg =
@@ -500,6 +614,9 @@ export const app = {
             ? err.message
             : t("journal.csvReadError");
         uiState.showToast(msg, "error");
+        if (!addUnresolved(atRisk)) {
+          uiState.showToast(t(inJournal ? "journal.csvNotSavedNotHeld" : "journal.csvUnresolvedNotStored"), "error");
+        }
       }
     };
     reader.readAsText(file);
@@ -507,28 +624,38 @@ export const app = {
 
   handleFetchPrice: async (isAuto = false, skipCalculate = false) => {
     const symbol = tradeState.symbol.toUpperCase().replace("/", "");
+    const provider = settingsState.apiProvider;
+    const entryBefore = tradeState.entryPrice;
     if (!symbol) return;
+    // An answer for a symbol or venue the trader has left is dropped, and so
+    // is its error (BUG-1016).
+    const isWanted = () =>
+      isSameSymbol(symbol, tradeState.symbol) && provider === settingsState.apiProvider;
     if (!isAuto) uiState.isPriceFetching = true;
     try {
-      logger.debug("api", `[handleFetchPrice] Fetching price for ${symbol} via ${settingsState.apiProvider}`);
-      const ticker = await apiService.fetchTicker24h(
-        symbol,
-        settingsState.apiProvider,
-      );
+      logger.debug("api", `[handleFetchPrice] Fetching price for ${symbol} via ${provider}`);
+      const ticker = await apiService.fetchTicker24h(symbol, provider);
+      if (!isWanted()) return;
       logger.debug("api", `[handleFetchPrice] Fetched ticker:`, ticker);
       const priceVal = ticker.lastPrice;
 
-      const meta = marketState.symbolMeta[normalizeSymbol(symbol, settingsState.apiProvider || "bitunix")];
+      const meta = marketState.symbolMeta[normalizeSymbol(symbol, provider || "bitunix")];
       let decPrice = new Decimal(priceVal);
       if (meta?.quotePrecision !== undefined) {
         decPrice = decPrice.toDecimalPlaces(meta.quotePrecision, Decimal.ROUND_HALF_UP);
       }
 
       app.currentMarketPrice = decPrice;
-      tradeState.update((s) => ({ ...s, entryPrice: decPrice.toString() }));
+      // Nobody asked for an automatic read, so a price entered or removed while
+      // it ran wins.
+      const editedMeanwhile =
+        isAuto && (tradeState.entryPrice || null) !== (entryBefore || null);
+      if (!editedMeanwhile) {
+        tradeState.update((s) => ({ ...s, entryPrice: decPrice.toString() }));
+      }
       if (!skipCalculate) app.calculateAndDisplay();
     } catch {
-      if (!isAuto) uiState.showError("errors.priceFetchFailed");
+      if (!isAuto && isWanted()) uiState.showError("errors.priceFetchFailed");
     } finally {
       if (!isAuto) uiState.isPriceFetching = false;
     }
@@ -549,7 +676,16 @@ export const app = {
     const symbol = tradeState.symbol.toUpperCase().replace("/", "");
     const timeframe = tradeState.atrTimeframe;
     const provider = settingsState.apiProvider;
+    const atrBefore = tradeState.atrValue;
     if (!symbol) return;
+    // The setup can change while the request is in flight. A late answer
+    // belongs to the old symbol, timeframe or venue; writing it — or
+    // clearing on it — would size a stop for a market that is no longer on
+    // screen.
+    const isWanted = () =>
+      isSameSymbol(symbol, tradeState.symbol) &&
+      timeframe === tradeState.atrTimeframe &&
+      provider === settingsState.apiProvider;
     if (!isAuto) uiState.isAtrFetching = true;
     try {
       const klines =
@@ -564,15 +700,10 @@ export const app = {
             timeframe,
             ATR_FETCH_LIMIT,
           );
-      // The setup can change while the request is in flight. A late answer
-      // belongs to the old symbol, timeframe or venue; writing it — or
-      // clearing on it — would size a stop for a market that is no longer on
-      // screen.
-      if (
-        symbol !== tradeState.symbol.toUpperCase().replace("/", "") ||
-        timeframe !== tradeState.atrTimeframe ||
-        provider !== settingsState.apiProvider
-      ) {
+      if (!isWanted()) return;
+      // As with the price: an ATR edited while an automatic read ran wins.
+      if (isAuto && (tradeState.atrValue || null) !== (atrBefore || null)) {
+        if (!skipCalculate) app.calculateAndDisplay();
         return;
       }
       const atr = calculator.calculateATR(klines);
@@ -602,7 +733,7 @@ export const app = {
       tradeState.update((s) => ({ ...s, atrValue: new Decimal(atr).toDP(20).toString() }));
       if (!skipCalculate) app.calculateAndDisplay();
     } catch {
-      if (!isAuto) uiState.showError("errors.atrFetchFailed");
+      if (!isAuto && isWanted()) uiState.showError("errors.atrFetchFailed");
     } finally {
       if (!isAuto) uiState.isAtrFetching = false;
     }

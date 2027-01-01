@@ -36,6 +36,22 @@ import { OrderRefusedError } from "../services/orderGate";
 
 describe("errorUtils", () => {
   describe("getBitunixErrorKey", () => {
+    it.each([
+      ["10009", /order operation/i, /Order-Vorgang/],
+      ["10010", /nonce/i, /Nonce/],
+      ["10011", /clock/i, /Uhr/],
+    ])("has its own German and English text for %s (BUG-1088)", async (code, english, german) => {
+      const en = (await import("../locales/locales/en.json")).default;
+      const de = (await import("../locales/locales/de.json")).default;
+      const text = (locale: typeof en | typeof de) =>
+        getBitunixErrorKey(code)
+          .split(".")
+          .reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale);
+
+      expect(text(en)).toMatch(english);
+      expect(text(de)).toMatch(german);
+    });
+
     it("should return the correct key for a known error code", () => {
       expect(getBitunixErrorKey(10001)).toBe("bitunixErrors.10001");
       expect(getBitunixErrorKey("10003")).toBe("bitunixErrors.10003");
@@ -131,7 +147,7 @@ describe("errorUtils", () => {
       const t = (key: string, options?: { values?: Record<string, unknown> }) =>
         `${key}:${JSON.stringify(options?.values ?? {})}`;
       expect(getDisplayMessage(err, t as never)).toBe(
-        'orderGate.stopLossMismatch:{"actual":"50000"}',
+        'orderGate.stopLossMismatch:{"actual":"50,000"}',
       );
     });
 
@@ -158,6 +174,28 @@ describe("errorUtils", () => {
       };
       const t = (key: string) => key;
       expect(getDisplayMessage(err, t as never)).toBe("plain message");
+    });
+  });
+
+  describe("secret masking on direct display (BUG-1092)", () => {
+    const echoed = new BitunixApiError(10002, "apiErrors.generic", `bad signature ${"a1".repeat(32)}`);
+
+    it("replaces an echoed secret with the generic label", () => {
+      expect(getDisplayMessage(echoed)).toBe("apiErrors.generic");
+      expect(getDisplayMessage(echoed, ((key: string) => `translated ${key}`) as never)).toBe(
+        "translated apiErrors.generic",
+      );
+    });
+
+    it("keeps the generic key when the translator throws", () => {
+      const broken = (() => {
+        throw new Error("broken");
+      }) as never;
+      expect(getDisplayMessage(echoed, broken)).toBe("apiErrors.generic");
+    });
+
+    it("masks what mapApiErrorToLabel passes through", () => {
+      expect(mapApiErrorToLabel(echoed)).toBe("apiErrors.generic");
     });
   });
 

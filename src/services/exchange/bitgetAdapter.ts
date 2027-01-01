@@ -248,9 +248,9 @@ const trading: TradingPort = {
     // every entry (`orderPlacementService.confirmProtection`) called the
     // protected entry unprotected. Asked through `tradeService` rather than
     // the store, because an adapter may not read one.
-    fetchTpSlOrders: async (view = "pending") =>
+    fetchTpSlOrders: async (view = "pending", options) =>
         SUPPORTS.tpSl || tradeService.paperMode
-            ? tradeService.fetchTpSlOrders(view)
+            ? tradeService.fetchTpSlOrders(view, options)
             : [],
 
     // Writes: these must fail loudly. A cancel or a modify that resolved
@@ -259,10 +259,8 @@ const trading: TradingPort = {
         SUPPORTS.tpSl ? tradeService.cancelTpSlOrder(order) : refuse("tpSl", "cancelTpSlOrder"),
     modifyTpSlOrder: async (params) =>
         SUPPORTS.tpSl ? tradeService.modifyTpSlOrder(params) : refuse("tpSl", "modifyTpSlOrder"),
-    placePositionTpSl: async (params) =>
-        SUPPORTS.tpSl ? tradeService.placePositionTpSl(params) : refuse("tpSl", "placePositionTpSl"),
-    modifyPositionTpSl: async (params) =>
-        SUPPORTS.tpSl ? tradeService.modifyPositionTpSl(params) : refuse("tpSl", "modifyPositionTpSl"),
+    savePositionTpSl: async (params) =>
+        SUPPORTS.tpSl ? tradeService.savePositionTpSl(params) : refuse("tpSl", "savePositionTpSl"),
     placeTpSlOrder: async (params) =>
         SUPPORTS.tpSl ? tradeService.placeTpSlOrder(params) : refuse("tpSl", "placeTpSlOrder"),
 };

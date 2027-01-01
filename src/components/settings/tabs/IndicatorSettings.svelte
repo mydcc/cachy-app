@@ -548,7 +548,7 @@
 
 <style>
     .custom-scrollbar::-webkit-scrollbar {
-        width: 4px;
+        width: var(--scrollbar-size-thin);
     }
     .custom-scrollbar::-webkit-scrollbar-thumb {
         background: var(--border-color);

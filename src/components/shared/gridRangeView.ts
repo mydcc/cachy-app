@@ -22,6 +22,7 @@
  * run it anchored, and its percentages while it has no run — there are no
  * prices to show before the start.
  */
+import { groupThousands } from "../../lib/i18n/formatDecimal";
 import type { GridDocument } from "../../lib/rules/types";
 import { resolveGridRunRange, trailedRunRange } from "../../services/alertEngine/gridRange";
 
@@ -31,6 +32,14 @@ const DISPLAY_DIGITS = 8;
 export type GridRangeView =
   | { kind: "prices"; lower: string; upper: string }
   | { kind: "relative"; below: string; above: string };
+
+function storedPrices(grid: GridDocument): GridRangeView {
+  return {
+    kind: "prices",
+    lower: groupThousands(grid.lower_price ?? "—"),
+    upper: groupThousands(grid.upper_price ?? "—"),
+  };
+}
 
 /**
  * FEAT-0872 — a trailing run shows the range it has moved to, not the one it
@@ -43,7 +52,7 @@ export function gridRangeView(
 ): GridRangeView {
   const relative = grid.relative_range;
   if (relative === undefined && trailShifts <= 0) {
-    return { kind: "prices", lower: grid.lower_price ?? "—", upper: grid.upper_price ?? "—" };
+    return storedPrices(grid);
   }
   if (relative === undefined || rangeAnchor !== undefined) {
     try {
@@ -51,8 +60,8 @@ export function gridRangeView(
       if (run.ok) {
         return {
           kind: "prices",
-          lower: run.lower.toSignificantDigits(DISPLAY_DIGITS).toString(),
-          upper: run.upper.toSignificantDigits(DISPLAY_DIGITS).toString(),
+          lower: groupThousands(run.lower.toSignificantDigits(DISPLAY_DIGITS).toString()),
+          upper: groupThousands(run.upper.toSignificantDigits(DISPLAY_DIGITS).toString()),
         };
       }
     } catch {
@@ -60,7 +69,7 @@ export function gridRangeView(
     }
   }
   if (relative === undefined) {
-    return { kind: "prices", lower: grid.lower_price ?? "—", upper: grid.upper_price ?? "—" };
+    return storedPrices(grid);
   }
   return { kind: "relative", below: relative.below_pct, above: relative.above_pct };
 }

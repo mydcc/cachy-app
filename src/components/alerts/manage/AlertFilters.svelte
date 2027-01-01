@@ -278,11 +278,11 @@
     .field {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
     }
     .field-label {
         color: var(--text-secondary);
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         text-transform: uppercase;
         letter-spacing: 0.04em;
     }

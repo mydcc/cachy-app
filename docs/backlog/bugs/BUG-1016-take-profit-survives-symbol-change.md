@@ -2,7 +2,7 @@
 id: BUG-1016
 title: "Take-profit target of the previous symbol survives a symbol change"
 type: bug
-status: specced
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -66,16 +66,22 @@ multiplier, target split, risk.
 empty fields, for example a suggested take-profit of at least 2R after fees. If
 so, it becomes its own item and is not built here.
 
+**Built:** the symbol of the trade store is an accessor, so every way of changing it
+clears the same fields (`src/lib/symbolInputs.ts`). Entry price and ATR are read
+again; the form names the targets, stop and locked size the trader has to enter
+again. The leverage in the form is a choice and stays until the read for the new
+symbol replaces it.
+
 ## Acceptance criteria
 
-- [ ] A test per path changes the symbol with entry price, target, manual stop, ATR and locked size set, and fails without the fix
-- [ ] No order can carry an entry price, target, stop or size entered for a different symbol
-- [ ] A refresh of the same symbol, in any spelling and on every path, keeps all values
-- [ ] A failed change to an invalid symbol clears nothing
-- [ ] Restoring the saved draft on start clears nothing
-- [ ] A late price or ATR answer for the old symbol neither fills the form nor switches the symbol back
-- [ ] Leverage and margin mode of the old symbol are not taken for the new one
-- [ ] New texts exist in German and English
+- [x] A test per path changes the symbol with entry price, target, manual stop, ATR and locked size set, and fails without the fix
+- [x] No order can carry an entry price, target, stop or size entered for a different symbol
+- [x] A refresh of the same symbol, in any spelling and on every path, keeps all values
+- [x] A failed change to an invalid symbol clears nothing
+- [x] Restoring the saved draft on start clears nothing
+- [x] A late price or ATR answer for the old symbol neither fills the form nor switches the symbol back
+- [x] Leverage and margin mode of the old symbol are not taken for the new one
+- [x] New texts exist in German and English
 
 ## Out of scope
 

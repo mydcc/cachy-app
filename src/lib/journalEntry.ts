@@ -68,6 +68,17 @@ export function unresolvedMarkTime(
 }
 
 /**
+ * The mark of a position whose close time is not known: now. A clock behind the
+ * venue's must not put it before the opening, where no mark counts as a date.
+ */
+export const markNow = (openedAt: number, now = Date.now()): string =>
+  new Date(Math.max(now, openedAt || 0)).toISOString();
+
+/** The mark an entry carries. One set before its opening by a clock behind is set again; any other stays as written. */
+export const markOf = (mark: string | undefined, openedAt: number, now = Date.now()): string =>
+  mark === undefined || (UTC_TIMESTAMP.test(mark) && Date.parse(mark) < openedAt) ? markNow(openedAt, now) : mark;
+
+/**
  * BUG-1014 — a synced position closed by its status alone still holds the
  * unrealised amount from while it was open. Taken as its result, that figure
  * would count towards the day and keep the real one out, so the entry waits
@@ -81,7 +92,7 @@ export function withResultAsked(
   const closes = updates.status !== undefined && updates.status !== "Open";
   if (trade.status !== "Open" || trade.resultIsNet !== true) return updates;
   if (!closes || updates.totalNetProfit !== undefined) return updates;
-  return { ...updates, status: "Open", unresolvedSince: trade.unresolvedSince ?? new Date(now).toISOString() };
+  return { ...updates, status: "Open", unresolvedSince: markOf(trade.unresolvedSince, Date.parse(trade.date), now) };
 }
 
 /**
@@ -122,6 +133,7 @@ export function normalizeJournalEntry(trade: any): JournalEntry {
     "entryPrice",
     "exitPrice",
     "stopLossPrice",
+    "currentStopPrice",
     "leverage",
     "fees",
     "atrValue",
@@ -145,12 +157,18 @@ export function normalizeJournalEntry(trade: any): JournalEntry {
 
   // An entry price nobody named stays unknown; parsed, it would become a zero.
   if (newTrade.entryPrice === undefined || newTrade.entryPrice === null) delete newTrade.entryPrice;
+  // BUG-1045 — and a current stop nobody read.
+  if (newTrade.currentStopPrice === undefined || newTrade.currentStopPrice === null || newTrade.currentStopPrice === "") delete newTrade.currentStopPrice;
+  // BUG-1044 — likewise a funding fee that was not read.
+  if (newTrade.fundingFee === undefined || newTrade.fundingFee === null || newTrade.fundingFee === "") delete newTrade.fundingFee;
 
   decimalFields.forEach((key) => {
     if (Object.prototype.hasOwnProperty.call(newTrade, key)) {
       newTrade[key] = parseDecimal(newTrade[key]);
     }
   });
+  // No stop rests at 0: that is a cell for "none".
+  if (newTrade.currentStopPrice?.isZero()) delete newTrade.currentStopPrice;
 
   // Handle nested targets array
   if (newTrade.targets && Array.isArray(newTrade.targets)) {

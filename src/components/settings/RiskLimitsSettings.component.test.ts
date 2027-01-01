@@ -113,6 +113,7 @@ const dailyLoss = vi.hoisted(() => ({
     loss: "0",
     complete: true,
     cause: null as "no-amount" | "no-exit-date" | "unknown-status" | "stale-sync" | null,
+    removedAccount: false,
 }));
 
 vi.mock("../../services/rmsService", async () => {
@@ -125,6 +126,7 @@ vi.mock("../../services/rmsService", async () => {
                 loss: new Decimal(dailyLoss.loss),
                 complete: dailyLoss.complete,
                 cause: dailyLoss.cause,
+                removedAccount: dailyLoss.removedAccount,
             }),
             maybeAutoEngageKillSwitch: vi.fn(),
             killSwitchScope: () => {
@@ -221,6 +223,7 @@ beforeEach(() => {
     dailyLoss.loss = "0";
     dailyLoss.complete = true;
     dailyLoss.cause = null;
+    dailyLoss.removedAccount = false;
     host = document.createElement("div");
     document.body.appendChild(host);
     component = mount(RiskLimitsSettings, { target: host }) as Record<string, unknown>;
@@ -520,9 +523,8 @@ describe("FEAT-0526 — kill switch explanation and configuration", () => {
         );
     });
 
-    // FEAT-0998 — a German trader reads `1.250,00`, not `1250.00`; the wrong
-    // decimal mark would put the threshold off by a factor of 1000.
-    it("writes the threshold and the loss with German separators", () => {
+    // Money figures use the finance format in every language (65,000.50).
+    it("writes English-format numbers in the German UI", () => {
         locale.current = "de";
         dailyLoss.loss = "-300.5";
         riskState.setKillSwitchOption("autoEngageDailyLossUsdt", "1250");
@@ -530,8 +532,8 @@ describe("FEAT-0526 — kill switch explanation and configuration", () => {
 
         expect(host.textContent).toContain(
             lookup(de, "settings.risk.killSwitch.autoEngage.armed", {
-                threshold: "1.250,00",
-                loss: "300,50",
+                threshold: "1,250.00",
+                loss: "300.50",
             }),
         );
     });
@@ -703,5 +705,64 @@ describe("FEAT-0879 — live grids in the risk settings", () => {
         expect(missingList()).toBeNull();
         expect(host.textContent).toContain(lookup(en, "settings.risk.liveGrids.ready"));
         riskState.setLiveGridsEnabled(false);
+    });
+});
+
+describe("BUG-1050 — daily loss per account", () => {
+    const box = () => input("risk-dailyLossScope");
+
+    it("starts as all accounts together", () => {
+        expect(box().checked).toBe(false);
+        expect(riskState.dailyLossScope).toBe("all");
+    });
+
+    it("asks before counting per account, and keeps the shared limit on a no", async () => {
+        vi.mocked(rmsService.maybeAutoEngageKillSwitch).mockClear();
+
+        toggleSwitch("risk-dailyLossScope", true);
+
+        await vi.waitFor(() => expect(modalState.show).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(modalState.show).mock.calls[0]).toEqual([
+            lookup(en, "settings.risk.dailyLossScope.confirmTitle"),
+            lookup(en, "settings.risk.dailyLossScope.confirmMessage"),
+            "confirm",
+        ]);
+        expect(box().checked).toBe(false);
+        expect(riskState.dailyLossScope).toBe("all");
+        expect(rmsService.maybeAutoEngageKillSwitch).not.toHaveBeenCalled();
+    });
+
+    it("counts per account once confirmed, across a reload", async () => {
+        vi.mocked(modalState.show).mockResolvedValueOnce(true);
+
+        toggleSwitch("risk-dailyLossScope", true);
+
+        await vi.waitFor(() => expect(riskState.dailyLossScope).toBe("perAccount"));
+        riskState.reloadFromStorage();
+        remount();
+        expect(box().checked).toBe(true);
+        expect(rmsService.maybeAutoEngageKillSwitch).toHaveBeenCalled();
+    });
+
+    it("goes back to the shared limit without asking and checks the kill switch", () => {
+        riskState.setDailyLossScope("perAccount");
+        remount();
+        expect(box().checked).toBe(true);
+        vi.mocked(rmsService.maybeAutoEngageKillSwitch).mockClear();
+
+        toggleSwitch("risk-dailyLossScope", false);
+
+        expect(riskState.dailyLossScope).toBe("all");
+        expect(modalState.show).not.toHaveBeenCalled();
+        expect(rmsService.maybeAutoEngageKillSwitch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([true, false])("names a removed account only while its trades count (%s)", (removedAccount) => {
+        dailyLoss.removedAccount = removedAccount;
+        riskState.setLimit("maxDailyLossUsdt", "100");
+        remount();
+
+        const note = lookup(en, "settings.risk.dailyLossScope.removedAccount");
+        expect(host.textContent?.includes(note)).toBe(removedAccount);
     });
 });

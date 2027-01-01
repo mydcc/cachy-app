@@ -22,12 +22,16 @@ import type { JournalEntry } from "../stores/types";
 
 vi.mock("../stores/settings.svelte", () => ({
     settingsState: {
-        useUtcDateParsing: true,
     },
 }));
 
 vi.mock("../locales/i18n", () => ({
-    _: { subscribe: () => () => {} },
+    _: {
+        subscribe: (run: (translate: (key: string) => string) => void) => {
+            run((key) => key);
+            return () => {};
+        },
+    },
     get: () => (key: string) => key,
 }));
 
@@ -81,9 +85,7 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
         const csvContent = csvService.generateCSVContent([entry]);
         expect(csvContent.startsWith("data:")).toBe(false);
 
-        const parsed = csvService.parseCSVContentDetailed(csvContent, {
-            useUtcDateParsing: true,
-        });
+        const parsed = csvService.parseCSVContentDetailed(csvContent);
         expect(parsed.skippedCount).toBe(0);
         expect(parsed.entries).toHaveLength(1);
 
@@ -114,9 +116,7 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
             "t-2,invalid-date,10:00:00,ETHUSDT,Short,Lost,3000,",
         ].join("\n");
 
-        const result = csvService.parseCSVContentDetailed(csvWithoutSl, {
-            useUtcDateParsing: true,
-        });
+        const result = csvService.parseCSVContentDetailed(csvWithoutSl);
         expect(result.entries).toHaveLength(1);
         expect(result.entries[0].symbol).toBe("BTCUSDT");
         expect(result.entries[0].entryDate).toBeUndefined();
@@ -129,9 +129,7 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
             "t-f1,2026-02-01,10:00:00,BTCUSDT,Long,Won,50000,'=SUM(1+1)",
         ].join("\n");
 
-        const parsed = csvService.parseCSVContentDetailed(csvFormula, {
-            useUtcDateParsing: true,
-        });
+        const parsed = csvService.parseCSVContentDetailed(csvFormula);
         expect(parsed.entries).toHaveLength(1);
         expect(parsed.entries[0].notes).toBe("=SUM(1+1)");
 
@@ -142,8 +140,8 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
         ].join("\n");
 
         expect(() =>
-            csvService.parseCSVContentDetailed(unclosedCsv, { useUtcDateParsing: true }),
-        ).toThrow(/unclosed quoted field/i);
+            csvService.parseCSVContentDetailed(unclosedCsv),
+        ).toThrow("journal.csvBadQuote");
     });
 
     it("BUG-1047: keeps the mark of a trade without a result through a round trip", () => {
@@ -153,14 +151,11 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
                 "1,2026-12-24,10:00:00,BTCUSDT,long,Open,50000,false,2026-12-26T17:00:00.000Z",
                 "2,2026-12-24,10:00:00,ETHUSDT,long,Open,3000,false,",
             ].join("\n"),
-            { useUtcDateParsing: true },
         );
         expect(marked.unresolvedSince).toBe("2026-12-26T17:00:00.000Z");
         expect(plain.unresolvedSince).toBeUndefined();
 
-        const again = csvService.parseCSVContent(csvService.generateCSVContent([marked, plain]), {
-            useUtcDateParsing: true,
-        });
+        const again = csvService.parseCSVContent(csvService.generateCSVContent([marked, plain]));
         expect(again.map((e) => [e.status, e.unresolvedSince])).toEqual([
             ["Open", "2026-12-26T17:00:00.000Z"],
             ["Open", undefined],
@@ -174,9 +169,8 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
                 "1,2026-12-26,10:00:00,SOLUSDT,short,Won,60.12,0.0322276,0.03683799,-0.00336559,false,true",
                 "2,2026-12-26,10:00:00,SOLUSDT,short,Lost,60.12,-0.001244796,0.04020358,0.00336559,false,",
             ].join("\n"),
-            { useUtcDateParsing: true },
         );
-        const again = csvService.parseCSVContent(csvService.generateCSVContent([synced, older]), { useUtcDateParsing: true });
+        const again = csvService.parseCSVContent(csvService.generateCSVContent([synced, older]));
         for (const list of [[synced, older], again]) {
             expect(
                 list.map((e) => [e.totalNetProfit, e.totalFees, e.fundingFee, e.resultIsNet].map(String)),
@@ -194,9 +188,8 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
                 "1,2026-12-26,10:00:00,SOLUSDT,unknown,Lost,",
                 "2,2026-12-26,10:00:00,SOLUSDT,short,Lost,60.12",
             ].join("\n"),
-            { useUtcDateParsing: true },
         );
-        const again = csvService.parseCSVContent(csvService.generateCSVContent(first), { useUtcDateParsing: true });
+        const again = csvService.parseCSVContent(csvService.generateCSVContent(first));
         for (const list of [first, again]) {
             expect(list.map((e) => [e.tradeType, String(e.entryPrice)])).toEqual([["unknown", "undefined"], ["short", "60.12"]]);
         }
@@ -204,7 +197,7 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
 
     it("BUG-1047: keeps what tells a grid's result from its opening, and hides no loss behind it", () => {
         const head = "ID,Datum,Uhrzeit,Symbol,Typ,Status,Einstieg,Gesamt Netto-Gewinn,Exit Origin,Venue Position ID,Result In Close Row";
-        const parse = (rows: string[]) => csvService.parseCSVContent([head, ...rows].join("\n"), { useUtcDateParsing: true });
+        const parse = (rows: string[]) => csvService.parseCSVContent([head, ...rows].join("\n"));
         const entries = parse([
             "1,2026-12-24,10:00:00,BTCUSDT,long,Closed,50000,0,,POS-1,true",
             "2,2026-12-24,11:00:00,BTCUSDT,long,Lost,50000,-20,bot,POS-1,",
@@ -213,7 +206,7 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
             "5,2026-12-24,12:00:00,BTCUSDT,long,Closed,50000,,,,true",
             "6,2026-12-24,12:00:00,BTCUSDT,long,Closed,50000,n/a,,,true",
         ]);
-        const again = csvService.parseCSVContent(csvService.generateCSVContent(entries), { useUtcDateParsing: true });
+        const again = csvService.parseCSVContent(csvService.generateCSVContent(entries));
         for (const list of [entries, again]) {
             expect(list.map((e) => [e.exitOrigin, e.venuePositionId, e.resultInCloseRow])).toEqual([
                 [undefined, "POS-1", true],
@@ -233,13 +226,13 @@ describe("BUG-0951 — CSV export/import round-trip, precision, and error report
             "t-tf2,2026-02-01,11:00:00,ETHUSDT,Short,Lost,3000,bogus-tf",
         ].join("\n");
 
-        const parsed = csvService.parseCSVContentDetailed(csv, { useUtcDateParsing: true });
+        const parsed = csvService.parseCSVContentDetailed(csv);
         expect(parsed.entries).toHaveLength(2);
         expect(parsed.entries[0].timeframe).toBe("4h");
         expect(parsed.entries[1].timeframe).toBeUndefined();
 
         const exported = csvService.generateCSVContent(parsed.entries);
-        const reimported = csvService.parseCSVContentDetailed(exported, { useUtcDateParsing: true });
+        const reimported = csvService.parseCSVContentDetailed(exported);
         expect(reimported.entries[0].timeframe).toBe("4h");
         expect(reimported.entries[1].timeframe).toBeUndefined();
     });

@@ -28,6 +28,9 @@ describe("BUG-0556: applySymbolRefresh preserves the stop strategy", () => {
 
     beforeEach(() => {
         tradeState.resetInputs(false, false);
+        // The contract covers a refresh of the *same* symbol. What a change of
+        // symbol clears is BUG-1016 (tradeSymbolChange.test.ts).
+        tradeState.symbol = "ETHUSDT";
     });
 
     afterEach(() => {
@@ -72,7 +75,7 @@ describe("BUG-0556: applySymbolRefresh preserves the stop strategy", () => {
         tradeState.atrMode = "manual";
         tradeState.atrValue = "45.5";
 
-        tradeState.applySymbolRefresh({ symbol: "SOLUSDT" });
+        tradeState.applySymbolRefresh({ symbol: "ETHUSDT" });
 
         expect(tradeState.useAtrSl).toBe(true);
         expect(tradeState.atrMode).toBe("manual");
@@ -84,7 +87,7 @@ describe("BUG-0556: applySymbolRefresh preserves the stop strategy", () => {
         tradeState.atrMode = "auto";
         tradeState.atrValue = "45.5";
 
-        tradeState.applySymbolRefresh({ symbol: "SOLUSDT", entryPrice: "150" });
+        tradeState.applySymbolRefresh({ symbol: "ETHUSDT", entryPrice: "150" });
 
         expect(tradeState.useAtrSl).toBe(true);
         expect(tradeState.atrMode).toBe("auto");

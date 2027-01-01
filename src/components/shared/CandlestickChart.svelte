@@ -20,6 +20,7 @@
   import { Chart, type ChartConfiguration, type Plugin } from "chart.js";
   import { browser } from "$app/env";
   import "../../lib/chartSetup"; // Ensure Chart.js defaults are loaded
+  import { parseColorToRgb } from "../../lib/themeColors";
   import { _ } from "../../locales/i18n";
   import type {
     PatternDefinition,
@@ -391,13 +392,13 @@
       const yAxis = chart.scales.y;
 
       const accentColor = resolveColor("--accent-color", "#FACC15");
-      // Manually making transparency if variable not available
-      const accentRgbMatch = accentColor.match(/\d+, \d+, \d+/);
-      const accentRgb = accentRgbMatch ? accentRgbMatch[0] : "250, 204, 21";
-      const accentBgManual = `rgba(${accentRgb}, 0.2)`;
-
-      const successBg = `rgba(${resolveColor("--success-color-rgb", "34, 197, 94")}, 0.2)`;
-      const dangerBg = `rgba(${resolveColor("--danger-color-rgb", "239, 68, 68")}, 0.2)`;
+      const translucent = (color: string) => {
+        const rgb = parseColorToRgb(color);
+        return rgb ? `rgba(${rgb.join(", ")}, 0.2)` : "transparent";
+      };
+      const accentBgManual = translucent(accentColor);
+      const successBg = translucent(resolveColor("--success-color", "#0ECB81"));
+      const dangerBg = translucent(resolveColor("--danger-color", "#F6465D"));
 
       pattern.keyFeatures.forEach((feature) => {
         ctx.save();

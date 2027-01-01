@@ -191,6 +191,8 @@ import { mountLiveGrid } from "./liveGridMount";
 import { marketState } from "./market.svelte";
 import { paperState } from "./paperTrading.svelte";
 import { riskState } from "./riskLimits.svelte";
+import { settingsState } from "./settings.svelte";
+import { accountEpoch } from "../services/accountEpoch.svelte";
 
 const WASM_JS = pathToFileURL(resolve(process.cwd(), "static/wasm/technicals_wasm.js")).href;
 const WASM_BINARY = resolve(process.cwd(), "static/wasm/technicals_wasm_bg.wasm");
@@ -428,8 +430,11 @@ beforeEach(() => {
         subscribeGaps: onPrivateStreamGap,
     });
     teardown = live.teardown;
+    liveEnv = live.env;
     gridRuntime.configure(live.env);
 });
+
+let liveEnv: ReturnType<typeof mountLiveGrid>["env"];
 
 afterEach(() => {
     teardown();
@@ -491,6 +496,23 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
         },
         30_000,
     );
+
+    it("takes no position mode read with an earlier API key (BUG-1057)", async () => {
+        const settings = () => liveEnv.live!.venueSettings("BTCUSDT", settingsState.activeAccountId);
+        await vi.waitFor(async () => expect(await settings()).toMatchObject({ positionMode: "HEDGE" }), {
+            timeout: 5_000,
+        });
+        const reread = vi.spyOn(tradeService, "fetchPositionMode").mockResolvedValue(undefined);
+        try {
+            accountEpoch.rotate();
+
+            expect(await settings()).toBeNull();
+            // With a deadline: a start must not wait on a hanging read.
+            expect(reread).toHaveBeenCalledWith(expect.any(AbortSignal));
+        } finally {
+            reread.mockRestore();
+        }
+    });
 
     it(
         "places nothing after the private socket dropped mid-run until the venue was read again",
@@ -876,6 +898,21 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
         30_000,
     );
 
+    // BUG-1036: the panel reads the open orders on this sync; its own tests cover that half.
+    it("asks for a sync once the last cancel of a stop is answered", async () => {
+        await startLiveGrid();
+        const resting = () => venue.orders.filter((o) => o.done !== true).length;
+        expect(resting()).toBeGreaterThan(1);
+        const restingAtSync: number[] = [];
+        accountState.registerSyncCallback(() => restingAtSync.push(resting()));
+        try {
+            expect(await gridRuntime.stopGrid("grid-live")).toEqual({ ok: true });
+            await vi.waitFor(() => expect(restingAtSync.at(-1)).toBe(0), { timeout: 5_000 });
+        } finally {
+            accountState.registerSyncCallback(null);
+        }
+    });
+
     it(
         "audits a grid's openings and its cancels under the grid's id, and the trader's cancel as manual (BUG-0882)",
         async () => {
@@ -997,7 +1034,7 @@ describe("FEAT-0879 — a live cycle through the production path", () => {
             // The grid's own next opening is the order attempt that arms the switch.
             await vi.waitFor(() => expect(riskState.isKillSwitchEngaged).toBe(true), { timeout: 8_000 });
             expect(venue.orders.slice(placedBefore).filter((o) => o.tradeSide === "OPEN")).toEqual([]);
-            expect(riskState.lastHistorySyncAt).toBeNull();
+            expect(riskState.historySyncAt(settingsState.activeAccountId)).toBeNull();
         },
         30_000,
     );

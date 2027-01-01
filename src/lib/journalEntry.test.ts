@@ -30,6 +30,13 @@ describe("normalizeJournalEntry", () => {
     expect(typeof entry.id).toBe("string");
   });
 
+  it("does not turn an unread funding fee into a zero (BUG-1044)", () => {
+    const stored = { id: "a", date: "2026-12-26T10:00:00.000Z", status: "Won" };
+    expect(normalizeJournalEntry({ ...stored, fundingFee: null }).fundingFee).toBeUndefined();
+    expect(normalizeJournalEntry({ ...stored, fundingFee: "" }).fundingFee).toBeUndefined();
+    expect(String(normalizeJournalEntry({ ...stored, fundingFee: "0" }).fundingFee)).toBe("0");
+  });
+
   it("keeps the mark of a missing result (BUG-1047)", () => {
     const stored = { id: "a", date: "2026-12-24T10:00:00.000Z", status: "Open", unresolvedSince: "2026-12-26T17:00:00.000Z" };
     const loaded = normalizeJournalEntry(JSON.parse(JSON.stringify(stored)));
@@ -62,6 +69,15 @@ describe("normalizeJournalEntry", () => {
     it("does not move a mark that is already there", () => {
       const unresolvedSince = "2026-12-26T09:00:00.000Z";
       expect(withResultAsked({ ...open, unresolvedSince }, { status: "Lost" }, now)).toEqual({ status: "Open", unresolvedSince });
+    });
+
+    it.each([
+      ["a clock behind the venue's", undefined, "2026-12-27T12:01:00.000Z", "2026-12-27T12:01:00.000Z"],
+      ["a mark from before it opened", "2026-12-26T09:00:00.000Z", "2026-12-26T10:00:00.000Z", "2026-12-27T12:00:00.000Z"],
+      // Kept as written: the daily limit holds on a mark it cannot date.
+      ["a mark that is no time", "1", "2026-12-26T10:00:00.000Z", "1"],
+    ])("sets no mark before the opening: %s", (_case, unresolvedSince, date, expected) => {
+      expect(withResultAsked({ ...open, date, unresolvedSince }, { status: "Lost" }, now).unresolvedSince).toBe(expected);
     });
 
     it.each([

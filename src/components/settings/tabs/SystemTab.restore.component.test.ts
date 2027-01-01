@@ -196,3 +196,18 @@ describe("Restore card keyboard access (BUG-0948)", () => {
     await vi.waitFor(() => expect(uiMock.showError).toHaveBeenCalledWith("bad file"));
   });
 });
+
+describe("Restore result (BUG-1083)", () => {
+  it("shows the read-back warning as text, not as its key", async () => {
+    backupMock.restoreFromBackup.mockResolvedValueOnce({ success: true, message: "app.restoreReadbackFailed" });
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+    const input = restoreCard().querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["{}"], "backup.json")], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+
+    // The first dialog asks for confirmation, the second reports the result.
+    await vi.waitFor(() => expect(modalMock.show).toHaveBeenCalledTimes(2));
+    expect(modalMock.show.mock.calls[1]).toContain(translation("app.restoreReadbackFailed"));
+    reload.mockRestore();
+  });
+});

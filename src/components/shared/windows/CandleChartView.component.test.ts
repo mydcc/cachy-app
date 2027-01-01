@@ -39,6 +39,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
+import { createChart } from "lightweight-charts";
 import type { MarketData } from "../../../stores/market/types";
 import { makeReactiveProps } from "./reactiveProps.helper.svelte.ts";
 
@@ -374,6 +375,110 @@ describe("BUG-0248 — CandleChartView live tick reactivity (fast path)", () => 
         await settle();
 
         expect(chart.candleSeries.setData).toHaveBeenCalled();
+    });
+
+    it("takes the candle colours, borders included, from the theme (BUG-1066)", async () => {
+        const root = document.documentElement.style;
+        root.setProperty("--success-color", "#010203");
+        root.setProperty("--danger-color", "#040506");
+        try {
+            component = mount(CandleChartView, {
+                target: host,
+                props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+            }) as never;
+            await settle();
+
+            expect(vi.mocked(createChart).mock.calls[0]?.[1]).toMatchObject({
+                layout: { panes: { separatorColor: expect.any(String) } },
+            });
+            const [, options] = chart.chart.addSeries.mock.calls[0] as unknown as [unknown, object];
+            expect(options).toMatchObject({
+                upColor: "#010203",
+                borderUpColor: "#010203",
+                wickUpColor: "#010203",
+                downColor: "#040506",
+                borderDownColor: "#040506",
+                wickDownColor: "#040506",
+            });
+        } finally {
+            root.removeProperty("--success-color");
+            root.removeProperty("--danger-color");
+        }
+    });
+
+    // No theme is loaded here, so every token is unreadable.
+    it("draws with the earlier colours when no theme colour can be read (BUG-1066)", async () => {
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const crosshair = { color: "rgba(255, 255, 255, 0.2)" };
+        const grid = { color: "rgba(255, 255, 255, 0.05)" };
+        expect(vi.mocked(createChart).mock.calls[0]?.[1]).toMatchObject({
+            layout: { textColor: "#d1d4dc" },
+            grid: { vertLines: grid, horzLines: grid },
+            rightPriceScale: { borderColor: "rgba(255, 255, 255, 0.1)" },
+            crosshair: { vertLine: crosshair, horzLine: crosshair },
+        });
+
+        const root = document.documentElement;
+        chart.chart.applyOptions.mockClear();
+        try {
+            root.classList.add("theme-test");
+            await settleUntil(() => chart.chart.applyOptions.mock.calls.length > 0);
+            expect(chart.chart.applyOptions).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    layout: expect.objectContaining({ textColor: "#d1d4dc" }),
+                    crosshair: {
+                        vertLine: expect.objectContaining(crosshair),
+                        horzLine: expect.objectContaining(crosshair),
+                    },
+                }),
+            );
+        } finally {
+            root.classList.remove("theme-test");
+        }
+    });
+
+    it("recolours only when a chart colour changed, not on any style change (BUG-1066)", async () => {
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const root = document.documentElement;
+        // The observer reports in a microtask and recolours in the next frame.
+        const frame = async () => {
+            // Let the observer request its frame first, so ours runs after it.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            await settle();
+        };
+        try {
+            root.classList.add("theme-test");
+            await frame();
+            chart.chart.applyOptions.mockClear();
+            chart.candleSeries.applyOptions.mockClear();
+
+            root.style.setProperty("--bg-blur", "4px");
+            await frame();
+
+            expect(chart.chart.applyOptions).not.toHaveBeenCalled();
+            expect(chart.candleSeries.applyOptions).not.toHaveBeenCalled();
+
+            root.style.setProperty("--info-color", "#010203");
+            await frame();
+
+            expect(chart.candleSeries.applyOptions).toHaveBeenCalled();
+        } finally {
+            root.style.removeProperty("--bg-blur");
+            root.style.removeProperty("--info-color");
+            root.classList.remove("theme-test");
+        }
     });
 
     it("triggers candleSeries.update() on in-place updates to the forming candle", async () => {
@@ -804,10 +909,10 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
             },
         ] as never;
 
-        vi.spyOn(tpSlState, "plansFor").mockReturnValue({
-            profit: { orderId: "tp-1", symbol: "BTCUSDT", planType: "PROFIT", triggerPrice: "120", status: "NEW" } as never,
-            loss: { orderId: "sl-1", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "90", status: "NEW" } as never,
-        });
+        vi.spyOn(tpSlState, "ordersFor").mockReturnValue([
+            { orderId: "tp-1", symbol: "BTCUSDT", planType: "PROFIT", triggerPrice: "120", status: "NEW" } as never,
+            { orderId: "sl-1", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "90", status: "NEW" } as never,
+        ]);
         vi.spyOn(tpSlState, "ensureFresh").mockResolvedValue(undefined);
         vi.spyOn(tpSlState, "invalidate").mockImplementation(() => {});
     }
@@ -828,6 +933,34 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
 
         const prices = [...chart.priceLines.values()].map((l) => l.price).sort((a, b) => a - b);
         expect(prices).toEqual([80, 90, 100, 100, 120]); // Liq, SL, Entry, B/E, TP
+    });
+
+    it("measures each level on its own position, on both sides of a hedge account (BUG-1058/1059)", async () => {
+        seedPositionAndPlans();
+        const long = accountState.positions[0];
+        accountState.positions = [
+            long,
+            { ...long, positionId: "p-2", side: "short", size: new Decimal(4), entryPrice: new Decimal(130) },
+        ] as never;
+        const plan = (orderId: string, positionId: string, triggerPrice: string, qty?: string) =>
+            ({ orderId, symbol: "BTCUSDT", planType: "PROFIT", positionId, triggerPrice, qty, status: "NEW" }) as never;
+        vi.mocked(tpSlState.ordersFor).mockReturnValue([
+            plan("long-part", "p-1", "120", "0.5"),
+            plan("short-all", "p-2", "110"),
+            plan("orphan", "gone", "140"),
+        ]);
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const titles = [...chart.priceLines.values()].map((l) => l.title).filter((t) => t.startsWith("TP"));
+        expect(titles.sort()).toEqual([
+            "TP Long: 120 (+20.00% / +10.00)",
+            "TP Short: 110 (-15.38% / +80.00)",
+            "TP: 140",
+        ]);
     });
 
     it("titles the position lines with the translated labels, not English literals", async () => {
@@ -880,6 +1013,95 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
         expect(entryCallProfit?.[0].color).toBe("#26a69a");
     });
 
+    const entryLine = () =>
+        [...chart.priceLines.values()].find((line) => line.title === "Einstieg");
+
+    it("recolours the existing Entry line when the position turns profitable (BUG-1066)", async () => {
+        seedPositionAndPlans(new Decimal(-5));
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+        expect(entryLine()?.color).toBe("#ef5350");
+
+        seedPositionAndPlans(new Decimal(5));
+        await settle();
+
+        expect(entryLine()?.color).toBe("#26a69a");
+    });
+
+    it("recolours the existing Entry line on a theme switch (BUG-1066)", async () => {
+        seedPositionAndPlans(new Decimal(5));
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+
+        const root = document.documentElement;
+        try {
+            root.style.setProperty("--success-color", "#010203");
+            // A theme switch changes the class on <html>.
+            root.classList.add("theme-test");
+            await settleUntil(() => entryLine()?.color === "#010203");
+        } finally {
+            root.style.removeProperty("--success-color");
+            root.classList.remove("theme-test");
+        }
+    });
+
+    it("recolours every line, the candle borders and the separator on a theme switch (BUG-1066)", async () => {
+        seedPositionAndPlans(new Decimal(5));
+        accountState.openOrders = [
+            { orderId: "o-1", symbol: "BTCUSDT", type: "limit", side: "buy", price: new Decimal(70) } as never,
+        ];
+        component = mount(CandleChartView, {
+            target: host,
+            props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
+        }) as never;
+        await settle();
+        const lines = () =>
+            [...chart.priceLines.values()]
+                .map((line) => [line.price, (line as { color?: string }).color] as const)
+                .sort(([a, x], [b, y]) => a - b || String(x).localeCompare(String(y)));
+        expect(lines().map(([price]) => price)).toEqual([70, 80, 90, 100, 100, 120]);
+
+        const root = document.documentElement;
+        const tokens = {
+            "--success-color": "#010101",
+            "--danger-color": "#020202",
+            "--warning-color": "#030303",
+            "--text-secondary": "#040404",
+            "--border-color": "#050505",
+        };
+        try {
+            for (const [name, value] of Object.entries(tokens)) root.style.setProperty(name, value);
+            root.classList.add("theme-test");
+            await settleUntil(() => lines().some(([, color]) => color === "#010101"));
+
+            expect(lines()).toEqual([
+                [70, "#040404"], // pending order
+                [80, "#020202"], // liquidation
+                [90, "#020202"], // stop loss
+                [100, "#010101"], // entry, in profit
+                [100, "#030303"], // break-even
+                [120, "#010101"], // take profit
+            ]);
+            expect(chart.chart.applyOptions).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    layout: expect.objectContaining({ panes: { separatorColor: "#050505" } }),
+                }),
+            );
+            expect(chart.candleSeries.applyOptions).toHaveBeenCalledWith(
+                expect.objectContaining({ borderUpColor: "#010101", borderDownColor: "#020202" }),
+            );
+        } finally {
+            for (const name of Object.keys(tokens)) root.style.removeProperty(name);
+            root.classList.remove("theme-test");
+        }
+    });
+
     it("submits modifyTpSlOrder through the exchange adapter on drop", async () => {
         seedPositionAndPlans();
         component = mount(CandleChartView, {
@@ -915,9 +1137,9 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
         seedPositionAndPlans();
         // The line is built from a real leg id (`<baseId>-sl`), not the
         // placeholder `sl-1` seedPositionAndPlans uses.
-        vi.mocked(tpSlState.plansFor).mockReturnValue({
-            loss: { orderId: "9001-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "90", status: "NEW" } as never,
-        });
+        vi.mocked(tpSlState.ordersFor).mockReturnValue([
+            { orderId: "9001-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "90", status: "NEW" } as never,
+        ]);
         component = mount(CandleChartView, {
             target: host,
             props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
@@ -925,8 +1147,8 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
         await settle();
 
         // The row is gone by drop time — pruned, not yet hydrated, or removed
-        // mid-drag — so plansFor() can no longer supply `sourceOrderId`.
-        vi.mocked(tpSlState.plansFor).mockReturnValue({});
+        // mid-drag — so ordersFor() can no longer supply `sourceOrderId`.
+        vi.mocked(tpSlState.ordersFor).mockReturnValue([]);
 
         const container = host.querySelector(".chart-container") as HTMLElement;
         vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
@@ -952,9 +1174,9 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
         seedPositionAndPlans();
         // Render time: the draggable SL line belongs to the pending bracket
         // (`9001`), so its leg id is `9001-sl`.
-        vi.mocked(tpSlState.plansFor).mockReturnValue({
-            loss: { orderId: "9001-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "90", status: "NEW", sourceOrderId: "9001" } as never,
-        });
+        vi.mocked(tpSlState.ordersFor).mockReturnValue([
+            { orderId: "9001-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "90", status: "NEW", sourceOrderId: "9001" } as never,
+        ]);
         component = mount(CandleChartView, {
             target: host,
             props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
@@ -962,11 +1184,11 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
         await settle();
 
         // Drop time: the store now answers with the coexisting position plan
-        // (`9002`). The symbol-level lookup (`plansFor` is keyed by symbol
+        // (`9002`). The symbol-level lookup (the store is keyed by symbol
         // alone) must not hijack the bracket's line.
-        vi.mocked(tpSlState.plansFor).mockReturnValue({
-            loss: { orderId: "9002-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "90", status: "NEW", sourceOrderId: "9002" } as never,
-        });
+        vi.mocked(tpSlState.ordersFor).mockReturnValue([
+            { orderId: "9002-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "90", status: "NEW", sourceOrderId: "9002" } as never,
+        ]);
 
         const container = host.querySelector(".chart-container") as HTMLElement;
         vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
@@ -1146,14 +1368,14 @@ describe("FEAT-0247 — dragging a chart TP/SL line", () => {
             realizedPnl: new Decimal(0),
         });
         // Render time: the draggable SL line belongs to the short leg's plan.
-        // seedPositionAndPlans spies plansFor; the lines below re-point it.
+        // seedPositionAndPlans spies ordersFor; the lines below re-point it.
         seedPositionAndPlans();
         accountState.positions = [leg("p-long", "long", 100), leg("p-short", "short", 200)] as never;
         // At a market of 200 a stop at 210 suits only the short leg.
         marketState.data["BTCUSDT"].markPrice = new Decimal(200);
-        vi.mocked(tpSlState.plansFor).mockReturnValue({
-            loss: { orderId: "8801-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "190", status: "NEW", sourceOrderId: "8801", positionId: "p-short" } as never,
-        });
+        vi.mocked(tpSlState.ordersFor).mockReturnValue([
+            { orderId: "8801-sl", symbol: "BTCUSDT", planType: "LOSS", triggerPrice: "190", status: "NEW", sourceOrderId: "8801", positionId: "p-short" } as never,
+        ]);
         component = mount(CandleChartView, {
             target: host,
             props: { symbol: "BTCUSDT", timeframe: "1m", window: fakeWindow },
@@ -1721,7 +1943,7 @@ describe("FEAT-0395 — creating an alert from the chart", () => {
         await mountChart();
         await rightClickAt(60500);
 
-        expect(menuItem()?.textContent).toContain("60500");
+        expect(menuItem()?.textContent).toContain("60,500");
     });
 
     it("hands the clicked level to the panel as a crossing", async () => {
@@ -1775,7 +1997,7 @@ describe("FEAT-0395 — creating an alert from the chart", () => {
         );
         await settle();
 
-        expect(menuItem()?.textContent).toContain("60050");
+        expect(menuItem()?.textContent).toContain("60,050");
     });
 
     it("also opens on Shift+F10, the other context-menu shortcut", async () => {
@@ -2024,12 +2246,12 @@ describe("BUG-0660 — paper TP/SL drag addresses the plan row, not the syntheti
     /*
      * `vi.spyOn` implementations outlive the test that created them — the
      * config sets `clearMocks: false` and there is no `restoreMocks` — so the
-     * FEAT-0247 block's `plansFor` / `ensureFresh` spies would otherwise still
+     * FEAT-0247 block's `ordersFor` / `ensureFresh` spies would otherwise still
      * be in place here. This block needs the *real* store: the defect is
      * precisely what the store knows and the drop path fails to use.
      */
     beforeEach(() => {
-        for (const method of [tpSlState.plansFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
+        for (const method of [tpSlState.ordersFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
             (method as unknown as { mockRestore?: () => void }).mockRestore?.();
         }
         // Re-spied so the post-drop refetch stays observable. A no-op keeps the
@@ -2104,7 +2326,7 @@ describe("BUG-0660 — paper TP/SL drag addresses the plan row, not the syntheti
 
     /**
      * Two TP legs on one symbol: the dragged line's owner is not the first one.
-     * `plansFor` is first-pick per leg type (BUG-0524), so this is the shape
+     * A symbol can rest several plans per leg type (BUG-0524), so this is the shape
      * where the BUG-0385 ownership comparison has to decide, not the store
      * lookup alone — and where picking the wrong row would modify a real plan
      * the trader never touched.
@@ -2124,7 +2346,7 @@ describe("BUG-0660 — paper TP/SL drag addresses the plan row, not the syntheti
                 orderId: "paper-tpsl-4-tp",
                 symbol: "BTCUSDT",
                 planType: "PROFIT",
-                triggerPrice: "125",
+                triggerPrice: "140",
                 status: "NEW",
                 sourceOrderId: "paper-tpsl-4",
                 positionId: "paper-1",
@@ -2239,24 +2461,8 @@ describe("BUG-0660 — paper TP/SL drag addresses the plan row, not the syntheti
     it("addresses the dragged line's own row when the store shifts under it (BUG-0385)", async () => {
         const container = await mountWithPlanRow(PAPER_GROUP, seedTwoTpRows);
 
-        // Render time the chart drew the first-pick TP leg; at drop time the
-        // symbol now resolves to the *other* plan. This is the BUG-0385 shape,
-        // and the one combination neither the old tests nor the store lookup
-        // covered alone: the store holds the dragged row, `plansFor` names a
-        // different one. The drag must still address the line the trader
-        // actually moved, not the plan the symbol happens to resolve to.
-        vi.spyOn(tpSlState, "plansFor").mockReturnValue({
-            profit: {
-                orderId: "paper-tpsl-4-tp",
-                symbol: "BTCUSDT",
-                planType: "PROFIT",
-                triggerPrice: "125",
-                status: "NEW",
-                sourceOrderId: "paper-tpsl-4",
-                positionId: "paper-1",
-            },
-        } as never);
-
+        // Both take-profits have a line (BUG-1058); the drag must address the
+        // one the trader moved, never the other plan of the symbol.
         dragLine(container, 120, 135);
         await settle();
 
@@ -2289,7 +2495,7 @@ describe("BUG-0661 — a failed post-drag refetch is visible on the chart", () =
         // config sets `clearMocks: false`, no `restoreMocks`), so the
         // FEAT-0247 block's spies would still be in place. This block needs
         // the real store: the defect is that a real fetch failed.
-        for (const method of [tpSlState.plansFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
+        for (const method of [tpSlState.ordersFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
             (method as unknown as { mockRestore?: () => void }).mockRestore?.();
         }
         accountState.positions = [
@@ -2425,7 +2631,7 @@ describe("BUG-0661 — a failed post-drag refetch is visible on the chart", () =
  */
 describe("BUG-0663 — a TP/SL drag obeys the modify-order confirmation policy", () => {
     beforeEach(() => {
-        for (const method of [tpSlState.plansFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
+        for (const method of [tpSlState.ordersFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
             (method as unknown as { mockRestore?: () => void }).mockRestore?.();
         }
         accountState.positions = [
@@ -2634,7 +2840,7 @@ describe("BUG-0662 — the drag validates against the plan's own position", () =
         // The FEAT-0247 and BUG-0660 blocks leave `vi.spyOn` implementations
         // behind (`clearMocks: false`, no `restoreMocks`). This block needs the
         // real store and the real position resolution.
-        for (const method of [tpSlState.plansFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
+        for (const method of [tpSlState.ordersFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
             (method as unknown as { mockRestore?: () => void }).mockRestore?.();
         }
     });
@@ -2772,7 +2978,7 @@ describe("BUG-0662 — the drag validates against the plan's own position", () =
  */
 describe("BUG-0969 — chart TP/SL drag error surfacing and synthetic leg id refusal", () => {
     beforeEach(() => {
-        for (const method of [tpSlState.plansFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
+        for (const method of [tpSlState.ordersFor, tpSlState.ensureFresh, tpSlState.invalidate]) {
             (method as unknown as { mockRestore?: () => void }).mockRestore?.();
         }
         confirmationPolicyStore.reset();

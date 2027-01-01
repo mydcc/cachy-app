@@ -2,7 +2,8 @@
 id: BUG-1028
 title: "Number fields treat a comma and a missing zero differently"
 type: bug
-status: specced
+status: done
+assignee: opencode
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -63,13 +64,52 @@ would size or place an order differently from what was typed.
 
 ## Acceptance criteria
 
-- [ ] A test with `.5` and `,5` in the grid form fails without the fix
-- [ ] The multiplier and account balance examples have a test, or are recorded as
+- [x] A test with `.5` and `,5` in the grid form fails without the fix
+- [x] The multiplier and account balance examples have a test, or are recorded as
       not reproducible
-- [ ] Every number field in the Automation window follows the shared rule
-- [ ] Other number fields are checked and deviations are listed here
-- [ ] Unreadable input is kept and marked, never replaced or emptied
+- [x] Every number field in the Automation window follows the shared rule
+- [x] Other number fields are checked and deviations are listed here
+- [x] Unreadable input is kept and marked, never replaced or emptied
+
+## Done
+
+On branch `fix/bug-1028-comma-input`. The rule is `readNumberText` in
+`utils/inputUtils.ts`: a single comma or point is the decimal separator, so
+`1,000` reads as 1. Text with two separators or any other character is kept,
+marked and not used. The account fields then count as 0, so no size is
+calculated from a value that is no longer on screen.
+
+Causes of the two main form examples: the multiplier field was rewritten on
+leaving without telling the form, which then restored the old value; the
+account balance handler rejected the comma before it was turned into a point.
+
+Deviations outside the shared rule:
+
+- Indicator periods, window lookbacks and regime period/lookback in the
+  Automation window are whole counts. They take no separator and keep the
+  previous value.
+- Paper trading and risk limit settings: the store refuses a comma and `,5`,
+  and the field is marked.
+- Add to position, partial close and TP/SL price fields: a comma shows an
+  inline error; the TP/SL price field then shows the previous value again.
+- Margin and leverage dialogs: a comma is not converted.
+- Fee fields: an unreadable fee is marked and the previous fee stays in force.
+- Native `type="number"` fields (indicator settings, AI, system and layout
+  settings, TP/SL dialogs): the browser decides.
 
 ## Out of scope
 
 How numbers are displayed outside input fields.
+
+Decided by the trader (2026-12-28): a typed comma is the decimal sign; a pasted text
+with a comma is refused with a message and the field keeps its value.
+
+### One rule for every field (2026-12-28)
+
+- `src/config/numberInput.ts` holds the rule; `guardNumberFields` applies it to every number field.
+- Like the Bitunix form, typed keys other than digits, `.` and `,` are ignored; `data-signed` fields also take a minus.
+- The unresolved-result dialog uses the same rule: `1.200` is now read as 1.2 and no longer refused.
+- `src/tests/numberFields.structure.test.ts` fails for a new field that is neither marked as a number nor listed as something else.
+- Exchange and AI values are not input: BUG-1067.
+- Not covered: a comma committed by an input-method composition.
+- Not checked: WebKit; Bitunix with a second decimal point or a pasted `1.000`.

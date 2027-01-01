@@ -21,6 +21,7 @@
   import Button from "../shared/Button.svelte";
   import { _ } from "../../locales/i18n";
   import { trackCustomEvent } from "../../services/trackingService";
+  import { groupThousands } from "../../lib/i18n/formatDecimal";
 
   interface Props {
     isPositionSizeLocked: boolean;
@@ -109,7 +110,7 @@
       class="result-value text-lg"
       style:color={isMarginExceeded
         ? "var(--danger-ink)"
-        : "var(--success-ink)"}>{positionSize}</span
+        : "var(--success-ink)"}>{groupThousands(positionSize)}</span
     >
   </div>
   {#if isMarginExceeded}
@@ -129,7 +130,7 @@
       </Tooltip>
     </div>
     <span id="netLoss" class="result-value" style:color="var(--danger-ink)"
-      >{netLoss}</span
+      >{groupThousands(netLoss)}</span
     >
   </div>
   <div class="result-item">
@@ -142,7 +143,7 @@
       id="requiredMargin"
       class="result-value"
       style:color={isMarginExceeded ? "var(--danger-ink)" : ""}
-      >{requiredMargin}</span
+      >{groupThousands(requiredMargin)}</span
     >
   </div>
   <div class="result-item">
@@ -151,7 +152,7 @@
         <span>{$_("dashboard.summaryResults.entryFeeLabel")}</span>
       </Tooltip>
     </div>
-    <span id="entryFee" class="result-value">{entryFee}</span>
+    <span id="entryFee" class="result-value">{groupThousands(entryFee)}</span>
   </div>
   <div class="result-item">
     <span class="result-label">
@@ -159,7 +160,7 @@
         <span>{$_("dashboard.summaryResults.estimatedLiquidationPriceLabel")}</span>
       </Tooltip>
     </span>
-    <span id="liquidationPrice" class="result-value">{liquidationPrice}</span>
+    <span id="liquidationPrice" class="result-value">{groupThousands(liquidationPrice)}</span>
   </div>
   <div class="result-item">
     <span class="result-label">
@@ -170,7 +171,7 @@
     <span
       id="breakEvenPrice"
       class="result-value"
-      style:color="var(--warning-ink)">{breakEvenPrice}</span
+      style:color="var(--warning-ink)">{groupThousands(breakEvenPrice)}</span
     >
   </div>
 </div>

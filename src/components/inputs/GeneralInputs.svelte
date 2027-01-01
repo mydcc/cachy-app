@@ -295,7 +295,7 @@
         <div class="flex items-center justify-between gap-2">
           <span
             id="fees-label"
-            class="text-[11px] font-medium text-[var(--text-secondary)]"
+            class="text-11px font-medium text-[var(--text-secondary)]"
             >{$_("dashboard.generalInputs.fees")}</span
           >
           <span class="fee-badge" data-provenance={dominantProvenance}
@@ -344,7 +344,7 @@
     gap: 0.375rem;
     white-space: nowrap;
     min-width: 0;
-    padding: var(--space-2) 0.5rem;
+    padding: var(--space-2) var(--space-2);
     font-size: var(--text-xs);
     border-radius: var(--radius-md);
     border: 1px solid var(--border-color);
@@ -355,7 +355,7 @@
   .fee-dot {
     width: 0.375rem;
     height: 0.375rem;
-    border-radius: 9999px;
+    border-radius: var(--radius-full);
     flex-shrink: 0;
     background-color: var(--text-tertiary);
   }

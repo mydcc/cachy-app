@@ -18,14 +18,21 @@
 import { parseTimestamp, generateId } from "../utils/utils";
 import { journalState } from "../stores/journal.svelte";
 import { readGridStates, readGrids } from "./alertEngine/gridStore";
-import { createLiveGridJournalIndex, liveGridHeldSides } from "./alertEngine/liveGrid";
+import {
+  createLiveGridJournalIndex,
+  liveGridHeldSides,
+  liveGridMayBook,
+  type ClosedVenuePosition,
+} from "./alertEngine/liveGrid";
+import { gridsOwingFills } from "./alertEngine/liveGridFillHold";
 import { riskState } from "../stores/riskLimits.svelte";
 import { uiState } from "../stores/ui.svelte";
 import { settingsState } from "../stores/settings.svelte";
-import { keysForActiveAccount } from "../stores/settings/accounts";
+import { activeAccountFor, keysForActiveAccount } from "../stores/settings/accounts";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { apiService } from "./apiService";
 import type { JournalEntry } from "../stores/types";
+import { markOf } from "../lib/journalEntry";
 import { UNKNOWN_DIRECTION, directionOfSide, type TradeDirection } from "../lib/tradeDirection";
 import { Decimal } from "decimal.js";
 import { get } from "svelte/store";
@@ -42,22 +49,35 @@ import {
   type SyncOrderSource,
 } from "../utils/exchange/venueQueries";
 import { ORDERS_PAGE_SIZE, readOrderHistory } from "./syncOrderHistory";
+import { entryStopOutcomeOf, type EntryOrder } from "./syncEntryStop";
+import {
+  currentStopField,
+  endedStopOf,
+  readRestingStops,
+  restingStopOf,
+  type TpSlStopRow,
+} from "./syncCurrentStop";
+import { backfillStops } from "./syncStopBackfill";
 import type { Kline } from "./technicalsTypes";
 import {
   awaitsResult,
   closeOpenEntry,
+  replacedStop,
+  riskFigures,
   closedElsewhere,
   entryOf,
   fundingCost,
   holdsFiguresOf,
   isUnreadable,
+  storedFunding,
   venueAmount,
   venueResult,
   withoutResult,
   isSyncedEntry,
   namesCloseTime,
   gridBookedResult,
-  gridRowsOf,
+  hasGridRowsBeside,
+  isGridRow,
   openFallbackId,
   settledWithoutId,
   openPositionNote,
@@ -91,19 +111,6 @@ interface RawSyncPosition {
   maxQty?: string | number;
   amount?: string | number;
   size?: string | number;
-  stopLossPrice?: string | number;
-  sl?: string | number;
-}
-
-// Raw Bitunix order payload as returned by /api/sync/orders, restricted to
-// the fields used here to derive stop-loss prices for history positions.
-interface RawSyncOrder {
-  symbol: string;
-  type: string;
-  stopPrice?: string | number;
-  triggerPrice?: string | number;
-  createTime?: number;
-  updateTime?: number;
 }
 
 // --- Helper Functions for Optimization ---
@@ -217,7 +224,10 @@ export const syncService = {
     // deliberate pause between kline batches, so a switch lands inside it
     // routinely rather than exceptionally.
     const session = accountEpoch.current();
-    const syncAccountId = settings.activeAccountId;
+    // The account whose keys are read, which is what the entries and the sync
+    // mark belong to; the stored id may name an account of the other venue.
+    const syncAccountId =
+      activeAccountFor(settings.accounts, settings.activeAccountId, "bitunix")?.id ?? settings.activeAccountId;
     const syncProvider = settings.apiProvider;
     if (!bitunixKeys.key || !bitunixKeys.secret) {
       uiState.showError("settings.apiKeysRequired");
@@ -258,7 +268,7 @@ export const syncService = {
           queryParams: buildSyncOrdersQueryParams(query),
         });
         if (!response.ok) throw new Error("apiErrors.fetchFailed");
-        return (await response.json()) as { data?: RawSyncOrder[]; nextEndTime?: number | null };
+        return (await response.json()) as { data?: EntryOrder[]; nextEndTime?: number | null };
       };
 
       /** One closed position by its id; `undefined` when the venue lists none, throws when it cannot be read. */
@@ -322,6 +332,9 @@ export const syncService = {
       const historyPositions = historyResult.data;
 
       let isPartialSync = false;
+      const unassignedStops = new Set<string>();
+      const notedStops = new Set<string>();
+      const unsizedPositions = new Set<string>();
       // A non-critical endpoint degrades to an empty result instead of
       // aborting the whole sync, so valid history trades are still imported.
       const unwrapOptional = async (
@@ -359,7 +372,21 @@ export const syncService = {
       const pendingPositions = (openPositionsRead ? pendingResult?.data : []) as RawSyncPosition[];
 
       // 3. Orders (non-critical) — the walk ran alongside the batch above.
-      const { orders, incomplete: incompleteLists, completeFrom } = await ordersPromise;
+      const { incomplete: incompleteLists, lists: orderLists } = await ordersPromise;
+
+      // BUG-1045: the stops resting now, asked for only when a position is open.
+      const restingStops = pendingPositions.length > 0 ? await readRestingStops(signingKeys, appFetch) : [];
+      const restingStopFor = (p: RawSyncPosition) => {
+        // Reported only where an entry is written that needed the list.
+        if (restingStops === null) isPartialSync = true;
+        return currentStopField(
+          restingStopOf(restingStops, {
+            positionId: String(p.positionId ?? ""),
+            symbol: p.symbol,
+            size: priceOf(p.qty, p.size),
+          }),
+        );
+      };
 
       // FEAT-0253 — learn this account's real maker/taker rates from the fills
       // the broker actually charged it. Awaited so the calculator has the
@@ -373,31 +400,6 @@ export const syncService = {
       let newEntries: JournalEntry[] = [];
       let addedCount = 0;
       let refreshedCount = 0;
-      const symbolSlMap: Record<string, Array<{ slPrice: Decimal; ctime: number }>> = {};
-
-      // Build SL Map
-      orders.forEach((o) => {
-        if (
-          o.type === "STOP_MARKET" ||
-          o.type === "TAKE_PROFIT_MARKET" ||
-          o.type === "STOP_LIMIT"
-        ) {
-          const ctime = parseTimestamp(o.createTime || o.updateTime);
-          // A missing order could be the later stop (BUG-1049).
-          if (ctime < completeFrom) return;
-          if (!symbolSlMap[o.symbol]) symbolSlMap[o.symbol] = [];
-          symbolSlMap[o.symbol].push({
-            slPrice: new Decimal(o.stopPrice || o.triggerPrice || 0),
-            ctime,
-          });
-        }
-      });
-
-      // Sort SL candidates
-      Object.keys(symbolSlMap).forEach((k) => {
-        symbolSlMap[k].sort((a, b) => a.ctime - b.ctime);
-      });
-
       // Ensure IndexedDB journal hydration is complete before deduplicating or
       // replacing synced entries (ADR-0036 / H2).
       await journalState.ready;
@@ -408,10 +410,12 @@ export const syncService = {
 
       // FEAT-0879 review #8: a live grid journals its own position fill by
       // fill, fees included. Imported again as one position, its loss would
-      // count twice against the day's limit, so the sync leaves it alone.
+      // count twice against the day's limit, so the sync leaves it alone. A
+      // paper row never counts, so it must not hide a real position.
       const allStoredJournal = journalState.allStoredEntries();
       const gridPositionIds = new Set(
         allStoredJournal
+          .filter((j) => j.isPaper !== true)
           .map((j) => j.venuePositionId)
           .filter((id): id is string => typeof id === "string" && id !== ""),
       );
@@ -420,10 +424,17 @@ export const syncService = {
       // names its position, so no entry carries the id yet; the side a
       // running live grid holds is its own all the same.
       let liveHeld = new Set<string>();
+      // BUG-1055: a grid can also write a closed position's rows after this
+      // sync. Grids that cannot be read may book any of them.
+      let gridMayBook: (position: ClosedVenuePosition) => boolean = () => true;
       try {
-        liveHeld = liveGridHeldSides(readGrids(), readGridStates(), settingsState.activeAccountId);
+        const grids = readGrids();
+        const states = readGridStates();
+        const owing = gridsOwingFills(grids);
+        liveHeld = liveGridHeldSides(grids, states, syncAccountId);
+        gridMayBook = (position) => liveGridMayBook(grids, states, owing, syncAccountId, position);
       } catch (e) {
-        console.warn("[Sync] Live grids could not be read; their open positions are left alone", e);
+        console.warn("[Sync] Live grids could not be read; their positions are left alone", e);
         liveHeld = new Set(["*"]);
       }
       // A position whose side cannot be read may be the grid's on either side.
@@ -468,7 +479,7 @@ export const syncService = {
           continue;
         }
 
-        const funding = venueAmount(p.funding) ?? new Decimal(0);
+        const funding = venueAmount(p.funding);
 
         const pendingEntry: JournalEntry = {
           id: generateId(),
@@ -481,9 +492,10 @@ export const syncService = {
           entryPrice: priceOf(p.avgOpenPrice, p.entryPrice),
           exitPrice: new Decimal(0), // Open
           stopLossPrice: new Decimal(0), // Pending
+          ...restingStopFor(p),
           totalNetProfit: new Decimal(p.unrealizedPNL || 0), // Unrealized
           totalFees: new Decimal(0), // Fees usually not final for open pos
-          notes: openPositionNote(funding.toFixed(4)),
+          notes: openPositionNote(funding?.toFixed(4) ?? "—"),
           positionSize: new Decimal(p.qty || p.size || 0),
           isManual: false,
           totalRR: new Decimal(0),
@@ -495,7 +507,7 @@ export const syncService = {
           targets: [],
           calculatedTpDetails: [],
           tags: [],
-          fundingFee: fundingCost(p),
+          fundingFee: storedFunding(p),
           resultIsNet: true,
         };
         newEntries.push(pendingEntry);
@@ -504,6 +516,18 @@ export const syncService = {
 
       // --- Process History (Optimized Parallel Batching) ---
       const existingHistoryIds = journalState.allStoredTradeIds();
+      // BUG-1054: a grid's row names a position without holding its result for
+      // certain. Those are compared below. An entry's own id hides a record, but
+      // not a paper row's; a row that names a position without being a grid's
+      // hides it again further down.
+      // Rows of every account: one exchange account can be set up twice in the
+      // app, and the daily loss counts them all.
+      const gridRows = allStoredJournal.filter(isGridRow);
+      const namedByGrid = new Set(gridRows.flatMap((j) => (j.venuePositionId ? [j.venuePositionId] : [])));
+      const ownIds = new Set(
+        allStoredJournal.filter((j) => j.isPaper !== true).flatMap((j) => [String(j.tradeId), String(j.id)]),
+      );
+      for (const id of existingHistoryIds) if (!ownIds.has(id)) existingHistoryIds.delete(id);
 
       // BUG-1047: entries of positions the venue no longer lists as open wait
       // for their result, so their ids must not hide it. One whose result a
@@ -536,7 +560,7 @@ export const syncService = {
       // Also exclude positions already tracked as pending to avoid duplicates
       // when the same positionId appears in both pending and history responses
       for (const id of stillOpenIds) existingHistoryIds.add(id);
-      for (const id of gridPositionIds) existingHistoryIds.add(id);
+      for (const id of gridPositionIds) if (!namedByGrid.has(id)) existingHistoryIds.add(id);
 
       const anyGridRows = createLiveGridJournalIndex(
         allStoredJournal,
@@ -544,19 +568,31 @@ export const syncService = {
       );
       // Waiting entries whose position the venue lists as closed, without a result or a close time.
       const closedUnnamed = new Map<JournalEntry, RawSyncPosition>();
+      // Closed positions whose result a grid's rows do not hold, or not yet:
+      // booked they could count twice, dropped their loss would vanish.
+      const besideOtherResult = new Set<RawSyncPosition>();
       const isUnbooked = (p: RawSyncPosition): boolean => {
         const side = directionOf(p);
         // An entry only goes for a result the grid has booked and the venue confirms.
         const result = venueResult(p);
         let held = entryOf(unresolved, p);
-        // A record without an id cannot name the grid's position, whose rows may carry one.
+        const named = namedByGrid.has(String(p.positionId));
+        const lifetime = {
+          symbol: p.symbol,
+          openedAt: parseTimestamp(p.ctime),
+          closedAt: parseTimestamp(p.mtime || p.ctime),
+        };
+        // Without a side only the id tells: the rows may be the other side's. A
+        // record without an id cannot name the grid's position, whose rows may carry one.
         const besideGrid =
-          !p.positionId && gridRowsOf(allStoredJournal, { ...p, side }, syncAccountId).length > 0;
+          named ||
+          (side !== undefined && anyGridRows.matches({ ...lifetime, side })) ||
+          (!p.positionId && hasGridRowsBeside(gridRows, { ...p, side }, syncAccountId));
         const inGrid =
           result !== null &&
           (held !== undefined || besideGrid) &&
           gridBookedResult(
-            allStoredJournal,
+            gridRows,
             {
               ...p,
               side,
@@ -574,24 +610,22 @@ export const syncService = {
         if (existingHistoryIds.has(uniqueId)) return false;
         // The entry of a position without an id goes by the id it was written with.
         if (!p.positionId && existingHistoryIds.has(openFallbackId(p))) return false;
+        // Closed beside grid rows that do not hold this result, or before a grid
+        // wrote them: kept without one. Only the venue's own side rules a grid out.
+        if (!inGrid && (besideGrid || gridMayBook({ ...lifetime, side: directionOfSide(p.side) }))) {
+          besideOtherResult.add(p);
+        }
         // Listed as open, not known to be closed, without a close day, a side or a
         // result: an entry waits for this result, and importing it beside would count it twice.
         const open = entryOf(awaiting, p);
-        const settles = result !== null && side !== undefined && namesCloseTime(p);
+        const settles =
+          result !== null && side !== undefined && namesCloseTime(p) && !besideOtherResult.has(p);
         if (open !== undefined && !settles) closedUnnamed.set(open, p);
         if (open !== undefined && (!unresolved.includes(open) || !settles)) return false;
         if (open === undefined && settledWithoutId(synced, p)) return false;
-        const lifetime = {
-          symbol: p.symbol,
-          openedAt: parseTimestamp(p.ctime),
-          closedAt: parseTimestamp(p.mtime || p.ctime),
-        };
-        // Without a side the grid's rows may be the other side's, and leaving this
-        // record out would hide its loss. It is kept as unresolved instead.
-        if (side !== undefined && anyGridRows.matches({ ...lifetime, side })) return false;
         // Left out only where the grid booked this result or an entry of the
-        // position holds or awaits it; dropped otherwise, a loss would vanish.
-        if (besideGrid && (inGrid || entryOf(synced, p) !== undefined)) return false;
+        // position holds it; dropped otherwise, a loss would vanish.
+        if (besideGrid && (inGrid || (!p.positionId && entryOf(synced, p) !== undefined))) return false;
         // Track ID to deduplicate within the API response itself
         existingHistoryIds.add(uniqueId);
         return true;
@@ -690,7 +724,8 @@ export const syncService = {
           const waited = settles.get(p);
           const known = waited?.resultIsNet === true ? waited : undefined;
           const fee = venueAmount(p.fee) ?? new Decimal(known?.totalFees ?? 0);
-          const fundingFee = venueAmount(p.funding) === null ? new Decimal(known?.fundingFee ?? 0) : fundingCost(p);
+          const fundingFee =
+            storedFunding(p) ?? (known?.fundingFee === undefined ? undefined : new Decimal(known.fundingFee));
           const side = directionOf(p);
           const entryPrice = priceOf(p.entryPrice, p.avgOpenPrice, waited?.entryPrice);
           const closePrice = venueAmount(p.closePrice) ?? new Decimal(waited?.exitPrice ?? 0);
@@ -699,26 +734,14 @@ export const syncService = {
           let closeTime = parseTimestamp(p.mtime || p.ctime);
           if (closeTime <= 0) closeTime = Date.now();
 
-          // Find SL
-          let stopLoss = new Decimal(p.stopLossPrice || p.sl || 0);
-          if (stopLoss.isZero()) {
-            const candidates = symbolSlMap[p.symbol];
-            if (candidates && posTime > 0) {
-              const tolerance = 5000;
-              for (let j = candidates.length - 1; j >= 0; j--) {
-                if (
-                  Math.abs(candidates[j].ctime - posTime) <
-                  60000 * 60 * 24 * 60
-                ) {
-                  // 60 day window
-                  if (candidates[j].ctime <= posTime + tolerance) {
-                    stopLoss = candidates[j].slPrice;
-                    break;
-                  }
-                }
-              }
-            }
-          }
+          // BUG-1045: only the entry order's stop counts for R; unknown without it.
+          const outcome = entryStopOutcomeOf(
+            orderLists.trade.orders,
+            { positionId: p.positionId, symbol: p.symbol, side, openedAt: posTime, entryPrice },
+            orderLists.trade.completeFrom,
+          );
+          if (outcome.unassigned) unassignedStops.add(p.symbol);
+          const stopLoss = outcome.stop ?? new Decimal(0);
 
           // MAE/MFE & ATR
           let mae, mfe, efficiency, atrValue, syncedTimeframe;
@@ -763,12 +786,8 @@ export const syncService = {
             console.warn(`MAE/MFE failed for ${p.symbol}:`, err);
           }
 
-          let riskAmount = new Decimal(0),
-            totalRR = new Decimal(0);
-          if (stopLoss.gt(0) && entryPrice !== undefined && qty.gt(0)) {
-            riskAmount = entryPrice.minus(stopLoss).abs().times(qty);
-            if (riskAmount.gt(0)) totalRR = netPnl.div(riskAmount);
-          }
+          const { riskAmount, totalRR } = riskFigures(stopLoss, entryPrice, qty, netPnl);
+          if (stopLoss.gt(0) && !qty.gt(0)) unsizedPositions.add(p.symbol);
 
           let entryFee = venueAmount(rawEntryFee)?.abs();
           let exitFee = venueAmount(rawExitFee)?.abs();
@@ -798,6 +817,14 @@ export const syncService = {
             entryPrice,
             exitPrice: closePrice,
             stopLossPrice: stopLoss,
+            ...currentStopField(
+              endedStopOf(orderLists.tpsl.orders as TpSlStopRow[], orderLists.tpsl.completeFrom, {
+                positionId: String(p.positionId ?? ""),
+                symbol: p.symbol,
+                size: priceOf(qty),
+                openedAt: posTime,
+              }),
+            ),
             mae,
             mfe,
             efficiency,
@@ -809,7 +836,7 @@ export const syncService = {
             exitFee,
             entryFeeType: "taker" as const,
             exitFeeType: "taker" as const,
-            notes: `Synced Position. Funding: ${new Decimal(0).minus(fundingFee).toFixed(4)}`,
+            notes: `Synced Position. Funding: ${fundingFee ? new Decimal(0).minus(fundingFee).toFixed(4) : "—"}`,
             isManual: false,
             positionSize: qty,
             accountSize: new Decimal(0),
@@ -826,7 +853,9 @@ export const syncService = {
             exitDate: new Date(closeTime).toISOString(),
           };
           // BUG-1048: nor is one booked whose side cannot be read; the trader settles it.
-          const waits = result === null || side === undefined || (waited !== undefined && !namesCloseTime(p));
+          // BUG-1054: nor one without a close time, whose loss would go to the day it opened.
+          const waits =
+            result === null || side === undefined || besideOtherResult.has(p) || !namesCloseTime(p);
           const entry = waits ? withoutResult(closedEntry, p, waited) : closedEntry;
           if (waited !== undefined) settledBy.set(entry, waited);
           if (waited === undefined || !waits) addedCount++;
@@ -848,8 +877,12 @@ export const syncService = {
         processedItems += batch.length;
       }
 
+      // BUG-1045: stops a list could not give at import are added once it can.
+      const backfillable = synced.filter((j) => backfillStops(j, orderLists) !== undefined);
+
       let journalSetOk = true;
       if (
+        backfillable.length > 0 ||
         newEntries.length > 0 ||
         refreshes.length > 0 ||
         unresolved.length > 0 ||
@@ -865,13 +898,18 @@ export const syncService = {
           const open = before && storedNow.get(String(before.id));
           // The result the trader entered in between stands.
           if (before && open && settledByHand(before, open)) return [];
-          return [{ ...(open ? closeOpenEntry(open, entry) : entry), accountId: syncAccountId }];
+          const settled = open
+            ? closeOpenEntry(open, entry, (stop) => get(_)("journal.stopBeforeClose", { values: { stop } }))
+            : entry;
+          if (open && replacedStop(open, entry)) notedStops.add(entry.symbol);
+          return [{ ...settled, accountId: syncAccountId }];
         });
         const marked = unresolved.flatMap((before) => {
           const open = storedNow.get(String(before.id));
-          return open !== undefined && open.unresolvedSince === undefined && !settledByHand(before, open)
-            ? [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince: new Date().toISOString() }]
-            : [];
+          if (open === undefined || settledByHand(before, open)) return [];
+          const unresolvedSince = markOf(open.unresolvedSince, Date.parse(open.date));
+          if (unresolvedSince === open.unresolvedSince) return [];
+          return [{ ...open, status: "Open" as const, exitDate: undefined, accountId: syncAccountId, unresolvedSince }];
         });
         const emptied = duplicates.flatMap((before) => {
           const open = storedNow.get(String(before.id));
@@ -883,12 +921,22 @@ export const syncService = {
           const entry = storedNow.get(String(known.id));
           // Deleted or settled in between: the next sync starts from that.
           if (entry === undefined || settledByHand(known, entry)) return [];
-          return [{ ...refreshOpenEntry(entry, position), accountId: syncAccountId }];
+          return [{ ...refreshOpenEntry(entry, position), ...restingStopFor(position), accountId: syncAccountId }];
         });
+        const written = new Set(
+          [...stampedNew, ...refreshed, ...marked, ...emptied, ...bookedByGrid].map((j) => String(j.id)),
+        );
+        const backfilled = backfillable.flatMap((before) => {
+          const entry = written.has(String(before.id)) ? undefined : storedNow.get(String(before.id));
+          // Settled by hand in between: the next sync starts from that.
+          const filled = entry && !settledByHand(before, entry) && backfillStops(entry, orderLists);
+          return filled ? [{ ...filled, accountId: syncAccountId }] : [];
+        });
+        refreshedCount += backfilled.length;
 
         journalSetOk =
           journalState.applySyncDiff({
-            upserts: [...stampedNew, ...refreshed, ...marked, ...emptied],
+            upserts: [...stampedNew, ...refreshed, ...marked, ...emptied, ...backfilled],
             deleteIds: bookedByGrid.map((j) => j.id),
             sortByDateDesc: true,
           }) !== false;
@@ -900,7 +948,7 @@ export const syncService = {
       // BUG-0499 — the daily-loss gate treats a journal holding synced trades
       // as unmeasurable until a same-day history sync proves it caught up.
       if (stored && openPositionsRead) {
-        riskState.recordHistorySync();
+        riskState.recordHistorySync(syncAccountId ?? undefined);
       }
 
       // Final feedback - trades already added incrementally
@@ -933,6 +981,15 @@ export const syncService = {
             .map((j) => j.symbol),
         ),
       ];
+      const stopHint = (
+        symbols: Set<string>,
+        key: "apiErrors.syncEntryStopUnknown" | "apiErrors.syncSizeUnknown" | "apiErrors.syncStopMovedToNotes" | "apiErrors.syncStopMovedUnsaved",
+      ) => (symbols.size > 0 ? [get(_)(key, { values: { symbols: [...symbols].join(", ") } })] : []);
+      const stopHints = [
+        ...stopHint(unassignedStops, "apiErrors.syncEntryStopUnknown"),
+        ...stopHint(unsizedPositions, "apiErrors.syncSizeUnknown"),
+        ...stopHint(notedStops, stored ? "apiErrors.syncStopMovedToNotes" : "apiErrors.syncStopMovedUnsaved"),
+      ];
       const problems = [
         ...(named.length > 0
           ? [get(_)("apiErrors.syncUnresolved", { values: { symbols: named.join(", ") } })]
@@ -945,9 +1002,11 @@ export const syncService = {
               }),
             ]
           : []),
+        ...stopHints,
       ];
       // Nothing reached the device, so there is no mark to settle either.
-      if (!stored) uiState.showError("journal.saveError");
+      // The stop hints still hold for what is on screen, and no later sync repeats them.
+      if (!stored) uiState.showError([get(_)("journal.saveError"), ...stopHints].join(" "));
       else if (problems.length > 0) uiState.showError(problems.join(" "));
       else if (foundNew) uiState.showFeedback("save", 2000);
       else uiState.showError(get(_)("apiErrors.syncNoNewData"));

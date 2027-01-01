@@ -25,6 +25,7 @@
     import { untrack } from "svelte";
     import type { Decimal } from "decimal.js";
     import { _ } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { TranslationKey } from "../../../locales/schema";
     import type { GridDocument } from "../../../lib/rules/types";
     import type { GridActionResult, GridStartOptions } from "../../../services/alertEngine/gridRuntime";
@@ -34,8 +35,12 @@
         type LiveGridLimitKey,
         type LiveGridLimits,
     } from "../../../services/alertEngine/liveGridReadiness";
+    import { positionModeOf } from "../../../services/alertEngine/liveGrid";
+    import { currentPositionMode } from "../../../services/trade/openTradeSide";
     import { logger } from "../../../services/logger";
-    import { gridRefusalKey, gridRiskOffer, type GridRiskOffer } from "../../shared/gridRefusalKey";
+    import { accountState } from "../../../stores/account.svelte";
+    import { riskState } from "../../../stores/riskLimits.svelte";
+    import { gridRefusalText, gridRiskOffer, KILL_SWITCH_REFUSAL, type GridRiskOffer } from "../../shared/gridRefusalKey";
     import Button from "../../shared/Button.svelte";
     import RowConfirm from "../../shared/RowConfirm.svelte";
 
@@ -91,12 +96,19 @@
             anyway: "botsList.grid.liveAction.resume.confirmAnyway",
         },
     };
+    type Refused = Extract<GridActionResult, { ok: false }>;
     let copy = $derived(COPY[mode]);
     let title = $derived($_(copy.title, { values: { name: grid.name } }));
 
     const instanceId = $props.id();
     let busy = $state(false);
-    let refusal = $state<TranslationKey | null>(null);
+    /* `about`: the account state that settles the refusal once it has changed. */
+    /* Codes, not sentences: the text follows the language. No `result`: the run threw. */
+    let refusal = $state<{ result?: Refused; about: "mode" | "killSwitch" | null } | null>(null);
+    /* Counts the refusals: each is a new alert, also when it repeats the text before it. */
+    let refusals = $state(0);
+    let refusedInMode = $state<ReturnType<typeof positionModeOf>>(null);
+    let refusedWhileKilled = $state(false);
     let offer = $state<GridRiskOffer | null>(untrack(() => initialOffer ?? null));
 
     let venueStop = $derived.by(() => {
@@ -107,13 +119,71 @@
         }
         const stops = protectiveStopPrices(gridPriceStops(grid));
         const prices = [stops.long, stops.short].filter((p): p is Decimal => p !== null);
-        return prices.length === 0 ? "—" : prices.map((p) => p.toString()).join(" / ");
+        return prices.length === 0 ? "—" : prices.map((p) => groupThousands(p.toString())).join(" / ");
     });
+
+    /* BUG-1033 — the mode the start will check, named before the button is pressed. */
+    /* BUG-1057 — only a mode the start would accept is named. The clock ticks
+       because a reading ages without anything being written. */
+    let clock = $state(Date.now());
+    $effect(() => {
+        const timer = setInterval(() => (clock = Date.now()), 1_000);
+        return () => clearInterval(timer);
+    });
+    let positionMode = $derived.by(() => {
+        void clock;
+        return positionModeOf(currentPositionMode(accountState.positionModeReading));
+    });
+    let positionModeText = $derived<TranslationKey>(
+        positionMode === null
+            ? "botsList.grid.runLive.positionModeUnknown"
+            : positionMode === "HEDGE"
+              ? "botsList.grid.runLive.positionModeHedge"
+              : "botsList.grid.runLive.positionModeOneWay",
+    );
+    const HEDGE_REQUIRED = "botsList.grid.refusal.liveHedgeModeRequired" satisfies TranslationKey;
+    let killed = $derived(riskState.isKillSwitchEngaged);
+    /* A refusal over the mode is settled once another mode is known, one over
+       the kill switch once the switch it was refused under is released. */
+    let settled = $derived(
+        (refusal?.about === "mode" && positionMode !== null && positionMode !== refusedInMode) ||
+            (refusal?.about === "killSwitch" && refusedWhileKilled && !killed),
+    );
+    let openRefusal = $derived(settled ? null : refusal);
+    let refusalText = $derived.by(() => {
+        if (openRefusal === null) return null;
+        // A live grid's failure is never about the paper book (BUG-0910).
+        const reason = !openRefusal.result
+            ? $_("settings.automation.grid.startFailed")
+            : openRefusal.about === "mode" && refusedInMode === null
+              ? $_("botsList.grid.runLive.hedgeModeUnknown")
+              : gridRefusalText($_, openRefusal.result, true);
+        // BUG-1064 — a refusal may repeat the notice word for word; numbered,
+        // every press visibly has its own answer.
+        return $_("botsList.grid.runLive.refusedAttempt", {
+            values: { count: groupThousands(String(refusals)), reason },
+        });
+    });
+    /* A switch engaged after the refusal can be released too. */
+    $effect(() => {
+        if (refusal?.about === "killSwitch" && killed) refusedWhileKilled = true;
+    });
+    /* A one-way account is refused for certain: say so without a press. */
+    let notice = $derived(refusalText ?? (positionMode === "ONE_WAY" ? $_(HEDGE_REQUIRED) : null));
+    /* BUG-1034 — so is every opening order while the kill switch is on. */
+    let warnKilled = $derived(killed && openRefusal?.about !== "killSwitch");
+
+    function refuse(result?: Refused, about: "mode" | "killSwitch" | null = null): void {
+        refusal = { result, about };
+        refusedInMode = positionMode;
+        refusedWhileKilled = killed;
+        refusals += 1;
+    }
 
     function limitText(key: LiveGridLimitKey): string {
         const value = limits[key];
         if (value === null) return $_("botsList.grid.runLive.unset");
-        return key === "maxLeverage" ? `${value.toString()}x` : `${value.toString()} USDT`;
+        return key === "maxLeverage" ? `${value.toString()}x` : `${groupThousands(value.toString())} USDT`;
     }
 
     async function run(): Promise<void> {
@@ -130,12 +200,18 @@
                 onclose();
                 return;
             }
-            // A live grid's failure is never about the paper book (BUG-0910).
-            refusal = gridRefusalKey(result.reason, true);
+            refuse(
+                result,
+                result.reason === "live-hedge-mode-required"
+                    ? "mode"
+                    : result.refusal?.reason === KILL_SWITCH_REFUSAL
+                      ? "killSwitch"
+                      : null,
+            );
             offer = gridRiskOffer(result.reason, mode === "resume" ? "resume" : "start", "armed");
         } catch (e) {
             logger.error("alerts", "[Automation] Running a grid live failed", e);
-            refusal = "settings.automation.grid.startFailed";
+            refuse();
         } finally {
             busy = false;
         }
@@ -152,9 +228,11 @@
         <dt>{$_("botsList.grid.runLive.market")}</dt>
         <dd data-testid="live-fact-market">{grid.symbol}</dd>
         <dt>{$_("botsList.grid.runLive.budget")}</dt>
-        <dd data-testid="live-fact-budget">{grid.sizing.amount} USDT</dd>
+        <dd data-testid="live-fact-budget">{groupThousands(grid.sizing.amount)} USDT</dd>
         <dt>{$_("botsList.grid.runLive.leverage")}</dt>
         <dd data-testid="live-fact-leverage">{grid.leverage ? `${grid.leverage}x` : "—"}</dd>
+        <dt>{$_("botsList.grid.runLive.positionMode")}</dt>
+        <dd data-testid="live-fact-positionMode">{$_(positionModeText)}</dd>
         <dt>{$_("botsList.grid.runLive.venueStop")}</dt>
         <dd data-testid="live-fact-venueStop">{venueStop}</dd>
     </dl>
@@ -166,9 +244,16 @@
         {/each}
     </dl>
     <p class="text-xs text-[var(--warning-ink)]">{$_("botsList.grid.runLive.warning")}</p>
-    {#if refusal}
-        <p class="text-xs text-[var(--danger-ink)]" role="alert">{$_(refusal)}</p>
+    {#if warnKilled}
+        <p class="refusal text-sm font-semibold" role="alert" data-testid="live-grid-kill-switch">
+            {$_(mode === "arm" ? "botsList.grid.runLive.killSwitchOnArm" : "botsList.grid.runLive.killSwitchOn")}
+        </p>
     {/if}
+    {#key refusals}
+        {#if notice}
+            <p class="refusal text-sm font-semibold" role="alert">{notice}</p>
+        {/if}
+    {/key}
     {#if offer}
         <ul class="list-disc pl-4 text-xs text-[var(--warning-ink)]" data-testid="live-grid-risks">
             {#each offer.keys as key (key)}
@@ -203,7 +288,7 @@
         grid-template-columns: max-content 1fr;
         gap: var(--space-1) var(--space-3);
         margin: 0;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
     }
 
     dt {
@@ -213,6 +298,13 @@
     dd {
         margin: 0;
         font-variant-numeric: tabular-nums;
+    }
+
+    .refusal {
+        padding: var(--space-2);
+        border: 1px solid var(--danger-ink);
+        border-radius: var(--radius-sm);
+        color: var(--danger-ink);
     }
 
     .actions {

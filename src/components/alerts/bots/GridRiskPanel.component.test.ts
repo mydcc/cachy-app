@@ -122,7 +122,7 @@ describe("GridRiskPanel (FEAT-0980)", () => {
         expect(text).not.toContain("plural");
     });
 
-    it("FEAT-0991: writes the money figures the way the app's language writes numbers", async () => {
+    it("FEAT-0991: writes English-format numbers in the German UI", async () => {
         await i18nReady;
         setLocale("de");
         await updateEffectiveLocale(false);
@@ -132,10 +132,10 @@ describe("GridRiskPanel (FEAT-0980)", () => {
 
             const fees = host.querySelector('[data-testid="grid-fees"] .tile-value')!.textContent!.trim();
             expect(fees).toBe(
-                formatDecimalFixed(shown.exposure.roundTripFees, 2, "de-DE", { rounding: Decimal.ROUND_HALF_UP }),
+                formatDecimalFixed(shown.exposure.roundTripFees, 2, { rounding: Decimal.ROUND_HALF_UP }),
             );
-            expect(fees).toContain(",");
-            expect(fees).not.toContain(".");
+            expect(fees).toContain(".");
+            expect(fees).not.toContain(",");
         } finally {
             setLocale("en");
             await updateEffectiveLocale(false);

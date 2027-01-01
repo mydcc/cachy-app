@@ -193,4 +193,65 @@ describe("Trade draft persistence (BUG-0962)", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(error, "then shown, with the translated key").toHaveBeenCalledTimes(1);
   });
+
+  it("restores a draft with everything entered for its symbol (BUG-1016)", async () => {
+    const getItem = vi.mocked(globalThis.localStorage.getItem);
+    const { INITIAL_TRADE_STATE } = await import("./trade.svelte");
+    vi.resetModules();
+    const draft = {
+      ...INITIAL_TRADE_STATE,
+      symbol: "SOLUSDT",
+      entryPrice: "62.5",
+      useAtrSl: false,
+      stopLossPrice: "61",
+      atrValue: "0.5",
+      targets: [{ price: "63", percent: "100", isLocked: false }],
+      isPositionSizeLocked: true,
+      lockedPositionSize: "10",
+    };
+    getItem.mockImplementation((key: string) =>
+      key === "cachy_trade_store" ? JSON.stringify(draft) : null,
+    );
+    try {
+      const { trade } = await freshStore();
+
+      expect(trade.symbol).toBe("SOLUSDT");
+      expect(trade.entryPrice).toBe("62.5");
+      expect(trade.stopLossPrice).toBe("61");
+      expect(trade.atrValue).toBe("0.5");
+      expect(trade.targets.map((t) => t.price)).toEqual(["63"]);
+      expect(trade.isPositionSizeLocked).toBe(true);
+      expect(trade.lockedPositionSize?.toString()).toBe("10");
+      expect(trade.clearedInputs).toEqual([]);
+
+      // The same symbol keeps them, the next one does not.
+      trade.symbol = "solusdt";
+      expect(trade.entryPrice).toBe("62.5");
+      trade.symbol = "BTCUSDT";
+      expect(trade.entryPrice).toBeNull();
+    } finally {
+      getItem.mockReset();
+    }
+  });
+
+  it("clears the values of a draft that was saved without its symbol (BUG-1016)", async () => {
+    const getItem = vi.mocked(globalThis.localStorage.getItem);
+    const { INITIAL_TRADE_STATE } = await import("./trade.svelte");
+    vi.resetModules();
+    getItem.mockImplementation((key: string) =>
+      key === "cachy_trade_store"
+        ? JSON.stringify({ ...INITIAL_TRADE_STATE, symbol: "", entryPrice: "62.5" })
+        : null,
+    );
+    try {
+      const { trade } = await freshStore();
+      expect(trade.entryPrice).toBe("62.5");
+
+      trade.symbol = "BTCUSDT";
+
+      expect(trade.entryPrice).toBeNull();
+    } finally {
+      getItem.mockReset();
+    }
+  });
 });

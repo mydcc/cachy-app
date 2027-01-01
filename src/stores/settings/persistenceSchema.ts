@@ -169,7 +169,6 @@ export const PERSISTENCE_SCHEMA: readonly FieldSchema[] = Object.freeze(([
     { key: "duckReactToTrades", save: "direct", load: "coalesce", section: "display" },
     { key: "showSpinButtons", save: "direct", load: "assign", section: "display" },
     { key: "disclaimerAccepted", save: "direct", load: "assign", section: "display" },
-    { key: "useUtcDateParsing", save: "direct", load: "assign", section: "display" },
     { key: "forceEnglishTechnicalTerms", save: "direct", load: "assign", section: "display" },
     { key: "debugMode", save: "direct", load: "assign", section: "display" },
     { key: "syncFavorites", save: "direct", load: "assign", section: "display" },

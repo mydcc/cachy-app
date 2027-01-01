@@ -204,6 +204,10 @@ describe("BUG-0562 — order details use accessible disclosure semantics", () =>
 
         triggerEl.dispatchEvent(new PointerEvent("pointerenter", { clientX: 20, clientY: 20 }));
         flushSync();
+        // BUG-1046 — a click on a hover-opened panel pins it; the next one closes.
+        triggerEl.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        flushSync();
+        expect(dialog()).not.toBeNull();
         triggerEl.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
         flushSync();
         expect(dialog()).toBeNull();
@@ -262,14 +266,14 @@ describe("BUG-0562 — order details use accessible disclosure semantics", () =>
         expect(text).toContain("5x");
         expect(text).toContain("cross");
         expect(text).toContain(lookup("common.tp"));
-        expect(text).toContain("51000");
+        expect(text).toContain("51,000");
     });
 
     it("constrains the dialog to the viewport and scrolls its overflow", () => {
         render();
         activate(trigger());
 
-        expect(dialog()?.className).toContain("max-h-[calc(100vh-20px)]");
+        expect(dialog()?.getAttribute("style")).toContain("max-height: calc(100vh - ");
         expect(dialog()?.className).toContain("max-w-[calc(100vw-20px)]");
         expect(dialog()?.className).toContain("overflow-y-auto");
         expect(dialog()?.className).toContain("overscroll-contain");
@@ -459,9 +463,9 @@ describe("BUG-0562 — order popover coordinates stay inside the viewport", () =
         expect(itemsContainer).not.toBeNull();
         const item1 = host.querySelector<HTMLElement>('[data-testid="grid-order-item-go-1"]')!;
         const item2 = host.querySelector<HTMLElement>('[data-testid="grid-order-item-go-2"]')!;
-        expect(item1.textContent).toContain("Level 90000");
+        expect(item1.textContent).toContain("Level 90,000");
         expect(item1.textContent).toContain("Owner: BTC Range Ladder");
-        expect(item2.textContent).toContain("Level 94000");
+        expect(item2.textContent).toContain("Level 94,000");
         expect(item2.textContent).toContain("Counter");
     });
 

@@ -264,7 +264,7 @@
     }
     .search {
         margin: var(--space-2);
-        padding: 0.3rem 0.5rem;
+        padding: 0.3rem var(--space-2);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
         background: var(--bg-primary);
@@ -289,7 +289,7 @@
     .item {
         display: grid;
         width: 100%;
-        padding: 0.25rem var(--space-3);
+        padding: var(--space-1) var(--space-3);
         border: none;
         background: transparent;
         color: var(--text-primary);

@@ -144,3 +144,26 @@ describe("FEAT-0346 — SummaryResults renders the values it was given", () => {
         expect(byId("copy-feedback")).toBeNull();
     });
 });
+
+describe("SummaryResults figures (BUG-1074)", () => {
+    it("shows comma thousands and copies the plain figure", () => {
+        render({
+            positionSize: "12345.6789",
+            netLoss: "-1500",
+            requiredMargin: "65000.5",
+            entryFee: "1234.1234",
+            liquidationPrice: "-",
+            breakEvenPrice: "65000.123456",
+        });
+
+        expect(byId("positionSize")?.textContent?.trim()).toBe("12,345.6789");
+        expect(byId("netLoss")?.textContent?.trim()).toBe("-1,500");
+        expect(byId("requiredMargin")?.textContent?.trim()).toBe("65,000.5");
+        expect(byId("entryFee")?.textContent?.trim()).toBe("1,234.1234");
+        expect(byId("liquidationPrice")?.textContent?.trim()).toBe("-");
+        expect(byId("breakEvenPrice")?.textContent?.trim()).toBe("65,000.123456");
+
+        byId("copy-btn")!.click();
+        expect(writeText).toHaveBeenCalledWith("12345.6789");
+    });
+});

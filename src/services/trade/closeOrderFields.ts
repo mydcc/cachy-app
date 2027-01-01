@@ -27,7 +27,7 @@ import { TRADE_ERRORS } from "./tradeErrors";
 /** Bitunix position mode as the close payload names it to the gate and route. */
 export type BitunixPositionMode = "ONE_WAY" | "HEDGE";
 
-function readPositionMode(raw: string | undefined): BitunixPositionMode | undefined {
+export function readPositionMode(raw: string | undefined): BitunixPositionMode | undefined {
     const upper = (raw ?? "").trim().toUpperCase();
     if (upper === "ONE_WAY") return "ONE_WAY";
     if (upper === "HEDGE") return "HEDGE";

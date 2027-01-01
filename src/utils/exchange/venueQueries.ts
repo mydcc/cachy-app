@@ -68,12 +68,18 @@ export function buildPositionsHistoryQueryParams(input: {
   limit?: number;
   /** FEAT-0904 — only this position (a grid's closed one). */
   positionId?: string;
+  /** BUG-1046 — how many newer positions the History tab already has. */
+  skip?: number;
 }): Record<string, string> {
   const requested = Number(input.limit ?? HISTORY_LIMIT_DEFAULT);
   const limit = Number.isNaN(requested)
     ? HISTORY_LIMIT_DEFAULT
     : Math.min(Math.max(requested, 1), POSITIONS_HISTORY_LIMIT_MAX);
-  return { limit: String(limit), ...(input.positionId ? { positionId: input.positionId } : {}) };
+  return {
+    limit: String(limit),
+    ...(input.skip ? { skip: String(input.skip) } : {}),
+    ...(input.positionId ? { positionId: input.positionId } : {}),
+  };
 }
 
 /**
@@ -108,8 +114,12 @@ export function buildSyncQueryParams(input: {
   return params;
 }
 
-/** The three order lists Bitunix keeps apart and a journal wants together. */
-export const SYNC_ORDER_SOURCES = ["trade", "tpsl", "plan"] as const;
+/**
+ * The order lists Bitunix keeps apart and a journal wants together. There is no
+ * list of trigger orders: the venue documents none and answered "Not Found"
+ * (BUG-1045).
+ */
+export const SYNC_ORDER_SOURCES = ["trade", "tpsl"] as const;
 export type SyncOrderSource = (typeof SYNC_ORDER_SOURCES)[number];
 
 /**

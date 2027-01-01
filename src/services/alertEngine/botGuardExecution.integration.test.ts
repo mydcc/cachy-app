@@ -224,6 +224,8 @@ beforeEach(async () => {
         venue: "bitunix",
         symbol: "BTCUSDT",
         basePrecision: 2,
+        // BUG-0963 — a bot order needs the symbol's price precision.
+        quotePrecision: 2,
         minTradeVolume: new Decimal("0.01"),
     };
 

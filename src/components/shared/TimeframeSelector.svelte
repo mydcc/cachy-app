@@ -177,7 +177,7 @@
   {/if}
 
   {#if selected.length >= maxItems}
-    <div class="text-[10px] text-[var(--text-tertiary)] mt-1 px-1">
+    <div class="text-10px text-[var(--text-tertiary)] mt-1 px-1">
       {$_("settings.indicators.maxTimeframesSelected", {
         values: { max: maxItems },
       })}

@@ -17,11 +17,10 @@
 
 <script lang="ts">
   import Tooltip from "./Tooltip.svelte";
-  import { numberInput } from "../../utils/inputUtils";
+  import { numberInput, readNumberText } from "../../utils/inputUtils";
   import { enhancedInput } from "../../actions/inputEnhancements";
-  import { _, locale } from "../../locales/i18n";
+  import { _ } from "../../locales/i18n";
   import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../lib/i18n/intlTag";
   import { trackClick } from "../../actions/tracking";
   import { tradeState } from "../../stores/trade.svelte";
   import { bracketPricePrecision } from "../../services/calculatorService";
@@ -72,10 +71,16 @@
   const format = (val: string | null) =>
     val === null || val === undefined ? "" : String(val);
 
+  // BUG-1028 — text no number can be read from stays in its field, marked;
+  // the target itself holds nothing then.
+  let unreadablePrice = $state<string | null>(null);
+  let unreadablePercent = $state<string | null>(null);
+
   function handlePriceInput(e: Event) {
-    const target = e.target as HTMLInputElement;
-    const value = target.value;
-    const newPrice = value === "" ? null : value;
+    const value = (e.target as HTMLInputElement).value;
+    const unreadable = readNumberText(value) === null;
+    unreadablePrice = unreadable ? value : null;
+    const newPrice = value === "" || unreadable ? null : value;
 
     const currentTargets = tradeState.targets;
     if (currentTargets[index]) {
@@ -87,13 +92,17 @@
   function handlePercentInput(e: Event) {
     const target = e.target as HTMLInputElement;
     const value = target.value;
-    const newPercent = value === "" ? null : value;
+    const unreadable = readNumberText(value) === null;
+    unreadablePercent = unreadable ? value : null;
+    const newPercent = value === "" || unreadable ? null : value;
 
     const currentTargets = tradeState.targets;
     if (currentTargets[index]) {
       currentTargets[index].percent = newPercent;
       tradeState.update((s) => ({ ...s, targets: currentTargets }));
-      app.adjustTpPercentages(index);
+      // BUG-1028 — nothing was entered: the other rows keep their shares, and
+      // this one is not filled with a number over the text.
+      if (!unreadable) app.adjustTpPercentages(index);
     }
   }
 
@@ -104,14 +113,13 @@
   // FEAT-0998 — figures are written in the app's language, not the browser's
   // (the old `toLocaleString(undefined)` followed the browser and went through
   // a binary float).
-  let intlTag = $derived(intlTagFor($locale));
 
   function formatProfit(val: Decimal): string {
     if (!val || val.isZero()) return "0";
     const abs = val.abs();
-    if (abs.lt(0.1)) return formatDecimalFixed(val, 4, intlTag);
-    if (abs.lt(1000)) return formatDecimalFixed(val, 2, intlTag);
-    return formatDecimalFixed(val, 0, intlTag);
+    if (abs.lt(0.1)) return formatDecimalFixed(val, 4);
+    if (abs.lt(1000)) return formatDecimalFixed(val, 2);
+    return formatDecimalFixed(val, 0);
   }
 </script>
 
@@ -137,7 +145,7 @@
         </Tooltip>
       {:else}
         {@render tpLabel()}
-        <span class="text-[9px] font-medium text-[var(--text-secondary)]">
+        <span class="text-9px font-medium text-[var(--text-secondary)]">
           {$_("orderEntry.partialTarget")}
         </span>
       {/if}
@@ -155,7 +163,7 @@
               ? 'text-[var(--warning-ink)]'
               : 'text-[var(--danger-ink)]'}"
         >
-          R/R: {formatDecimalFixed(tpDetail.riskRewardRatio, 2, intlTag)}
+          R/R: {formatDecimalFixed(tpDetail.riskRewardRatio, 2)}
         </span>
       {/if}
 
@@ -232,7 +240,7 @@
         type="text"
         use:numberInput={{ maxDecimalPlaces: pricePrecision }}
         use:enhancedInput={{ step: priceStep, min: 0 }}
-        value={format(price)}
+        value={format(price) || (unreadablePrice ?? "")}
         oninput={handlePriceInput}
         class="input-field w-full px-3 rounded-md text-sm font-mono"
         aria-label={"TP " + (index + 1) + " " + $_("dashboard.takeProfitRow.pricePlaceholder")}
@@ -248,7 +256,6 @@
           name="tpPercent-{index}"
           type="text"
           use:numberInput={{
-            noDecimals: true,
             isPercentage: true,
             minValue: 0,
             maxValue: 100,
@@ -257,9 +264,8 @@
             step: 1,
             min: 0,
             max: 100,
-            noDecimals: true,
           }}
-          value={format(percent)}
+          value={format(percent) || (unreadablePercent ?? "")}
           oninput={handlePercentInput}
           class="input-field w-full px-2 rounded-md text-sm text-center font-mono pr-5"
           class:locked-input={isLocked}

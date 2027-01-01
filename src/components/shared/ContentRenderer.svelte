@@ -75,7 +75,7 @@
 
 <style>
   :global(.content-renderer img) {
-    border-radius: 0.5rem;
+    border-radius: var(--radius-lg);
     max-width: 100%;
   }
   :global(.content-renderer a) {

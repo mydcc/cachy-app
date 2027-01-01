@@ -181,8 +181,31 @@ describe.each(["en", "de"] as const)("FEAT-0991 counts in the alert texts (%s)",
         const t = get(_) as (key: string, options: { values: Values }) => string;
         const name = countName(key);
 
-        expect(t(key, { values: { ...values, [name]: 1 } })).toBe(one);
-        expect(t(key, { values: { ...values, [name]: 2 } })).toBe(several);
+        expect(t(key, { values: { ...values, [name]: 1, shown: "1" } })).toBe(one);
+        expect(t(key, { values: { ...values, [name]: 2, shown: "2" } })).toBe(several);
+    });
+
+    // BUG-1074: `#` would print 1.234 in German; the figure arrives grouped.
+    it.each([
+        "botsList.fired",
+        "botsList.grid.gridProfit",
+        "settings.automation.grid.backtestFundingPaid",
+        "settings.automation.grid.backtestFundingReceived",
+        "settings.automation.grid.backtestFundingNoCost",
+        "dashboard.controlCenter.logUnreadCount",
+        "settings.automation.guardHistory",
+        "settings.automation.grid.backtestTrail",
+        "settings.automation.grid.trailingReach",
+    ])("%s prints the grouped figure", async (key) => {
+        await useLocale(language);
+        const t = get(_) as (key: string, options: { values: Values }) => string;
+
+        const text = t(key, {
+            values: { count: 1234, cycles: 1234, shifts: 1234, shown: "1,234", amount: "1", when: "now", lower: "1", upper: "2" },
+        });
+
+        expect(text).toContain("1,234");
+        expect(text).not.toMatch(/1234|1\.234|\{/);
     });
 });
 

@@ -24,6 +24,7 @@
     import { settingsState } from "../../../stores/settings.svelte";
     import { tradeState } from "../../../stores/trade.svelte";
     import { _ } from "../../../locales/i18n";
+    import { groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { TranslationKey } from "../../../locales/schema";
     import { assistantMarkdown } from "../../../actions/assistantMarkdown";
     import type { WindowBase } from "../../../lib/windows/WindowBase.svelte";
@@ -204,7 +205,7 @@
     <div
         bind:this={messagesContainer}
         class="messages-area"
-        class:bg-black={isTerminal}
+        class:bg-[var(--terminal-bg)]={isTerminal}
         class:bg-[var(--chat-messages-bg)]={!isTerminal}
     >
         {#if settingsState.sidePanelMode === "ai"}
@@ -221,7 +222,7 @@
                 >
                     {#if !isBubble && !isActionMsg}
                         <div
-                            class="mb-1 text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]"
+                            class="mb-1 text-10px uppercase font-bold tracking-wider text-[var(--text-secondary)]"
                         >
                             {msg.role === "user" ? $_("assistant.roleYou") : $_("assistant.roleAi")}
                         </div>
@@ -368,11 +369,11 @@
 
             {#if aiState.isStreaming}
                 <div class="flex flex-col items-start animate-pulse">
-                    {#if isTerminal}<span class="text-xs text-green-500 blink"
+                    {#if isTerminal}<span class="text-xs text-[var(--terminal-text)] blink"
                             >{$_("assistant.processing")}</span
                         >
                     {:else}<span
-                            class="text-[10px] uppercase font-bold text-[var(--accent-ink)]"
+                            class="text-10px uppercase font-bold text-[var(--accent-ink)]"
                             >{$_("assistant.thinking")}</span
                         >{/if}
                 </div>
@@ -380,7 +381,7 @@
 
             {#if aiState.messages.length === 0}
                 <div class="empty-state">
-                    {#if isTerminal}<p class="text-xs text-green-800">
+                    {#if isTerminal}<p class="text-xs text-[var(--terminal-text-muted)]">
                             {$_("assistant.terminalReady")}
                         </p>
                     {:else}<p
@@ -432,7 +433,7 @@
     <!-- Missing Key Overlay -->
     {#if isAiMode && !hasApiKey}
         <div
-            class="absolute inset-0 z-20 flex items-center justify-center bg-black/50 backdrop-blur-sm p-8"
+            class="absolute inset-0 z-20 flex items-center justify-center bg-shade/50 backdrop-blur-sm p-8"
         >
             <div
                 class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-xl p-6 text-center shadow-2xl max-w-sm"
@@ -449,7 +450,7 @@
     <!-- Input Area -->
     <div
         class="input-area"
-        class:border-green-900={isTerminal}
+        class:border-[var(--terminal-border)]={isTerminal}
         class:border-[var(--border-color)]={!isTerminal}
     >
         {#if isAiMode}
@@ -471,9 +472,9 @@
             {#if contextSummary}
                 <div class="context-panel-wrapper">
                     <button class="context-toggle" onclick={() => showContextPanel = !showContextPanel}>
-                        {$_("assistant.contextDuration", { values: { ms: contextSummary.durationMs } })}
+                        {$_("assistant.contextDuration", { values: { ms: groupThousands(String(contextSummary.durationMs)) } })}
                         <span class="divider">|</span>
-                        {$_("assistant.contextNews", { values: { count: contextSummary.newsCount } })}
+                        {$_("assistant.contextNews", { values: { count: groupThousands(String(contextSummary.newsCount)) } })}
                         <span class="divider">|</span>
                         {$_("assistant.contextTech", { values: { status: contextSummary.hasTechnicals ? "✅" : "❌" } })}
                         <span class="chevron" class:open={showContextPanel}>▼</span>
@@ -498,7 +499,7 @@
                                         </td>
                                     </tr>
                                     <tr><td>{$_("assistant.columnTechnicals")}</td><td>{contextSummary.hasTechnicals ? $_("assistant.valueLoaded") : $_("assistant.valueNone")}</td></tr>
-                                    <tr><td>{$_("assistant.columnNews")}</td><td>{contextSummary.newsCount > 0 ? $_("assistant.articlesCount", { values: { count: contextSummary.newsCount } }) : $_("assistant.valueNone")}</td></tr>
+                                    <tr><td>{$_("assistant.columnNews")}</td><td>{contextSummary.newsCount > 0 ? $_("assistant.articlesCount", { values: { count: groupThousands(String(contextSummary.newsCount)) } }) : $_("assistant.valueNone")}</td></tr>
                                     <tr><td>{$_("assistant.columnCmc")}</td><td>{contextSummary.hasCmc ? $_("assistant.valueLoaded") : $_("assistant.valueNoApiKey")}</td></tr>
                                     {#if contextSummary.timedOut}
                                         <tr><td colspan="2" class="warning-text">{$_("assistant.contextTimedOut")}</td></tr>
@@ -650,10 +651,10 @@
     .messages-area {
         flex: 1;
         overflow-y: auto;
-        padding: 16px;
+        padding: var(--space-4);
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: var(--space-3);
         scroll-behavior: smooth;
     }
 
@@ -666,21 +667,21 @@
     }
 
     .message-content.is-bubble {
-        padding: 10px 16px;
+        padding: 10px var(--space-4);
         border-radius: 18px;
     }
 
     .message-content.is-bubble.role-user {
         background: var(--btn-accent-bg);
         color: var(--btn-accent-text);
-        border-bottom-right-radius: 4px;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        border-bottom-right-radius: var(--radius-sm);
+        box-shadow: 0 4px 12px color-mix(in srgb, var(--shade) 10%, transparent);
     }
 
     .message-content.is-bubble.role-ai {
         background: var(--bg-tertiary);
         border: 1px solid var(--border-color);
-        border-bottom-left-radius: 4px;
+        border-bottom-left-radius: var(--radius-sm);
     }
 
     .message-content.is-minimal.role-user {
@@ -694,20 +695,20 @@
     }
 
     .message-content.is-terminal.role-user {
-        color: #4ade80;
+        color: var(--terminal-text-user);
         text-align: right;
     }
     .message-content.is-terminal.role-ai {
-        color: #16a34a;
+        color: var(--terminal-text-ai);
     }
 
     .copy-btn {
         position: absolute;
         top: -8px;
-        padding: 4px;
+        padding: var(--space-1);
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
-        border-radius: 4px;
+        border-radius: var(--radius-sm);
         opacity: 0;
         transition: opacity 0.2s;
         cursor: pointer;
@@ -725,9 +726,9 @@
     }
 
     .timestamp {
-        font-size: 9px;
+        font-size: var(--text-9px);
         color: var(--text-secondary);
-        margin-top: 4px;
+        margin-top: var(--space-1);
         font-family: monospace;
     }
 
@@ -743,44 +744,44 @@
     .note-card {
         background: var(--bg-tertiary);
         border: 1px solid var(--border-color);
-        border-radius: 8px;
-        padding: 12px;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        border-radius: var(--radius-lg);
+        padding: var(--space-3);
+        box-shadow: 0 2px 4px color-mix(in srgb, var(--shade) 5%, transparent);
     }
 
     .note-date {
-        font-size: 9px;
+        font-size: var(--text-9px);
         color: var(--text-secondary);
         text-align: right;
-        margin-top: 8px;
+        margin-top: var(--space-2);
     }
 
     .chat-msg {
-        padding: 4px 8px;
-        background: rgba(255, 255, 255, 0.02);
+        padding: var(--space-1) var(--space-2);
+        background: color-mix(in srgb, var(--on-shade) 2%, transparent);
         border-left: 3px solid var(--accent-ink);
-        border-radius: 0 4px 4px 0;
+        border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
     }
 
     .input-area {
-        padding: 8px 0 0 0;
+        padding: var(--space-2) 0 0 0;
         border-top: 1px solid var(--border-color);
-        background: rgba(0, 0, 0, 0.1);
+        background: color-mix(in srgb, var(--shade) 10%, transparent);
     }
 
     .quick-actions {
         display: flex;
-        gap: 8px;
+        gap: var(--space-2);
         overflow-x: auto;
-        margin-bottom: 8px;
-        padding-bottom: 4px;
+        margin-bottom: var(--space-2);
+        padding-bottom: var(--space-1);
     }
 
     .qa-btn {
         white-space: nowrap;
-        font-size: 10px;
+        font-size: var(--text-10px);
         font-weight: 700;
-        padding: 4px 12px;
+        padding: var(--space-1) var(--space-3);
         border-radius: 20px;
         border: 1px solid var(--btn-accent-bg);
         background: var(--btn-accent-bg);
@@ -792,7 +793,7 @@
         width: 100% !important;
         background: var(--bg-primary);
         border: 1px solid var(--border-color);
-        padding: 8px 40px 8px 12px;
+        padding: var(--space-2) 40px var(--space-2) var(--space-3);
         outline: none;
         transition: border-color 0.2s;
         font-size: inherit;
@@ -808,9 +809,9 @@
         border-radius: 20px;
     }
     .main-input.is-terminal {
-        background: black;
-        border-color: #166534;
-        color: #4ade80;
+        background: var(--terminal-bg);
+        border-color: var(--terminal-input-border);
+        color: var(--terminal-text-user);
         font-family: monospace;
     }
     .main-input:focus {
@@ -854,28 +855,28 @@
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
         padding: 10px;
-        border-radius: 8px;
-        margin-top: 8px;
+        border-radius: var(--radius-lg);
+        margin-top: var(--space-2);
     }
     .action-mini-table {
         width: 100%;
-        font-size: 11px;
+        font-size: var(--text-11px);
     }
     .confirm-btn {
         background: var(--btn-accent-bg);
         color: var(--btn-accent-text);
         border: none;
-        padding: 4px 12px;
-        border-radius: 4px;
+        padding: var(--space-1) var(--space-3);
+        border-radius: var(--radius-sm);
         cursor: pointer;
     }
     .reject-btn {
-        background: rgba(255, 255, 255, 0.1);
+        background: color-mix(in srgb, var(--on-shade) 10%, transparent);
         border: none;
-        padding: 4px 12px;
-        border-radius: 4px;
+        padding: var(--space-1) var(--space-3);
+        border-radius: var(--radius-sm);
         cursor: pointer;
-        margin-left: 4px;
+        margin-left: var(--space-1);
     }
 
     .no-scrollbar::-webkit-scrollbar {
@@ -890,38 +891,38 @@
     .ai-modes-selector {
         display: flex;
         gap: 6px;
-        padding: 4px 16px;
+        padding: var(--space-1) var(--space-4);
         overflow-x: auto;
         white-space: nowrap;
     }
     .mode-chip {
         background: var(--bg-tertiary);
         border: 1px solid var(--border-color);
-        border-radius: 12px;
-        padding: 4px 10px;
-        font-size: 11px;
+        border-radius: var(--radius-xl);
+        padding: var(--space-1) 10px;
+        font-size: var(--text-11px);
         color: var(--text-secondary);
         cursor: pointer;
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: var(--space-1);
         transition: all 0.2s ease;
     }
     .mode-chip:hover {
         background: var(--bg-secondary);
     }
     .mode-chip.active {
-        background: rgba(var(--accent-color-rgb, 79, 70, 229), 0.1);
-        border-color: var(--accent-ink);
-        color: var(--accent-ink);
+        background: var(--btn-accent-bg);
+        border-color: var(--btn-accent-bg);
+        color: var(--btn-accent-text);
     }
     
     .context-panel-wrapper {
-        margin: 0 16px 8px;
+        margin: 0 var(--space-4) var(--space-2);
         border: 1px solid var(--border-color);
-        border-radius: 6px;
+        border-radius: var(--radius-md);
         background: var(--bg-tertiary);
-        font-size: 11px;
+        font-size: var(--text-11px);
     }
     .context-toggle {
         width: 100%;
@@ -932,7 +933,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 8px;
+        gap: var(--space-2);
         cursor: pointer;
     }
     .context-toggle:hover {
@@ -959,7 +960,7 @@
         border-collapse: collapse;
     }
     .context-details td {
-        padding: 4px;
+        padding: var(--space-1);
         color: var(--text-secondary);
     }
     .context-details td:first-child {

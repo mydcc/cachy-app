@@ -30,12 +30,10 @@
     import { app } from "../../services/app";
     import { toastService } from "../../services/toastService.svelte";
     import { isMobileDevice } from "../../services/capabilityDetection";
-    import { _, locale } from "../../locales/i18n";
+    import { _ } from "../../locales/i18n";
     import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
     import { formatFundingRate, formatMarketPrice, formatQuoteVolume } from "../../lib/i18n/marketFigures";
-    import { intlTagFor } from "../../lib/i18n/intlTag";
     // FEAT-0998 - figures are written in the app's language.
-    const intlTag = $derived(intlTagFor($locale));
     import { Decimal } from "decimal.js";
     import Tooltip from "./Tooltip.svelte";
     import {
@@ -163,13 +161,13 @@
     function fundingOf(symbol: string): string | null {
         const rate = marketState.data[symbol]?.fundingRate;
         if (rate === null || rate === undefined) return null;
-        return formatFundingRate(rate, intlTag);
+        return formatFundingRate(rate);
     }
 
     function volumeOf(symbol: string): string | null {
         const vol = marketState.data[symbol]?.quoteVolume;
         if (vol === null || vol === undefined) return null;
-        return formatQuoteVolume(vol, intlTag);
+        return formatQuoteVolume(vol);
     }
 
     // Row click = load this symbol into the calculator, exactly like the
@@ -324,7 +322,7 @@
 
     function formatPrice(price: string | number) {
         const p = typeof price === "string" ? parseFloat(price) : price;  // audit: safe — display formatting of a market snapshot, not an order value
-        return formatMarketPrice(p, intlTag);
+        return formatMarketPrice(p);
     }
 </script>
 
@@ -343,7 +341,7 @@
         >
             <!-- Status strip: one slim line -- the space goes to data -->
             <div
-                class="flex items-center justify-between gap-2 text-[11px] px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[var(--bg-tertiary)] border border-[var(--border-color)]"
+                class="flex items-center justify-between gap-2 text-11px px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[var(--bg-tertiary)] border border-[var(--border-color)]"
             >
                 <div class="flex items-center gap-2 min-w-0">
                     {#if analysisState.isAnalyzing}
@@ -370,7 +368,7 @@
                         >
                     {/if}
                 </div>
-                <span class="text-[var(--text-secondary)] truncate text-[10px] sm:text-[11px]">
+                <span class="text-[var(--text-secondary)] truncate text-10px sm:text-11px">
                     {$_("app.marketDashboard.analysedCompact", {
                         values: {
                             analysed: analysedRows.length,
@@ -380,7 +378,7 @@
                 </span>
                 {#if staleRows.length > 0}
                     <span
-                        class="text-[var(--warning-ink)] font-semibold truncate text-[10px] sm:text-[11px]"
+                        class="text-[var(--warning-ink)] font-semibold truncate text-10px sm:text-11px"
                     >
                         · {$_("app.marketDashboard.staleRows", {
                             values: { count: staleRows.length },
@@ -396,7 +394,7 @@
                  only the chrome differs between the two variants. -->
             {#snippet kpiHeatInner()}
                 <div
-                    class="text-[10px] sm:text-xs text-[var(--text-secondary)] uppercase font-bold tracking-wider mb-0.5 sm:mb-1 flex items-center gap-1 truncate"
+                    class="text-10px sm:text-xs text-[var(--text-secondary)] uppercase font-bold tracking-wider mb-0.5 sm:mb-1 flex items-center gap-1 truncate"
                 >
                     <span class="truncate">{$_("app.marketDashboard.marketHeat")}</span>
                     <Tooltip text={$_("app.marketDashboard.marketHeatHint")}>
@@ -407,7 +405,7 @@
                     <div class="text-lg sm:text-2xl font-bold text-[var(--text-secondary)]">
                         —
                     </div>
-                    <div class="text-[10px] sm:text-xs text-[var(--text-secondary)] truncate">
+                    <div class="text-10px sm:text-xs text-[var(--text-secondary)] truncate">
                         {$_("app.marketDashboard.noData")}
                     </div>
                 {:else}
@@ -416,7 +414,7 @@
                             {avgRsi.toFixed(0)}
                         </span>
                         <span
-                            class="text-[10px] sm:text-xs font-semibold truncate"
+                            class="text-10px sm:text-xs font-semibold truncate"
                             class:text-[var(--danger-ink)]={avgRsi >= 70}
                             class:text-[var(--success-ink)]={avgRsi <= 30}
                             class:text-[var(--text-secondary)]={avgRsi > 30 && avgRsi < 70}
@@ -436,7 +434,7 @@
             {/snippet}
             {#snippet kpiBreadthInner()}
                 <div
-                    class="text-[10px] sm:text-xs text-[var(--text-secondary)] uppercase font-bold tracking-wider mb-0.5 sm:mb-1 flex items-center gap-1 truncate"
+                    class="text-10px sm:text-xs text-[var(--text-secondary)] uppercase font-bold tracking-wider mb-0.5 sm:mb-1 flex items-center gap-1 truncate"
                 >
                     <span class="truncate">{$_("app.marketDashboard.marketBreadth")}</span>
                     <Tooltip text={$_("app.marketDashboard.marketBreadthHint")}>
@@ -447,7 +445,7 @@
                     <div class="text-lg sm:text-2xl font-bold text-[var(--text-secondary)]">
                         —
                     </div>
-                    <div class="text-[10px] sm:text-xs text-[var(--text-secondary)] truncate">
+                    <div class="text-10px sm:text-xs text-[var(--text-secondary)] truncate">
                         {$_("app.marketDashboard.noData")}
                     </div>
                 {:else}
@@ -459,7 +457,7 @@
                         >
                             {breadth.percent.toFixed(0)}%
                         </span>
-                        <span class="text-[10px] sm:text-xs text-[var(--text-secondary)] truncate">
+                        <span class="text-10px sm:text-xs text-[var(--text-secondary)] truncate">
                             {$_("app.marketDashboard.bullishOf", {
                                 values: {
                                     bullish: breadth.bullish,
@@ -484,7 +482,7 @@
             {/snippet}
             {#snippet kpiTopInner()}
                 <div
-                    class="text-[10px] sm:text-xs text-[var(--text-secondary)] uppercase font-bold tracking-wider mb-0.5 sm:mb-1 flex items-center gap-1 truncate"
+                    class="text-10px sm:text-xs text-[var(--text-secondary)] uppercase font-bold tracking-wider mb-0.5 sm:mb-1 flex items-center gap-1 truncate"
                 >
                     <span class="truncate">{$_("app.marketDashboard.topOpportunity")}</span>
                     <Tooltip text={$_("app.marketDashboard.topOpportunityHint")}>
@@ -498,7 +496,7 @@
                     >
                         {topPick.symbol}
                     </div>
-                    <div class="text-[10px] sm:text-xs font-semibold truncate" style="color: {signal.color}">
+                    <div class="text-10px sm:text-xs font-semibold truncate" style="color: {signal.color}">
                         {signal.label}
                         <span class="text-[var(--text-secondary)] font-normal hidden sm:inline">
                             · {$_("app.marketDashboard.trendMatrix.score")}
@@ -541,7 +539,7 @@
                     class="flex-1 min-w-0 px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center"
                 >
                     <span
-                        class="text-[9px] uppercase tracking-wide text-[var(--text-secondary)] truncate max-w-full"
+                        class="text-9px uppercase tracking-wide text-[var(--text-secondary)] truncate max-w-full"
                         >{$_("app.marketDashboard.marketHeat")}</span
                     >
                     {#if avgRsi === null}
@@ -566,7 +564,7 @@
                     class="flex-1 min-w-0 px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center"
                 >
                     <span
-                        class="text-[9px] uppercase tracking-wide text-[var(--text-secondary)] truncate max-w-full"
+                        class="text-9px uppercase tracking-wide text-[var(--text-secondary)] truncate max-w-full"
                         >{$_("app.marketDashboard.marketBreadth")}</span
                     >
                     {#if breadth === null}
@@ -589,7 +587,7 @@
                     class="flex-1 min-w-0 px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center"
                 >
                     <span
-                        class="text-[9px] uppercase tracking-wide text-[var(--text-secondary)] truncate max-w-full"
+                        class="text-9px uppercase tracking-wide text-[var(--text-secondary)] truncate max-w-full"
                         >{$_("app.marketDashboard.topOpportunity")}</span
                     >
                     {#if topPick}
@@ -619,7 +617,7 @@
                 <!-- Mobile trend legend: names the pill order ONCE instead of
                      repeating a "TREND" label inside every card -->
                 <div
-                    class="md:hidden px-3 pt-2 pb-1 text-[10px] uppercase tracking-wide text-[var(--text-secondary)]"
+                    class="md:hidden px-3 pt-2 pb-1 text-10px uppercase tracking-wide text-[var(--text-secondary)]"
                 >
                     {$_("app.marketDashboard.trendLegend")}
                 </div>
@@ -653,7 +651,7 @@
                             <span
                                 class="{block
                                     ? 'block '
-                                    : ''}text-[10px] font-semibold {quote.source ===
+                                    : ''}text-10px font-semibold {quote.source ===
                                 'snapshot'
                                     ? 'text-[var(--text-secondary)]'
                                     : 'text-[var(--warning-ink)]'}"
@@ -716,7 +714,7 @@
                                 >
                                 {#if activeSymbol === row.symbol.toUpperCase()}
                                     <span
-                                        class="text-[10px] font-semibold text-[var(--accent-ink)] flex items-center gap-1"
+                                        class="text-10px font-semibold text-[var(--accent-ink)] flex items-center gap-1"
                                         aria-hidden="true"
                                     >
                                         <svg
@@ -736,14 +734,14 @@
                                 {#if row.outOfScope}
                                     <Tooltip text={$_("app.marketDashboard.notAnalysedHint")}>
                                         <span
-                                            class="text-[10px] font-normal text-[var(--text-secondary)] cursor-help"
+                                            class="text-10px font-normal text-[var(--text-secondary)] cursor-help"
                                             >{$_("app.marketDashboard.noData")}</span
                                         >
                                     </Tooltip>
                                 {:else if isPartial}
                                     <Tooltip text={$_("app.marketDashboard.partialHint")}>
                                         <span
-                                            class="text-[10px] font-normal text-[var(--warning-ink)] cursor-help"
+                                            class="text-10px font-normal text-[var(--warning-ink)] cursor-help"
                                             >{$_("app.marketDashboard.partial")}</span
                                         >
                                     </Tooltip>
@@ -764,7 +762,7 @@
                                             ? 'text-[var(--success-ink)]'
                                             : 'text-[var(--danger-ink)]'}"
                                     >
-                                        {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2, intlTag)}%
+                                        {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2)}%
                                     </span>
                                 {/if}
                             </div>
@@ -807,7 +805,7 @@
                                     {fundingOf(row.symbol) ?? "—"}
                                 </span>
                                 <span
-                                    class="hidden xl:block text-[10px] text-[var(--text-secondary)]"
+                                    class="hidden xl:block text-10px text-[var(--text-secondary)]"
                                 >
                                     {volumeOf(row.symbol) ?? "—"}
                                 </span>
@@ -831,7 +829,7 @@
                                                 </span>
                                                 {#if rsiNum !== null}
                                                     <span
-                                                        class="hidden xl:block text-[10px] font-mono {rsiNum > 70
+                                                        class="hidden xl:block text-10px font-mono {rsiNum > 70
                                                             ? 'text-[var(--danger-ink)]'
                                                             : rsiNum < 30
                                                               ? 'text-[var(--success-ink)]'
@@ -906,11 +904,11 @@
                                     {@render quoteBadge(quote, true)}
                                     {#if liveChange !== null}
                                         <span
-                                            class="block text-[10px] font-semibold {liveChange >= 0
+                                            class="block text-10px font-semibold {liveChange >= 0
                                                 ? 'text-[var(--success-ink)]'
                                                 : 'text-[var(--danger-ink)]'}"
                                         >
-                                            {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2, intlTag)}%
+                                            {liveChange > 0 ? "+" : ""}{formatDecimalFixed(new Decimal(liveChange), 2)}%
                                         </span>
                                     {/if}
                                 </div>
@@ -922,7 +920,7 @@
                                 {#if row.analysed}
                                     <button
                                         type="button"
-                                        class="w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold border bg-[var(--bg-secondary)] cursor-pointer"
+                                        class="w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-11px font-bold border bg-[var(--bg-secondary)] cursor-pointer"
                                         style="border-color: {signal.color}; color: {signal.color}"
                                         title={scoreTooltip(row.analysis)}
                                         aria-expanded={expandedSymbol === row.symbol}
@@ -935,7 +933,7 @@
                                         {row.analysis?.confluenceScore.toFixed(0)}
                                     </button>
                                 {:else}
-                                    <span class="text-[10px] text-[var(--text-secondary)] italic">
+                                    <span class="text-10px text-[var(--text-secondary)] italic">
                                         {$_("app.marketDashboard.noData")}
                                     </span>
                                 {/if}
@@ -945,7 +943,7 @@
                                  ticker line, plus the score's reasoning. -->
                             {#if expandedSymbol === row.symbol && row.analysed}
                                 <div
-                                    class="w-full pt-2 mt-1 border-t border-[var(--border-color)]/40 text-[10px] leading-relaxed text-[var(--text-secondary)]"
+                                    class="w-full pt-2 mt-1 border-t border-[var(--border-color)]/40 text-10px leading-relaxed text-[var(--text-secondary)]"
                                 >
                                     <div class="flex flex-wrap gap-x-3 gap-y-0.5 mb-1">
                                         <span class="font-sans font-bold" style="color: {signal.color}">

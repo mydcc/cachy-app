@@ -125,16 +125,12 @@ Retrieves the historical funding rate of a contract.
 | Parameter | Type   | Required | Description |
 |-----------|--------|----------|-------------|
 | symbol    | string | true     | Trading pair, based on symbolName, e.g. BTCUSDT |
-| starTime  | int64  | false    | Start timestamp (funding settle time), Unix ms, e.g. 1597026383085 |
+| startTime | int64  | false    | Start timestamp (funding settle time), Unix ms, e.g. 1597026383085 |
 | endTime   | int64  | false    | End timestamp (funding settle time), Unix ms, e.g. 1597026383085 |
 | limit     | int32  | false    | Default: 100, Maximum: 200 |
 
-> ⚠️ **Vendor docs — `starTime`, not `startTime`.** Re-verified against the live
-> page: `starTime` is genuinely spelled without the `t`, it is a **request**
-> parameter name (not a response field), and it is still unfixed upstream. Keep
-> the vendor spelling — it is a wire parameter name, so "correcting" it breaks
-> the request. The page's own curl example never uses it (`?symbol=BTCUSDT&limit=10`
-> only), so there is no working example of it anywhere on the page.
+> The vendor page spelled this `starTime` until the comparison of 2026-12-30.
+> Cachy sends only `endTime` and `limit`.
 
 ### Request Example
 ```bash
@@ -231,15 +227,23 @@ Interface for retrieving historical futures kline data.
 | Parameter  | Type   | Required | Description |
 |------------|--------|----------|-------------|
 | symbol     | string | true     | Trading pair, based on symbolName, e.g. BTCUSDT |
-| startTime  | int64  | false    | Start time: klines after this point in time, Unix ms, e.g. 1672410780000 |
-| endTime    | int64  | false    | End time: klines before this point in time, Unix ms, e.g. 1672410780000 |
+| endTime    | int64  | false    | End time: the query is `endTime` plus `limit`, counting backward; the candle opening at `endTime` is not included |
 | interval   | string | true     | Kline interval (venue lists): `1m 5m 15m 30m 1h 2h 4h 6h 8h 12h 1d 3d 1w 1M`. Cachy natively requests `1m, 5m, 15m, 30m, 1h, 4h, 1d, 1w, 1M` and synthesizes the rest (see `timeframes.md`). |
 | limit      | int    | false    | Default: 100, Maximum: 200 |
 | type       | string | false    | Kline type: `LAST_PRICE`, `MARK_PRICE`; Default: `LAST_PRICE` |
 
+> **Vendor change 2026-10-27:** `startTime` is no longer supported and was
+> removed (BUG-1087). The vendor advises aligning `endTime` to a candle open
+> time. Vendor 2026-10-08: `time` is the candle open time and only closed
+> candles are returned.
+>
+> **Cachy, observed 2026-12-30** (unauthenticated, BTCUSDT 1h): `startTime` is
+> ignored. An `endTime` more than one interval ahead of now returns fewer rows,
+> ten intervals ahead returns none.
+
 ### Request Example
 ```bash
-curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/market/kline?symbol=BTCUSDT&startTime=1&endTime=10234&interval=15m'
+curl -X 'GET' --location 'https://fapi.bitunix.com/api/v1/futures/market/kline?symbol=BTCUSDT&endTime=1672410780000&interval=15m&limit=100'
 ```
 
 ### Response Parameters

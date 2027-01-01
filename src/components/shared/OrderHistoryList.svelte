@@ -18,12 +18,13 @@
 <script lang="ts">
   import { _, locale } from "../../locales/i18n";
   import type { TranslationKey } from "../../locales/schema";
-  import { formatDynamicDecimal } from "../../utils/utils";
-  import { uiState } from "../../stores/ui.svelte";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
+  import OrderDetailsDisclosure from "./OrderDetailsDisclosure.svelte";
   import { OrderType } from "../../types/orderTypes";
   import type { NormalizedOrder } from "../../types/exchange";
   import { icons } from "../../lib/constants";
   import Decimal from "decimal.js";
+  import { orderOutcome } from "../../lib/orderOutcome";
 
   interface Props {
     orders?: NormalizedOrder[];
@@ -117,50 +118,23 @@
   let visibleOrders = $derived(orders.slice(0, page * pageSize));
   let hasLocalMore = $derived(visibleOrders.length < orders.length);
 
+  let rows = $derived(
+    visibleOrders.map((order) => {
+      const outcome = orderOutcome(order);
+      // BUG-1063 - both quantities unless the venue shows the order as whole.
+      const differs =
+        !outcome.complete &&
+        !(outcome.filled !== null && outcome.amount !== null && outcome.filled.eq(outcome.amount));
+      return { order, outcome, differs };
+    }),
+  );
+
   function handleLoadMore() {
     if (hasLocalMore) {
       page++;
     } else if (hasMore && onloadmore) {
       onloadmore();
     }
-  }
-
-  // Removed local tooltip state in favor of uiStore
-
-  function handleMouseEnter(event: MouseEvent, order: NormalizedOrder) {
-    const pos = getTooltipPosition(event);
-    uiState.showTooltip("order", order, pos.x, pos.y);
-  }
-
-  function handleMouseLeave() {
-    uiState.hideTooltip();
-  }
-
-  function handleKeyDown(event: KeyboardEvent, order: NormalizedOrder) {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      // Calculate generic center position as we don't have mouse coordinates
-      const x = window.innerWidth / 2 - 160;
-      const y = window.innerHeight / 2 - 200;
-      uiState.showTooltip("order", order, x, y);
-    } else if (event.key === 'Escape') {
-      uiState.hideTooltip();
-    }
-  }
-
-  function getTooltipPosition(event: MouseEvent) {
-    const tooltipWidth = 320;
-    const tooltipHeight = 400;
-    const padding = 10;
-    let x = event.clientX + padding;
-    let y = event.clientY + padding;
-
-    if (x + tooltipWidth > window.innerWidth)
-      x = event.clientX - tooltipWidth - padding;
-    if (y + tooltipHeight > window.innerHeight)
-      y = event.clientY - tooltipHeight - padding;
-
-    return { x: Math.max(padding, x), y: Math.max(padding, y) };
   }
 
   function formatDate(timestamp: number) {
@@ -196,7 +170,7 @@
         TAKER: ` (${$_("dashboard.orderHistory.taker")})`
     };
     const role = roleMap[order.role || ""] || "";
-    return `${formatDynamicDecimal(order.fee)}${role}`;
+    return `${formatDecimalDynamic(order.fee, 4)}${role}`;
   }
 
   function getTypeLabel(type: string) {
@@ -220,7 +194,7 @@
   }
 </script>
 
-<div class="relative p-2 overflow-y-auto max-h-[500px] scrollbar-thin">
+<div class="relative p-2 overflow-y-auto max-h-[var(--list-max-height)] scrollbar-thin">
   <!-- Time Range Filter Toolbar -->
   <div class="mb-2 bg-[var(--bg-tertiary)] p-1.5 rounded-lg border border-[var(--border-color)] flex flex-col gap-1.5">
     <div class="flex items-center justify-between gap-1 min-w-0">
@@ -235,7 +209,7 @@
         ] as preset}
           <button
             type="button"
-            class="px-2 py-0.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0"
+            class="px-2 py-0.5 text-11px font-medium rounded transition-colors whitespace-nowrap shrink-0"
             class:bg-[var(--btn-accent-bg)]={activePreset === preset.id}
             class:text-[var(--btn-accent-text)]={activePreset === preset.id}
             class:bg-[var(--bg-secondary)]={activePreset !== preset.id}
@@ -268,19 +242,19 @@
     <!-- Custom Date Range Row -->
     {#if activePreset === "custom"}
       <div class="flex flex-nowrap items-center gap-1 overflow-x-auto scrollbar-thin pt-1 border-t border-[var(--border-color)]">
-        <label class="flex items-center gap-1 text-[10px] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
+        <label class="flex items-center gap-1 text-10px text-[var(--text-secondary)] whitespace-nowrap shrink-0">
           <span>{$_("dashboard.orderHistory.startDate")}:</span>
           <input
             type="date"
-            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-[10px] focus:border-[var(--focus-ring-color)] outline-none"
+            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-10px focus:border-[var(--focus-ring-color)] outline-none"
             bind:value={customStartDate}
           />
         </label>
-        <label class="flex items-center gap-1 text-[10px] text-[var(--text-secondary)] whitespace-nowrap shrink-0">
+        <label class="flex items-center gap-1 text-10px text-[var(--text-secondary)] whitespace-nowrap shrink-0">
           <span>{$_("dashboard.orderHistory.endDate")}:</span>
           <input
             type="date"
-            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-[10px] focus:border-[var(--focus-ring-color)] outline-none"
+            class="w-[100px] max-w-full shrink-0 bg-[var(--bg-primary)] border border-[var(--input-border-color)] text-[var(--text-primary)] rounded px-1 py-0.5 text-10px focus:border-[var(--focus-ring-color)] outline-none"
             bind:value={customEndDate}
           />
         </label>
@@ -322,29 +296,29 @@
     </div>
   {:else}
     <div class="flex flex-col gap-2">
-      {#each visibleOrders as order}
+      {#each rows as { order, outcome, differs }}
         <div
-          class="bg-[var(--bg-primary)] rounded-lg p-2 border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-colors"
+          class={[
+            "bg-[var(--bg-primary)] rounded-lg p-2 border border-[var(--border-color)] hover:border-[var(--accent-ink)] transition-colors",
+            outcome.notExecuted && "border-dashed",
+          ]}
+          data-not-executed={outcome.notExecuted}
         >
           <div class="grid grid-cols-3 gap-1">
             <!-- Col 1: Identity & Time -->
-            <div
-              class="flex flex-col justify-center border-r border-[var(--border-color)] border-opacity-30 pr-1 cursor-help relative focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)] rounded"
-              onmouseenter={(e) => handleMouseEnter(e, order)}
-              onmouseleave={handleMouseLeave}
-              onkeydown={(e) => handleKeyDown(e, order)}
-              tabindex="0"
-              role="button"
-              aria-label={$_("dashboard.orderHistory.viewDetails")}
+            <OrderDetailsDisclosure
+              {order}
+              class="flex flex-col justify-center items-start text-left border-r border-[var(--border-color)] border-opacity-30 pr-1 cursor-help focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring-color)] rounded"
+              label={$_("dashboard.orderHistory.viewDetails")}
             >
               <span
                 class="font-bold text-sm text-[var(--text-primary)] leading-tight underline decoration-dotted decoration-[var(--text-tertiary)] underline-offset-2"
                 >{order.symbol}</span
               >
-              <span class="text-[10px] text-[var(--text-secondary)] mt-1"
+              <span class="text-10px text-[var(--text-secondary)] mt-1"
                 >{formatDate(order.time)}</span
               >
-            </div>
+            </OrderDetailsDisclosure>
 
             <!-- Col 2: Execution Details -->
             <div
@@ -353,11 +327,12 @@
               <!-- Unified Badge -->
               <div class="flex items-center gap-1 mb-1 max-w-full">
                 <span
-                  class="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1 whitespace-nowrap"
-                  class:bg-green-900={order.side === "BUY"}
-                  class:text-green-300={order.side === "BUY"}
-                  class:bg-red-900={order.side === "SELL"}
-                  class:text-red-300={order.side === "SELL"}
+                  class={[
+                    "text-10px font-bold px-1.5 py-0.5 rounded uppercase tracking-tight flex items-center gap-1 whitespace-nowrap",
+                    outcome.notExecuted && "bg-[var(--bg-tertiary)] text-[var(--text-secondary)]",
+                  ]}
+                  class:bg-success-paired={order.side === "BUY" && !outcome.notExecuted}
+                  class:bg-danger-paired={order.side === "SELL" && !outcome.notExecuted}
                   title={`${$_("dashboard.type")}: ${order.type || "-"}`}
                 >
                   {getTypeLabel(order.type)}
@@ -365,7 +340,7 @@
                 </span>
                 {#if order.reduceOnly}
                   <span
-                    class="text-[9px] font-bold px-1 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-tertiary)] uppercase tracking-tight"
+                    class="text-9px font-bold px-1 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-tertiary)] uppercase tracking-tight"
                     title={$_("dashboard.orderHistory.reduceOnly")}
                   >
                     {$_("dashboard.orderHistory.reduceOnlyShort")}
@@ -374,39 +349,54 @@
               </div>
 
               <span
-                class="text-[11px] text-[var(--text-primary)] font-mono font-medium"
+                class="text-11px text-[var(--text-primary)] font-mono font-medium text-center break-all"
+                data-testid="order-quantity"
               >
-                {formatDynamicDecimal(order.filled)}
+                {#if differs}
+                  {outcome.filled === null ? "—" : formatDecimalDynamic(order.filled, 4)} / {outcome.amount === null
+                    ? "—"
+                    : formatDecimalDynamic(order.amount, 4)}
+                {:else}
+                  {formatDecimalDynamic(order.filled, 4)}
+                {/if}
               </span>
+              {#if !outcome.complete}
+                <span
+                  class="text-10px font-bold text-[var(--text-primary)] text-center leading-tight mt-0.5 max-w-full break-words [overflow-wrap:anywhere]"
+                  data-testid="order-status"
+                >
+                  {outcome.labelKey === null ? outcome.venueStatus : $_(outcome.labelKey)}
+                </span>
+              {/if}
             </div>
 
             <!-- Col 3: Financials -->
             <div class="flex flex-col items-end justify-center pl-1">
               <!-- Entry/Exit Price: Prefer AvgPrice (Execution) over Price (Limit) if available -->
               <span class="text-xs font-mono text-[var(--text-primary)] mb-0.5">
-                {formatDynamicDecimal(
+                {formatDecimalDynamic(
                   (new Decimal(order.avgPrice || 0)).gt(0)
                     ? order.avgPrice
-                    : order.price,
+                    : order.price, 4
                 )}
               </span>
 
               <!-- PnL -->
               {#if order.realizedPNL && !(new Decimal(order.realizedPNL || 0).isZero())}
                 <span
-                  class="text-[10px] font-bold"
+                  class="text-10px font-bold"
                   class:text-[var(--success-ink)]={new Decimal(order.realizedPNL || 0).gt(0)}
                   class:text-[var(--danger-ink)]={new Decimal(order.realizedPNL || 0).lt(0)}
                 >
                   {new Decimal(order.realizedPNL || 0).gt(0)
                     ? "+"
-                    : ""}{formatDynamicDecimal(order.realizedPNL)}
+                    : ""}{formatDecimalDynamic(order.realizedPNL, 4)}
                 </span>
               {/if}
 
               <!-- Fee -->
               <span
-                class="text-[9px] text-[var(--text-tertiary)] whitespace-nowrap mt-0.5"
+                class="text-9px text-[var(--text-tertiary)] whitespace-nowrap mt-0.5"
               >
                 {$_("dashboard.orderHistory.fee")}: {getFeeDisplay(order)}
               </span>
@@ -432,5 +422,3 @@
     </div>
   {/if}
 </div>
-
-<!-- Global Tooltip handled in +layout.svelte -->

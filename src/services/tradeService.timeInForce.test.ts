@@ -64,6 +64,7 @@ vi.mock("./toastService.svelte", () => ({
 
 import { tradeService } from "./tradeService";
 import { marketState } from "../stores/market.svelte";
+import { accountState } from "../stores/account.svelte";
 import {
     registerKillSwitch,
     registerRiskLimitCheck,
@@ -104,6 +105,8 @@ let sent: Array<Record<string, unknown>> = [];
 
 beforeEach(() => {
     sent = [];
+    // A live open needs a known position mode (BUG-1041).
+    accountState.setPositionMode("ONE_WAY");
     settings.apiProvider = "bitunix";
     settings.apiKeys = {
         bitunix: { key: "test-key-1234", secret: "s" },

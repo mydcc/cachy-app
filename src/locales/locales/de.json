@@ -49,6 +49,8 @@
     "backupPasswordRequired": "Ein Passwort ist für die Verschlüsselung erforderlich.",
     "backupPasswordEntryPrompt": "Dieses Backup ist verschlüsselt. Bitte gib das Passwort ein:",
     "backupWrongPassword": "Falsches Passwort. Wiederherstellung fehlgeschlagen.",
+    "restorePartialReadbackFailed": "Das Journal wurde wiederhergestellt, aber der Rest des Backups konnte nicht übernommen werden, und das Journal konnte noch nicht wieder gelesen werden. Lade die Anwendung neu und prüfe dein Journal, bevor du handelst.",
+    "restoreReadbackFailed": "Das Backup wurde wiederhergestellt, aber das Journal konnte noch nicht wieder gelesen werden. Die Anwendung wird jetzt neu geladen; bitte prüfe dein Journal, bevor du handelst.",
     "backupRejected": "Wiederherstellung abgelehnt: Ungültige Abschnitt(e): {sections}. Es wurden keine Änderungen übernommen.",
     "marketDashboard": {
       "buttonTitle": "Marktübersicht öffnen",
@@ -169,7 +171,7 @@
       "inspectorClose": "Inspektor schließen",
       "newAlert": "Neuer Alarm",
       "logToggle": "Auslöse-Log",
-      "logUnreadCount": "{count, plural, one {# ungelesener Eintrag} other {# ungelesene Einträge}}",
+      "logUnreadCount": "{count, plural, one {{shown} ungelesener Eintrag} other {{shown} ungelesene Einträge}}",
       "logToggleUnread": "Auslöse-Log, {unread}",
       "summary": "{alerts} Alarme scharf · {bots} Bots aktiv",
       "summaryUnavailable": "Automation-Status nicht verfügbar"
@@ -214,6 +216,27 @@
     "refreshing": "Aktualisierung läuft",
     "noHistory": "Keine Historie gefunden.",
     "noTpSlOrders": "Keine {view} TP/SL Orders gefunden.",
+    "positionHistory": {
+      "viewOrders": "Orders",
+      "viewPositions": "Positionen",
+      "net": "Netto",
+      "pricePnl": "Kursergebnis",
+      "fees": "Gebühren",
+      "funding": "Funding (Summe)",
+      "opened": "Eröffnet",
+      "closed": "Geschlossen",
+      "loadingPositions": "Geschlossene Positionen werden geladen…",
+      "loadingStops": "TP/SL-Verlauf wird geladen…",
+      "stopsIncomplete": "Der TP/SL-Verlauf konnte nicht vollständig gelesen werden. Position erneut öffnen, um es zu wiederholen.",
+      "noStops": "Keine eigenen TP/SL-Orders gefunden.",
+      "loadFailed": "Geschlossene Positionen konnten nicht geladen werden.",
+      "loadMore": "Ältere Positionen laden",
+      "status": {
+        "triggered": "Ausgelöst",
+        "held": "Bestand bis zum Schluss",
+        "cancelled": "Ersetzt oder storniert"
+      }
+    },
     "orderHistory": {
       "maker": "M",
       "taker": "T",
@@ -272,6 +295,17 @@
         "reduceOnly": "Nur reduzieren",
         "entry": "Einstieg",
         "mark": "Mark"
+      },
+      "status": {
+        "filled": "Ausgeführt",
+        "cancelled": "Storniert",
+        "partCancelled": "Teilweise ausgeführt, storniert",
+        "expired": "Abgelaufen",
+        "partExpired": "Teilweise ausgeführt, abgelaufen",
+        "rejected": "Abgelehnt",
+        "partFilled": "Teilweise ausgeführt",
+        "open": "Offen",
+        "unknown": "Status unbekannt"
       }
     },
     "type": "Typ",
@@ -334,7 +368,14 @@
       "slSliderLabel": "Stop-Loss-Ziel",
       "grossBeforeFees": "Brutto",
       "netAfterFees": "Nach Gebühren",
-      "invalidPrice": "Kein gültiger Preis — vorheriger Wert behalten."
+      "invalidPrice": "Kein gültiger Preis — vorheriger Wert behalten.",
+      "status": {
+        "filled": "Ausgeführt",
+        "filledUnnamed": "Ausgeführt (welches Level, meldet die Börse nicht)",
+        "canceled": "Abgebrochen",
+        "systemCanceled": "Von der Börse abgebrochen"
+      },
+      "notUpdated": "Nicht aktualisiert. Stand {time}."
     },
     "viewMode": "Ansichtsmodus",
     "detailed": "Detailliert",
@@ -434,7 +475,7 @@
           "draftTitle": "Entwurf",
           "notes": "Annahme des Modells: {notes}",
           "refusalsTitle": "Der Kern lehnt diesen Entwurf ab:",
-          "exitsStaged": "{count, plural, one {# Ausstieg vorgeschlagen} other {# Ausstiege vorgeschlagen}}",
+          "exitsStaged": "{count, plural, one {{count} Ausstieg vorgeschlagen} other {{count} Ausstiege vorgeschlagen}}",
           "exitsStagedHint": "Ausstiege gehören zu einem Bot, nicht zu einem Alarm — ein Alarm hält keine Position, die ein Ausstieg schließen könnte. Sie reisen mit, sobald du daraus einen Bot machst.",
           "adopt": "In den Baukasten übernehmen",
           "adoptRefused": "Erst die Beanstandungen beheben",
@@ -566,7 +607,7 @@
           "vegas_tunnel_continuation": "EMA 12 kreuzt EMA 144 nach oben, während EMA 144 über EMA 169 bleibt: ein Aufwärtstrend, der aus dem Tunnel weiterläuft.",
           "macd_golden_cross_rsi_oversold": "Die MACD-Linie kreuzt ihre Signallinie nach oben, während der RSI 14 unter 30 liegt.",
           "macd_death_cross_rsi_overbought": "Die MACD-Linie kreuzt ihre Signallinie nach unten, während der RSI 14 über 70 liegt.",
-          "rsi_range_reversion": "Der RSI 14 kreuzt wieder über 30, während die Choppiness 14 über 61,8 liegt, der Markt also seitwärts läuft.",
+          "rsi_range_reversion": "Der RSI 14 kreuzt wieder über 30, während die Choppiness 14 über 61.8 liegt, der Markt also seitwärts läuft.",
           "adx_trend_breakout": "Der ADX 14 kreuzt über 25, während +DI über −DI liegt: ein Trend, der nach oben an Stärke gewinnt."
         }
       },
@@ -807,7 +848,7 @@
         "groupLabel": "Gruppe {index}",
         "groupLogicLabel": "Innerhalb der Gruppe",
         "removeGroup": "Gruppe {index} entfernen",
-        "warmup": "Diese Regel braucht {count, plural, one {# geschlossene Kerze} other {# geschlossene Kerzen}} Vorlauf, bevor sie urteilen kann (höchstens {max}).",
+        "warmup": "Diese Regel braucht {count, plural, one {{count} geschlossene Kerze} other {{count} geschlossene Kerzen}} Vorlauf, bevor sie urteilen kann (höchstens {max}).",
         "incomplete": "Eine Bedingung ist noch nicht fertig ausgefüllt. Sie fehlt im Satz oben, und die Regel lässt sich erst scharf schalten, wenn sie vollständig ist.",
         "warmupTooDeep": "Diese Regel braucht mehr als {max} Kerzen Vorlauf. Das ist mehr, als der Core lädt; scharf geschaltet würde sie nie urteilen. Verkürze einen Zeitraum oder ein Fenster.",
         "regimePeriod": "ATR-Periode",
@@ -969,7 +1010,7 @@
           "ready": "Bereit zum Scharfschalten."
         },
         "summary": {
-          "conditions": "{count, plural, one {# Bedingung} other {# Bedingungen}}",
+          "conditions": "{count, plural, one {{count} Bedingung} other {{count} Bedingungen}}",
           "noCondition": "Keine Bedingung",
           "veto": "mit Veto",
           "drawing": "An einer Chart-Zeichnung"
@@ -1071,11 +1112,11 @@
       "manualStopLossPlaceholder": "Manueller Stopp Loss",
       "atrValuePlaceholder": "ATR Wert",
       "multiplierPlaceholder": "Multiplikator",
-      "multiplierExample": "1,2",
+      "multiplierExample": "1.2",
       "holdingCost24hCost": "Geschätzte 24h Funding-Kosten",
       "holdingCost24hIncome": "Geschätzter 24h Funding-Ertrag",
-      "holdingCost24hShortHistory": "(aus nur {days, plural, one {# Tag} other {# Tagen}})",
-      "holdingCost24hTooltip": "Geschätzte Funding-Zahlung für 24h Haltedauer (Durchschnitt der Funding Rate {days, plural, one {des letzten Tages} other {der letzten # Tage}}); je nach Seite Kosten oder Ertrag.",
+      "holdingCost24hShortHistory": "(aus nur {days, plural, one {{days} Tag} other {{days} Tagen}})",
+      "holdingCost24hTooltip": "Geschätzte Funding-Zahlung für 24h Haltedauer (Durchschnitt der Funding Rate {days, plural, one {des letzten Tages} other {der letzten {days} Tage}}); je nach Seite Kosten oder Ertrag.",
       "tagsPlaceholder": "Tags hinzufügen... (z.B. #trend)",
       "tagsLabel": "Tags"
     },
@@ -1111,6 +1152,10 @@
     },
     "account": {
       "balance": "Verfügbar",
+      "outdated": "Veraltet",
+      "keyRejected": "Die Börse lehnt den API-Schlüssel von „{account}“ ab. Kontostand, Positionen und Orders sind nicht aktuell. Manuelle Orders, die das Risiko erhöhen, sind gesperrt; Schließen und Stornieren lässt sich weiter versuchen. Schlüssel in den Einstellungen prüfen.",
+      "unconfirmed": "„{account}“ lässt sich gerade nicht abfragen. Kontostand, Positionen und Orders sind möglicherweise veraltet.",
+      "listsOutdated": "Letzter bekannter Stand, nicht aktuell.",
       "confirmCancelOrder": "Diesen Auftrag stornieren?",
       "margin": "Margin",
       "pnl": "Gesamt PnL",
@@ -1156,7 +1201,14 @@
     },
     "synchronizingHistory": "Verlauf wird synchronisiert...",
     "cancelOrder": "Order abbrechen",
-    "connectionStatus": "Verbindungsstatus"
+    "connectionStatus": "Verbindungsstatus",
+    "clearedInputs": {
+      "message": "Das Symbol hat gewechselt. Nicht übernommen: {fields}. Bitte neu eingeben.",
+      "targets": "Take-Profit-Preise",
+      "stopLoss": "Stop-Loss",
+      "positionSize": "gesperrte Positionsgröße",
+      "dismiss": "Ausblenden"
+    }
   },
   "botsList": {
     "state": {
@@ -1201,7 +1253,7 @@
       "vetoed": "Trigger erfüllt, aber vom Veto der Regel blockiert"
     },
     "created": "Erstellt {when}",
-    "fired": "{count}-mal ausgelöst, zuletzt {when}",
+    "fired": "{shown}-mal ausgelöst, zuletzt {when}",
     "firedNever": "Noch nie ausgelöst",
     "pausedWithPosition": "Pausiert, Position offen",
     "entry": "Einstieg",
@@ -1245,7 +1297,7 @@
       "stopTakeProfitLost": "{side}-Position in {symbol}: Das Grid musste den ersten Stop setzen, ohne TP und SL lesen zu können. Ein von dir gesetzter Take-Profit oder engerer Stop kann dabei verloren gegangen sein. Prüfe beide auf der Börse.",
       "stopChanged": "{side}-Stop in {symbol}: Das Grid hat den Stop auf der Börse von {from} auf {to} gesetzt. Hast du ihn gerade selbst verschoben, prüfe ihn dort.",
       "stopRestored": "{side}-Stop in {symbol}: Auf der Börse fehlte der Stop. Das Grid hat ihn auf {to} gesetzt.",
-      "gridProfit": "Grid-Gewinn ({cycles, plural, one {# Zyklus} other {# Zyklen}})",
+      "gridProfit": "Grid-Gewinn ({cycles, plural, one {{shown} Zyklus} other {{shown} Zyklen}})",
       "funding": "Funding",
       "fundingHint": "Funding, das die Börse auf die Positionen dieses Laufs gebucht hat, Stand der letzten Lesung; nicht im PnL enthalten. — heißt unbekannt: noch nicht gelesen oder geprüft, oder die Position enthält auch Menge, die das Grid nicht eröffnet hat.",
       "fundingIncomplete": "(unvollständig)",
@@ -1260,12 +1312,19 @@
       "allowManualAddsDesc": "An: Zukäufe bleiben erlaubt; Grid-PnL und Grid-Stop betreffen nur den Grid-Anteil. Aus: Zukäufe in dieselbe Richtung werden blockiert, solange das Grid den Slot hält.",
       "allowManualAddsStateOn": "Manuelle Zukäufe erlaubt; Grid-PnL und Grid-Stop betreffen nur den Grid-Anteil.",
       "allowManualAddsStateOff": "Zukäufe in dieselbe Richtung blockiert, solange das Grid den Slot hält; Grid-PnL und Grid-Stop betreffen nur den Grid-Anteil.",
-      "stopConfirmWithPosition": "{orders, plural, one {# ruhende Order} other {# ruhende Orders}} stornieren und den {side}-Anteil des Grids ({amount} {symbol}) schließen? Manuelle Zukäufe bleiben offen.",
-      "stopConfirmWithPositionLive": "{orders, plural, one {# ruhende Order} other {# ruhende Orders}} stornieren und die gesamte {side}-Position auf der Börse ({amount} {symbol}) schließen, auch manuell Zugekauftes?",
+      "stopConfirmWithPosition": "{orders, plural, one {{orders} ruhende Order} other {{orders} ruhende Orders}} stornieren und den {side}-Anteil des Grids ({amount} {symbol}) schließen? Manuelle Zukäufe bleiben offen.",
+      "stopConfirmWithPositionLive": "{orders, plural, one {{orders} ruhende Order} other {{orders} ruhende Orders}} stornieren und die gesamte {side}-Position auf der Börse ({amount} {symbol}) schließen, auch manuell Zugekauftes?",
       "liveUnavailable": "Dieses Live-Grid kann nicht gelesen werden: Sein Börsenkonto ist nicht das aktive, Orders und Positionen sind noch nicht gelesen, oder ein anderer Tab führt die Grids aus. Prüfe die Börse, bevor du dich auf dieses Grid verlässt.",
       "trendBlocked": "Trendfilter: keine neuen Einstiege, bis eine geschlossene Kerze ihn erfüllt.",
       "trendUnread": "Trendfilter noch nicht gelesen (Daten fehlen): keine neuen Einstiege.",
-      "stopConfirmOrdersOnly": "{orders, plural, one {# ruhende Order} other {# ruhende Orders}} auf {symbol} stornieren? Keine offene Position zu schließen.",
+      "killSwitchOn": "Der Kill Switch ist aktiv: Dieses Grid eröffnet nichts Neues. Schließende Orders gehen weiterhin raus.",
+      "killSwitchWasOn": "Der Kill Switch hat die letzten Orders dieses Grids abgelehnt und ist inzwischen gelöst. Pausiere das Grid und setze es fort, um sie jetzt zu platzieren.",
+      "placementFailed": "Der letzte Versuch des Grids, eine Order zu platzieren, ist fehlgeschlagen. {reason}",
+      "waitsForPrice": "Es ruht noch keine Order: Der Preis ist von keiner Stufe weit genug entfernt, damit ihre Order ruhen kann. Das Grid platziert sie, sobald der Preis es zulässt.",
+      "waitsNoPrice": "Es ruht keine Order: Für dieses Symbol gibt es keinen Live-Kurs, daher kann das Grid nicht bestimmen, welche Stufen ruhen dürfen.",
+      "noOrdersUnexplained": "Es ruht keine Order dieses Grids, und Cachy hat keinen Grund dafür vermerkt. Prüfe das Grid und sein Symbol auf der Börse.",
+      "noOrdersUnexplainedPaper": "Es ruht keine Order dieses Grids, und Cachy hat keinen Grund dafür vermerkt. Prüfe das Grid und sein Symbol.",
+      "stopConfirmOrdersOnly": "{orders, plural, one {{orders} ruhende Order} other {{orders} ruhende Orders}} auf {symbol} stornieren? Keine offene Position zu schließen.",
       "stopConfirmExecute": "Grid stoppen",
       "stopConfirmCancel": "Weiterlaufen lassen",
       "refusal": {
@@ -1299,6 +1358,25 @@
         "stoplessUnread": "Die Börse ließ sich nicht lesen, deshalb wurde nichts gesendet.",
         "stoplessGone": "Die Börse führt diese Position nicht mehr, deshalb wurde nichts gesendet.",
         "stoplessStopRests": "Inzwischen liegt ein Stop auf der Börse, deshalb wurde nichts gesendet.",
+        "orderUnconfirmed": "Die Börse hat die Order nicht bestätigt. Prüfe dort, ob sie ruht.",
+        "orderUnconfirmedDetail": "Die Börse hat die Order nicht bestätigt: „{detail}“. Prüfe dort, ob sie ruht.",
+        "reconcilePending": "Orders und Positionen der Börse werden neu gelesen. Bis dahin wird nichts platziert.",
+        "venueStopMissing": "Auf der Börse liegt kein Stop für die Position dieses Grids, deshalb eröffnet das Grid nichts Neues.",
+        "venuePositionReduced": "Die Börse hat die Position dieses Grids ohne eigenen Fill verkleinert, deshalb eröffnet das Grid nichts Neues.",
+        "venueExitUnexplained": "Eine Position dieses Grids ist weg, und die Trades der Börse sagen noch nicht, wer sie geschlossen hat. Deshalb eröffnet das Grid nichts Neues.",
+        "accountChanged": "Das aktive Konto hat inzwischen gewechselt, deshalb wurde nichts platziert.",
+        "exposureRemaining": "Dieses beendete Grid hat noch Orders oder eine Position. Schließe sie, bevor du es neu startest.",
+        "accountStillExists": "Das Konto dieses Grids existiert noch, deshalb lässt es sich nicht lokal beenden.",
+        "levelNotSupported": "Der Ausführungsmodus dieses Grids wird nicht unterstützt, deshalb wurde nichts geändert.",
+        "notReady": "Grids sind in dieser Sitzung noch nicht bereit, deshalb wurde nichts geändert. Versuche es gleich noch einmal.",
+        "rangeUnresolved": "Die Preisspanne dieses Laufs lässt sich nicht bestimmen, deshalb platziert das Grid nichts.",
+        "invalidGrid": "Cachy konnte das gespeicherte Grid nicht prüfen, daher wurde nichts Neues platziert. Details stehen im Log. Zum Bearbeiten musst du das Grid erst stoppen, das schließt seine Position.",
+        "ladderInvalidRange": "Preisbereich oder Stufenzahl dieses Grids sind nicht verwendbar, daher wurde keine Order platziert.",
+        "ladderLevelsCollapse": "Zwei Linien dieses Grids fallen auf einen Preis oder erreichen null. Prüfe Preisbereich, Stufenzahl und die Preisschrittweite des Symbols.",
+        "ladderSlotBelowStep": "Das Budget je Stufe reicht für weniger als einen Mengenschritt. Erhöhe das Budget oder verringere die Stufenzahl.",
+        "ladderInvalidInput": "Ein Preis, das Budget, der Gebührensatz oder der Stop-Preis dieses Grids ist keine verwendbare Zahl, daher wurde keine Order platziert.",
+        "positionAlreadyOpen": "Ein anderes Grid oder eine Position belegt dieses Symbol und diese Seite bereits, daher wurde keine Order platziert.",
+        "positionNotFound": "Die Position, die diese Order schließen sollte, ist nicht mehr offen, daher wurde keine Order platziert.",
         "liveRuntimeMissing": "Live-Grids sind in dieser Sitzung nicht bereit. Dieses Grid soll auf einem Börsenkonto handeln, deshalb wurde nichts geändert.",
         "accountUnavailable": "Dieses Live-Grid ist an ein Börsenkonto gebunden, das nicht das aktive ist, oder es ist kein Börsenkonto aktiv. Wechsle zu seinem Konto, um es zu starten, fortzusetzen oder zu stoppen.",
         "liveVenueUnsupported": "Live-Grids laufen nur auf Bitunix.",
@@ -1362,6 +1440,12 @@
         "market": "Markt",
         "budget": "Budget",
         "leverage": "Hebel",
+        "positionMode": "Positionsmodus",
+        "positionModeHedge": "Hedge (erforderlich)",
+        "positionModeOneWay": "One-way (Hedge erforderlich)",
+        "positionModeUnknown": "Noch nicht gelesen (Hedge erforderlich)",
+        "killSwitchOn": "Der Kill Switch ist aktiv: Jede Order, die eine Position eröffnet, wird abgelehnt. Löse ihn unter Einstellungen → Risiko & Kill Switch.",
+        "killSwitchOnArm": "Der Kill Switch ist aktiv: Wird die Startbedingung erfüllt, während er an ist, werden die eröffnenden Orders abgelehnt. Löse ihn unter Einstellungen → Risiko & Kill Switch.",
         "venueStop": "Börsen-Stop (Mark-Preis)",
         "venueStopRelative": "{pct} % jenseits der Spanne, ab dem Preis beim Start",
         "limits": "Geltende Limits",
@@ -1369,10 +1453,12 @@
         "warning": "Echte Orders auf deinem Bitunix-Konto. Der Börsen-Stop schließt die gesamte Position dieser Seite, auch von Hand Hinzugefügtes.",
         "confirm": "Live schalten",
         "confirmAnyway": "Trotzdem live schalten",
-        "cancel": "Abbrechen"
+        "cancel": "Abbrechen",
+        "refusedAttempt": "Versuch {count}: {reason}",
+        "hedgeModeUnknown": "Der Positionsmodus des Kontos ist nicht bekannt. Ein Live-Grid braucht den Hedge-Modus."
       },
       "liveHidden": "Live-Grids unter einem anderen Konto: {count}",
-      "leaveCancelFailed": "{count, plural, one {# ruhende Live-Grid-Order konnte vor dem Wechsel nicht zurückgezogen werden und liegt womöglich noch bei der Börse} other {# ruhende Live-Grid-Orders konnten vor dem Wechsel nicht zurückgezogen werden und liegen womöglich noch bei der Börse}}. Prüfe das Konto.",
+      "leaveCancelFailed": "{count, plural, one {{count} ruhende Live-Grid-Order konnte vor dem Wechsel nicht zurückgezogen werden und liegt womöglich noch bei der Börse} other {{count} ruhende Live-Grid-Orders konnten vor dem Wechsel nicht zurückgezogen werden und liegen womöglich noch bei der Börse}}. Prüfe das Konto.",
       "liveHiddenPaper": "Ausgeblendete Live-Grids, solange Paper-Trading aktiv ist: {count}",
       "leaveElsewhere": "Nicht gewechselt: Das Live-Grid dieses Kontos läuft in einem anderen Tab. Wechsle dort, damit zuerst seine ruhenden Orders zurückgezogen werden.",
       "leaveFailed": "Nicht ausgeführt: Das Konto konnte nicht verlassen werden. Prüfe das Konto bei der Börse.",
@@ -1421,9 +1507,33 @@
     "import": "Importieren",
     "csvTooManyLines": "Zu viele Zeilen ({count} Trades). Maximum: {max} Trades pro Import. Bitte teilen Sie die CSV-Datei auf.",
     "csvEmpty": "CSV ist leer oder hat nur eine Kopfzeile.",
+    "csvBadQuote": "Zeile {line}: Ein Feld in Anführungszeichen ist nicht geschlossen oder hat Text dahinter. Nichts wurde importiert.",
+    "csvTooManyColumns": "Zu viele Spalten ({count}). Maximum: {max}. Nichts wurde importiert.",
     "csvMissingColumns": "CSV-Datei fehlen benötigte Spalten (oder unbekannte Sprache): {columns}",
     "csvReadError": "CSV-Datei konnte nicht gelesen werden.",
+    "csvTooLarge": "Die CSV-Datei ist größer als 5 MB.",
+    "csvUnresolvedNotStored": "Die nicht importierten Zeilen ließen sich nicht speichern. Es wurde nichts importiert.",
+    "unresolvedImport": {
+      "heading": "{count, plural, one {{shown} ungeklärte Import-Zeile} other {{shown} ungeklärte Import-Zeilen}}",
+      "notStored": "Die Änderung konnte nicht gespeichert werden. Die Zeilen sperren weiter.",
+      "notReleased": "Die Zeilen konnten noch nicht freigegeben werden und sperren weiter.",
+      "damaged": "Die ungeklärten Import-Zeilen sind nicht lesbar",
+      "blocks": "Sperrt das Tagesverlustlimit",
+      "discard": "Verwerfen",
+      "discardAll": "Alle verwerfen",
+      "discardTitle": "Import-Zeilen verwerfen?",
+      "discardMessage": "Verworfene Zeilen zählen nicht mehr für das Tagesverlustlimit. Verwirf nur, was keinen Verlust von heute enthält."
+    },
+    "csvIdCollision": "Import abgebrochen: Zwei Zeilen der Datei ergäben Trades mit derselben ID.",
+    "csvNotSavedNotHeld": "Die importierten Trades sind nicht gespeichert, und auch ihre Sperre ließ sich nicht speichern. Importiere die Datei erneut.",
+    "csvJournalReloaded": "Das Journal wurde währenddessen neu geladen. Nichts wurde importiert, bitte den Import erneut starten.",
+    "changedElsewhere": "In einem anderen Tab wurde dieser Trade inzwischen geändert: {symbols}. Der dort gespeicherte Stand bleibt, deine Änderung wurde nicht übernommen. Bitte prüfen und erneut vornehmen.",
+    "csvNotSaved": "Die importierten Trades sind noch nicht gespeichert. Bitte das Journal prüfen, bevor du diesen Tab schließt.",
+    "clearRefused": "Nichts wurde gelöscht: Ein anderer Tab hat das Journal inzwischen geändert ({symbols}). Bitte das Journal prüfen und erneut löschen.",
+    "mergedElsewhere": "Deine Änderung wurde zusammen mit einer Änderung aus einem anderen Tab gespeichert: {symbols}. Bitte den Trade prüfen.",
+    "csvReviewOpen": "Es wird bereits ein Import geprüft.",
     "csvSkippedRows": "{count} ungültige Zeile(n) beim Import übersprungen.",
+    "csvSkippedRowsColumns": "{count} ungültige Zeile(n) beim Import übersprungen. Nicht lesbar: {columns}.",
     "clearAll": "Alles löschen",
     "pagination": {
       "rows": "Zeilen:",
@@ -1554,14 +1664,16 @@
     "unresolved": {
       "badge": "Ergebnis fehlt",
       "heldByGrid": "Ein Grid hat diese Position im Journal noch offen und bucht ihr Ergebnis selbst; hier eingetragen würde es doppelt zählen. Synchronisiere erneut, sobald das Grid sie geschlossen hat. Läuft das Grid nicht mehr, lösche seine offenen Einträge zu dieser Position und synchronisiere erneut.",
-      "maybeInGridDirection": "Ein Grid hat zu dieser Position oder im selben Zeitraum auf diesem Symbol Ergebnisse gebucht. Ohne Richtung kann der Sync diesen Eintrag möglicherweise nicht abschließen. Vergleiche die Einträge des Grids mit deiner Börse und trage hier nur ein, was dort fehlt, oder 0, wenn nichts fehlt. Lösche diesen Eintrag nicht: Ein fehlender Betrag würde dann womöglich nie gebucht.",
-      "maybeInGrid": "Ein Grid hat zu dieser Position oder im selben Zeitraum auf diesem Symbol Ergebnisse gebucht. Synchronisiere zuerst erneut: Passen sie zum Ergebnis der Börse, verschwindet dieser Eintrag. Bleibt er, vergleiche die Einträge des Grids mit deiner Börse und trage hier nur ein, was dort fehlt. Fehlt nichts, lösche diesen Eintrag.",
-      "explain": "Diese Position ist geschlossen, aber ihr Ergebnis von der Börse fehlt noch. Synchronisiere erneut oder trage das Ergebnis aus deiner Börse ein. Bis dahin sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch am Tag der Markierung (UTC) Orders, die das Risiko erhöhen.",
+      "maybeInGridDirection": "Ein Grid hat zu dieser Position oder im selben Zeitraum auf diesem Symbol Ergebnisse gebucht. Die Börse hat keine lesbare Richtung (Long oder Short) genannt: Der Sync kann diesen Eintrag deshalb möglicherweise nicht abschließen, und der Trade fehlt in den Long/Short-Statistiken. Vergleiche die Einträge des Grids mit deiner Börse, auch die Zeiten, denn sie können zu einem früheren Trade gehören. Dann trage hier nur ein, was in den Einträgen des Grids fehlt, oder 0, wenn nichts fehlt. Lösche diesen Eintrag nicht: Ein fehlender Betrag würde dann womöglich nie gebucht.",
+      "maybeInGrid": "Ein Grid hat zu dieser Position oder im selben Zeitraum auf diesem Symbol Ergebnisse gebucht. Synchronisiere zuerst erneut: Erkennt der Sync sie als das Ergebnis dieser Position, verschwindet dieser Eintrag. Bleibt er, vergleiche die Einträge des Grids mit deiner Börse, auch die Zeiten, denn sie können zu einem früheren Trade gehören. Dann trage hier nur ein, was in den Einträgen des Grids fehlt, oder 0, wenn nichts fehlt. Lösche diesen Eintrag nicht: Ein fehlender Betrag würde dann womöglich nie gebucht.",
+      "gridMayBook": "Ein Grid kann das Ergebnis dieser Position noch selbst buchen. Gehört sie zum Grid, zählt doppelt, was du vorher hier einträgst. Synchronisiere erneut, sobald das Grid gebucht hat oder seit mehr als zehn Minuten beendet ist. Bleibt dieser Hinweis auch danach, stehen Buchungen des Grids noch aus oder sind nicht lesbar. Trage das Ergebnis nur dann jetzt ein, wenn die Position nicht zum Grid gehört.",
+      "explainGrid": "Diese Position ist geschlossen, aber im Journal ist ihr Ergebnis noch nicht geklärt. Bis dahin sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch am Tag der Markierung (UTC) Orders, die das Risiko erhöhen.",
+      "explain": "Diese Position ist geschlossen, aber ihr Ergebnis ist im Journal noch nicht gebucht. Synchronisiere erneut oder trage das Ergebnis aus deiner Börse ein. Bis dahin sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch am Tag der Markierung (UTC) Orders, die das Risiko erhöhen.",
       "explainDirection": "Diese Position ist geschlossen, aber die Börse hat keine lesbare Richtung (Long oder Short) genannt. Ihr Ergebnis ist deshalb nicht gebucht. Trage es aus deiner Börse ein; die Richtung bleibt unbekannt, und der Trade fehlt in den Long/Short-Statistiken. Bis dahin sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch am Tag der Markierung (UTC) Orders, die das Risiko erhöhen.",
       "amount": "Ergebnis nach Gebühren",
       "closedOn": "Geschlossen am (UTC)",
       "book": "Eintragen",
-      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12,50. 1.200 und 12,345 sind mehrdeutig, weil Punkt oder Komma dort auch Tausender trennen kann: Schreibe 1200 oder 12,3450.",
+      "invalidAmount": "Nur eine Zahl ohne Tausendertrennzeichen, ein Verlust mit Minus, zum Beispiel -12.50. 1,200 und 12.345 sind mehrdeutig, weil Punkt oder Komma dort auch Tausender trennen kann: Schreibe 1200 oder 12.3450. Möglich sind höchstens 20 Nachkommastellen.",
       "invalidDay": "Wähle einen Tag vom Öffnen bis zur Markierung, beide eingeschlossen.",
       "askTitle": "Position als geschlossen markieren?",
       "askMessage": "Der Eintrag wartet dann auf sein Ergebnis. Bis du es einträgst oder eine Synchronisierung es findet, sperren ein eingestelltes Tagesverlust-Limit oder der automatische Kill Switch heute (UTC) Orders, die das Risiko erhöhen. Führt die Börse die Position noch als offen, öffnet die nächste Synchronisierung den Eintrag wieder."
@@ -1798,6 +1910,10 @@
     "accountUnknown": "Entferntes Konto",
     "saveFailed": "Journal konnte nicht gespeichert werden. Speicher voll?",
     "saveError": "Fehler beim Speichern des Journals.",
+    "currentStop": "Stop an der Börse",
+    "stopBeforeClose": "Stop vor dem Schließen: {stop}",
+    "saveBlockedReload": "Nicht gespeichert. Bitte die Seite neu laden; ungespeicherte Änderungen können verloren gehen.",
+    "restoreInProgress": "Die Wiederherstellung läuft. Die Änderung wurde nicht übernommen.",
     "unreadableKept": "Das gespeicherte Journal ist nicht lesbar, deshalb schreibt Cachy nichts darüber. Neue Einträge bleiben in dieser Sitzung. Öffne Bots, wähle bei einem Grid „Löschen“, speichere den Journaltext und setze das Journal dort zurück.",
     "filterClosed": "Geschlossen",
     "riskAmount": "Risikobetrag",
@@ -1829,13 +1945,13 @@
     "signal": "Signal",
     "fundingRate": "Funding Rate",
     "fundingRateHistory": "Funding Rate Historie",
-    "fundingRateAvg": "{days, number}T-Durchschnitt",
+    "fundingRateAvg": "{days}T-Durchschnitt",
     "fundingRateNextSettlement": "Nächste Abrechnung",
     "fundingRateInterval": "Intervall",
     "fundingRateLoading": "Historie wird geladen...",
     "fundingRateError": "Historie konnte nicht geladen werden",
     "fundingRatePredictedHint": "Vorhergesagte Rate für die nächste Abrechnung",
-    "fundingRateSparklineStart": "vor {days, number}T",
+    "fundingRateSparklineStart": "vor {days}T",
     "fundingRateSparklineEnd": "Jetzt",
     "countdown": "Countdown",
     "bid": "Bid",
@@ -2055,9 +2171,9 @@
         "atrBands": "ATR-Referenzringe",
         "tooltipAtrBands": "Zeichnet drei Ringe auf die Preisachse: den zuletzt gehandelten Preis und ±1 ATR darum. So ist auf einen Blick erkennbar, ob die Schockwelle eines Trades innerhalb der normalen Marktspanne liegt oder daraus ausbricht. Benötigt die radiale Preisachse und einen verfügbaren ATR-Wert; mit der 2× ATR-Achsenspanne sitzen ±1 ATR-Ringe nahe den 1/4- und 3/4-Positionen, bewegen sich nur, wenn der Preis um 1+ ATR von der aktuellen Mitte abweicht — was selbst schon die Antwort ist.",
         "atrBandWidth": "Ringabstand (ATR)",
-        "tooltipAtrBandWidth": "Wie viele ATR die äußeren Ringe vom letzten Preis entfernt liegen. 1,00 = klassisches ±1-ATR-Band; kleiner zieht die Ringe zum Preis, größer spreizt sie. Jenseits von ±2 ATR (Achsenspanne) klemmen sie am Disc-Rand — liest sich als „Preis weit von seiner jüngsten Mitte entfernt“.",
+        "tooltipAtrBandWidth": "Wie viele ATR die äußeren Ringe vom letzten Preis entfernt liegen. 1.00 = klassisches ±1-ATR-Band; kleiner zieht die Ringe zum Preis, größer spreizt sie. Jenseits von ±2 ATR (Achsenspanne) klemmen sie am Disc-Rand — liest sich als „Preis weit von seiner jüngsten Mitte entfernt“.",
         "atrBandStrength": "Ringstärke",
-        "tooltipAtrBandStrength": "Deckkraft der Referenzringe. 1,0 = abgestimmter Standard; 0 blendet sie aus, ohne die Funktion abzuschalten; höher macht sie heller.",
+        "tooltipAtrBandStrength": "Deckkraft der Referenzringe. 1.0 = abgestimmter Standard; 0 blendet sie aus, ohne die Funktion abzuschalten; höher macht sie heller.",
         "modeEqualizer": "Equalizer",
         "modeRaindrops": "Regentropfen",
         "modeCity": "Digitale Stadt",
@@ -2309,6 +2425,7 @@
         "count": "{enabled} von {total} erlaubt",
         "confirmBadge": "fragt",
         "blockedNotice": "Durch deine Agent-Berechtigungen blockiert: {actions}",
+        "notAppliedNotice": "Nichts übernommen: {actions} konnte nicht ausgeführt werden. Das Setup ist unverändert.",
         "tpCapNotice": "Take-Profit hinzufügen abgelehnt: das Setup hat bereits 4 Ziele.",
         "tpCapBadge": "Take-Profit hinzufügen abgelehnt (4 Ziele erreicht)",
         "malformedCount": "{count} ungültig",
@@ -2330,7 +2447,8 @@
           "setLeverage": "Hebel",
           "setNotes": "Trade-Notizen",
           "setTags": "Tags"
-        }
+        },
+        "otherSymbolNotice": "Nichts übernommen: Dieser Vorschlag gilt für {symbol}. Wechsle zurück zu diesem Symbol oder frag neu."
       },
       "allowSettingsChanges": "Einstellungen ändern",
       "allowSettingsChangesDesc": "Erlaubt der KI, allgemeine Einstellungen zu ändern (z.B. Live-Preis)",
@@ -3084,6 +3202,7 @@
             "stale-sync": "der heutige Positionsverlauf-Sync ist nicht gelaufen",
             "journal-loading": "das Trading-Journal wird noch geladen",
             "journal-unreadable": "das Trading-Journal konnte nicht gelesen werden",
+            "unresolved-import": "eine CSV-Zeile aus dem Import ist ungeklärt",
             "unresolved-position": "eine geschlossene Position hat noch kein Ergebnis"
           },
           "engaged": "Aktiv — der Switch wurde automatisch oder manuell aktiviert.",
@@ -3143,6 +3262,13 @@
         },
         "ready": "Alle Limits, die ein Live-Grid braucht, sind gesetzt.",
         "howToStart": "Live-Grids laufen nur auf Bitunix. Ein Grid handelt erst mit echtem Geld, wenn du es in der Automatisierung mit „Live schalten“ bestätigst."
+      },
+      "dailyLossScope": {
+        "label": "Tagesverlust je Konto",
+        "hint": "Aus: Das Tagesverlust-Limit und sein automatischer Kill-Switch zählen die Trades aller Konten zusammen. Ein: nur die des Kontos, das die Order senden würde, dazu Trades ohne Konto.",
+        "confirmTitle": "Tagesverlust je Konto zählen?",
+        "confirmMessage": "Ein Konto, das das gemeinsame Limit gesperrt hat, kann danach möglicherweise wieder handeln: Verluste deiner anderen Konten zählen nicht mehr dagegen.",
+        "removedAccount": "Unter den heutigen Trades ist ein entferntes Konto. Sie zählen mit den vorhandenen Ergebnissen; ein neuer Sync ist für sie nicht möglich."
       }
     },
     "paper": {
@@ -3168,7 +3294,7 @@
       "slippageHint": "Wird bei jeder Market-Ausführung zu deinen Ungunsten angewendet. Der Standard ist bewusst nicht null — ein Simulator, der zum Mittelkurs ausführt, schmeichelt jeder Strategie, die viel handelt.",
       "takerFee": "Taker-Gebühr",
       "makerFee": "Maker-Gebühr",
-      "feeHint": "Basispunkte. 6 bps = 0,06 %.",
+      "feeHint": "Basispunkte. 6 bps = 0.06 %.",
       "makerFeeHint": "Basispunkte. Fällt an, wenn eine Limit-Order im Orderbuch lag, bevor sie ausgeführt wurde. Ein Limit, das beim Platzieren den Markt kreuzt, zahlt die Taker-Gebühr.",
       "partialRatio": "Teilausführungs-Anteil",
       "partialRatioHint": "Anteil der angefragten Menge, den eine Teilausführung liefert, wenn dieser Fehlermodus gewählt ist.",
@@ -3372,7 +3498,7 @@
         "gridSettings": "Grid-Einstellungen"
       },
       "stopAll": "Signal-Bots pausieren",
-      "guardHistory": "Guard-Verlauf ({count, plural, one {# Eintrag} other {# Einträge}})",
+      "guardHistory": "Guard-Verlauf ({count, plural, one {{shown} Eintrag} other {{shown} Einträge}})",
       "noBots": "Noch keine Bots. Erstelle einen Bot oder mache einen Alarm zum Bot, um anzufangen.",
       "accountInactive": "Bots auf dem Paper-Konto: {count}. Solange ein Live-Konto aktiv ist, handeln sie nicht, und das Paper-Buch steht still: offene Paper-Positionen, Stops und Take-Profits werden nicht weiter simuliert. Schalte das Paper Trading ein (Einstellungen → Handel & Markt → Paper Trading), um sie zu sehen und zu bearbeiten. Neue Bots laufen immer auf dem Paper-Konto.",
       "noStop": "Kein Stop — wird nicht abgeschickt",
@@ -3445,7 +3571,7 @@
       "exitRefusedCloseRefused": "„{name}“ wollte aussteigen, aber die Schließung wurde abgelehnt — die Position bleibt offen.",
       "exitRefusedOther": "„{name}“ wollte aussteigen, hat aber nichts geschlossen.",
       "orderRefusedBookUnreadable": "Das Positions-Buch ließ sich nicht lesen, daher können die Limits von {name} nicht greifen — es wurde nichts eröffnet.",
-      "stopAllDone": "{count, plural, one {# Signal-Bot pausiert} other {# Signal-Bots pausiert}}: keine neuen Entries, bis du einen fortsetzt. Grids bleiben unverändert.",
+      "stopAllDone": "{count, plural, one {{count} Signal-Bot pausiert} other {{count} Signal-Bots pausiert}}: keine neuen Entries, bis du einen fortsetzt. Grids bleiben unverändert.",
       "editor": {
         "createButton": "Bot erstellen",
         "groupExits": "Exits",
@@ -3525,22 +3651,22 @@
         "candlesRetry": "Erneut versuchen",
         "backtestRefusedLeverage": "Gib zuerst einen Hebel an; die Liquidationsprüfung braucht ihn.",
         "backtestRefusedOther": "Der Backtest konnte nicht laufen: {reason}",
-        "backtestSummary": "{candles} Kerzen gelesen, {fills} Fills. Realisiert {realised}, unrealisiert {unrealised}, Equity {equity}.",
+        "backtestSummary": "{candles} von {available} Kerzen gelesen, {fills} Fills. Realisiert {realised}, unrealisiert {unrealised}, Equity {equity}.",
         "backtestFees": "Gebühren: Maker {maker}, Taker {taker}.",
         "backtestSource": "Dokument {hash} · {venue} {symbol} {timeframe} · {from} bis {to} · Fill-Modell {model}. Eine Simulation, keine Prognose.",
         "backtestStopped": "Bei Kerze {index} ausgestoppt (Preis {price}).",
         "backtestNotStopped": "In diesem Zeitraum nicht ausgestoppt.",
-        "backtestTrail": "Trailing hat die Spanne {shifts}-mal verschoben.",
+        "backtestTrail": "Trailing hat die Spanne {shown}-mal verschoben.",
         "backtestLiquidationClear": "An einer Börse wird dieses Grid nicht vor seinem Stop liquidiert.",
         "backtestLiquidationRefused": "Eine Börse würde dieses Grid liquidieren, bevor sein Stop greift, oder der Hebel liegt über dem Limit der Börse.",
         "backtestLiquidationConfirm": "Der Liquidationspfad lässt sich nicht vollständig prüfen: kein Preis-Stop oder die Stufen der Börse sind unbekannt.",
         "backtestReached": "Eine Kerze hat den {direction}-Liquidationspreis {price} erreicht (Kerze {index}).",
         "backtestUnmodelledTitle": "Nicht modelliert — das echte Ergebnis kann abweichen:",
-        "backtestFundingPaid": "Geschätztes Funding: {amount} gezahlt über {count, plural, one {# Abrechnung} other {# Abrechnungen}}. Nicht im Ergebnis enthalten.",
-        "backtestFundingReceived": "Geschätztes Funding: {amount} erhalten über {count, plural, one {# Abrechnung} other {# Abrechnungen}}. Nicht im Ergebnis enthalten.",
+        "backtestFundingPaid": "Geschätztes Funding: {amount} gezahlt über {count, plural, one {{shown} Abrechnung} other {{shown} Abrechnungen}}. Nicht im Ergebnis enthalten.",
+        "backtestFundingReceived": "Geschätztes Funding: {amount} erhalten über {count, plural, one {{shown} Abrechnung} other {{shown} Abrechnungen}}. Nicht im Ergebnis enthalten.",
         "backtestFundingUnknown": "Funding ließ sich nicht schätzen: Die Raten-Historie war nicht lesbar oder deckt den Zeitraum nicht lückenlos ab.",
         "backtestFundingCostsOnly": "Nur Funding-Kosten anzeigen",
-        "backtestFundingNoCost": "Keine Funding-Kosten geschätzt über {count, plural, one {# Abrechnung} other {# Abrechnungen}}. Nicht im Ergebnis enthalten.",
+        "backtestFundingNoCost": "Keine Funding-Kosten geschätzt über {count, plural, one {{shown} Abrechnung} other {{shown} Abrechnungen}}. Nicht im Ergebnis enthalten.",
         "backtestUnmodelledFunding": "Funding-Zahlungen",
         "backtestUnmodelledSlippage": "Slippage",
         "backtestUnmodelledPartialFills": "Teilausführungen",
@@ -3564,8 +3690,8 @@
         "directionLong": "Long-Seite",
         "directionShort": "Short-Seite",
         "bufferLine": "Pufferlinie bei {price}: Stufen darunter eröffnen Longs, Stufen darüber Shorts. Das Grid legt sie auf den Preis fest, zu dem es startet.",
-        "worstCaseLong": "Long-Seite, {count, plural, one {# Stufe} other {# Stufen}}: Maximalverlust {loss} USDT beim Stop {stopPrice}.",
-        "worstCaseShort": "Short-Seite, {count, plural, one {# Stufe} other {# Stufen}}: Maximalverlust {loss} USDT beim Stop {stopPrice}.",
+        "worstCaseLong": "Long-Seite, {count, plural, one {{count} Stufe} other {{count} Stufen}}: Maximalverlust {loss} USDT beim Stop {stopPrice}.",
+        "worstCaseShort": "Short-Seite, {count, plural, one {{count} Stufe} other {{count} Stufen}}: Maximalverlust {loss} USDT beim Stop {stopPrice}.",
         "worstCaseNoLevelsLong": "Long-Seite: keine Stufe unter der Pufferlinie.",
         "worstCaseNoLevelsShort": "Short-Seite: keine Stufe über der Pufferlinie.",
         "worstCaseNoStopLong": "Long-Seite: kein Preis-Stop unter dem Bereich, ihr Maximalverlust ist daher nicht bekannt.",
@@ -3639,14 +3765,14 @@
         "trailingMaxShiftsInvalid": "Die Schritte müssen eine ganze Zahl von 1 bis {max} sein.",
         "trailingLimitInvalidLong": "Die höchste obere Linie muss ein Preis über der Obergrenze der Spanne sein.",
         "trailingLimitInvalidShort": "Die tiefste untere Linie muss ein positiver Preis unter der Untergrenze der Spanne sein.",
-        "trailingReach": "Höchstens {shifts, plural, one {# Schritt} other {# Schritte}}; die Spanne reicht dann etwa von {lower} bis {upper}.",
+        "trailingReach": "Höchstens {shifts, plural, one {{shown} Schritt} other {{shown} Schritte}}; die Spanne reicht dann etwa von {lower} bis {upper}.",
         "trailingReachNone": "Mit dieser Grenze kann die Spanne keinen einzigen Schritt nachziehen.",
         "openOnStart": "Position beim Start eröffnen",
         "openOnStartTitle": "Position beim Start",
         "immediateEntryEstimate": "Geschätzt an der letzten geschlossenen Kerze; die genaue Zahl und die Preise stehen beim Start fest.",
         "openOnStartHintLong": "An: Beim Start kauft das Grid sofort jede Stufe auf oder über dem aktuellen Kurs, zur Taker-Gebühr. Aus: Diese Stufen warten, bis der Kurs unter ihre Linie fällt.",
         "openOnStartHintShort": "An: Beim Start verkauft das Grid sofort jede Stufe auf oder unter dem aktuellen Kurs, zur Taker-Gebühr. Aus: Diese Stufen warten, bis der Kurs über ihre Linie steigt.",
-        "immediateEntry": "Beim Start {count, plural, one {wird # Stufe} other {werden # Stufen}} sofort eröffnet: etwa {notional} USDT Nominalwert, Taker-Gebühr etwa {fee} USDT.",
+        "immediateEntry": "Beim Start {count, plural, one {wird {count} Stufe} other {werden {count} Stufen}} sofort eröffnet: etwa {notional} USDT Nominalwert, Taker-Gebühr etwa {fee} USDT.",
         "immediateEntryNone": "Beim aktuellen Kurs liegt keine Stufe auf der falschen Seite, es wird also nichts sofort eröffnet.",
         "immediateEntryUnpriced": "Noch kein aktueller Kurs: Wie viele Stufen sofort eröffnet werden, steht erst beim Start fest.",
         "liquidationEstimate": "An einer Börse mit isolierter Margin bei {leverage}x würde das Grid bei etwa {price} liquidiert, nachdem {filled} von {total} Eröffnungsstufen gefüllt sind. Das Paper-Konto selbst liquidiert nie. Gerechnet wird mit dem Hebel des Grids.",
@@ -3696,8 +3822,14 @@
         "barStop": "Stop",
         "barLiquidation": "Liq.",
         "barBuffer": "Puffer",
-        "tileAtLeverage": "bei {leverage}x"
-      }
+        "tileAtLeverage": "bei {leverage}x",
+        "editPaperOff": "Paper Trading ist aus und dieses Grid wurde gestartet. Schalte Paper Trading ein, stoppe das Grid und bearbeite es dann.",
+        "editPaperUnread": "Das Paper-Konto ist nicht lesbar, daher ist unbekannt, was dieses Grid hält. Nichts wurde gespeichert. Stelle zuerst das Paper-Konto wieder her.",
+        "backtestStoppedAtOnce": "Sofort ausgestoppt: Die erste Kerze erreichte {reached} und damit den Stop {level}.",
+        "backtestInvalidValues": "Der Regelkern lehnt die Werte dieses Grids ab. Bitte die Felder prüfen."
+      },
+      "orderRefusedNoPricePrecision": "„{name}“ hat ausgelöst, aber nichts platziert: Die Preisgenauigkeit des Symbols ist unbekannt.",
+      "orderRefusedStopInsideTick": "„{name}“ hat ausgelöst, aber nichts platziert: Der Stop liegt näher am Einstieg als eine Preisstufe."
     },
     "densityTitle": "Dichte",
     "densityLabel": "Steuerungsdichte",
@@ -3814,7 +3946,8 @@
     "unknown": "Unbekannt",
     "orderType": "Typ: {type}",
     "refresh": "Aktualisieren",
-    "roi": "ROI"
+    "roi": "ROI",
+    "pastedCommaRefused": "Der eingefügte Text enthält ein Komma und wurde nicht übernommen. Bitte die Zahl eintippen."
   },
   "analyst": {
     "trend": {
@@ -4443,17 +4576,21 @@
     "missingCredentials": "API keys missing or incomplete",
     "invalidAmount": "Invalid order amount",
     "syncIncomplete": "Synchronisierung unvollständig: Einige Daten der Börse fehlen oder waren nicht lesbar.",
-    "syncOrdersIncomplete": "Orderverlauf unvollständig: {lists}. Bei jetzt importierten geschlossenen Trades kann der Stop-Loss fehlen, eine spätere Synchronisierung ergänzt ihn nicht.",
+    "syncOrdersIncomplete": "Orderverlauf unvollständig: {lists}. Bei jetzt importierten geschlossenen Trades kann der Stop-Loss fehlen, die nächste vollständige Synchronisierung ergänzt ihn.",
     "syncOrderLists": {
       "trade": "Orders",
-      "tpsl": "TP/SL-Orders",
-      "plan": "Trigger-Orders"
+      "tpsl": "TP/SL-Orders"
     },
+    "syncEntryStopUnknown": "Stop-Loss der Einstiegsorder konnte für {symbols} nicht zugeordnet werden; R bleibt unbekannt.",
+    "syncStopMovedToNotes": "Der zuvor gespeicherte Stop von {symbols} steht jetzt in den Notizen des Trades; für R zählt er nicht.",
+    "syncSizeUnknown": "Die Positionsgröße von {symbols} fehlt; Risiko und R bleiben leer.",
+    "syncStopMovedUnsaved": "Der zuvor gespeicherte Stop von {symbols} wurde in die Notizen übernommen, das ist aber noch nicht gespeichert; für R zählt er nicht.",
     "syncNoNewData": "No new positions found.",
-    "syncUnresolved": "Geschlossen, aber noch ohne gebuchtes Ergebnis: {symbols}. Synchronisiere später erneut oder trage das Ergebnis im Journal in den Details des Trades ein.",
+    "syncUnresolved": "Geschlossen, aber noch ohne gebuchtes Ergebnis: {symbols}. Synchronisiere später erneut oder kläre das Ergebnis im Journal in den Details des Trades.",
     "syncFailed": "Sync failed: {error}",
     "unauthorized": "Nicht autorisiert. Prüfe den App-Zugangstoken unter Einstellungen → Verbindungen.",
-    "tooManyRequests": "Zu viele Anfragen. Bitte kurz warten und erneut versuchen."
+    "tooManyRequests": "Zu viele Anfragen. Bitte kurz warten und erneut versuchen.",
+    "timeout": "Die Anfrage hat zu lange gedauert."
   },
   "bitunixErrors": {
     "10001": "Network Error",
@@ -4464,6 +4601,9 @@
     "10006": "Request too frequently",
     "10007": "Sign signature error",
     "10008": "{value} does not comply with the rule",
+    "10009": "Ein anderer Order-Vorgang läuft noch. Prüfe offene Orders und Positionen und versuche es erst erneut, wenn der Vorgang abgeschlossen ist oder dort erscheint.",
+    "10010": "Die Börse hat die Anfrage abgelehnt, weil die Nonce zu lang ist. Bitte melde das.",
+    "10011": "Der Zeitstempel der Anfrage weicht mehr als 60 Sekunden von der Börsenzeit ab. Prüfe die Uhr deines Geräts und versuche es erneut.",
     "20001": "Market not exists",
     "20002": "The current positions amount has exceeded the maximum open limit, please adjust the risk limit",
     "20003": "Insufficient balance",
@@ -4574,7 +4714,10 @@
       "markPrice": "Mark-Preis",
       "lastPrice": "Letzter Preis",
       "submit": "Anlegen",
-      "staleReplaces": "Die TP/SL-Pläne für {symbol} konnten nicht gelesen werden. Speichern legt einen neuen Plan an und ersetzt einen vorhandenen Plan — ein leer gelassenes Ziel fällt weg.",
+      "staleUnread": "Die TP/SL-Pläne für {symbol} konnten nicht gelesen werden. Beim Speichern werden sie neu gelesen. Liegt an der Börse ein Level, das hier nicht steht, wird nichts gesendet.",
+      "stopLost": "Deine Level wurden gesendet, aber der Stop bei {price} liegt nicht mehr an der Börse. Prüfe jetzt deine Absicherung, schließe dann dieses Fenster und setze den Stop neu.",
+      "takeProfitLost": "Deine Level wurden gesendet, aber der Take-Profit bei {price} liegt nicht mehr an der Börse. Schließe dieses Fenster und setze ihn neu, wenn du ihn noch willst.",
+      "savedUnchecked": "Deine Level wurden gesendet, die übrigen Level der Position ließen sich danach aber nicht lesen. Prüfe im TP/SL-Tab, ob sie noch liegen.",
       "legCannotBeCleared": "Ein gesetztes Leg lässt sich hier nicht entfernen — storniere es im TP/SL-Tab, um es zu löschen.",
       "quantityRequired": "Menge für den Teilplan eingeben.",
       "invalidQuantity": "Gültige Menge eingeben.",
@@ -4599,8 +4742,40 @@
       "message": "Journal löschen?"
     },
     "import": {
-      "title": "Import",
-      "message": "{count, plural, one {# Trade importieren?} other {# Trades importieren?}}"
+      "skippedKeptNote": "{count, plural, one {{shown} vorhandener Trade mit gleicher ID bleibt unverändert.} other {{shown} vorhandene Trades mit gleicher ID bleiben unverändert.}}",
+      "reviewTitle": "Import prüfen",
+      "summaryNew": "{shown} neu",
+      "summaryChanged": "{shown} geändert",
+      "summaryUnchanged": "{shown} unverändert",
+      "changesHeading": "Vorhandene Trades, die die Datei ändert",
+      "changedColumns": "Geändert: {columns}",
+      "keep": "Behalten",
+      "replace": "Ersetzen",
+      "statusHeading": "Unbekannter Status (gilt für alle Zeilen mit diesem Wort)",
+      "rowCount": "{count, plural, one {{shown} Zeile} other {{shown} Zeilen}}",
+      "leaveOut": "Auslassen",
+      "conflictHeading": "Gleiche ID, unterschiedlicher Inhalt",
+      "conflictWarning": "Ist es derselbe Trade, bucht „Alle“ ihn doppelt.",
+      "conflictNone": "Keine",
+      "conflictAll": "Alle als eigene Trades",
+      "rowNumber": "Zeile {row}",
+      "unreadableHeading": "Nicht lesbar (wird übersprungen)",
+      "rowShape": "Zellenzahl passt nicht zur Kopfzeile",
+      "close": "Schließen",
+      "nothing": "Nichts zu importieren.",
+      "more": "{count, plural, one {… und {shown} weiterer Eintrag} other {… und {shown} weitere Einträge}}",
+      "rowDuplicate": "doppelte Zeile (wird einmal gelesen)",
+      "noCloseDay": "Kein Schließdatum in der Datei: es gälte der Einstiegstag",
+      "oldTargets": "Neuer Einstieg, aber die gespeicherten Ziele blieben",
+      "noResult": "Kein Betrag in der Datei: der gespeicherte Betrag bliebe",
+      "resultAsked": "Ergebnis fehlt, der Trade bleibt offen und wird nachgefragt",
+      "unresolvedNote": "{count, plural, one {{shown} Zeile wird} other {{shown} Zeilen werden}} als ungeklärt gespeichert. Solange eine heute geschlossen worden sein könnte, werden neue Orders abgelehnt, falls ein Tagesverlustlimit oder die Auto-Auslösung des Kill-Switch gesetzt ist.",
+      "cancelStoresNothing": "Abbrechen speichert nichts.",
+      "releaseRows": "Geklärte Zeilen freigeben",
+      "keepAndReleaseRows": "Zeilen speichern und geklärte freigeben",
+      "keepRows": "Zeilen als ungeklärt speichern",
+      "vanished": "{count, plural, one {{shown} Zeile ausgelassen: Ihr Trade wurde während der Prüfung gelöscht.} other {{shown} Zeilen ausgelassen: Ihre Trades wurden während der Prüfung gelöscht.}}",
+      "confirm": "{count, plural, one {{shown} Trade importieren} other {{shown} Trades importieren}}"
     },
     "adjustMargin": {
       "title": "Positions-Margin anpassen",
@@ -4653,11 +4828,13 @@
       "pricePrecisionMissing": "Preisgenauigkeit für {symbol} nicht verfügbar — es wird keine Order berechnet.",
       "entryPricePrecision": "Der Limit-/Trigger-Preis {price} hat mehr Nachkommastellen als die Börse erlaubt ({decimals}). Bitte auf den Preisschritt runden.",
       "targetBelowTick": "Das Take-Profit-Ziel {price} liegt unter dem kleinsten Preisschritt der Börse.",
-      "sizeBelowMinimum": "Größe {size} liegt unter dem Instrumenten-Minimum von {minimum}.",
-      "sizeAboveMaximum": "Größe {size} überschreitet das Instrumenten-Maximum von {maximum}.",
-      "leverageAboveMaximum": "Hebel {leverage}x überschreitet das Instrumenten-Maximum von {maximum}x.",
+      "sizeBelowMinimum": "Keine Order: Die Größe {size} liegt unter dem Minimum von {minimum} für dieses Instrument. Erhöhe das Risiko pro Trade auf mindestens {needed} % oder setze den Stop näher an den Einstieg.",
+      "sizeAboveMaximum": "Keine Order: Die Größe {size} überschreitet das Maximum von {maximum} für dieses Instrument. Senke das Risiko pro Trade oder setze den Stop weiter vom Einstieg weg.",
+      "leverageAboveMaximum": "Keine Order: Der Hebel {leverage}x überschreitet das Maximum von {maximum}x für dieses Instrument. Senke den Hebel auf höchstens {maximum}x.",
       "unknownTradeType": "Die Handelsrichtung ist unlesbar. Wähle Long oder Short, bevor du rechnest.",
-      "generic": "Ein Fehler ist bei der Berechnung aufgetreten."
+      "generic": "Ein Fehler ist bei der Berechnung aufgetreten.",
+      "sizeBelowMinimumAmount": "Keine Order: Die Größe {size} liegt unter dem Minimum von {minimum} für dieses Instrument. Erhöhe den Risikobetrag auf mindestens {needed} oder setze den Stop näher an den Einstieg.",
+      "sizeBelowMinimumLocked": "Keine Order: Die feste Größe {size} liegt unter dem Minimum von {minimum} für dieses Instrument. Erhöhe die Positionsgröße auf mindestens {minimum}."
     },
     "logic": {
       "tpGoal": "{type}: Take-Profit Ziel {price}",
@@ -5071,9 +5248,12 @@
   "tradeErrors": {
     "positionNotFound": "Position nicht gefunden: {symbol} {side}",
     "positionModeUnknown": "Schließen nicht gesendet: Der Positionsmodus (One-way oder Hedge) ist unbekannt oder widersprüchlich. Das Konto wurde einmal neu gelesen und konnte ihn nicht klären. Versuche es gleich noch einmal; zum sofortigen Ausstieg nutze Flash Close.",
+    "positionModeUnknownOpen": "Order nicht gesendet: Der Positionsmodus (One-way oder Hedge) ist nicht sicher bekannt, und das Lesen des Kontos hat ihn nicht geklärt. Prüfe die Verbindung und den API-Key und versuche es noch einmal.",
     "positionMismatch": "Position Seite stimmt nicht überein (erwartet {expected}, erhalten {actual})",
     "tpSlPlanGone": "TP/SL nicht geändert: Dieser Plan oder dieses Level liegt nicht mehr an der Börse. Es wurde nichts gesendet. Lade die Orders neu und prüfe deine Absicherung.",
     "tpSlPlanAmbiguous": "TP/SL nicht geändert: Aus der Antwort der Börse geht nicht eindeutig hervor, welcher Plan zu dieser Position gehört. Es wurde nichts gesendet; ändere ihn direkt an der Börse.",
+    "tpSlScopeUnclear": "TP/SL nicht geändert: Aus der Antwort der Börse geht nicht hervor, ob dieser Plan für die ganze Position oder einen Teil gilt. Es wurde nichts gesendet; ändere ihn direkt an der Börse.",
+    "tpSlPlanChanged": "TP/SL nicht geändert: An der Börse liegen für diese Position andere Level als in diesem Fenster. Es wurde nichts gesendet. Schließe das Fenster und öffne es neu.",
     "tpSlQtyOnPositionPlan": "TP/SL nicht geändert: Dieser Plan gilt immer für die ganze Position und hat keine Menge. Es wurde nichts gesendet. Leere das Mengenfeld oder lege einen Teil-TP/SL an.",
     "tpSlQtyMissing": "TP/SL nicht geändert: Ein Level dieses Plans hat an der Börse keine Menge. Es wurde nichts gesendet; ändere ihn direkt an der Börse.",
     "tpSlQtyInvalid": "TP/SL nicht geändert: Die Menge ist keine Zahl über null. Es wurde nichts gesendet.",
@@ -5091,6 +5271,7 @@
     "missing": "Order abgelehnt: {field} fehlt in der Order und konnte deshalb nicht geprüft werden. Die Order wurde nicht gesendet.",
     "sizeMismatch": "Order abgelehnt: Die Größe stimmt nicht mit einer frischen Berechnung überein (erwartet {expected}, erhalten {actual}, Toleranz {tolerance}). Die Order wurde nicht gesendet.",
     "stale": "Order abgelehnt: Der Kontostand ({field}) ist {age}s alt und damit älter als das Limit von {max}s. Bitte aktualisieren und erneut versuchen.",
+    "clockChanged": "Order abgelehnt: Die Geräteuhr wurde zurückgestellt, nachdem der Kontostand ({field}) gelesen wurde; sein Alter ist unbekannt. Die Order wurde nicht gesendet. Versuche es erneut.",
     "killSwitch": "Order abgelehnt: Der Kill Switch ist aktiv. Solange er an ist, werden keine Orders gesendet, die eine Position eröffnen oder vergrößern — Positionen schließen, Orders stornieren und Stops anpassen funktioniert weiterhin.",
     "riskLimit": "Order abgelehnt: {field} überschreitet das konfigurierte Limit (Limit {limit}, diese Order {actual}). Die Order wurde nicht gesendet.",
     "unconfirmed": "Order abgelehnt: Für {action} ist eine Bestätigung eingestellt, die nicht erfolgt ist. Die Order wurde nicht gesendet.",
@@ -5098,6 +5279,7 @@
     "minTradeVolume": "Order abgelehnt: Die Positionsgröße {actual} liegt unter dem Mindesthandelsvolumen von {limit}. Die Order wurde nicht gesendet.",
     "maxOrderVolume": "Order abgelehnt: Die Positionsgröße {actual} überschreitet das maximale Ordervolumen von {limit}. Die Order wurde nicht gesendet.",
     "insufficientMargin": "Order abgelehnt: Die Order benötigt {actual} Margin, verfügbar sind nur {limit}. Die Order wurde nicht gesendet.",
+    "apiKeyRejected": "Order abgelehnt: Die Börse lehnt den API-Schlüssel dieses Kontos ab. Schlüssel in den Einstellungen prüfen. Die Order wurde nicht gesendet.",
     "liveBalanceUnconfirmed": "Order abgelehnt: Der Live-Kontostand ist noch nicht bestätigt. Kurz warten und erneut versuchen. Die Order wurde nicht gesendet.",
     "accountSizeAboveBalance": "Order abgelehnt: Das Feld Kontoguthaben ({actual}) liegt über dem bestätigten Guthaben ({limit}). Die Order wurde nicht gesendet.",
     "availableMarginUnmeasured": "Order abgelehnt: Die Kontobilanz wurde noch nicht geladen, daher kann {field} nicht geprüft werden. Warte auf den Bilanz-Sync und versuche es erneut. Die Order wurde nicht gesendet.",
@@ -5120,7 +5302,6 @@
       "exchange": "die Exchange",
       "gate": "die Prüfung",
       "isApiSupported": "die API-Unterstützung",
-      "killSwitch": "der automatische Kill Switch",
       "killSwitch": "der Kill Switch",
       "leverage": "der Hebel",
       "marginMode": "der Margin-Modus",
@@ -5165,8 +5346,9 @@
     "dailyLossUnmeasurableNoAmount": "Order abgelehnt: {field} ist gesetzt, aber ein Lost- oder Closed-Trade von heute hat keinen realisierten Betrag. Trage den Betrag ein — oder markiere einen echten manuellen Scratch-Trade als Won — und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableNoExitDate": "Order abgelehnt: {field} ist gesetzt, aber ein geschlossener Trade hat kein Schlussdatum und kann daher heute nicht zugeordnet werden. Setze sein Exit-Datum und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableUnknownStatus": "Order abgelehnt: {field} ist gesetzt, aber ein Trade hat einen Status, den die Zählung nicht zuordnen kann. Korrigiere seinen Status und versuche es erneut. Die Order wurde nicht gesendet.",
-    "dailyLossUnmeasurableStaleSync": "Order abgelehnt: {field} ist gesetzt, aber synchronisierte Trades brauchen den heutigen Positions-History-Sync als Nachweis, dass seitdem nichts geschlossen wurde. Führe den Bitunix-History-Sync aus und versuche es erneut. Die Order wurde nicht gesendet.",
-    "dailyLossUnmeasurableUnresolvedPosition": "Order abgelehnt: {field} ist gesetzt, aber eine synchronisierte Position ist geschlossen und ihr Ergebnis fehlt. Synchronisiere erneut oder trage das Ergebnis im Journal in den Details des markierten Trades ein. Die Order wurde nicht gesendet.",
+    "dailyLossUnmeasurableStaleSync": "Order abgelehnt: {field} ist gesetzt, aber synchronisierte Trades des Kontos „{account}“ brauchen den heutigen Positions-History-Sync als Nachweis, dass seitdem nichts geschlossen wurde. Wechsle zu diesem Konto, führe den Bitunix-History-Sync aus und versuche es erneut. Die Order wurde nicht gesendet.",
+    "dailyLossUnmeasurableUnresolvedImport": "Order abgelehnt: {field} ist gesetzt, aber aus einem CSV-Import ist eine Zeile ungeklärt, die heute geschlossen worden sein könnte. Importiere sie korrigiert oder verwirf sie im Journal. Die Order wurde nicht gesendet.",
+    "dailyLossUnmeasurableUnresolvedPosition": "Order abgelehnt: {field} ist gesetzt, aber eine synchronisierte Position ist geschlossen und ihr Ergebnis ist im Journal noch nicht geklärt. Synchronisiere erneut oder kläre es im Journal in den Details des markierten Trades. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableJournalLoading": "Order abgelehnt: {field} ist gesetzt, und das Trading-Journal wird noch aus dem Speicher geladen. Warte einen Moment und versuche es erneut. Die Order wurde nicht gesendet.",
     "dailyLossUnmeasurableJournalUnreadable": "Order abgelehnt: {field} ist gesetzt, aber das Trading-Journal konnte nicht gelesen werden. Behebe oder setze das unlesbare Journal zurück, bevor du Orders platzierst. Die Order wurde nicht gesendet.",
     "unsupportedOrderType": "Order abgelehnt: {exchange} unterstützt den Ordertyp {orderType} nicht. Die Order wurde nicht gesendet.",
@@ -5226,7 +5408,7 @@
       "s4a": {
         "title": "Trend oder Range",
         "takeaway": "Steigt der ADX, folge dem Trend; bleibt er flach oder Choppiness hoch, trade die Range — oder gar nicht.",
-        "body": "Trend oder Range entscheidet, welche Werkzeuge überhaupt lesbar sind: Steigt der ADX über etwa 25, lohnt Trendfolge in Richtung der oberen DI-Linie; fällt er, oder liegt Choppiness über 61,8, scheitern Ausbrüche und Oszillator-Extreme bekommen Sinn. Nichts davon klassifiziert den Markt für dich: Es sind Lesarten mit jeweils einer Kehrseite — stark im Trend, blind in der Range, und umgekehrt.",
+        "body": "Trend oder Range entscheidet, welche Werkzeuge überhaupt lesbar sind: Steigt der ADX über etwa 25, lohnt Trendfolge in Richtung der oberen DI-Linie; fällt er, oder liegt Choppiness über 61.8, scheitern Ausbrüche und Oszillator-Extreme bekommen Sinn. Nichts davon klassifiziert den Markt für dich: Es sind Lesarten mit jeweils einer Kehrseite — stark im Trend, blind in der Range, und umgekehrt.",
         "diagramAlt": "Zwei Panels nebeneinander: links eine Treppe aus höheren Tiefs, rechts eine Range, in der der Kurs über und unter die Grenzen stößt und wieder hineinfällt."
       },
       "s4b": {
@@ -5246,7 +5428,7 @@
       "bollinger": {
         "whatItMeasures": "Ein SMA(20) der Schlusskurse mit zwei Bändern je zwei Standardabweichungen darüber und darunter. Fünf Ausgaben: upper, middle und lower, %B (wo der Preis innerhalb der Bandspanne steht, 0 am unteren Band und 1 am oberen — darf darüber hinauslaufen) und Bandbreite (die Spanne als Prozent des mittleren Bands).",
         "howToRead": "Läuft der Preis in einem Trend am oberen Band entlang, ist das Fortsetzung, nicht Erschöpfung — die folgenreichste Lesart dieser Familie und die am häufigsten falsch gelehrte. Ein Schlusskurs jenseits des Bands bei flach werdendem Trend ist dagegen eine echte Warnung — derselbe Ort, anderer Trendzustand. Bandbreite auf ihrem Tiefsten ist eine Kompression: sie markiert, dass eine Bewegung kommt, nicht welche. %B beantwortet, wo der Preis innerhalb der Hülle steht — das trennt einen Schluss unter 0 mit steigendem unterem Band von einem im fallenden Markt.",
-        "failureModes": "bandwidth ist mit 100 skaliert und als Prozent dargestellt, und das ist der Punkt, der echte Verluste verursacht. Ein Wert von 2,41 bedeutet 2,41 Prozent, nicht das nackte Verhältnis 0,0241, das anderswo die übliche Konvention ist — eine als bandwidth < 2,41 notierte Bedingung ist auf jener Konvention an nahezu jeder Kerze wahr und feuert ständig. Ein Band berühren ist kein Signal: in einem Trend berührt der Preis die Bänder fortlaufend und bleibt dort, Bänder beschreiben also die Hülle der jüngsten Bewegung und keine Grenze. Zwei Standardabweichungen sind ein Parameter, kein Gesetz, und eine weitere Einstellung verbreitert die Hülle, ohne sie richtiger zu machen. %B ist undefiniert, wenn die Bandbreite null ist, was auf einer völlig flachen Strecke eine reale Bedingung ist. Kompression löst sich in eine Richtung auf, die dieser Indikator nicht kennen kann — bandwidth als Setup darzustellen heißt, die Hälfte eines Setups darzustellen.",
+        "failureModes": "bandwidth ist mit 100 skaliert und als Prozent dargestellt, und das ist der Punkt, der echte Verluste verursacht. Ein Wert von 2.41 bedeutet 2.41 Prozent, nicht das nackte Verhältnis 0.0241, das anderswo die übliche Konvention ist — eine als bandwidth < 2.41 notierte Bedingung ist auf jener Konvention an nahezu jeder Kerze wahr und feuert ständig. Ein Band berühren ist kein Signal: in einem Trend berührt der Preis die Bänder fortlaufend und bleibt dort, Bänder beschreiben also die Hülle der jüngsten Bewegung und keine Grenze. Zwei Standardabweichungen sind ein Parameter, kein Gesetz, und eine weitere Einstellung verbreitert die Hülle, ohne sie richtiger zu machen. %B ist undefiniert, wenn die Bandbreite null ist, was auf einer völlig flachen Strecke eine reale Bedingung ist. Kompression löst sich in eine Richtung auf, die dieser Indikator nicht kennen kann — bandwidth als Setup darzustellen heißt, die Hälfte eines Setups darzustellen.",
         "confirmation": "Eine Range zum Handeln, oder das Lesen der Expansion. Als Regime-Filter für die Trend-Familie: ein Squeeze sagt, dass Trendfolge-Signale noch nicht handelnswert sind."
       },
       "ema": {
@@ -5258,7 +5440,7 @@
       "sma": {
         "whatItMeasures": "Der Durchschnitt der Schlusskurse über die letzten N Perioden, jede Periode gleich gewichtet — der älteste Punkt fällt mit jedem neuen komplett raus. Wird als Linie über dem Kurs gezeichnet.",
         "howToRead": "Kurs über einem steigenden Durchschnitt heißt, dass Käufer zuletzt höher bezahlt haben; unter einem fallenden gilt das Gegenteil. Die Steigung sagt mehr als das Niveau — ein flacher Durchschnitt ist in keine Richtung eine Trendaussage. Der Abstand zum Durchschnitt misst, wie ausgedehnt der Kurs ist, nicht wie wahrscheinlich eine Rückkehr ist.",
-        "failureModes": "Der Lag ist der höchste der vier Durchschnitte und schrumpft nicht durch Tuning: die Periode zu verdoppeln verdoppelt auch, wie weit hinter der Bewegung die Linie liegt. Und er bellt zweimal: einmal, wenn ein neuer Kurs reinkommt — das soll er — und einmal, wenn ein alter rausfällt. Verlässt ein alter Extremwert das Fenster, knickt die Linie ein wie in einem Abwärtstrend, ohne dass der Markt sich bewegt hat. Bei N=10 wiegt jeder Tag 10 %, bei N=200 nur 0,5 %. Weil der Durchschnitt aus vergangenen Kursen gebaut ist, kommt ein Cross immer nach der Bewegung, die es bestätigt — der Einstieg kommt konstruktionsbedingt spät. In einer Range ist der SMA eine durch Rauschen gezogene Trendlinie — Crosses feuern wiederholt und sagen jeweils nichts aus. Auf kurzer Historie existiert ein langperiodiger SMA zwar und zeichnet, beschreibt das Regime aber fast nicht.",
+        "failureModes": "Der Lag ist der höchste der vier Durchschnitte und schrumpft nicht durch Tuning: die Periode zu verdoppeln verdoppelt auch, wie weit hinter der Bewegung die Linie liegt. Und er bellt zweimal: einmal, wenn ein neuer Kurs reinkommt — das soll er — und einmal, wenn ein alter rausfällt. Verlässt ein alter Extremwert das Fenster, knickt die Linie ein wie in einem Abwärtstrend, ohne dass der Markt sich bewegt hat. Bei N=10 wiegt jeder Tag 10 %, bei N=200 nur 0.5 %. Weil der Durchschnitt aus vergangenen Kursen gebaut ist, kommt ein Cross immer nach der Bewegung, die es bestätigt — der Einstieg kommt konstruktionsbedingt spät. In einer Range ist der SMA eine durch Rauschen gezogene Trendlinie — Crosses feuern wiederholt und sagen jeweils nichts aus. Auf kurzer Historie existiert ein langperiodiger SMA zwar und zeichnet, beschreibt das Regime aber fast nicht.",
         "confirmation": "Trenddefinition und dynamische Unterstützung: Ein steigender Durchschnitt stützt, ein fallender deckelt. Kläre vor jedem Cross die Regime-Frage — adx und choppiness entscheiden, ob die Crosses eines Durchschnitts überhaupt glaubwürdig sind."
       },
       "wma": {
@@ -5292,7 +5474,7 @@
         "confirmation": "Nachlaufende Trend-Exits und mechanische Trendmitgliedschaft, auf einem Timeframe, auf dem die Whipsaw-Rate akzeptabel ist."
       },
       "parabolic_sar": {
-        "whatItMeasures": "Wilders Punkt, der dem Preis auf der Trendseite nachläuft: Mit jedem neuen Extrem wächst der Beschleunigungsfaktor (Start 0,02, Schritt 0,02, Maximum 0,2), der Punkt holt zum Kurs auf. Bei Kreuzung wechselt er die Seite — zugleich der Stop-and-Reverse-Punkt.",
+        "whatItMeasures": "Wilders Punkt, der dem Preis auf der Trendseite nachläuft: Mit jedem neuen Extrem wächst der Beschleunigungsfaktor (Start 0.02, Schritt 0.02, Maximum 0.2), der Punkt holt zum Kurs auf. Bei Kreuzung wechselt er die Seite — zugleich der Stop-and-Reverse-Punkt.",
         "howToRead": "Die Wertlinie ist der SAR-Punkt. Die Richtungslinie ist kein Kurs — sie ist die Seite, auf der der SAR steht, +1 solange er unter dem Kurs nachläuft und −1 solange er darüber steht, „der SAR kippt“ ist also der Richtungswert durch null. Genau dort ist es nützlich: Der Flip ist das Signal, und ein Schlusskurs, der den SAR selbst kreuzt, kann eine Umkehr auf einer Kerze verpassen, die wieder zurück schließt.",
         "failureModes": "Die Beschleunigung ist die Falle. Der SAR nähert sich mit der Länge des Trends dem Preis — und legt den neuen SAR nach dem Flip ans alte Extrem: Je weiter der Trend lief, desto weiter der Rückweg beim Fehlsignal. In einer Range whipst er härter als ein volatilitätsgefiltertes nachlaufendes Band, weil sein Design keinen Volatilitätsfilter kennt — nur den beschleunigenden Schritt. Die Richtungslinie ist das Signal, sie als Größe zu lesen ist sinnlos: Sie hat zwei Zustände. Der erste Punkt ist ein Seed und keine Lesart, er erscheint erst, sobald eine zweite Kerze existiert.",
         "confirmation": "Mechanische Trailing-Stops in einem Trend, bei dem der akzeptierte Whipsaw der akzeptierte Preis ist. Nur mit Regime-Filter (adx) vertrauen — Trends decken nur einen Bruchteil der Zeit ab."
@@ -5311,7 +5493,7 @@
       },
       "choppiness": {
         "whatItMeasures": "Eine einzelne Zahl zwischen 0 und 100 (Default 14), die zusammenfasst, wie gerichtet die Bewegung ist. Nahe 100 hat sich der Markt in einem engen, richtungslosen Band bewegt; nahe 0 hat er sich entschieden in eine Richtung bewegt.",
-        "howToRead": "Als Regime-Filter und für nichts sonst. Über den üblichen Schwellen (Dreiss: 61,8): Range-Verhalten, in dem Ausbrüche scheitern und Oszillator-Extreme etwas bedeuten. Darunter (38,2): Trendverhalten, in dem die Oszillatoren unzuverlässig sind und die Overlays die lesenswerten sind.",
+        "howToRead": "Als Regime-Filter und für nichts sonst. Über den üblichen Schwellen (Dreiss: 61.8): Range-Verhalten, in dem Ausbrüche scheitern und Oszillator-Extreme etwas bedeuten. Darunter (38.2): Trendverhalten, in dem die Oszillatoren unzuverlässig sind und die Overlays die lesenswerten sind.",
         "failureModes": "Sie ist nicht direktional. Ein Wert bei 90 sagt, der Markt ist nicht im Trend, nicht dass er fallen wird — dieselbe grundlegende Falle wie beim ATR. Um die Mitte herum ist sie Rauschen: Die nützliche Information liegt an den Extremen, und eine Regel, die auf einem mittleren Wert feuert, handelt auf dem Teil der Skala, der nichts trägt. Sie wird über ein Fenster berechnet und laggt, das beschriebene Regime ist also oft schon verlassen, wenn sie bestätigt. Sie klassifiziert Bewegung, nicht die Chance des Händlers — ein hoher Wert bedeutet, dass Trendfolge nicht angezeigt ist, nicht dass Range-Trading es ist.",
         "confirmation": "Gate für die anderen Lektionen. Als Vorbedingung auf ein Signal genutzt, nicht als Signal selbst."
       },
@@ -5340,7 +5522,7 @@
         "confirmation": "Überall dort, wo der Stochastic passt. Sich für den einen statt den anderen zu entscheiden, ist eine Darstellungs-, keine Analyseentscheidung."
       },
       "cci": {
-        "whatItMeasures": "Wie weit der typische Preis von seinem eigenen gleitenden Durchschnitt entfernt ist, in statistischen Einheiten. Der Divisor 0,015 ist so gewählt, dass rund 70 bis 80 Prozent aller Werte zwischen −100 und +100 landen. Der typische Preis ist der Durchschnitt aus Hoch, Tief und Schluss. Gerechnet über die eingestellte Periode — Standard 20 — und standardmäßig aus dem typischen Preis, wo sinnvoll auch aus einer anderen Preisquelle. Kürzere Perioden reagieren schneller und nervöser, längere langsamer und ruhiger.",
+        "whatItMeasures": "Wie weit der typische Preis von seinem eigenen gleitenden Durchschnitt entfernt ist, in statistischen Einheiten. Der Divisor 0.015 ist so gewählt, dass rund 70 bis 80 Prozent aller Werte zwischen −100 und +100 landen. Der typische Preis ist der Durchschnitt aus Hoch, Tief und Schluss. Gerechnet über die eingestellte Periode — Standard 20 — und standardmäßig aus dem typischen Preis, wo sinnvoll auch aus einer anderen Preisquelle. Kürzere Perioden reagieren schneller und nervöser, längere langsamer und ruhiger.",
         "howToRead": "±100 ist die statistisch gewöhnliche Auslenkung. Jenseits von ungefähr ±200 ist die Bewegung gegenüber dem eigenen jüngeren Verhalten ungewöhnlich. Das sind Konventionen, keine Kauf- oder Verkaufssignale. Das Vorzeichen sagt, welche Seite aktiv ist. Divergenz liest sich wie beim RSI, an den ±200-Zonen, nicht in der Mitte. Die Linien bei ±100 und ±200 gehören auf den Chart, weil sie die Annahme der Skala sichtbar machen, statt sie zu verschweigen.",
         "failureModes": "Das ±100-Band setzt eine stabile Verteilung voraus. CCI unterstellt, dass das eigene jüngere Verhalten repräsentativ ist. In einem Trendmarkt verbringt der Kurs die meiste Zeit außerhalb von ±100. Nicht weil die Bewegung ungewöhnlich ist, sondern weil „jüngeres Verhalten“ den Markt nicht mehr beschreibt. Er ist unbegrenzt, anders als die Familie, neben der er meist steht. Ein Wert außerhalb von ±200 ist kein Umkehr- und kein Erschöpfungssignal. Er bedeutet, dass die Annahme der Skala verletzt ist. Der typische Preis mittelt den Docht weg. Auf einer Kerze, deren Ablehnung vollständig in Hoch oder Tief lag, kann CCI daher mild lesen. Hat sich der Kurs im Fenster gar nicht bewegt, gibt es keinen Wert. Die Lektion zeigt dann unbestimmt statt einer Zahl.",
         "confirmation": "Momentum-Einstiege nach einem echten Richtungsausbruch, wo die Frage lautet, wie stark dies ist, nicht wie weit es schon gelaufen ist."
@@ -5354,7 +5536,7 @@
       "ao": {
         "whatItMeasures": "Die Differenz zwischen einem schnellen und einem langsamen einfachen Durchschnitt des Medianpreises. Der Medianpreis ist die Mitte der Kerze aus Hoch und Tief. Steigt, wenn die kurzfristige Bewegung die langfristige übertrifft, und fällt, wenn nicht. Gerechnet über die eingestellten Perioden — Standard 5 und 34.",
         "howToRead": "Die Nulllinie ist das gesamte Signal. Darüber dominiert die kurzfristige Bewegung. Es gibt keine nützlichen festen Schwellen. Anders als beim RSI bedeutet keine 70 irgendetwas: Die Skala läuft in Preiseinheiten und wandert mit dem Instrument. Vergleiche stattdessen Steigung und Dauer über oder unter der Linie. Die klassischen Signale: Kreuz über die Nulllinie. Saucer: Die Balken drehen über der Linie von unten nach oben. Twin Peaks: Zwei Täler unter der Linie, das zweite flacher, bestätigt vom nächsten steigenden Balken. Gespiegelt gilt alles unten.",
-        "failureModes": "Er trägt keine Skala. Ein Wert von +40 auf dem einen Symbol und +4.000 auf dem anderen bedeuten proportional dasselbe und absolut Verschiedenes. Jede Schwelle ohne Angabe des Instruments ist daher sinnlos. Das ist der häufigste Fehler mit diesem Indikator: eine feste Schwelle unbesehen zu übernehmen. Er ist strukturell verzögert. Beide Eingaben sind geglättet. Wendungen der zugrunde liegenden Bewegung erscheinen also nachträglich im Wert. Der Medianpreis ist die Mitte der Kerze, nicht ihr Schluss: Eine Ablehnung im Docht verschiebt Hoch oder Tief und damit den Wert, auch wenn der Schlusskurs sich kaum bewegt. Vor einem vollen Fenster der langsameren Periode gibt es keinen Wert. Die Lektion zeigt dann unbestimmt statt einer Zahl.",
+        "failureModes": "Er trägt keine Skala. Ein Wert von +40 auf dem einen Symbol und +4,000 auf dem anderen bedeuten proportional dasselbe und absolut Verschiedenes. Jede Schwelle ohne Angabe des Instruments ist daher sinnlos. Das ist der häufigste Fehler mit diesem Indikator: eine feste Schwelle unbesehen zu übernehmen. Er ist strukturell verzögert. Beide Eingaben sind geglättet. Wendungen der zugrunde liegenden Bewegung erscheinen also nachträglich im Wert. Der Medianpreis ist die Mitte der Kerze, nicht ihr Schluss: Eine Ablehnung im Docht verschiebt Hoch oder Tief und damit den Wert, auch wenn der Schlusskurs sich kaum bewegt. Vor einem vollen Fenster der langsameren Periode gibt es keinen Wert. Die Lektion zeigt dann unbestimmt statt einer Zahl.",
         "confirmation": "Bestätigen von Richtung und relativer Stärke auf einem höheren Timeframe als der Einstieg, wo die Frage lautet, welche Seite die Kontrolle hat."
       },
       "momentum": {
@@ -5489,7 +5671,9 @@
     "botOwner": "Bot",
     "botOwnerHint": "Diese Position wurde von einem Bot eröffnet. Der Klick wechselt zum Tab „Bots“.",
     "botOwnerHintName": "Diese Position wurde vom Bot „{name}“ eröffnet. Der Klick wechselt zum Tab „Bots“.",
-    "markPrice": "Markpreis"
+    "markPrice": "Markpreis",
+    "tpslMore": "+{count} weitere",
+    "tpslLevels": "{count} Stufen"
   },
   "trade": {
     "apiError": "API-Fehler: {error}",
@@ -5507,6 +5691,8 @@
     "closeAllConfirmMessage": "Dies schließt {count} Position(en) mit einem Gesamt-Notional von {notional} USDT zum Marktpreis. Dies kann nicht rückgängig gemacht werden.",
     "closeAllConfirmAccountWideMessage": "Dies schließt {count} zwischengespeicherte Position(en) mit einem Gesamt-Notional von {notional} USDT zum Marktpreis und prüft die Börse live, um auch weitere offene Positionen auf diesem Konto zu schließen. Dies kann nicht rückgängig gemacht werden.",
     "closeAllConfirmVerifyMessage": "Lokal sind derzeit keine offenen Positionen im Cache, aber anderswo geöffnete oder durch Sync verzögerte Positionen können auf der Börse bestehen. Börse prüfen und alle offenen Positionen zum Marktpreis schließen? Dies kann nicht rückgängig gemacht werden.",
+    "closeAllNotionalAtMark": "Das Volumen ist zu den zuletzt empfangenen Mark-Preisen bewertet.",
+    "closeAllNotionalAtEntry": "{count} Position(en) ohne aktuellen Preis sind zum Einstiegspreis gerechnet.",
     "invalidSymbol": "Ungültiges Handelspaar.",
     "fetchFailed": "Abrufen fehlgeschlagen",
     "flashCloseFailed": "Flash Close fehlgeschlagen: {msg}",
@@ -5678,8 +5864,8 @@
       "firstTargetOnly": "Diese Börse akzeptiert einen Take-Profit pro Order, daher wird nur dein erstes Ziel angehängt. Die übrigen bleiben im Rechner.",
       "balanceUnmeasured": "Kontostand nicht geladen — die Börse entscheidet, ob diese Order gedeckt ist.",
       "liveMarginShortfall": "Benötigt {actual} Margin, aber nur {limit} ist frei — das Gate wird diese Order ablehnen.",
-      "staleCalculation": "Nicht aktuell — diese Werte und die daraus entstehende Order passen nicht mehr zu den Angaben im Formular.",
-      "staleStopCleared": "Nicht aktuell — der Stop wurde entfernt, aber diese Werte wurden mit Stop berechnet. Die Positionsgröße braucht einen Stop, daher hat das Leeren keine neue Berechnung erzeugt."
+      "staleCalculation": "Nicht aktuell — diese Zahlen passen nicht mehr zum Formular, daher geht daraus keine Order raus. Warte auf die neue Berechnung oder prüfe Einstieg, Stop und Risiko.",
+      "staleStopCleared": "Nicht aktuell — der Stop wurde geleert, die Zahlen sind aber mit einem berechnet. Gib einen Stop ein, um neu zu berechnen."
     },
     "confirm": {
       "titleLive": "Diese Order platzieren?",
@@ -5759,7 +5945,9 @@
       "gridBuyLimit": "Grid-Kauf",
       "gridSellLimit": "Grid-Verkauf",
       "gridLevel": "Grid",
-      "gridLevelFilled": "Grid (gefüllt)"
+      "gridLevelFilled": "Grid (gefüllt)",
+      "long": "Long",
+      "short": "Short"
     },
     "pane": {
       "collapse": "Pane einklappen",
@@ -5907,7 +6095,7 @@
         "fear_greed": "der Fear-&-Greed-Index"
       },
       "feedUnit": {
-        "funding_rate": "Anteil, nicht Prozent: 0,0005 sind 0,05 %",
+        "funding_rate": "Anteil, nicht Prozent: 0.0005 sind 0.05 %",
         "open_interest_change": "Prozent über mindestens 30 Minuten: 5 sind +5 %",
         "fear_greed": "Index von 0 bis 100"
       },
@@ -6084,8 +6272,8 @@
       "basis": "Basis",
       "formulaClassic": "P = (H+L+C)/3 · R1 = 2P-L · S1 = 2P-H · R2 = P+(H-L) · S2 = P-(H-L) · R3 = H+2(P-L) · S3 = L-2(H-P)",
       "formulaWoodie": "P = (H+L+2C)/4 · R1 = 2P-L · S1 = 2P-H · R2 = P+H-L · S2 = P-H+L · R3 = H+2(P-L) · S3 = L-2(H-P)",
-      "formulaCamarilla": "P = C · R1 = C+1,1(H-L)/12 · S1 = C-1,1(H-L)/12 · R2 = C+1,1(H-L)/6 · S2 = C-1,1(H-L)/6 · R3 = C+1,1(H-L)/4 · S3 = C-1,1(H-L)/4",
-      "formulaFibonacci": "P = (H+L+C)/3 · R1 = P+0,382(H-L) · S1 = P-0,382(H-L) · R2 = P+0,618(H-L) · S2 = P-0,618(H-L) · R3 = P+(H-L) · S3 = P-(H-L) — die Spanne H-L ist die der Basis-Kerze, kein Swing-Retracement.",
+      "formulaCamarilla": "P = C · R1 = C+1.1(H-L)/12 · S1 = C-1.1(H-L)/12 · R2 = C+1.1(H-L)/6 · S2 = C-1.1(H-L)/6 · R3 = C+1.1(H-L)/4 · S3 = C-1.1(H-L)/4",
+      "formulaFibonacci": "P = (H+L+C)/3 · R1 = P+0.382(H-L) · S1 = P-0.382(H-L) · R2 = P+0.618(H-L) · S2 = P-0.618(H-L) · R3 = P+(H-L) · S3 = P-(H-L) — die Spanne H-L ist die der Basis-Kerze, kein Swing-Retracement.",
       "projection": "H, L und C sind Hoch, Tief und Schluss der vorletzten Kerze — meist die letzte abgeschlossene. R2/R3 und S2/S3 liegen außerhalb ihrer Spanne: Projektionen, keine beobachteten Preise."
     }
   }

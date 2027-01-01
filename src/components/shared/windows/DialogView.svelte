@@ -101,7 +101,7 @@
                 {$_("dashboard.customModal.noButton")}
             </button>
             <button
-                class="px-5 py-2.5 rounded-lg bg-[var(--btn-danger-bg)] hover:bg-[var(--btn-danger-hover-bg)] text-[var(--btn-danger-text)] font-semibold shadow-lg shadow-red-900/20 transition-all hover:scale-105"
+                class="px-5 py-2.5 rounded-lg bg-[var(--btn-danger-bg)] hover:bg-[var(--btn-danger-hover-bg)] text-[var(--btn-danger-text)] font-semibold shadow-lg shadow-danger/20 transition-all hover:scale-105"
                 onclick={() => handleConfirm(true)}
                 use:trackClick={{
                     category: "Dialog",

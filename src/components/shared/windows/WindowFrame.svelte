@@ -1477,7 +1477,7 @@
         pointer-events: auto;
         border-radius: var(--radius-xl);
         background: var(--bg-secondary);
-        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+        box-shadow: 0 4px 20px color-mix(in srgb, var(--shade) 20%, transparent);
         border: 1px solid var(--border-color);
         transition:
             box-shadow 0.2s ease,
@@ -1516,15 +1516,16 @@
         z-index: auto !important;
         border-radius: var(--radius-lg);
         background: var(--bg-secondary);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        box-shadow: 0 4px 12px color-mix(in srgb, var(--shade) 40%, transparent);
         cursor: pointer;
     }
     .window-frame.minimized:hover {
-        background: color-mix(in srgb, var(--bg-secondary), white 5%);
+        background: color-mix(in srgb, var(--bg-secondary), var(--on-shade) 5%);
         border-color: var(--accent-ink);
     }
     .window-frame.minimized .window-header {
         border-bottom: none;
+        /* px on purpose: the chip is 34px high and must not scale. */
         padding: 4px 10px;
         height: 100%;
         opacity: 1;
@@ -1584,7 +1585,7 @@
         border-right: none;
     }
     .window-frame.focused {
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        box-shadow: 0 8px 32px color-mix(in srgb, var(--shade) 30%, transparent);
     }
     .window-frame.dragging {
         opacity: 0.9;
@@ -1599,7 +1600,7 @@
     .window-frame.glass-morphism {
         background: color-mix(
             in srgb,
-            var(--bg-secondary, #0f172a),
+            var(--bg-secondary),
             transparent 30%
         );
         backdrop-filter: blur(12px) saturate(180%);
@@ -1630,13 +1631,13 @@
     .title-wrapper {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: var(--space-2);
         overflow: hidden;
     }
     .header-controls {
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: var(--space-1);
         margin-left: var(--space-3);
         flex: 0 0 auto;
     }
@@ -1682,7 +1683,7 @@
         margin-right: var(--space-3);
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: var(--space-3);
         overflow: hidden;
     }
     .title-wrapper.clickable {
@@ -1732,7 +1733,7 @@
     }
     .header-controls {
         display: flex;
-        gap: 4px;
+        gap: var(--space-1);
         margin-left: var(--space-3);
         align-items: center;
         flex: 0 0 auto;
@@ -1741,7 +1742,7 @@
         background: color-mix(in srgb, var(--text-primary), transparent 95%);
         border: 1px solid var(--border-color);
         color: var(--text-secondary);
-        font-size: 10px;
+        font-size: var(--text-10px);
         font-weight: var(--font-bold);
         padding: var(--space-1) var(--space-2); /* Increased padding */
         border-radius: var(--radius-md); /* Smoother corners */
@@ -1749,7 +1750,7 @@
         transition: all 0.2s;
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: var(--space-1);
         line-height: 1;
     }
     .header-ctrl-btn:hover {
@@ -1762,7 +1763,7 @@
         background: var(--btn-accent-bg) !important;
         color: var(--btn-accent-text) !important;
         border-color: var(--btn-accent-bg);
-        box-shadow: 0 0 10px rgba(var(--accent-color-rgb), 0.3);
+        box-shadow: 0 0 10px color-mix(in srgb, var(--accent-color) 30%, transparent);
         font-weight: var(--font-bold);
         opacity: 1;
     }
@@ -1772,7 +1773,7 @@
 
     .window-controls {
         display: flex;
-        gap: 4px;
+        gap: var(--space-1);
         align-items: center;
     }
     .icon-min {
@@ -1842,7 +1843,7 @@
         gap: 2px;
     }
     .zoom-text {
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         min-width: 35px;
         text-align: center;
         color: var(--text-secondary);
@@ -1863,7 +1864,7 @@
         padding: 6px;
         z-index: 1000;
         min-width: 180px;
-        box-shadow: 0 15px 50px rgba(0, 0, 0, 0.7);
+        box-shadow: 0 15px 50px color-mix(in srgb, var(--shade) 70%, transparent);
         backdrop-filter: blur(25px) saturate(180%);
         display: flex;
         flex-direction: column;

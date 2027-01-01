@@ -30,8 +30,9 @@ import type { GridRuntimeEnvironment } from "./gridRuntime";
 import type { GridRuntimeRecord } from "./gridStore";
 import { LIVE_GRID_LIMIT_KEYS, type LiveGridLimits } from "./liveGridReadiness";
 import {
-  createLiveGridWiring,
+  createLiveGridWiring, readVenueStops,
   LIVE_GRID_BEAT_MS,
+  POSITION_MODE_RETRY_MS,
   RECONCILE_RETRY_MS,
   type LiveGridWiringDeps,
 } from "./liveGridWiring";
@@ -111,7 +112,8 @@ function setup(over: Partial<LiveGridWiringDeps> = {}) {
     removeOmsPosition: () => undefined,
     readOrderDetail: async () => null,
     readLeverageMarginMode: async () => ({ leverage: new Decimal(5), marginMode: "ISOLATION" }),
-    positionMode: () => "HEDGE",
+    positionMode: () => ({ mode: "HEDGE", at: Date.now() }),
+    refreshPositionMode: async () => undefined,
     cancelOrder: async () => undefined,
     placePositionStop: async () => ({ kind: "sent" }),
     grids: () => grids,
@@ -174,7 +176,7 @@ describe("FEAT-0879 stage 3b — the account a live grid executes on", () => {
 describe("FEAT-0879 stage 3c — the venue's settings for the grid's own symbol", () => {
   it("reads leverage and margin mode for the symbol asked, with the account's position mode", async () => {
     const read = vi.fn(async () => ({ leverage: new Decimal(7), marginMode: "CROSS" }));
-    const s = setup({ readLeverageMarginMode: read, positionMode: () => "HEDGE" });
+    const s = setup({ readLeverageMarginMode: read, positionMode: () => ({ mode: "HEDGE", at: Date.now() }) });
 
     expect(await s.wiring.env.live?.venueSettings("ETHUSDT", "acc-1")).toEqual({
       leverage: new Decimal(7),
@@ -193,7 +195,7 @@ describe("FEAT-0879 stage 3c — the venue's settings for the grid's own symbol"
   });
 
   it("answers nothing when any of the three is unknown, and never guesses", async () => {
-    const noMode = setup({ positionMode: () => undefined });
+    const noMode = setup({ positionMode: () => ({ mode: undefined, at: Date.now() }) });
     const noRead = setup({ readLeverageMarginMode: async () => null });
     const thrown = setup({
       readLeverageMarginMode: async () => {
@@ -605,7 +607,11 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
   it("asks the venue for the TP/SL of the position it put the stop on", async () => {
     let clock = 1000;
     const placePositionStop = vi.fn(async () => ({ kind: "sent" as const }));
-    const readPositionTpSl = vi.fn(async () => [{ positionId: "pos-1", slPrice: "38000" }]);
+    // A bracket: only the position's size tells that it covers the position (BUG-1040).
+    const readPositionTpSl = vi.fn(async () => [
+      { positionId: "pos-1", slPrice: "38000", slQty: "0.01", tpPrice: "46000", tpStopType: "MARK_PRICE", tpQty: "0.01" },
+    ]);
+    const readPositions = vi.fn(async () => [] as never[]);
     const stopped = grid({
       stop_out: [
         {
@@ -641,6 +647,7 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
         ] as never,
       placePositionStop,
       readPositionTpSl,
+      readPositions,
     });
     await vi.waitFor(() => expect(s.wiring.env.bookUnreadable()).toBe(false));
 
@@ -648,9 +655,27 @@ describe("FEAT-0879 review #6 — the wiring checks a placed stop at the venue",
     await vi.waitFor(() => expect(placePositionStop).toHaveBeenCalledTimes(1));
     await new Promise((resolve) => setTimeout(resolve, 0));
     clock += 60_000;
+    readPositions.mockClear();
     s.wiring.env.fills();
 
     await vi.waitFor(() => expect(readPositionTpSl).toHaveBeenCalledWith("BTCUSDT", "pos-1"));
+    await vi.waitFor(() => expect(readPositions).toHaveBeenCalled());
+  });
+
+  it("tells whose plan a bracket is by the position's size (BUG-1040)", async () => {
+    const bracket = { positionId: "pos-1", slPrice: "38000", slQty: "0.01", tpPrice: "46000", tpStopType: "MARK_PRICE", tpQty: "0.01" };
+    const read = (rows: unknown[], positions: unknown[]) => {
+      const readPositions = vi.fn(async () => positions as never);
+      return { readPositions, plan: readVenueStops({ readPositionTpSl: async () => rows, readPositions }, "BTCUSDT", "pos-1") };
+    };
+
+    const whole = await read([bracket], [{ positionId: "pos-1", size: "0.01" }]).plan;
+    expect(whole).toMatchObject({ stop: { price: new Decimal(38000) }, partialStops: [] });
+    await expect(read([bracket], []).plan).rejects.toThrow("tradeErrors.tpSlScopeUnclear");
+
+    const plain = read([{ positionId: "pos-1", slPrice: "38000" }], []);
+    expect((await plain.plan).stop?.price).toEqual(new Decimal(38000));
+    expect(plain.readPositions).not.toHaveBeenCalled();
   });
 });
 
@@ -998,6 +1023,171 @@ describe("FEAT-0879 review 3 R7 — each live opening carries a fresh read of it
 
     await expect(r.s.wiring.env.placeGridOrder(opening)).rejects.toThrow("live-leverage-mismatch");
     expect(r.place).not.toHaveBeenCalled();
+  });
+});
+
+describe("BUG-1057 — a live grid trusts no old position mode", () => {
+  const opening = {
+    symbol: "BTCUSDT",
+    gridSide: "long" as const,
+    leg: "open" as const,
+    price: new Decimal(40000),
+    qty: new Decimal("0.01"),
+    clientId: "grid:g-1:s0:open",
+    attribution: { botId: "g-1", ruleId: "g-1", strategyHash: "h" },
+  };
+  /** A wiring over a remembered mode that a new read may or may not replace. */
+  async function remembering(ageMs: number | undefined, over: Partial<LiveGridWiringDeps> = {}) {
+    let reading = {
+      mode: "HEDGE" as string,
+      at: ageMs === undefined ? undefined : Date.now() - ageMs,
+    };
+    const refresh = vi.fn(async () => undefined as void);
+    const place = vi.fn(async (_params: unknown) => ({ clientId: "c", result: { orderId: "o-1" } }));
+    const s = setup({
+      base: { paperEnabled: () => false, bookUnreadable: () => false, now: () => Date.now(), placeGridOrder: place } as never,
+      positionMode: () => reading,
+      refreshPositionMode: refresh,
+      ...over,
+    });
+    await s.wiring.reconcile();
+    const reread = (mode: string) =>
+      refresh.mockImplementation(async () => {
+        reading = { mode, at: Date.now() };
+      });
+    return { s, refresh, place, reread, at: () => reading.at };
+  }
+  // A start and a resume both ask `venueSettings`; an opening asks on its own.
+  const outdated: Array<[string, number | undefined]> = [
+    ["older than a minute", 61_000],
+    ["from an earlier account session", undefined],
+    ["stamped ahead of the clock", -5_000],
+  ];
+
+  it.each(outdated)("starts and resumes nothing on a mode %s that cannot be read again", async (_label, age) => {
+    const r = await remembering(age);
+
+    expect(await r.s.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toBeNull();
+    expect(r.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(outdated)("sends no opening on a mode %s that cannot be read again", async (_label, age) => {
+    const r = await remembering(age);
+    r.refresh.mockRejectedValue(new Error("offline"));
+
+    await expect(r.s.wiring.env.placeGridOrder(opening)).rejects.toThrow("live-venue-settings-unknown");
+    expect(r.refresh).toHaveBeenCalledTimes(1);
+    expect(r.place).not.toHaveBeenCalled();
+  });
+
+  it("goes on with the mode read again", async () => {
+    const r = await remembering(61_000);
+    r.reread("HEDGE");
+
+    expect(await r.s.wiring.env.live?.venueSettings("BTCUSDT", "acc-1")).toMatchObject({ positionMode: "HEDGE" });
+    await r.s.wiring.env.placeGridOrder(opening);
+
+    expect(r.refresh).toHaveBeenCalledTimes(1);
+    expect(r.place).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no opening once the account turns out to be one-way", async () => {
+    const r = await remembering(61_000);
+    r.reread("ONE_WAY");
+
+    await expect(r.s.wiring.env.placeGridOrder(opening)).rejects.toThrow("live-hedge-mode-required");
+    expect(r.place).not.toHaveBeenCalled();
+  });
+
+  it("checks the mode against reused leverage and margin mode as well", async () => {
+    let reading = { mode: "HEDGE", at: Date.now() };
+    const r = await remembering(0, { positionMode: () => reading });
+    await r.s.wiring.env.placeGridOrder(opening);
+
+    reading = { mode: "ONE_WAY", at: Date.now() };
+
+    await expect(r.s.wiring.env.placeGridOrder({ ...opening, clientId: "grid:g-1:s1:open" })).rejects.toThrow(
+      "live-hedge-mode-required",
+    );
+    expect(r.place).toHaveBeenCalledTimes(1);
+  });
+
+  it("never dates an opening newer than the position mode", async () => {
+    const r = await remembering(45_000);
+
+    await r.s.wiring.env.placeGridOrder(opening);
+
+    expect(r.refresh).not.toHaveBeenCalled();
+    expect(r.place.mock.calls[0][0]).toMatchObject({ accountStateAt: r.at() });
+  });
+
+  it("reads a mode that cannot be read once per pass, and again later", async () => {
+    let clock = Date.now();
+    const r = await remembering(61_000, { now: () => clock });
+
+    for (const slot of [0, 1, 2]) {
+      await expect(r.s.wiring.env.placeGridOrder({ ...opening, clientId: `grid:g-1:s${slot}:open` })).rejects.toThrow(
+        "live-venue-settings-unknown",
+      );
+    }
+    expect(r.refresh).toHaveBeenCalledTimes(1);
+
+    // A press of "Run live" is not held back by it.
+    await r.s.wiring.env.live?.venueSettings("BTCUSDT", "acc-1");
+    expect(r.refresh).toHaveBeenCalledTimes(2);
+
+    clock += POSITION_MODE_RETRY_MS;
+    r.reread("HEDGE");
+    await r.s.wiring.env.placeGridOrder(opening);
+    expect(r.refresh).toHaveBeenCalledTimes(3);
+    expect(r.place).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a fresh mode through although the last read failed", async () => {
+    let reading = { mode: "HEDGE", at: Date.now() - 61_000 };
+    const r = await remembering(61_000, { positionMode: () => reading });
+    await expect(r.s.wiring.env.placeGridOrder(opening)).rejects.toThrow("live-venue-settings-unknown");
+
+    reading = { mode: "HEDGE", at: Date.now() };
+    await r.s.wiring.env.placeGridOrder(opening);
+
+    expect(r.place).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one read between callers", async () => {
+    let release = () => {};
+    const r = await remembering(61_000);
+    r.refresh.mockImplementation(() => new Promise<void>((done) => (release = done)));
+
+    const first = r.s.wiring.env.live?.venueSettings("BTCUSDT", "acc-1");
+    const second = r.s.wiring.env.live?.venueSettings("ETHUSDT", "acc-1");
+    release();
+
+    expect(await Promise.all([first, second])).toEqual([null, null]);
+    expect(r.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no opening when the account changes while the settings are read", async () => {
+    let account = "acc-1";
+    const r = await remembering(0, {
+      activeAccount: () => ({ id: account, exchange: "bitunix" }),
+      readLeverageMarginMode: async () => {
+        account = "acc-2";
+        return { leverage: new Decimal(5), marginMode: "ISOLATION" };
+      },
+    });
+
+    await expect(r.s.wiring.env.placeGridOrder(opening)).rejects.toThrow("account_unavailable");
+    expect(r.place).not.toHaveBeenCalled();
+  });
+
+  it("does not hold up a close", async () => {
+    const r = await remembering(61_000);
+
+    await r.s.wiring.env.placeGridOrder({ ...opening, leg: "close" as never, clientId: "grid:g-1:s0:close" });
+
+    expect(r.refresh).not.toHaveBeenCalled();
+    expect(r.place).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -62,9 +62,10 @@ that path is unused.
 
 ## Rate Limits
 
-- Place Order: **10/sec/uid**
-- Cancel Order (`cancel_orders`): **5/sec/uid**
-- Cancel All (`cancel_all_orders`): **10/sec/uid**
+- Place / Modify Order: **20/sec/uid**
+- TP/SL place and modify: **20/sec/uid**
+- Cancel Order (`cancel_orders`): **10/sec/uid**
+- Cancel All (`cancel_all_orders`): **20/sec/uid**
 - Get Pending: **10/sec**
 
 ---

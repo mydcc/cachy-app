@@ -84,7 +84,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        font-size: 11px;
+        font-size: var(--text-11px);
         line-height: 1.3;
         white-space: nowrap;
         /* The header itself must not swallow chart pan/zoom — only the
@@ -141,6 +141,6 @@
     }
 
     .value {
-        color: var(--accent-color, #2962ff);
+        color: var(--accent-ink);
     }
 </style>

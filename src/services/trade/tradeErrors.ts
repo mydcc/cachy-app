@@ -14,11 +14,39 @@
 export class BitunixApiError extends Error {
     /** Raw API message for internal classification (not for display) */
     public rawMessage: string;
+    /** Translation key of a Bitunix venue code; unset for Bitget and HTTP statuses (BUG-1091). */
+    public messageKey?: string;
     constructor(public code: number | string, message?: string, rawMessage?: string) {
         super(message || `Bitunix API Error ${code}`);
         this.name = "BitunixApiError";
         this.rawMessage = rawMessage || message || "";
     }
+
+    formatDisplayMessage(t: (key: never) => string): string | null {
+        return venueCodeText(this.messageKey, this.rawMessage, t);
+    }
+}
+
+/**
+ * The translated code text with the venue message in brackets. `null` keeps the
+ * venue message alone: no key, no translation, or an unfilled `{placeholder}`
+ * that would hide the values the venue named (BUG-1091).
+ */
+export function venueCodeText(
+    key: string | undefined,
+    detail: string,
+    t: (key: never) => string,
+): string | null {
+    if (!key) return null;
+    let text: string;
+    try {
+        text = t(key as never);
+    } catch {
+        // A broken translator must not hide the venue message.
+        return null;
+    }
+    if (!text || text === key || /\{[a-zA-Z0-9_]+\}/.test(text)) return null;
+    return `${text} (${detail})`;
 }
 
 /**
@@ -83,7 +111,11 @@ export function venueEnvelopeFailure(input: VenueEnvelopeInput): BitunixApiError
         : !input.ok
           ? input.status || -1
           : -1;
-    return new BitunixApiError(errCode, "apiErrors.generic", rawMsg);
+    const failure = new BitunixApiError(errCode, "apiErrors.generic", rawMsg);
+    if (input.venueLabel === "Bitunix" && hasVenueCode && /^\d+$/.test(codeStr)) {
+        failure.messageKey = `bitunixErrors.${codeStr}`;
+    }
+    return failure;
 }
 
 /**
@@ -99,6 +131,7 @@ export function invalidVenueResponseError(status: number, venueLabel: string): B
 export const TRADE_ERRORS = {
     POSITION_NOT_FOUND: "tradeErrors.positionNotFound",
     POSITION_MODE_UNKNOWN: "tradeErrors.positionModeUnknown",
+    POSITION_MODE_UNKNOWN_OPEN: "tradeErrors.positionModeUnknownOpen",
     ORDER_NOT_FOUND: "tradeErrors.orderNotFound",
     FETCH_FAILED: "trade.fetchFailed",
     CLOSE_ALL_FAILED: "trade.closeAllFailed",

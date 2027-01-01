@@ -409,7 +409,7 @@
       <!-- Status Dot & Time -->
       <div class="flex items-center gap-2">
         {#if data?.lastUpdated}
-          <span class="text-[9px] text-[var(--text-tertiary)] font-mono">
+          <span class="text-9px text-[var(--text-tertiary)] font-mono">
             {new Date(data.lastUpdated).toLocaleTimeString()}
           </span>
         {/if}
@@ -498,7 +498,7 @@
                   ></div>
                   <!-- Marker -->
                   <div
-                    class="absolute top-0 bottom-0 w-1 bg-[var(--text-primary)] shadow-[0_0_4px_rgba(0,0,0,0.5)] transform -translate-x-1/2 transition-all duration-500"
+                    class="absolute top-0 bottom-0 w-1 bg-[var(--text-primary)] shadow-[0_0_4px_color-mix(in_srgb,var(--shade)_50%,transparent)] transform -translate-x-1/2 transition-all duration-500"
                     style="left: {data.confluence.score}%"
                   ></div>
                 </div>
@@ -557,7 +557,7 @@
           {#if indicatorSettings.panelSections.oscillators}
             <div class="flex flex-col gap-1">
               <div
-                class="text-[10px] uppercase text-[var(--text-secondary)] px-1"
+                class="text-10px uppercase text-[var(--text-secondary)] px-1"
               >
                 {$_("settings.technicals.oscillatorsTitle") || "Oscillators"}
               </div>
@@ -595,7 +595,7 @@
           {#if indicatorSettings.panelSections.movingAverages}
             <div class="flex flex-col gap-1">
               <div
-                class="text-[10px] uppercase text-[var(--text-secondary)] px-1"
+                class="text-10px uppercase text-[var(--text-secondary)] px-1"
               >
                 {$_("settings.technicals.movingAveragesTitle") ||
                   "Moving Averages"}
@@ -627,7 +627,7 @@
           {#if indicatorSettings.panelSections.pivots && data.pivots}
             <div class="flex flex-col gap-1" data-testid="technicals-pivots">
               <div
-                class="flex items-baseline justify-between gap-2 text-[10px] uppercase text-[var(--text-secondary)] px-1"
+                class="flex items-baseline justify-between gap-2 text-10px uppercase text-[var(--text-secondary)] px-1"
                 data-testid="pivot-header"
               >
                 <span>{$_("settings.technicals.pivotsTitle")}</span>
@@ -662,7 +662,7 @@
               </div>
               {#if pivotBasisCandle}
                 <div
-                  class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-1 pt-0.5 text-[10px] text-[var(--text-tertiary)]"
+                  class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-1 pt-0.5 text-10px text-[var(--text-tertiary)]"
                   data-testid="pivot-basis"
                 >
                   <span class="shrink-0">{pivotBasisLabel}</span>
@@ -689,7 +689,7 @@
           {#if indicatorSettings.panelSections.advanced && data.advanced}
             <div class="flex flex-col gap-1">
               <div
-                class="text-[10px] uppercase text-[var(--text-secondary)] px-1"
+                class="text-10px uppercase text-[var(--text-secondary)] px-1"
               >
                 {$_("settings.technicals.advancedTitle") || "Advanced"}
               </div>
@@ -793,7 +793,7 @@
                         1,
                       )}</span
                     >
-                    <span class="text-[var(--text-secondary)] text-[10px]">
+                    <span class="text-[var(--text-secondary)] text-10px">
                         DI+: {TechnicalsPresenter.formatVal(data.advanced.adx.pdi, 1)} DI-: {TechnicalsPresenter.formatVal(data.advanced.adx.mdi, 1)}
                     </span>
                   </div>
@@ -885,7 +885,7 @@
                       >{TechnicalsPresenter.formatVal(data.advanced.volumeProfile.poc, indicatorSettings?.precision)}</span
                     >
                   </div>
-                  <div class="flex justify-between text-[10px] text-[var(--text-secondary)]">
+                  <div class="flex justify-between text-10px text-[var(--text-secondary)]">
                     <span>{$_("settings.technicals.vaHighLow")}</span>
                     <span class="font-mono">
                         {TechnicalsPresenter.formatVal(data.advanced.volumeProfile.vaHigh, indicatorSettings?.precision)} / {TechnicalsPresenter.formatVal(data.advanced.volumeProfile.vaLow, indicatorSettings?.precision)}
@@ -918,7 +918,7 @@
           {#if indicatorSettings.panelSections.context}
             <div class="flex flex-col gap-1" data-testid="technicals-context">
               <div
-                class="flex justify-between items-baseline text-[10px] uppercase text-[var(--text-secondary)] px-1"
+                class="flex justify-between items-baseline text-10px uppercase text-[var(--text-secondary)] px-1"
               >
                 <span>{$_("technicals.context.title")}</span>
               </div>
@@ -992,7 +992,7 @@
               class="flex flex-col gap-1 border-t border-[var(--border-color)] pt-2"
             >
               <div
-                class="text-[10px] uppercase text-[var(--text-secondary)] px-1"
+                class="text-10px uppercase text-[var(--text-secondary)] px-1"
               >
                 {$_("settings.workspace.signals")}
               </div>
@@ -1014,7 +1014,7 @@
                       </span>
                     </div>
                     <div
-                      class="text-[9px] text-[var(--text-secondary)] flex justify-between mt-0.5"
+                      class="text-9px text-[var(--text-secondary)] flex justify-between mt-0.5"
                     >
                       <span
                         >{$_("settings.technicals.value")}: {TechnicalsPresenter.formatVal(div.indStart, 1)} ➝ {TechnicalsPresenter.formatVal(
@@ -1055,7 +1055,7 @@
     max-width: 100%;
   }
   .custom-scrollbar::-webkit-scrollbar {
-    width: 4px;
+    width: var(--scrollbar-size-thin);
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
     background: var(--border-color);

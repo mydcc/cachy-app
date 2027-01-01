@@ -76,12 +76,24 @@ const CONTEXT = { side: "long" as const, entryPrice: new Decimal(60000) };
 function spyRequest() {
     return vi
         .spyOn(tradeService, "signedRequest")
-        .mockResolvedValue({ orderId: "tp-1" });
+        .mockImplementation(async (_endpoint, body) =>
+            ((body as { action?: string }).action === "pending" ? { rows: [] } : { orderId: "tp-1" }) as never,
+        );
+}
+
+/** A new position plan, as the form sends it where none rests (BUG-1040). */
+function place(params: Omit<Parameters<typeof tradeService.savePositionTpSl>[0], "shown">) {
+    return tradeService.savePositionTpSl({ ...params, shown: {} });
+}
+
+/** Everything sent except the reads of the resting plan. */
+function writes(spy: ReturnType<typeof spyRequest>) {
+    return spy.mock.calls.filter(([, body]) => (body as { action?: string }).action !== "pending");
 }
 
 /** The params object as it reached the proxy route. */
 function sentParams(spy: ReturnType<typeof spyRequest>): Record<string, unknown> {
-    const body = spy.mock.calls[0][1] as { params: Record<string, unknown> };
+    const body = writes(spy)[0][1] as { params: Record<string, unknown> };
     return body.params;
 }
 
@@ -93,15 +105,15 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
     it("targets the position endpoint, not the partial one", async () => {
         const spy = spyRequest();
 
-        await tradeService.placePositionTpSl({
+        await place({
             symbol: "BTCUSDT",
             positionId: "pos-1",
             context: CONTEXT,
             takeProfit: { price: new Decimal(70000) },
         });
 
-        expect(spy).toHaveBeenCalledTimes(1);
-        const [endpoint, body] = spy.mock.calls[0];
+        expect(writes(spy)).toHaveLength(1);
+        const [endpoint, body] = writes(spy)[0];
         expect(endpoint).toBe("/api/tpsl");
         expect((body as { action: string }).action).toBe("place-position");
         expect(spy).toHaveBeenCalledWith("/api/tpsl", expect.anything(), GATE_PASS, undefined, undefined);
@@ -110,7 +122,7 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
     it("sends both legs when both are given", async () => {
         const spy = spyRequest();
 
-        await tradeService.placePositionTpSl({
+        await place({
             symbol: "BTCUSDT",
             positionId: "pos-1",
             context: CONTEXT,
@@ -127,7 +139,7 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
     it("omits the leg that was not given rather than sending an empty one", async () => {
         const spy = spyRequest();
 
-        await tradeService.placePositionTpSl({
+        await place({
             symbol: "BTCUSDT",
             positionId: "pos-1",
             context: CONTEXT,
@@ -164,18 +176,34 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
         });
     });
 
+    it("hands an entry's take-profit through to a new plan (BUG-1040)", async () => {
+        const spy = spyRequest();
+
+        await tradeService.holdPositionStop({
+            symbol: "BTCUSDT",
+            positionId: "pos-1",
+            side: "long",
+            price: new Decimal(55000),
+            entryPrice: new Decimal(60000),
+            mark: () => new Decimal(60000),
+            takeProfit: new Decimal(70000),
+        });
+
+        expect(sentParams(spy)).toMatchObject({ slPrice: "55000", tpPrice: "70000" });
+    });
+
     it("refuses a TP on the wrong side of entry before transport", async () => {
         const spy = spyRequest();
 
         await expect(
-            tradeService.placePositionTpSl({
+            place({
                 symbol: "BTCUSDT",
                 positionId: "pos-1",
                 context: CONTEXT,
                 takeProfit: { price: new Decimal(55000) },
             }),
         ).rejects.toMatchObject({ refusal: { messageKey: "orderGate.invalidTpSl" } });
-        expect(spy).not.toHaveBeenCalled();
+        expect(writes(spy)).toEqual([]);
     });
 
     it("defaults the trigger type to the mark price", async () => {
@@ -183,7 +211,7 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
         // and one edited there do not silently trigger off different prices.
         const spy = spyRequest();
 
-        await tradeService.placePositionTpSl({
+        await place({
             symbol: "BTCUSDT",
             positionId: "pos-1",
             context: CONTEXT,
@@ -196,7 +224,7 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
     it("honours an explicit trigger type", async () => {
         const spy = spyRequest();
 
-        await tradeService.placePositionTpSl({
+        await place({
             symbol: "BTCUSDT",
             positionId: "pos-1",
             context: CONTEXT,
@@ -210,10 +238,10 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
         const spy = spyRequest();
 
         await expect(
-            tradeService.placePositionTpSl({ symbol: "BTCUSDT", positionId: "pos-1" }),
+            place({ symbol: "BTCUSDT", positionId: "pos-1" }),
         ).rejects.toThrow("apiErrors.tpslNoLeg");
 
-        expect(spy).not.toHaveBeenCalled();
+        expect(writes(spy)).toEqual([]);
     });
 
     it("serialises prices as plain decimal strings, never exponential", async () => {
@@ -221,7 +249,7 @@ describe("FEAT-0070 — position-wide TP/SL", () => {
         // As a long's stop it also sits on the correct side of the entry.
         const spy = spyRequest();
 
-        await tradeService.placePositionTpSl({
+        await place({
             symbol: "BTCUSDT",
             positionId: "pos-1",
             context: CONTEXT,
@@ -341,8 +369,7 @@ describe("BUG-0550 — the direction rule holds at the service seam", () => {
     it("refuses a short-side stop below the entry before sending", async () => {
         const spy = spyRequest();
 
-        const refusal = await tradeService
-            .placePositionTpSl({
+        const refusal = await place({
                 symbol: "BTCUSDT",
                 positionId: "pos-1",
                 context: { side: "short", entryPrice: new Decimal(60000) },
@@ -355,7 +382,7 @@ describe("BUG-0550 — the direction rule holds at the service seam", () => {
                 (e: unknown) => (e as { refusal?: unknown }).refusal,
             );
 
-        expect(spy).not.toHaveBeenCalled();
+        expect(writes(spy)).toEqual([]);
         expect(refusal).toMatchObject({
             field: "stopLoss",
             messageKey: "orderGate.invalidTpSl",
@@ -367,7 +394,7 @@ describe("BUG-0550 — the direction rule holds at the service seam", () => {
         const spy = spyRequest();
 
         await expect(
-            tradeService.placePositionTpSl({
+            place({
                 symbol: "BTCUSDT",
                 positionId: "pos-1",
                 context: { side: "long", entryPrice: new Decimal(60000) },
@@ -375,20 +402,20 @@ describe("BUG-0550 — the direction rule holds at the service seam", () => {
             }),
         ).rejects.toThrow(OrderRefusedError);
 
-        expect(spy).not.toHaveBeenCalled();
+        expect(writes(spy)).toEqual([]);
     });
 
     it("refuses a context-free plan as unverifiable rather than assuming a side", async () => {
         const spy = spyRequest();
 
         await expect(
-            tradeService.placePositionTpSl({
+            place({
                 symbol: "BTCUSDT",
                 positionId: "pos-1",
                 stopLoss: { price: new Decimal(59000) },
             }),
         ).rejects.toThrow(OrderRefusedError);
 
-        expect(spy).not.toHaveBeenCalled();
+        expect(writes(spy)).toEqual([]);
     });
 });

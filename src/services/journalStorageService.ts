@@ -28,6 +28,15 @@ import { normalizeJournalEntry } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import { StorageHelper } from "../utils/storageHelper";
 import {
+  changedElsewhere,
+  INTERNAL_REV_FIELD,
+  judgeUpsert,
+  revOf,
+  revTime,
+  sameValue,
+  type SeenRecord,
+} from "./journalConflict";
+import {
   ensureUniqueIds,
   extractValidId,
   hasLocalStorageSafe,
@@ -81,6 +90,10 @@ export type JournalLoadResult =
       migratedFromLegacy: boolean;
       replayedWalCount: number;
       gridReceiptCorrupt: boolean;
+      /** Symbols of WAL changes another tab's newer write kept out. */
+      walConflicts: string[];
+      /** A delete-all or replacement in a WAL was not applied. */
+      replaceRefused: boolean;
     }
   | {
       status: "unreadable";
@@ -147,7 +160,52 @@ function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+export interface JournalCommitOptions {
+  restore?: true;
+  /**
+   * Changes kept out because another tab wrote them meanwhile. `ids` is empty
+   * when a whole replacement was refused.
+   */
+  onConflict?: (symbols: string[], ids: string[]) => void;
+  /** Another tab's changes were combined with these; memory is now behind. */
+  onMerged?: (symbols: string[]) => void;
+}
+
+interface PreparedChanges {
+  replace: StoredJournalRecord[] | null;
+  upserts: StoredJournalRecord[];
+  deletes: string[];
+}
+
+function symbolOf(record: unknown): string {
+  const symbol = (record as { symbol?: unknown } | undefined)?.symbol;
+  return typeof symbol === "string" ? symbol : "?";
+}
+
+/** A record without order and revision. */
+function cleanOf(raw: unknown): Record<string, unknown> | undefined {
+  return isPlainObject(raw) ? stripInternalOrder(raw).clean : undefined;
+}
+
+/**
+ * A clean record as this build would write it, so that data stored by an older
+ * one does not look changed. Unreadable records are compared as they are.
+ */
+function comparable(record: Record<string, unknown>): Record<string, unknown> {
+  try {
+    const copy = structuredClone(record);
+    return stripInternalOrder(toStoredJournalRecord(normalizeJournalEntry(copy))).clean;
+  } catch {
+    return record;
+  }
+}
+
 export class JournalStorageService {
+  /** What this tab has read or written, by id (BUG-1081). */
+  private seen = new Map<string, SeenRecord>();
+  /** When this tab last began reading the journal; null before the first time. */
+  private loadedAt: number | null = null;
+  private revCount = 0;
   private db: IDBDatabase | null = null;
   private dbPromise: Promise<IDBDatabase> | null = null;
   private commitQueue: Promise<void> = Promise.resolve();
@@ -158,6 +216,8 @@ export class JournalStorageService {
   private persistRequested = false;
   private resetInProgress = false;
   private mutationGeneration = 0;
+  private restoreInProgress = false;
+  private restoreHeld = false;
 
   constructor(options?: { openTimeoutMs?: number }) {
     this.openTimeoutMs = options?.openTimeoutMs ?? JOURNAL_DB_OPEN_TIMEOUT_MS;
@@ -316,6 +376,74 @@ export class JournalStorageService {
     this.resetInProgress = false;
   }
 
+  get isResetInProgress(): boolean {
+    return this.resetInProgress;
+  }
+
+  /** True from `beginRestore()` until the store has read the device again. */
+  get isRestoreHeld(): boolean {
+    return this.restoreHeld;
+  }
+
+  /**
+   * Fences off all other writes while a backup replaces the journal (BUG-1083).
+   * Commits queued before are superseded; later ones, WAL appends, loads and
+   * resets are refused until `endRestore()`. False if a restore is running.
+   */
+  beginRestore(): boolean {
+    if (this.restoreHeld) return false;
+    this.restoreHeld = true;
+    this.restoreInProgress = true;
+    this.mutationGeneration++;
+    return true;
+  }
+
+  private keptOutListeners = new Set<(ids: string[]) => void>();
+
+  /** Told which changes were kept out, once memory holds the other tab's version. */
+  onKeptOut(listener: (ids: string[]) => void): () => void {
+    this.keptOutListeners.add(listener);
+    return () => this.keptOutListeners.delete(listener);
+  }
+
+  announceKeptOut(ids: string[]): void {
+    for (const listener of [...this.keptOutListeners]) {
+      try {
+        listener(ids);
+      } catch (err) {
+        console.error("[JournalStorage] A conflict listener failed.", err);
+      }
+    }
+  }
+
+  private restoreEndListeners = new Set<(replaced: boolean) => void>();
+
+  /** `replaced` says whether the journal was replaced by the backup. */
+  onRestoreEnded(listener: (replaced: boolean) => void): () => void {
+    this.restoreEndListeners.add(listener);
+    return () => this.restoreEndListeners.delete(listener);
+  }
+
+  /**
+   * Lifts the fence; the store takes changes again once it has reloaded.
+   * False if the store could not read the device again.
+   */
+  async endRestore(options?: { discardPending?: boolean }): Promise<boolean> {
+    this.restoreInProgress = false;
+    try {
+      return await this.requestStoreReload(options);
+    } finally {
+      this.restoreHeld = false;
+      for (const listener of [...this.restoreEndListeners]) {
+        try {
+          listener(options?.discardPending === true);
+        } catch (err) {
+          console.error("[JournalStorage] A restore listener failed.", err);
+        }
+      }
+    }
+  }
+
   async close(): Promise<void> {
     const pending = this.dbPromise;
     if (this.db) {
@@ -358,16 +486,32 @@ export class JournalStorageService {
   }
 
   private commitListeners = new Set<() => void>();
-  private reloadHandler: ((options?: { discardPending?: boolean }) => Promise<void>) | null = null;
+  private flushHandler: (() => Promise<unknown>) | null = null;
 
-  registerReloadHandler(handler: (options?: { discardPending?: boolean }) => Promise<void>): void {
+  registerFlushHandler(handler: () => Promise<unknown>): void {
+    this.flushHandler = handler;
+  }
+
+  /** Has the store write what is still pending. */
+  async requestStoreFlush(): Promise<void> {
+    await this.flushHandler?.();
+  }
+
+  private reloadHandler: ((options?: { discardPending?: boolean }) => Promise<boolean | void>) | null = null;
+
+  registerReloadHandler(handler: (options?: { discardPending?: boolean }) => Promise<boolean | void>): void {
     this.reloadHandler = handler;
   }
 
-  async requestStoreReload(options?: { discardPending?: boolean }): Promise<void> {
-    if (this.reloadHandler) {
-      await this.reloadHandler(options);
-    }
+  /** False if nobody read the device again. */
+  async requestStoreReload(options?: { discardPending?: boolean }): Promise<boolean> {
+    if (!this.reloadHandler) return false;
+    return (await this.reloadHandler(options)) !== false;
+  }
+
+  /** `exitOrigin` of an entry as this tab last read or wrote it on the device. */
+  storedExitOrigin(id: string): unknown {
+    return this.seen.get(id)?.record.exitOrigin;
   }
 
   subscribeCommits(listener: () => void): () => void {
@@ -393,7 +537,12 @@ export class JournalStorageService {
       this.resolveOrderForId,
       this.resetOrderFromEntries,
       this.deleteOrderForId,
-      this.resetInProgress,
+      this.resetInProgress || this.restoreInProgress,
+      {
+        // Before the first read nothing was seen: only new ids replay.
+        seenRev: (id) => this.seen.get(id)?.rev ?? null,
+        asOf: this.loadedAt ?? 0,
+      },
     );
     if (res.ok) this.notifyCommit();
     return res;
@@ -422,10 +571,28 @@ export class JournalStorageService {
     }
   }
 
-  async loadAll(): Promise<JournalLoadResult> {
+  private nextRev(marker = ""): string {
+    return `${Date.now()}:${marker}${this.wal.tabId}:${++this.revCount}`;
+  }
+
+  /**
+   * `pending` names the entries with unsaved changes: their older base is kept,
+   * so that saving them still notices what another tab wrote.
+   */
+  async loadAll(options?: { pending?: () => ReadonlySet<string> }): Promise<JournalLoadResult> {
+    const loadStarted = Date.now();
     if (this.resetInProgress) {
       return { status: "error", error: new Error("JournalStorageService reset is in progress") };
     }
+    // Checked again before every write: a load that began before a restore or
+    // reset must not replay what that replaced.
+    const loadGen = this.mutationGeneration;
+    const superseded = () => this.restoreInProgress || loadGen !== this.mutationGeneration;
+    const supersededResult = (): JournalLoadResult => ({
+      status: "error",
+      error: new Error("Journal load was superseded by a restore or reset"),
+    });
+    if (superseded()) return supersededResult();
     try {
       // 1. Fail-closed if any WAL key is corrupt or unreadable (ADR-0032).
       const initialWalCheck = this.wal.readAllWals();
@@ -532,6 +699,7 @@ export class JournalStorageService {
           .filter((entry) => !existingIds.has(String(entry.id)))
           .map((entry, idx) => toStoredJournalRecord(entry, orderOffset + idx));
 
+        if (superseded()) return supersededResult();
         const migTx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
         const entryStore = migTx.objectStore(STORE_ENTRIES);
         const mStore = migTx.objectStore(STORE_META);
@@ -555,6 +723,7 @@ export class JournalStorageService {
           );
         }
 
+        if (superseded()) return supersededResult();
         const flagTx = db.transaction(STORE_META, "readwrite");
         const flagStore = flagTx.objectStore(STORE_META);
         flagStore.put({
@@ -568,6 +737,7 @@ export class JournalStorageService {
         });
         await idbTxDone(flagTx);
 
+        if (superseded()) return supersededResult();
         // Re-read legacy key immediately before removal (TOCTOU protection).
         if (hasLocalStorageSafe()) {
           const latestLegacyRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
@@ -583,7 +753,7 @@ export class JournalStorageService {
         hasLocalStorageSafe()
       ) {
         const currentFingerprint = computeLegacyFingerprint(legacyRaw, legacyParsed.length);
-        if (fingerprintMeta?.value === currentFingerprint) {
+        if (fingerprintMeta?.value === currentFingerprint && !superseded()) {
           const latestLegacyRaw = localStorage.getItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
           if (latestLegacyRaw === legacyRaw) {
             localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_JOURNAL_KEY);
@@ -591,6 +761,7 @@ export class JournalStorageService {
         }
       } else if (legacyParsed === null && !alreadyMigrated) {
         // Fresh install without legacy key: mark migrated so stale future tradeJournal cannot wipe IDB.
+        if (superseded()) return supersededResult();
         const flagTx = db.transaction(STORE_META, "readwrite");
         const flagStore = flagTx.objectStore(STORE_META);
         flagStore.put({
@@ -614,6 +785,14 @@ export class JournalStorageService {
       this.nextOrder = 0;
 
       const entriesMap = new Map<string, JournalEntry>();
+      const rawById = new Map<string, Record<string, unknown>>();
+      for (const raw of rawRecords) {
+        if (isPlainObject(raw) && typeof raw.id === "string") rawById.set(raw.id, raw);
+      }
+      const walConflicts: string[] = [];
+      let replaceRefused = false;
+      /** Ids a tab's own replayed clear removed; its later edits are not stale. */
+      const clearedByTab = new Map<string, Set<string>>();
       for (let idx = 0; idx < orderedRaw.length; idx++) {
         const { clean, order } = orderedRaw[idx];
         const effectiveOrder = order === Number.MAX_SAFE_INTEGER ? idx : order;
@@ -653,6 +832,7 @@ export class JournalStorageService {
       if (replayedWalCount > 0) {
         const replayedOpIds = new Set<string>();
         const quarantineCountBefore = quarantined.length;
+        if (superseded()) return supersededResult();
         const replayTx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
         const replayStore = replayTx.objectStore(STORE_ENTRIES);
         const replayMeta = replayTx.objectStore(STORE_META);
@@ -663,12 +843,54 @@ export class JournalStorageService {
             lastFlushedByTab[op.tabId] = op.seq;
           }
 
+          // BUG-1081: an older copy does not overwrite a newer write. What is
+          // kept out is quarantined.
+          if ((op.op === "clear" || op.op === "replace") && op.asOf !== undefined) {
+            const newer = [...rawById.values()].filter(
+              (raw) => changedElsewhere(raw, null, op.tabId) && revTime(revOf(raw)) > (op.asOf as number),
+            );
+            // Nor does it bring back what was deleted since its writer saw it.
+            const known = new Set(op.op === "replace" ? op.known : []);
+            const revived =
+              op.op === "replace"
+                ? op.entries.filter(
+                    (record) =>
+                      known.has(record.id) &&
+                      !rawById.has(record.id) &&
+                      !clearedByTab.get(op.tabId)?.has(record.id),
+                  )
+                : [];
+            if (newer.length > 0 || revived.length > 0) {
+              walConflicts.push(...[...newer, ...revived].map(symbolOf));
+              replaceRefused = true;
+              continue;
+            }
+          }
+          if (op.op === "clear" || op.op === "replace") {
+            clearedByTab.set(op.tabId, new Set(rawById.keys()));
+          }
+          if ((op.op === "put" || op.op === "delete") && op.seen !== undefined) {
+            const id = op.op === "put" ? String(op.entry.id) : op.id;
+            const raw = rawById.get(id);
+            const outdated = raw
+              ? changedElsewhere(raw, op.seen, op.tabId) &&
+                !(op.op === "put" && sameValue(cleanOf(raw), cleanOf(op.entry)))
+              : op.op === "put" && op.seen !== null && !clearedByTab.get(op.tabId)?.has(id);
+            if (outdated) {
+              walConflicts.push(symbolOf(op.op === "put" ? op.entry : raw));
+              if (op.op === "put") quarantined.push(op.entry);
+              continue;
+            }
+          }
+
           if (op.op === "clear") {
+            rawById.clear();
             entriesMap.clear();
             this.knownOrderById.clear();
             this.nextOrder = 0;
             replayStore.clear();
           } else if (op.op === "replace") {
+            rawById.clear();
             entriesMap.clear();
             this.knownOrderById.clear();
             this.nextOrder = 0;
@@ -688,6 +910,8 @@ export class JournalStorageService {
                 const entry = normalizeJournalEntry(clean);
                 const effectiveOrder = order ?? idx;
                 const stored = toStoredJournalRecord(entry, effectiveOrder);
+                stored[INTERNAL_REV_FIELD] = `${Date.now()}:${op.tabId}:w${op.seq}`;
+                rawById.set(stored.id, stored);
                 entriesMap.set(stored.id, entry);
                 this.knownOrderById.set(stored.id, effectiveOrder);
                 if (effectiveOrder >= this.nextOrder) {
@@ -714,6 +938,8 @@ export class JournalStorageService {
               const effectiveOrder =
                 op.order ?? embeddedOrder ?? this.resolveOrderForId(tempId);
               const stored = toStoredJournalRecord(entry, effectiveOrder);
+              stored[INTERNAL_REV_FIELD] = `${Date.now()}:${op.tabId}:w${op.seq}`;
+              rawById.set(stored.id, stored);
               entriesMap.set(stored.id, entry);
               this.knownOrderById.set(stored.id, effectiveOrder);
               if (effectiveOrder >= this.nextOrder) {
@@ -724,6 +950,7 @@ export class JournalStorageService {
               quarantined.push(op.entry);
             }
           } else if (op.op === "delete") {
+            rawById.delete(op.id);
             entriesMap.delete(op.id);
             this.knownOrderById.delete(op.id);
             replayStore.delete(op.id);
@@ -745,12 +972,29 @@ export class JournalStorageService {
         return oa - ob;
       });
 
+      if (superseded()) return supersededResult();
       const receiptBefore = this.wal.readGridFillIdsSync();
       const gridReceiptCorrupt = receiptBefore === null;
       if (!gridReceiptCorrupt) {
         this.wal.syncGridFillIdsFromEntries(entries);
       }
       this.requestPersistentStorageOnce();
+
+      // Quarantined records are marked as read too, or "delete all" could never pass.
+      const seen = new Map<string, SeenRecord>();
+      // Read now, not when the load began: edits made meanwhile are pending too.
+      const pending = options?.pending?.() ?? new Set<string>();
+      for (const [id, raw] of rawById) {
+        const record = cleanOf(raw);
+        // A copy: entries handed out are repaired in place.
+        if (record && !pending.has(id)) seen.set(id, { rev: revOf(raw), record: structuredClone(record) });
+      }
+      for (const id of pending) {
+        const before = this.seen.get(id);
+        if (before) seen.set(id, before);
+      }
+      this.seen = seen;
+      this.loadedAt = loadStarted;
 
       return {
         status: "ready",
@@ -759,6 +1003,8 @@ export class JournalStorageService {
         migratedFromLegacy,
         replayedWalCount,
         gridReceiptCorrupt,
+        walConflicts,
+        replaceRefused,
       };
     } catch (error) {
       return { status: "error", error };
@@ -768,17 +1014,23 @@ export class JournalStorageService {
   /**
    * Commits incremental changes (or a full replacement) to `CachyJournalDB`
    * serially, updating `lastFlushedSeqByTab` atomically in the same transaction.
+   * Resolves `false` when a clear or reset superseded it and nothing was written.
    */
   commitChanges(
     changes: JournalCommitChanges,
     committedOpIds?: Iterable<string>,
     committedMaxSeqForTab?: number,
-  ): Promise<void> {
+    options?: JournalCommitOptions,
+  ): Promise<boolean> {
+    if (this.restoreInProgress && !options?.restore) return Promise.resolve(false);
     const capturedGen = this.mutationGeneration;
     const task = this.commitQueue.then(() =>
-      this.executeCommitChanges(changes, capturedGen, committedOpIds, committedMaxSeqForTab),
+      this.executeCommitChanges(changes, capturedGen, committedOpIds, committedMaxSeqForTab, options),
     );
-    this.commitQueue = task.catch(() => {});
+    this.commitQueue = task.then(
+      () => {},
+      () => {},
+    );
     return task;
   }
 
@@ -787,9 +1039,11 @@ export class JournalStorageService {
     capturedGen: number,
     committedOpIds?: Iterable<string>,
     committedMaxSeqForTab?: number,
-  ): Promise<void> {
+    options?: JournalCommitOptions,
+  ): Promise<boolean> {
+    const restore = options?.restore;
     if (this.resetInProgress || capturedGen !== this.mutationGeneration) {
-      return;
+      return false;
     }
     if (hasMixedCommitShapes(changes)) {
       throw new Error("Cannot combine replaceAll with incremental upserts/deletes");
@@ -828,11 +1082,20 @@ export class JournalStorageService {
     }
 
     const db = await this.getDB();
+    // A restore replaces every unsaved change too: what the WALs hold is marked
+    // as applied in the same transaction, so no crash or blocked storage can
+    // replay it over the restored journal (BUG-1083).
+    const replaced = restore ? this.wal.readAllWals() : null;
     const tx = db.transaction([STORE_ENTRIES, STORE_META], "readwrite");
     const entryStore = tx.objectStore(STORE_ENTRIES);
     const metaStore = tx.objectStore(STORE_META);
 
+    const prepared: PreparedChanges = { replace: preparedReplace, upserts: preparedUpserts, deletes: preparedDeletes };
+    let checked: Awaited<ReturnType<JournalStorageService["checkOthers"]>>;
     try {
+      // A restore is meant to replace whatever is there.
+      checked = await this.checkOthers(entryStore, prepared, restore === true || this.loadedAt === null);
+
       if (committedMaxSeqForTab !== undefined && Number.isSafeInteger(committedMaxSeqForTab)) {
         const existingMeta = await idbRequestPromise<
           { key: string; value?: Record<string, number> } | undefined
@@ -846,19 +1109,25 @@ export class JournalStorageService {
         }
       }
 
-      if (preparedReplace !== null) {
-        if (committedMaxSeqForTab === undefined) {
+      if (checked.replace !== null) {
+        if (replaced?.ok) {
+          const applied: Record<string, number> = {};
+          for (const op of replaced.allOps) {
+            applied[op.tabId] = Math.max(applied[op.tabId] ?? 0, op.seq);
+          }
+          metaStore.put({ key: META_LAST_FLUSHED_SEQ_KEY, value: applied });
+        } else if (committedMaxSeqForTab === undefined) {
           metaStore.delete(META_LAST_FLUSHED_SEQ_KEY);
         }
         entryStore.clear();
-        for (const rec of preparedReplace) {
+        for (const rec of checked.replace) {
           entryStore.put(rec);
         }
       } else {
-        for (const id of preparedDeletes) {
+        for (const id of checked.deletes) {
           entryStore.delete(id);
         }
-        for (const rec of preparedUpserts) {
+        for (const rec of checked.upserts) {
           entryStore.put(rec);
         }
       }
@@ -872,12 +1141,157 @@ export class JournalStorageService {
     }
 
     await idbTxDone(tx);
-    this.wal.updateGridFillIdsForChanges(changes);
+    for (const [id, record] of checked.seen) {
+      if (record) this.seen.set(id, record);
+      else this.seen.delete(id);
+    }
+    // Only what was written: a receipt for a kept-out fill would stop it being booked.
+    this.wal.updateGridFillIdsForChanges(
+      checked.conflicts.length === 0
+        ? changes
+        : preparedReplace !== null
+          ? {}
+          : {
+              upserts: (changes.upserts ?? []).filter((e) => !checked.keptOut.has(String(e.id))),
+              deletes: (changes.deletes ?? []).filter((id) => !checked.keptOut.has(String(id))),
+            },
+    );
+    if (checked.conflicts.length > 0) options?.onConflict?.(checked.conflicts, [...checked.keptOut]);
+    if (checked.merged.length > 0) options?.onMerged?.(checked.merged);
 
     if (committedOpIds) {
       this.wal.pruneWalOpsSync(new Set(committedOpIds));
     }
+    if (replaced?.ok) {
+      // Keeps each WAL's sequence counting on, past what was marked above.
+      this.wal.pruneWalOpsSync(new Set(replaced.allOps.map((op) => op.opId)));
+    } else if (replaced) {
+      // An unreadable WAL has no operations to mark; it is removed.
+      try {
+        this.clearAllWalsSync();
+      } catch (err) {
+        console.warn("[JournalStorage] Could not remove an unreadable WAL after a restore.", err);
+      }
+    }
     this.notifyCommit();
+    return true;
+  }
+
+  /**
+   * BUG-1081: what of `prepared` may be written over the records as they are
+   * now, read in the writing transaction. `unchecked` skips the comparison.
+   */
+  private async checkOthers(entryStore: IDBObjectStore, prepared: PreparedChanges, unchecked: boolean) {
+    const tabId = this.wal.tabId;
+    const conflicts: string[] = [];
+    const keptOut = new Set<string>();
+    /** Applied once the transaction committed; `null` forgets the id. */
+    const seen = new Map<string, SeenRecord | null>();
+    /** Symbols of records combined with another tab's changes. */
+    const merged: string[] = [];
+    const stamp = (record: StoredJournalRecord, marker = ""): StoredJournalRecord => ({
+      ...record,
+      [INTERNAL_REV_FIELD]: this.nextRev(marker),
+    });
+    const readAll = async () => {
+      const rows = await idbRequestPromise<unknown[]>(entryStore.getAll());
+      return new Map(rows.filter(isPlainObject).map((row) => [String(row.id), row]));
+    };
+
+    if (prepared.replace !== null) {
+      if (!unchecked) {
+        const stored = await readAll();
+        for (const [id, row] of stored) {
+          if (changedElsewhere(row, this.seen.get(id)?.rev, tabId)) conflicts.push(symbolOf(row));
+        }
+        // Deleted in another tab since it was read: it must not come back.
+        for (const record of prepared.replace) {
+          if (this.seen.has(record.id) && !stored.has(record.id)) conflicts.push(symbolOf(record));
+        }
+      }
+      if (conflicts.length > 0) {
+        return { replace: null, upserts: [], deletes: [], conflicts, keptOut, seen, merged };
+      }
+      const replace = prepared.replace.map((record) => {
+        const written = stamp(record);
+        seen.set(record.id, { rev: revOf(written), record: stripInternalOrder(written).clean });
+        return written;
+      });
+      for (const id of this.seen.keys()) if (!seen.has(id)) seen.set(id, null);
+      return { replace, upserts: [], deletes: [], conflicts, keptOut, seen, merged };
+    }
+
+    const ids = [...prepared.deletes, ...prepared.upserts.map((record) => record.id)];
+    const rows = unchecked
+      ? []
+      : await Promise.all(ids.map((id) => idbRequestPromise<unknown>(entryStore.get(id))));
+    const stored = new Map(ids.map((id, i) => [id, rows[i]]));
+
+    const deletes = prepared.deletes.filter((id) => {
+      const row = stored.get(id);
+      if (row !== undefined && changedElsewhere(row, this.seen.get(id)?.rev, tabId)) {
+        conflicts.push(symbolOf(row));
+        keptOut.add(id);
+        return false;
+      }
+      seen.set(id, null);
+      return true;
+    });
+
+    // One exchange trade, synced by two tabs under two ids, is booked once.
+    const isNewSynced = (record: StoredJournalRecord) =>
+      record.isManual === false &&
+      typeof record.tradeId === "string" &&
+      !this.seen.has(record.id) &&
+      stored.get(record.id) === undefined;
+    const others = !unchecked && prepared.upserts.some(isNewSynced) ? await readAll() : null;
+    const unseenTrades = new Set(
+      [...(others ?? [])]
+        .filter(([id, row]) => !this.seen.has(id) && changedElsewhere(row, undefined, tabId))
+        .map(([, row]) => row.tradeId),
+    );
+
+    const upserts: StoredJournalRecord[] = [];
+    for (const record of prepared.upserts) {
+      const { id } = record;
+      const { clean: mine, order } = stripInternalOrder(record);
+      const before = this.seen.get(id);
+      const row = stored.get(id);
+      let verdict: ReturnType<typeof judgeUpsert> = { kind: "write" };
+      if (!unchecked) {
+        // The representation only matters for what another tab wrote.
+        const view = changedElsewhere(row, before?.rev, tabId) ? comparable : (record: Record<string, unknown>) => record;
+        verdict =
+          isNewSynced(record) && unseenTrades.has(record.tradeId)
+            ? { kind: "conflict" }
+            : judgeUpsert({
+                stored: row,
+                theirs: isPlainObject(row) ? view(cleanOf(row) as Record<string, unknown>) : undefined,
+                kept: cleanOf(row),
+                mine,
+                seen: before ? { rev: before.rev, record: view(before.record) } : undefined,
+                tabId,
+              });
+      }
+      if (verdict.kind === "conflict") {
+        conflicts.push(symbolOf(mine));
+        keptOut.add(id);
+        continue;
+      }
+      if (verdict.kind === "merged") {
+        merged.push(symbolOf(mine));
+        const combined = verdict.record as StoredJournalRecord;
+        const written = toStoredJournalRecord(combined as unknown as JournalEntry, order);
+        upserts.push(stamp(written, "merged-"));
+        // Memory still holds `mine`: the next change is combined the same way.
+        seen.set(id, { rev: "behind", record: mine });
+        continue;
+      }
+      const written = stamp(record);
+      upserts.push(written);
+      seen.set(id, { rev: revOf(written), record: mine });
+    }
+    return { replace: null, upserts, deletes, conflicts, keptOut, seen, merged };
   }
 
   async exportAllRecords(): Promise<StoredJournalRecord[]> {
@@ -904,6 +1318,7 @@ export class JournalStorageService {
     if (!options?.confirmed) {
       throw new Error("Journal clearAll requires explicit ADR-0032 confirmation");
     }
+    if (this.restoreInProgress) throw new Error("A journal restore is running");
 
     // Verify unreadable raw texts were explicitly provided as saved if present.
     if (hasLocalStorageSafe()) {
@@ -928,6 +1343,7 @@ export class JournalStorageService {
 
     this.mutationGeneration++;
     const task = this.commitQueue.then(async () => {
+      this.seen.clear();
       this.knownOrderById.clear();
       this.nextOrder = 0;
 

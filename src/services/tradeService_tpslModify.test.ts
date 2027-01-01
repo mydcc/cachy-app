@@ -261,7 +261,7 @@ describe("modifyTpSlOrder — wire shape", () => {
     });
 
     it("refuses a tick-misaligned modify before transport (IDEA-0564)", async () => {
-        const spy = spyRequest([{ ...TP_ROW, ...SL_ROW }]);
+        const spy = spyRequest([{ ...TP_ROW, ...SL_ROW, slQty: "0.2" }]);
         const tickSize = new Decimal("0.1");
 
         const slRejection = tradeService.modifyTpSlOrder({

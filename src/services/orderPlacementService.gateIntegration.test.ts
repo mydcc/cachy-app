@@ -94,6 +94,7 @@ vi.mock("../stores/tpsl.svelte", () => ({
 import { tradeService } from "./tradeService";
 import { orderPlacementService, type EntryPlan } from "./orderPlacementService";
 import { marketState } from "../stores/market.svelte";
+import { accountState } from "../stores/account.svelte";
 import { paperState } from "../stores/paperTrading.svelte";
 import { orderGate, registerKillSwitch, registerRiskLimitCheck, registerAuditRecorder } from "./orderGate";
 
@@ -127,6 +128,8 @@ beforeEach(() => {
     settings.apiProvider = "bitunix";
     // A paper case below turns this on; the rest of the file describes live.
     paperState.setEnabled(false);
+    // A live open needs a known position mode (BUG-1041).
+    accountState.setPositionMode("ONE_WAY");
     settings.accounts = [
         {
             id: "bitunix",

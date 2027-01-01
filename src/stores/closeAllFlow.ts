@@ -40,6 +40,7 @@
  * non-success path and never toasts twice.
  */
 
+import { groupThousands } from "../lib/i18n/formatDecimal";
 import { get } from "svelte/store";
 import { Decimal } from "decimal.js";
 import { _ } from "../locales/i18n";
@@ -61,6 +62,37 @@ let running = false;
 export interface CloseAllOutcome {
     /** Positions counted in the confirmation the trader agreed to. */
     confirmed: number;
+}
+
+function confirmMessage(
+    positions: typeof accountState.positions,
+    scopedSymbol: string | undefined,
+): string {
+    const account = t("common.accountLine", { account: activeAccountLabel() }) + "<br><br>";
+    if (!scopedSymbol && positions.length === 0) {
+        return account + t("trade.closeAllConfirmVerifyMessage");
+    }
+    // Client-computed Σ size × price. A Decimal is always truthy, including
+    // the structural Decimal(0) "no data" default, so the mark is only used
+    // when it is actually positive — otherwise the dialog would understate
+    // notional with zero-priced legs.
+    let notional = new Decimal(0);
+    let atEntry = 0;
+    for (const p of positions) {
+        const marked = p.markPrice && p.markPrice.gt(0);
+        if (!marked) atEntry++;
+        notional = notional.plus(p.size.mul(marked ? p.markPrice! : p.entryPrice));
+    }
+    const values = { count: String(positions.length), notional: groupThousands(notional.toFixed(2)) };
+    const body = scopedSymbol
+        ? t("trade.closeAllConfirmMessage", values)
+        : t("trade.closeAllConfirmAccountWideMessage", values);
+    // BUG-1018 — say which price the figure stands on.
+    const basis =
+        atEntry > 0
+            ? t("trade.closeAllNotionalAtEntry", { count: String(atEntry) })
+            : t("trade.closeAllNotionalAtMark");
+    return account + body + "<br><br>" + basis;
 }
 
 /**
@@ -87,14 +119,15 @@ export async function confirmAndCloseAllPositions(
         return null;
     }
     const scopedSymbol = symbol?.trim();
-    const inScope = scopedSymbol
-        ? accountState.positions.filter((p) => p.symbol === scopedSymbol)
-        : accountState.positions;
+    const positionsInScope = () =>
+        scopedSymbol
+            ? accountState.positions.filter((p) => p.symbol === scopedSymbol)
+            : accountState.positions;
     // Only early-return on an empty cache when scoped to one symbol. For an
     // account-wide panic flatten, stale/empty cache (WS lag, positions opened
     // directly on the venue) must never block reaching the service's fresh
     // exchange read (BUG-0970).
-    if (scopedSymbol && inScope.length === 0) {
+    if (scopedSymbol && positionsInScope().length === 0) {
         uiState.showToast(t("trade.closeAllEmpty"), "info");
         return null;
     }
@@ -109,36 +142,15 @@ export async function confirmAndCloseAllPositions(
     };
     let unloadGuardAttached = false;
     try {
-        // Client-computed Σ size × price — the same formula the positions panel
-        // totals with, so the dialog quotes the number on screen. A Decimal is
-        // always truthy, including the structural Decimal(0) "no data" default,
-        // so the mark is only used when it is actually positive — otherwise the
-        // dialog would understate notional with zero-priced legs.
-        const priceOf = (p: (typeof inScope)[number]) =>
-            p.markPrice && p.markPrice.gt(0) ? p.markPrice : p.entryPrice;
-        const notional = inScope.reduce(
-            (sum, p) => sum.plus(p.size.mul(priceOf(p))),
-            new Decimal(0),
-        );
-        const confirmBody = scopedSymbol
-            ? t("trade.closeAllConfirmMessage", {
-                  count: String(inScope.length),
-                  notional: notional.toFixed(2),
-              })
-            : inScope.length > 0
-              ? t("trade.closeAllConfirmAccountWideMessage", {
-                    count: String(inScope.length),
-                    notional: notional.toFixed(2),
-                })
-              : t("trade.closeAllConfirmVerifyMessage");
         const confirmed = await modalState.show(
             t("trade.closeAllConfirmTitle"),
-            t("common.accountLine", { account: activeAccountLabel() }) +
-                "<br><br>" +
-                confirmBody,
+            // BUG-1023 — a function, so that a position closed or opened while
+            // the dialog waits changes the figures the trader is reading.
+            () => confirmMessage(positionsInScope(), scopedSymbol),
             "confirm",
         );
         if (confirmed !== true) return null;
+        const inScope = positionsInScope();
 
         if (typeof window !== "undefined") {
             window.addEventListener("beforeunload", onBeforeUnload);

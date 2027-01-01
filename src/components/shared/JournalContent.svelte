@@ -16,6 +16,7 @@
 -->
 
 <script lang="ts">
+    import { journalSymbol } from "../../lib/journalSymbol";
     import { tradeState } from "../../stores/trade.svelte";
     import { settingsState } from "../../stores/settings.svelte";
     import { journalState } from "../../stores/journal.svelte";
@@ -46,11 +47,9 @@
         isJournalDateInRange,
         journalDateRange,
     } from "../../lib/journalDateRange";
-    import { _, locale } from "../../locales/i18n";
-    import { formatDecimalFixed } from "../../lib/i18n/formatDecimal";
-    import { intlTagFor } from "../../lib/i18n/intlTag";
+    import { _ } from "../../locales/i18n";
+    import { formatDecimalFixed, groupThousands } from "../../lib/i18n/formatDecimal";
     // FEAT-0998 - figures are written in the app's language.
-    const intlTag = $derived(intlTagFor($locale));
     import type { TranslationKey } from "../../locales/schema";
     import { CONSTANTS, icons } from "../../lib/constants";
     import { browser } from "$app/env";
@@ -62,8 +61,11 @@
     import JournalTabStrip from "./journal/JournalTabStrip.svelte";
     import JournalSyncButton from "./journal/JournalSyncButton.svelte";
     import ModalFrame from "./ModalFrame.svelte";
+    import ImportUnresolvedList from "./journal/ImportUnresolvedList.svelte";
+    import ImportReviewModal from "./journal/ImportReviewModal.svelte";
+    import { importReview } from "../../stores/importReview.svelte";
     import { Decimal } from "decimal.js";
-    import { onMount, untrack } from "svelte";
+    import { onMount, untrack, onDestroy } from "svelte";
 
     // Journal Sub-Components
     import JournalFilters from "./journal/JournalFilters.svelte";
@@ -618,7 +620,7 @@
         for (const entry of journalState.entries) {
             if (tradeMode === "live" && entry.isPaper) continue;
             if (tradeMode === "paper" && !entry.isPaper) continue;
-            const symbol = entry.symbol?.trim();
+            const symbol = journalSymbol(entry.symbol?.trim());
             if (symbol) set.add(symbol);
         }
         return Array.from(set).sort();
@@ -803,11 +805,13 @@
             if (!matchesAllStatus && trade.status !== journalFilterStatus) return false;
             // FEAT-0812 — who made the trade, and optionally which bot.
             if (!matchesOriginFilter(trade, originFilter, selectedBotId)) return false;
-            if (selectedSymbol && trade.symbol?.trim() !== selectedSymbol) return false;
+            if (selectedSymbol && journalSymbol(trade.symbol?.trim()) !== selectedSymbol) return false;
             if (!noTagSelected && (!trade.tags || !trade.tags.includes(selectedTag))) return false;
             if (hasDateFilter && !isJournalDateInRange(trade.date, dateRange)) return false;
             if (query) {
+                // Both spellings find the trade: as stored and as shown.
                 if ((trade.symbol?.toLowerCase() ?? "").includes(query)) return true;
+                if (journalSymbol(trade.symbol).toLowerCase().includes(query)) return true;
                 if (trade.notes && trade.notes.toLowerCase().includes(query)) return true;
                 if (trade.tags && trade.tags.some((t) => t.toLowerCase().includes(query))) return true;
                 return false;
@@ -820,10 +824,11 @@
         if (activeMainTab !== "table" || !groupBySymbol) return [];
         const tradesBySymbol = new Map<string, JournalEntry[]>();
         for (const t of processedTrades) {
-            let bucket = tradesBySymbol.get(t.symbol);
+            const symbol = journalSymbol(t.symbol);
+            let bucket = tradesBySymbol.get(symbol);
             if (!bucket) {
                 bucket = [];
-                tradesBySymbol.set(t.symbol, bucket);
+                tradesBySymbol.set(symbol, bucket);
             }
             bucket.push(t);
         }
@@ -832,8 +837,8 @@
         // nothing, also where it is the only one of its symbol.
         const none = { totalTrades: 0, wonTrades: 0, totalProfitLoss: new Decimal(0) };
         const missing = processedTrades
-            .filter((t) => t.unresolvedSince !== undefined && !(t.symbol in performance))
-            .map((t) => [t.symbol, none] as const);
+            .filter((t) => t.unresolvedSince !== undefined && !(journalSymbol(t.symbol) in performance))
+            .map((t) => [journalSymbol(t.symbol), none] as const);
         return [...Object.entries(performance), ...new Map(missing)].map(([symbol, data]) => {
             const symbolTrades = tradesBySymbol.get(symbol) ?? [];
             let totalFees = new Decimal(0);
@@ -866,6 +871,7 @@
                 entryPrice: new Decimal(0),
                 totalNetProfit: data.totalProfitLoss,
                 totalRR: rrCount > 0 ? rrSum.div(rrCount) : new Decimal(0),
+                rrUnknown: rrCount === 0,
                 totalFees,
                 status: "Group" as const,
                 trades: symbolTrades,
@@ -1030,7 +1036,7 @@
         if (repairIds.length === 0) {
             uiState.showToast(
                 $_("journal.bulkTimeframe.appliedNoRepair", {
-                    values: { count: applied, timeframe: normalizedTarget },
+                    values: { count: groupThousands(String(applied)), timeframe: normalizedTarget },
                 }),
                 "success",
             );
@@ -1055,15 +1061,15 @@
                         reasonText
                             ? $_("journal.bulkTimeframe.retryPartialWithReason", {
                                   values: {
-                                      repaired: result.repaired,
-                                      failed: result.failed,
+                                      repaired: groupThousands(String(result.repaired)),
+                                      failed: groupThousands(String(result.failed)),
                                       reason: reasonText,
                                   },
                               })
                             : $_("journal.bulkTimeframe.retryPartial", {
                                   values: {
-                                      repaired: result.repaired,
-                                      failed: result.failed,
+                                      repaired: groupThousands(String(result.repaired)),
+                                      failed: groupThousands(String(result.failed)),
                                   },
                               }),
                         "warning",
@@ -1073,19 +1079,19 @@
                         reasonText
                             ? $_("journal.bulkTimeframe.appliedPartialWithReason", {
                                   values: {
-                                      count: applied,
+                                      count: groupThousands(String(applied)),
                                       timeframe: normalizedTarget,
-                                      repaired: result.repaired,
-                                      failed: result.failed,
+                                      repaired: groupThousands(String(result.repaired)),
+                                      failed: groupThousands(String(result.failed)),
                                       reason: reasonText,
                                   },
                               })
                             : $_("journal.bulkTimeframe.appliedPartial", {
                                   values: {
-                                      count: applied,
+                                      count: groupThousands(String(applied)),
                                       timeframe: normalizedTarget,
-                                      repaired: result.repaired,
-                                      failed: result.failed,
+                                      repaired: groupThousands(String(result.repaired)),
+                                      failed: groupThousands(String(result.failed)),
                                   },
                               }),
                         "warning",
@@ -1096,7 +1102,7 @@
                     $_("journal.bulkTimeframe.retrySuccess", {
                         values: {
                             timeframe: normalizedTarget,
-                            repaired: result.repaired,
+                            repaired: groupThousands(String(result.repaired)),
                         },
                     }),
                     "success",
@@ -1105,9 +1111,9 @@
                 uiState.showToast(
                     $_("journal.bulkTimeframe.appliedSuccess", {
                         values: {
-                            count: applied,
+                            count: groupThousands(String(applied)),
                             timeframe: normalizedTarget,
-                            repaired: result.repaired,
+                            repaired: groupThousands(String(result.repaired)),
                         },
                     }),
                     "success",
@@ -1119,15 +1125,15 @@
                     ? $_("journal.bulkTimeframe.retryPartial", {
                           values: {
                               repaired: 0,
-                              failed: repairIds.length,
+                              failed: groupThousands(String(repairIds.length)),
                           },
                       })
                     : $_("journal.bulkTimeframe.appliedPartial", {
                           values: {
-                              count: applied,
+                              count: groupThousands(String(applied)),
                               timeframe: normalizedTarget,
                               repaired: 0,
-                              failed: repairIds.length,
+                              failed: groupThousands(String(repairIds.length)),
                           },
                       }),
                 "warning",
@@ -1148,12 +1154,24 @@
         }
     }
 
+    let closed = false;
+    onDestroy(() => {
+        closed = true;
+    });
+
     function handleImportCsv(event: Event) {
         if (browser) {
             const input = event.target as HTMLInputElement;
             const file = input.files?.[0];
             if (file) {
-                app.importFromCSV(file);
+                app.importFromCSV(file, (text, options) => {
+                    // No window left to ask in: a cancel, not a dialog later.
+                    if (closed) return Promise.resolve(null);
+                    if (importReview.session) {
+                        uiState.showToast($_("journal.csvReviewOpen"), "warning");
+                    }
+                    return importReview.ask(text, options);
+                });
             }
             input.value = "";
         }
@@ -1303,7 +1321,7 @@
             class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]"
             title={$_("dashboard.synchronizingHistory")}
         >
-            <span class="font-mono text-[10px] text-[var(--text-primary)] font-bold">
+            <span class="font-mono text-10px text-[var(--text-primary)] font-bold">
                 {uiState.syncProgress.current}/{uiState.syncProgress.total}
             </span>
             <div class="w-16 h-1.5 bg-[var(--bg-tertiary)] rounded-full overflow-hidden">
@@ -1525,7 +1543,7 @@
             <!-- Column Settings Dialog Popover -->
             {#if showColumnSettings}
                 <div
-                    class="fixed inset-0 bg-black/40 z-40"
+                    class="fixed inset-0 bg-shade/40 z-40"
                     role="presentation"
                     onclick={() => (showColumnSettings = false)}
                 ></div>
@@ -1610,8 +1628,8 @@
                     <span>
                         {$_("journal.bulkTimeframe.repairingProgress", {
                             values: {
-                                current: bulkRepairDone,
-                                count: bulkRepairingCount,
+                                current: groupThousands(String(bulkRepairDone)),
+                                count: groupThousands(String(bulkRepairingCount)),
                             },
                         })}
                     </span>
@@ -1625,6 +1643,8 @@
                     onClearSelection={() => (selectedIds = new Set())}
                 />
             {/if}
+
+            <ImportUnresolvedList />
 
             <div class="glass-panel border border-[var(--border-color)] rounded-xl bg-[var(--bg-primary)] overflow-hidden shadow-sm">
                 <JournalTable
@@ -1750,7 +1770,7 @@
 
     {#if pendingDeleteTrade}
         {@const deleteFacts = [
-            { label: $_("journal.symbol"), value: pendingDeleteTrade.symbol, tone: "neutral" as const },
+            { label: $_("journal.symbol"), value: journalSymbol(pendingDeleteTrade.symbol), tone: "neutral" as const },
             {
                 label: $_("journal.table.type"),
                 value: (directionOfSide(pendingDeleteTrade.tradeType) ?? $_("journal.labels.directionUnknown")).toUpperCase(),
@@ -1761,7 +1781,7 @@
                 ...(pendingDeleteTrade.unresolvedSince !== undefined
                     ? { value: $_("journal.unresolved.badge"), tone: "neutral" as const }
                     : {
-                          value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${formatDecimalFixed(pendingDeleteTrade.totalNetProfit, 2, intlTag)} USDT`,
+                          value: `${pendingDeleteTrade.totalNetProfit.gte(0) ? "+" : ""}${formatDecimalFixed(pendingDeleteTrade.totalNetProfit, 2)} USDT`,
                           tone: pendingDeleteTrade.totalNetProfit.gte(0) ? ("success" as const) : ("danger" as const),
                       }),
             },
@@ -1785,7 +1805,7 @@
                         <div
                             class="flex items-baseline justify-between gap-4 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2"
                         >
-                            <dt class="text-[11px] text-[var(--text-secondary)]">{fact.label}</dt>
+                            <dt class="text-11px text-[var(--text-secondary)]">{fact.label}</dt>
                             <dd
                                 class="font-mono text-sm font-bold tabular-nums"
                                 style:color={fact.tone === "danger"
@@ -1800,7 +1820,7 @@
                     {/each}
                 </dl>
 
-                <p class="text-[11px] font-semibold text-[var(--danger-ink)]">
+                <p class="text-11px font-semibold text-[var(--danger-ink)]">
                     {$_("settings.confirmations.dialog.irreversible")}
                 </p>
 
@@ -1828,6 +1848,12 @@
     {/if}
 </div>
 
+{#if importReview.session}
+    {#key importReview.session}
+        <ImportReviewModal />
+    {/key}
+{/if}
+
 <style>
     .journal-content-wrapper {
         color: var(--text-primary);
@@ -1837,8 +1863,8 @@
         display: flex;
         align-items: center;
         flex: 0 0 auto;
-        gap: 0.5rem;
-        padding: 0.5rem 0.85rem;
+        gap: var(--space-2);
+        padding: var(--space-2) 0.85rem;
         border-radius: var(--radius-lg);
         border: 1px solid transparent;
         background: transparent;
@@ -1874,7 +1900,7 @@
        so a cut-off tab reads as "more to scroll" instead of broken. */
     .tab-scroll {
         scrollbar-width: none;
-        padding-right: 1.5rem;
+        padding-right: var(--space-6);
         -webkit-mask-image: linear-gradient(
             to right,
             currentColor calc(100% - 1.5rem),
@@ -1892,7 +1918,7 @@
     }
 
     .tab-badge {
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         padding: 0.1rem 0.4rem;
         border-radius: var(--radius-full);
         background: var(--bg-tertiary);

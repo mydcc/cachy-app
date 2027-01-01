@@ -118,7 +118,15 @@ vi.mock("../../services/paperAccountFeed", () => ({
     paperAccountFeed: () => paperFeedMock.feed,
 }));
 
-vi.mock("../../utils/inputUtils", () => ({ numberInput: () => ({ destroy() {} }) }));
+const realNumberInput = vi.hoisted(() => ({ on: false }));
+vi.mock("../../utils/inputUtils", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../../utils/inputUtils")>();
+    return {
+        ...actual,
+        numberInput: (...args: Parameters<typeof actual.numberInput>) =>
+            realNumberInput.on ? actual.numberInput(...args) : { destroy() {} },
+    };
+});
 vi.mock("../../actions/inputEnhancements", () => ({
     enhancedInput: () => ({ destroy() {} }),
 }));
@@ -234,12 +242,12 @@ describe("FEAT-0346 — PortfolioInputs keeps user input and store value apart",
         expect(input("risk-percentage").value).toBe("150");
     });
 
-    it("ignores a non-numeric account size instead of writing NaN to the store", () => {
+    it("sizes against 0 for a non-numeric account size instead of writing NaN", () => {
         render();
 
         typeInto(input("account-size"), "12a3");
 
-        expect(tradeStateMock.accountSize).toBe("10000");
+        expect(tradeStateMock.accountSize).toBe("0");
     });
 
     it("routes the risk-amount lock through its callback", () => {
@@ -510,5 +518,51 @@ describe("account balance state hint", () => {
         expect(
             hint!.compareDocumentPosition(input("account-size")) & Node.DOCUMENT_POSITION_FOLLOWING,
         ).toBeTruthy();
+    });
+});
+
+describe("PortfolioInputs balance display (BUG-1018)", () => {
+    it.each([
+        ["9987.123456789012", "9987.1234"],
+        ["9987.5", "9987.5"],
+    ])("shows %s as %s and keeps the stored value", (stored, shown) => {
+        render();
+        bound.set("accountSize", stored);
+        flushSync();
+
+        expect(input("account-size").value).toBe(shown);
+        expect(boundAccountSize()).toBe(stored);
+    });
+});
+
+describe("BUG-1028 — account size without its leading zero", () => {
+    beforeEach(() => {
+        realNumberInput.on = true;
+    });
+    afterEach(() => {
+        realNumberInput.on = false;
+    });
+
+    it.each([".5", ",5"])("takes %j as 0.5", (typed) => {
+        render();
+        const field = input("account-size");
+
+        typeInto(field, typed);
+        blur(field);
+
+        expect(field.value).toBe("0.5");
+        expect(tradeStateMock.accountSize).toBe("0.5");
+    });
+
+    it("keeps unreadable text on screen and sizes against 0, not the old figure", () => {
+        render();
+        const field = input("account-size");
+
+        typeInto(field, "1.000,5");
+        blur(field);
+
+        expect(field.value).toBe("1.000,5");
+        expect(field.dataset.unreadable).toBe("true");
+        expect(tradeStateMock.accountSize).toBe("0");
     });
 });

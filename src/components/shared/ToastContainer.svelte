@@ -23,6 +23,14 @@
 <script lang="ts">
     import { toastService } from "../../services/toastService.svelte";
     import ToastItem from "./ToastItem.svelte";
+    import { _ } from "../../locales/i18n";
+    import { NUMBER_INPUT } from "../../config/numberInput";
+    import { guardNumberFields } from "../../utils/inputUtils";
+
+    // BUG-1028 — one comma rule for every number field on the page.
+    $effect(() =>
+        guardNumberFields(document, () => toastService.error($_(NUMBER_INPUT.pastedCommaMessage))),
+    );
 </script>
 
 <div class="toast-container">
@@ -39,7 +47,7 @@
         z-index: var(--z-toast);
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: var(--space-3);
         pointer-events: none; /* Let clicks pass through empty areas */
         max-height: 100vh;
         overflow: hidden;

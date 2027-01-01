@@ -318,7 +318,7 @@
     .field-input {
         width: 100%;
         min-width: 0;
-        padding: 0.25rem 0.4rem;
+        padding: var(--space-1) 0.4rem;
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
         background: var(--bg-primary);
@@ -370,7 +370,7 @@
         align-items: center;
         min-block-size: 1.5rem;
         gap: 0.3rem;
-        padding: 0.15rem 0.5rem;
+        padding: 0.15rem var(--space-2);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-full);
         color: var(--text-secondary);
@@ -410,7 +410,7 @@
     }
     .test-btn {
         min-block-size: 1.5rem;
-        padding: 0.1rem 0.5rem;
+        padding: 0.1rem var(--space-2);
         border: 1px solid var(--border-color);
         border-radius: var(--radius-sm);
         background: transparent;

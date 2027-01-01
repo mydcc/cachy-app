@@ -37,6 +37,7 @@
 import { Decimal } from "decimal.js";
 import { gridEntryPrice, gridOwnedAmount } from "../lib/gridPositionShare";
 import { paperState, type PaperFill, type PaperPosition } from "../stores/paperTrading.svelte";
+import { journalStorageService } from "./journalStorageService";
 import { journalState } from "../stores/journal.svelte";
 import { logger } from "./logger";
 import type { JournalEntry } from "../stores/types";
@@ -214,9 +215,39 @@ class PaperJournalService {
      * tick would serialise the whole journal to `localStorage` once a second
      * for an unrealised number the panel already shows live.
      */
+    /** Positions whose entry a running restore refused, as last seen. */
+    private owedOpenings = new Map<string, PaperPosition>();
+
+    constructor() {
+        // BUG-1081: a save can be kept out by another tab's write, or never
+        // happen because the tab closed. The book remembers the verdict.
+        journalStorageService.onKeptOut(() => this.settleBotVerdicts());
+        void journalState.ready.then(() => this.settleBotVerdicts());
+        journalStorageService.subscribeCommits(() => this.dropStoredVerdicts());
+        // A successful restore reloads the page; only a failed one leaves work.
+        journalStorageService.onRestoreEnded((replaced) => {
+            if (replaced) {
+                paperState.clearBotExits();
+                this.owedOpenings.clear();
+            } else {
+                this.reconcile();
+            }
+        });
+    }
+
     public reconcile(): void {
         if (!paperState.enabled) return;
         try {
+            // A position closed meanwhile would otherwise never be journaled.
+            for (const [positionId, position] of [...this.owedOpenings]) {
+                // A book reset meanwhile leaves nothing to report.
+                const inBook =
+                    paperState.positions.some((p) => p.positionId === positionId) ||
+                    paperState.fills.some((f) => f.positionId === positionId);
+                if (inBook && paperState.journalLink(positionId) === undefined) this.createEntry(position);
+                else this.owedOpenings.delete(positionId);
+            }
+            this.settleBotVerdicts();
             this.completeBotShareEntries();
             this.openEntries();
             this.completeClosedEntries();
@@ -248,16 +279,56 @@ class PaperJournalService {
         // touched, leaving the one it did close reading as manual
         // (Devin review). Entries are appended, so the last match is the live
         // one.
-        const entries = journalState.entries;
-        let entry: JournalEntry | undefined;
-        for (let i = entries.length - 1; i >= 0; i--) {
-            if (entries[i].tradeId === positionId && entries[i].origin === "bot") {
-                entry = entries[i];
-                break;
+        const entry = this.newestBotEntry(positionId);
+        if (entry === undefined) {
+            // Owed while an entry can still turn up: not read yet, or booked
+            // by another tab. With journaling off there is none to come.
+            if (
+                journalState.journalsPaperTrades ||
+                journalState.isRestoring ||
+                journalState.hydrationState !== "ready"
+            ) {
+                paperState.oweBotExit(positionId);
+            }
+            return;
+        }
+        paperState.markBotExit(String(entry.id));
+        paperState.settleOwedBotExit(positionId);
+        this.applyBotVerdicts();
+    }
+
+    private settleBotVerdicts(): void {
+        for (const positionId of [...paperState.owedBotExits]) this.recordBotExit(positionId);
+        this.applyBotVerdicts();
+    }
+
+    /** By entry id: a reset book reuses position ids, never entry ids. */
+    private applyBotVerdicts(): void {
+        this.dropStoredVerdicts();
+        const marked = new Set(paperState.botExitEntries);
+        if (marked.size === 0) return;
+        for (const entry of journalState.entries) {
+            if (entry.exitOrigin === "bot" || !marked.has(String(entry.id))) continue;
+            // Refused during a restore: the mark stays for the next pass.
+            if (!journalState.updateEntry({ ...entry, exitOrigin: "bot" })) {
+                logger.warn("market", "[Paper] Bot exit verdict not written yet");
             }
         }
-        if (entry === undefined || entry.exitOrigin === "bot") return;
-        journalState.updateEntry({ ...entry, exitOrigin: "bot" });
+    }
+
+    /** A mark is done once the verdict is stored; a later change to it stays. */
+    private dropStoredVerdicts(): void {
+        paperState.unmarkBotExits(
+            paperState.botExitEntries.filter((id) => journalStorageService.storedExitOrigin(id) === "bot"),
+        );
+    }
+
+    private newestBotEntry(positionId: string): JournalEntry | undefined {
+        const entries = journalState.entries;
+        for (let i = entries.length - 1; i >= 0; i--) {
+            if (entries[i].tradeId === positionId && entries[i].origin === "bot") return entries[i];
+        }
+        return undefined;
     }
 
     /** Creates or refreshes the entry following each open position. */
@@ -281,6 +352,29 @@ class PaperJournalService {
     }
 
     private createEntry(position: PaperPosition): void {
+        // Booked already, by another tab (BUG-1081): link it, never book twice.
+        // The open time too: an old book reused position ids.
+        const openedAt = new Date(position.openedAt).toISOString();
+        // Closed by hand counts as booked. An entry this service completed
+        // carries a closing fill's time, and a remainder gets its own entry.
+        const closedAt = new Set(
+            paperState.fills
+                .filter((f) => f.positionId === position.positionId && f.tradeSide === "CLOSE")
+                .map((f) => new Date(f.createdAt).toISOString()),
+        );
+        const booked = journalState.entries.find(
+            (e) =>
+                e.isPaper === true &&
+                (e.status === "Open" || e.exitDate === undefined || !closedAt.has(e.exitDate)) &&
+                e.tradeId === position.positionId &&
+                e.entryDate === openedAt &&
+                e.botId === position.botId,
+        );
+        if (booked !== undefined) {
+            paperState.setJournalLink(position.positionId, String(booked.id));
+            this.owedOpenings.delete(position.positionId);
+            return;
+        }
         const stop = plannedStop(position);
         const target = plannedTarget(position);
         const totals = totalsForPosition(position);
@@ -349,6 +443,11 @@ class PaperJournalService {
         // record behind.
         if (journalState.addEntry(entry)) {
             paperState.setJournalLink(position.positionId, String(entry.id));
+            this.owedOpenings.delete(position.positionId);
+        } else if (journalState.isRestoring) {
+            this.owedOpenings.set(position.positionId, position);
+        } else {
+            this.owedOpenings.delete(position.positionId);
         }
     }
 
@@ -518,7 +617,8 @@ class PaperJournalService {
                       (totals.lastCloseBy === "plan" ? "bot" : "manual"))
                 : undefined;
 
-        journalState.updateEntry({
+        // Refused during a restore: the link stays, so it is completed later.
+        const completed = journalState.updateEntry({
             ...existing,
             ...(exitOrigin !== undefined ? { exitOrigin } : {}),
             status: netProfit.gte(0) ? "Won" : "Lost",
@@ -534,7 +634,9 @@ class PaperJournalService {
             totalRR: risk.gt(0) ? netProfit.div(risk) : new Decimal(0),
             positionSize: totals.closeQty,
         });
-        paperState.clearJournalLink(positionId);
+        if (completed) {
+            paperState.clearJournalLink(positionId);
+        }
     }
 }
 

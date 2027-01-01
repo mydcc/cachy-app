@@ -48,7 +48,6 @@ const BASE_URL = "https://fapi.bitunix.com";
 const PATHS: Record<SyncOrderSource, string> = {
   trade: "/api/v1/futures/trade/get_history_orders",
   tpsl: "/api/v1/futures/tpsl/get_history_orders",
-  plan: "/api/v1/futures/plan/get_history_plan_orders",
 };
 
 /**
@@ -134,7 +133,7 @@ function nextEndTime(orders: BitunixOrder[]): number | null {
   return oldest ?? null;
 }
 
-const LIST_KEYS = ["orderList", "planOrderList", "rows", "list"] as const;
+const LIST_KEYS = ["orderList", "rows", "list"] as const;
 
 async function fetchBitunixPage(
   envelope: PresignedEnvelope,

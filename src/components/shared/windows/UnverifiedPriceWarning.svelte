@@ -61,10 +61,10 @@
         display: flex;
         align-items: flex-start;
         gap: 6px;
-        margin-top: 8px;
-        padding: 6px 8px;
-        border-radius: 4px;
-        font-size: 11px;
+        margin-top: var(--space-2);
+        padding: 6px var(--space-2);
+        border-radius: var(--radius-sm);
+        font-size: var(--text-11px);
         line-height: 1.35;
         color: var(--text-primary);
         border: 1px solid var(--warning-ink);
@@ -76,8 +76,8 @@
         background: var(--bg-secondary);
     }
     .action-warning-list {
-        margin: 4px 0 0;
-        padding-left: 16px;
+        margin: var(--space-1) 0 0;
+        padding-left: var(--space-4);
         list-style: disc;
     }
 </style>

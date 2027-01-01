@@ -45,6 +45,8 @@ import { tradeService } from "./tradeService";
 import { buildBitunixPlaceOrderBody } from "../utils/exchange/bitunixBodies";
 import { accountState } from "../stores/account.svelte";
 import { marketState } from "../stores/market.svelte";
+import { paperState } from "../stores/paperTrading.svelte";
+import { accountEpoch } from "./accountEpoch.svelte";
 import {
     registerKillSwitch,
     registerRiskLimitCheck,
@@ -86,6 +88,7 @@ let sent: Array<Record<string, unknown>> = [];
 
 beforeEach(() => {
     sent = [];
+    accountState.setPositionMode("ONE_WAY");
     registerKillSwitch(null);
     registerRiskLimitCheck(null);
     registerAuditRecorder(null);
@@ -115,6 +118,84 @@ afterEach(() => {
     registerKillSwitch(null);
     registerRiskLimitCheck(null);
     registerAuditRecorder(null);
+});
+
+describe("BUG-1041 — the account's position mode decides whether the open names its side", () => {
+    // `sent` is the Cachy payload; the venue body is what Bitunix judges.
+    const wire = () => buildBitunixPlaceOrderBody(sent[0] as never) as Record<string, unknown>;
+
+    it("names it on a hedge account", async () => {
+        accountState.setPositionMode("HEDGE");
+        await tradeService.placeOrder(baseParams());
+        expect(wire().tradeSide).toBe("OPEN");
+    });
+
+    it("does not on a one-way account", async () => {
+        await tradeService.placeOrder(baseParams());
+        expect(JSON.parse(JSON.stringify(wire()))).not.toHaveProperty("tradeSide");
+    });
+
+    it("reads an unknown mode with a deadline before it sends", async () => {
+        accountState.reset();
+        const read = vi
+            .spyOn(tradeService, "fetchPositionMode")
+            .mockImplementation(async () => accountState.setPositionMode("HEDGE"));
+        await tradeService.placeOrder(baseParams());
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(read.mock.calls[0]?.[0]).toBeInstanceOf(AbortSignal);
+        expect(wire().tradeSide).toBe("OPEN");
+    });
+
+    it("reads the mode again after the API key was edited", async () => {
+        // An edited key ends the session but keeps what is displayed.
+        accountState.setPositionMode("ONE_WAY");
+        accountEpoch.rotate("account-switch");
+        expect(accountState.positionMode).toBe("ONE_WAY");
+        const read = vi
+            .spyOn(tradeService, "fetchPositionMode")
+            .mockImplementation(async () => accountState.setPositionMode("HEDGE"));
+        await tradeService.placeOrder(baseParams());
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(wire().tradeSide).toBe("OPEN");
+    });
+
+    it("refuses when the mode stays unknown", async () => {
+        accountState.reset();
+        vi.spyOn(tradeService, "fetchPositionMode").mockResolvedValue(undefined);
+        await expect(tradeService.placeOrder(baseParams())).rejects.toMatchObject({
+            refusal: { messageKey: "tradeErrors.positionModeUnknownOpen" },
+        });
+        expect(sent).toEqual([]);
+    });
+
+    it("refuses when the account is switched while the mode is read", async () => {
+        accountState.reset();
+        vi.spyOn(tradeService, "fetchPositionMode").mockImplementation(async () => {
+            accountEpoch.rotate("account-switch");
+            accountState.setPositionMode("HEDGE");
+        });
+        await expect(tradeService.placeOrder(baseParams())).rejects.toBeInstanceOf(
+            OrderRefusedError,
+        );
+        expect(sent).toEqual([]);
+    });
+
+    it("does not ask for a mode on a paper order", async () => {
+        accountState.reset();
+        const read = vi.spyOn(tradeService, "fetchPositionMode").mockResolvedValue(undefined);
+        paperState.setEnabled(true);
+        try {
+            await tradeService.placeOrder({
+                ...baseParams(),
+                displayed: { ...displayed(), paperMode: true },
+            });
+        } finally {
+            paperState.setEnabled(false);
+        }
+        expect(read).not.toHaveBeenCalled();
+        expect(sent).toHaveLength(1);
+        expect(sent[0].tradeSide).toBeUndefined();
+    });
 });
 
 // AC: "An order placed with TP and SL set produces the position and its
@@ -537,6 +618,7 @@ describe("BUG-0549 — an open the account cannot fund never reaches the wire", 
         // reset(), not a bare asset clear: a direct assignment would leave
         // the provenance stamp behind for the next test to inherit (BUG-0565).
         accountState.reset();
+        accountState.setPositionMode("ONE_WAY");
     });
 
     afterEach(() => {

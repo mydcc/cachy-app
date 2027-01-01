@@ -40,13 +40,15 @@
     import {
         GridConflictError,
         GridFillWaitingError,
+        GridPaperOffError,
+        GridPaperUnreadError,
         GridRunningError,
         GridVenueUnreadError,
         saveGridEdit,
         type GridEditorContext,
     } from "../../../services/alertEngine/editGrid";
     import { logger } from "../../../services/logger";
-    import { gridRefusalKey } from "../../shared/gridRefusalKey";
+    import { gridRefusalText } from "../../shared/gridRefusalKey";
     import type { GridStartOptions } from "../../../services/alertEngine/gridRuntime";
     import GridBotEditor from "./GridBotEditor.svelte";
 
@@ -119,6 +121,8 @@
             const refused =
                 e instanceof GridConflictError ||
                 e instanceof GridRunningError ||
+                e instanceof GridPaperOffError ||
+                e instanceof GridPaperUnreadError ||
                 e instanceof GridVenueUnreadError ||
                 e instanceof GridFillWaitingError ||
                 isRuleRefusedError(e);
@@ -142,7 +146,7 @@
         if ("error" in result) return result.error;
         const started = await context.start(result.written.id, options);
         context.changed();
-        if (!started.ok) return $_(gridRefusalKey(started.reason));
+        if (!started.ok) return gridRefusalText($_, started);
         onsaved(result.written, true);
         return null;
     }

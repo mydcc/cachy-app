@@ -79,7 +79,7 @@ import { Decimal } from "decimal.js";
   import { activeExchange } from "../../services/exchange";
   import { toastService } from "../../services/toastService.svelte";
   import { getDisplayMessage } from "../../utils/errorUtils";
-  import { formatDynamicDecimal } from "../../utils/utils";
+  import { formatDecimalDynamic } from "../../lib/i18n/formatDecimal";
   import { normalizeSymbol } from "../../utils/symbolUtils";
   import { normalizeMarginMode } from "../../utils/marginMode";
   import { projectLiquidation } from "../../lib/calculators/liquidation";
@@ -292,6 +292,35 @@ import { Decimal } from "decimal.js";
       window.removeEventListener("focus", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
     };
+  });
+
+  /**
+   * BUG-1022 — the position half is stamped again by the account read that
+   * repeats every few seconds, the margin half only on the events above, so an
+   * idle panel drifted into `MODE_PAIR_MAX_SKEW_MS` and blanked by itself. The
+   * older half is read again well before that. A read that fails leaves its old
+   * stamp, the half goes blank as before, and it is tried again no sooner than
+   * the minimum gap.
+   */
+  const MODE_PAIR_REREAD_SKEW_MS = 90_000;
+  const MODE_PAIR_REREAD_MIN_GAP_MS = 10_000;
+
+  let lastSkewReadAt = 0;
+
+  $effect(() => {
+    const { margin, position } = modeStamps;
+    const sym = symbol;
+    if (!supported || paperState.enabled || exchange !== "bitunix" || !sym) return;
+    if (margin === undefined || position === undefined) return;
+    const gap = position - margin;
+    if (Math.abs(gap) < MODE_PAIR_REREAD_SKEW_MS) return;
+    if (document.visibilityState === "hidden") return;
+    const now = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
+    if (now >= lastSkewReadAt && now - lastSkewReadAt < MODE_PAIR_REREAD_MIN_GAP_MS) return;
+    lastSkewReadAt = now;
+    const account = activeExchange().account;
+    const read = gap > 0 ? account.fetchLeverageMarginMode?.(sym) : account.fetchPositionMode?.();
+    void read?.catch(() => {});
   });
 
   /*
@@ -558,8 +587,8 @@ import { Decimal } from "decimal.js";
               $_("exchange.accountSettings.confirmLeverageLiquidationSide", {
                 values: {
                   side: sideLabel,
-                  from: formatDynamicDecimal(projection.from),
-                  to: formatDynamicDecimal(projection.to),
+                  from: formatDecimalDynamic(projection.from, 4),
+                  to: formatDecimalDynamic(projection.to, 4),
                 },
               }),
             ]
@@ -706,7 +735,7 @@ import { Decimal } from "decimal.js";
 
   <!-- Leverage column. Gated by nothing; see the header comment. -->
   <div class="flex flex-col gap-1 min-w-0">
-    <span class="text-[11px] font-medium text-[var(--text-secondary)]"
+    <span class="text-11px font-medium text-[var(--text-secondary)]"
       >{$_("dashboard.generalInputs.leverage")}</span
     >
     <!-- FEAT-0612 escape: chip trigger for the leverage dialog (aria-haspopup, FEAT-0328 sync state) — not a plain action -->
@@ -736,7 +765,7 @@ import { Decimal } from "decimal.js";
             liquidation estimate (BUG-0668).
           -->
           <span
-            class="ml-1 text-[11px] font-medium text-[var(--text-secondary)]"
+            class="ml-1 text-11px font-medium text-[var(--text-secondary)]"
             title={$_("exchange.accountSettings.leverageLocalOnly")}
             >{$_("exchange.accountSettings.leverageLocal")}</span
           >
@@ -750,7 +779,7 @@ import { Decimal } from "decimal.js";
     holds positions, the way the venue's own dialog presents them.
   -->
   <div class="flex min-w-0 flex-1 flex-col gap-1">
-    <span class="text-[11px] font-medium text-[var(--text-secondary)]"
+    <span class="text-11px font-medium text-[var(--text-secondary)]"
       >{$_("dashboard.generalInputs.marginMode")}</span
     >
     <!-- FEAT-0612 escape: chip trigger for the margin/position-mode dialog (aria-haspopup, FEAT-0328) — not a plain action -->
@@ -818,6 +847,9 @@ import { Decimal } from "decimal.js";
               ? $_("exchange.accountSettings.hedge")
               : $_("exchange.accountSettings.oneWay")}
         </span>
+        {#if modesSkewed}
+          <span class="sr-only">{$_("exchange.accountSettings.halvesOutOfSync")}</span>
+        {/if}
       {/if}
     </button>
   </div>

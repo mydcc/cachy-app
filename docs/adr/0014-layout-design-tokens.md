@@ -2,6 +2,7 @@
 - **Status:** Accepted
 - **Date:** 2026-09-02
 - **Deciders:** Pat (product owner)
+- **Amended:** 2026-12-31 — three fixed text sizes join the type scale (BUG-1066)
 
 ## Context
 
@@ -79,3 +80,27 @@ Any new or existing component layout value that is not one of these tokens is a 
 - **No tokens, just document conventions in CLAUDE.md.** Rejected: documentation drifts; tokens are checkable in a diff.
 - **Tailwind-only (utilities everywhere, no semantic vars).** Rejected: 157 components already use `var(--…)` heavily and some UI is not Tailwind-authored; semantic vars keep the existing color pattern.
 - **Full component kit (`.card`, `.btn` etc. as mandatory classes).** Rejected for now: larger refactor (FEAT-0339) can follow later; tokens are the prerequisite for any of it.
+
+## Amendment (2026-12-31): fixed text sizes below the type scale
+
+**Amendment status:** Accepted
+
+The type scale gains three steps below `--text-xs`:
+
+```css
+--text-9px: 9px;
+--text-10px: 10px;
+--text-11px: 11px;
+```
+
+- They are defined in the `@theme static` block of `src/app.css`, not in
+  `src/themes.css`. The utilities `text-9px`, `text-10px` and `text-11px` set the
+  size only, and component styles read the variables directly.
+- They are in `px`, so they follow neither a window's font size nor the browser's.
+  The literals they replaced behaved the same way, so nothing changed on screen.
+- They belong to the closed set. A further step needs another amendment.
+
+Spacing values between two steps stay as literals for now, counted in
+`src/tests/spacingTokens.structure.test.ts`. Rounding them would move pixels,
+which [BUG-1066](../backlog/bugs/BUG-1066-order-lists-bypass-design-tokens.md)
+excludes.

@@ -35,6 +35,8 @@ const NOW = Date.parse("2026-12-26T12:00:00.000Z");
 const entry = (tradeId: string, over: Partial<JournalEntry> = {}) =>
   ({ id: `e-${tradeId}`, tradeId, symbol: "BTCUSDT", accountId: "a-1", status: "Open", date: "2026-12-26T10:00:00.000Z", ...over }) as JournalEntry;
 
+const stopNote = (stop: string) => `Stop before close: ${stop}`;
+
 describe("readClosedPositions — bounded reads (BUG-1047)", () => {
   let limits: number[];
   beforeEach(() => {
@@ -110,7 +112,12 @@ describe("bookedInGrid — a result the grid books itself (BUG-1047)", () => {
     ["an open row of the symbol in its lifetime, without an id", "yes", [{}]],
     ["a result of the symbol in its lifetime, without an id", "maybe", [close]],
     ["the same from an export without the exit origin", "maybe", [{ ...close, exitOrigin: undefined }]],
+    ["a result of the symbol written differently", "maybe", [{ ...close, symbol: "btcusdt" }]],
     ["a trade from before", "no", [{ ...close, entryDate: "2026-12-26T09:00:00.000Z", exitDate: "2026-12-26T09:30:00.000Z" }]],
+    ["a trade that only ended as it opened", "no", [{ ...close, entryDate: "2026-12-26T09:00:00.000Z", exitDate: "2026-12-26T10:00:02.000Z" }]],
+    ["a close as it opened, the opening unknown", "maybe", [{ ...close, entryDate: "2026-12-26T10:00:02.000Z", exitDate: "2026-12-26T10:00:02.000Z" }]],
+    ["a close seconds after the mark, the opening unknown", "maybe", [{ ...close, entryDate: undefined, date: "2026-12-26T11:00:03.000Z", exitDate: "2026-12-26T11:00:03.000Z" }]],
+    ["a close later after the mark, the opening unknown", "no", [{ ...close, entryDate: undefined, date: "2026-12-26T11:00:06.000Z", exitDate: "2026-12-26T11:00:06.000Z" }]],
     ["a trade from after the mark", "no", [{ entryDate: "2026-12-26T11:30:00.000Z" }]],
     ["another symbol", "no", [{ symbol: "ETHUSDT" }]],
     ["another account", "no", [{ accountId: "a-2" }]],
@@ -149,11 +156,21 @@ describe("gridBookedResult — an entry only goes for a result the venue confirm
     ["the result of another position", false, [result(-20, { venuePositionId: "POS-2" })]],
     ["the result in its lifetime, without an id", true, [result(-20, nameless)]],
     ["the result of a trade seconds before", false, [result(-7, { ...nameless, entryDate: "2026-12-26T09:00:00.000Z", exitDate: "2026-12-26T09:59:57.000Z" })]],
+    ["the result of a trade that opened after it closed", false, [result(-20, { ...nameless, entryDate: "2026-12-26T11:00:02.000Z", exitDate: "2026-12-26T11:00:04.000Z" })]],
+    ["the result in its lifetime, the opening unknown", true, [result(-20, { ...nameless, entryDate: undefined })]],
+    ["the result as it opened, the opening unknown", false, [result(-20, { ...nameless, entryDate: undefined, exitDate: "2026-12-26T10:00:02.000Z" })]],
+    ["the result as it closed, the opening unknown", true, [result(-20, { ...nameless, entryDate: undefined, exitDate: "2026-12-26T11:00:02.000Z" })]],
+    ["the result after it closed, the opening unknown", false, [result(-20, { ...nameless, entryDate: undefined, exitDate: "2026-12-26T11:30:00.000Z" })]],
     ["the result on the other side", false, [result(-20, { ...nameless, tradeType: "short" })]],
     ["the result on another account", false, [result(-20, { ...nameless, accountId: "a-2" })]],
     ["the result on paper", false, [result(-20, { isPaper: true })]],
   ])("a grid that booked %s: %s", (_case, booked, rows) => {
     expect(gridBookedResult(rows, closed, "a-1")).toBe(booked);
+  });
+
+  it("does not take two missing symbols for the same one", () => {
+    const row = result(-20, { ...nameless, symbol: undefined });
+    expect(gridBookedResult([row], { ...closed, symbol: "" }, "a-1")).toBe(false);
   });
 
   it("finds the grid's rows by side and time when the venue's record names no id", () => {
@@ -181,6 +198,7 @@ describe("a closed position without a result (BUG-1014)", () => {
         ["now, without one", { symbol: "SOLUSDT" }, now],
         ["now, for a zero", { symbol: "SOLUSDT", mtime: 0 }, now],
         ["now, for an entry the venue does not list", undefined, now],
+        ["its opening, when this clock is behind", { symbol: "SOLUSDT", ctime: now + 60_000 }, now + 60_000],
     ])("is marked at %s", (_case, position, at) => {
         expect(markFor(position)).toBe(new Date(at).toISOString());
     });
@@ -220,7 +238,44 @@ describe("a closed position without a result (BUG-1014)", () => {
 
     it("keeps the opening of the entry that waited", () => {
         const open = { ...closed, id: "old", status: "Open", date: "2026-12-24T11:00:00.000Z", entryDate: undefined, notes: "mine" } as JournalEntry;
-        expect(closeOpenEntry(open, waiting)).toMatchObject({ id: "old", date: open.date, entryDate: undefined, notes: "mine" });
+        expect(closeOpenEntry(open, waiting, stopNote)).toMatchObject({ id: "old", date: open.date, entryDate: undefined, notes: "mine" });
+    });
+
+    const settled = {
+        ...closed, tradeType: "long", entryPrice: new Decimal("100"), positionSize: new Decimal("2"), totalNetProfit: new Decimal("-10"),
+        stopLossPrice: new Decimal(0), riskAmount: new Decimal(0), totalRR: new Decimal(0),
+    } as JournalEntry;
+    const held = { ...settled, id: "old", status: "Open", stopLossPrice: new Decimal("95") } as JournalEntry;
+    const figures = (entry: JournalEntry) => [entry.stopLossPrice, entry.riskAmount, entry.totalRR].map(String);
+
+    const found = { ...settled, stopLossPrice: new Decimal("90"), riskAmount: new Decimal("20"), totalRR: new Decimal("-0.5"), notes: "synced" };
+
+    it("takes the closed entry's stop and keeps a differing earlier one in the notes (BUG-1045)", () => {
+        const after = closeOpenEntry({ ...held, notes: "mine" }, found, stopNote);
+        expect(figures(after)).toEqual(["90", "20", "-0.5"]);
+        expect(after.notes).toBe("mine\nStop before close: 95");
+    });
+
+    it.each([
+        ["long", "95"], ["long", "101"], ["short", "105"], ["short", "99"],
+    ])("takes no R from a %s open stop of %s where the entry order's is unknown (BUG-1045)", (tradeType, openStop) => {
+        const after = closeOpenEntry(
+            { ...held, stopLossPrice: new Decimal(openStop), notes: "Open Position. Funding: 0.1000" },
+            { ...settled, tradeType, notes: "synced" },
+            stopNote,
+        );
+        expect(figures(after)).toEqual(["0", "0", "0"]);
+        expect(after.notes).toBe(`synced\nStop before close: ${openStop}`);
+    });
+
+    it("writes the replaced stop once, not again when the result arrives (BUG-1045)", () => {
+        const unread = { ...settled, unresolvedSince: "2026-12-26T09:00:00.000Z", notes: "synced" } as JournalEntry;
+        const waits = closeOpenEntry({ ...held, notes: "mine" }, unread, stopNote);
+        expect(closeOpenEntry(waits, { ...settled, notes: "synced" }, stopNote).notes).toBe("mine\nStop before close: 95");
+    });
+
+    it.each([["90"], ["0"]])("adds no note for an open stop of %s beside a closed stop of 90 (BUG-1045)", (openStop) => {
+        expect(closeOpenEntry({ ...held, stopLossPrice: new Decimal(openStop), notes: "mine" }, found, stopNote).notes).toBe("mine");
     });
 
     it.each([

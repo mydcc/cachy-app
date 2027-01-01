@@ -22,7 +22,6 @@ const LAZY_IMPORT_LABELS = [
   "MarketDashboardModal",
   "AlertPanel",
   "AutoBackupRestoreModal",
-  "OrderDetailsTooltip",
   "AmbientTopline",
   "FireOverlay",
   "FXOverlay",

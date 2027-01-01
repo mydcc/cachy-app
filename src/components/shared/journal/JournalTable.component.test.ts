@@ -101,6 +101,36 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         calculatedTpDetails: [],
     };
 
+    it.each([
+        ["0", "—"],
+        ["59500", "59,500"],
+    ])("shows a stop of %s as %s (BUG-1045)", (stopLossPrice, shown) => {
+        component = mount(JournalTable, {
+            target,
+            props: { trades: [{ ...mockTrade, stopLossPrice: new Decimal(stopLossPrice) }], currency: "USDT" },
+        });
+        flushSync();
+        const column = [...target.querySelectorAll("thead th")].findIndex((th) => th.textContent?.trim().startsWith(en.journal.table.sl));
+        expect(column).toBeGreaterThan(-1);
+        expect(target.querySelectorAll("tbody tr td")[column]!.textContent?.trim()).toBe(shown);
+    });
+
+    it("shows — in the SL cell of an expanded sub-row with no stop (BUG-1045)", () => {
+        const group = {
+            id: "group-BTCUSDT", symbol: "BTCUSDT", isGroup: true as const, status: "Group" as const,
+            tradeType: "group" as const, date: "2026-08-22T10:00:00.000Z", entryPrice: new Decimal(0),
+            totalNetProfit: new Decimal(0), totalRR: new Decimal(0), totalFees: new Decimal(0),
+            trades: [{ ...mockTrade, id: "sub-0", stopLossPrice: new Decimal(0) }],
+        };
+        component = mount(JournalTable, { target, props: { trades: [group], currency: "USDT" } });
+        flushSync();
+        target.querySelector("tbody tr")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        flushSync();
+        const column = [...target.querySelectorAll("thead th")].findIndex((th) => th.textContent?.trim().startsWith(en.journal.table.sl));
+        const cells = [...target.querySelectorAll("tbody tr")].map((row) => row.querySelectorAll("td")[column]?.textContent?.trim());
+        expect(cells.at(-1)).toBe("—");
+    });
+
     it("shows a missing result as missing, not as a gain (BUG-1047)", () => {
         component = mount(JournalTable, {
             target,
@@ -165,8 +195,7 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         expect(pnlHeader?.classList.contains("sticky-col-right")).toBe(false);
     });
 
-    // FEAT-0998 slice 2 — a German trader must not read 61.500 as 61.5.
-    it("writes prices and the P/L with German separators", () => {
+    it("writes English-format numbers in the German UI", () => {
         uiLocale.current = "de";
         component = mount(JournalTable, {
             target,
@@ -175,9 +204,9 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         flushSync();
 
         const text = target.textContent || "";
-        expect(text).toContain("60.000");
-        expect(text).toContain("61.500");
-        expect(text).toContain("+98,45 USDT");
+        expect(text).toContain("60,000");
+        expect(text).toContain("61,500");
+        expect(text).toContain("+98.45 USDT");
     });
 
     it("renders Maker and Taker fee badges in the table row", () => {
@@ -195,6 +224,18 @@ describe("FEAT-0251: JournalTable Component Tests", () => {
         expect(text).toContain("60,000");
         expect(text).toContain("61,500");
         expect(text).toContain("+98.45 USDT");
+    });
+
+    it("writes the perpetual with .P and hands on the stored symbol (FEAT-1077)", () => {
+        const onOpenDetail = vi.fn();
+        component = mount(JournalTable, {
+            target,
+            props: { trades: [mockTrade], currency: "USDT", onOpenTradeDetail: onOpenDetail },
+        });
+        flushSync();
+        expect(target.querySelector("tbody .col-symbol")!.textContent).toContain("BTCUSDT.P");
+        target.querySelector("button[title=\"Trade Details\"]")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        expect(onOpenDetail).toHaveBeenCalledWith(mockTrade);
     });
 
     it("triggers onOpenTradeDetail when details button is clicked", () => {

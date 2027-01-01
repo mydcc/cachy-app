@@ -726,11 +726,11 @@
     .field {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
         min-width: 0;
     }
     .field-label {
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         color: var(--text-secondary);
     }
     .prose-input {
@@ -759,7 +759,7 @@
     }
     .payload-heading {
         margin: 0;
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         font-weight: var(--font-bold);
         letter-spacing: 0.04em;
         text-transform: uppercase;
@@ -768,7 +768,7 @@
     .payload-list {
         display: grid;
         grid-template-columns: auto 1fr;
-        gap: 0.25rem var(--space-3);
+        gap: var(--space-1) var(--space-3);
         margin: 0;
         font-size: 0.8rem;
     }
@@ -786,13 +786,13 @@
     }
     .payload-note {
         margin: 0;
-        font-size: 0.7rem;
+        font-size: var(--type-2xs);
         line-height: 1.5;
         color: var(--text-secondary);
     }
     .recipient {
         margin: 0;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         color: var(--text-primary);
         overflow-wrap: anywhere;
     }
@@ -802,7 +802,7 @@
     .banner {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
+        gap: var(--space-1);
         padding: var(--space-3);
         background: var(--bg-secondary);
         border-left: 3px solid var(--warning-color, var(--border-color));
@@ -853,7 +853,7 @@
     }
     .notes {
         margin: 0;
-        font-size: 0.75rem;
+        font-size: var(--type-xs);
         line-height: 1.5;
         color: var(--text-secondary);
     }

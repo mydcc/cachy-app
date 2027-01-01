@@ -20,9 +20,10 @@
     import LineChart from "../charts/LineChart.svelte";
     import BarChart from "../charts/BarChart.svelte";
     import DoughnutChart from "../charts/DoughnutChart.svelte";
-    import { formatDynamicDecimal } from "../../../utils/utils";
+    import { formatDecimalDynamic } from "../../../lib/i18n/formatDecimal";
     import { hexToRgba } from "../../../utils/colors";
-    import { readCssColor } from "../../../lib/themeColors";
+    import { themedChartColors } from "../../../lib/chart/chartJsTheme";
+    import { uiState } from "../../../stores/ui.svelte";
     import { journalState } from "../../../stores/journal.svelte";
     import { calculator } from "../../../lib/calculator";
 
@@ -370,7 +371,7 @@
                             labels: {
                                 boxWidth: 10,
                                 padding: 10,
-                                color: readCssColor("--text-secondary", "#94a3b8"),
+                                color: themedChartColors(uiState.currentTheme).text,
                                 font: { size: 10 },
                             },
                         },
@@ -465,7 +466,7 @@
             <div class="flex flex-col gap-3 text-sm">
                 <div class="flex justify-between items-center">
                     <span
-                        class="text-[var(--text-secondary)] text-[10px] uppercase"
+                        class="text-[var(--text-secondary)] text-10px uppercase"
                         >{$_("journal.deepDive.charts.titles.winRate")}</span
                     >
                     <span
@@ -476,13 +477,13 @@
                             : 'text-[var(--danger-ink)]'}"
                     >
                         {qualData?.stats?.winRate
-                            ? formatDynamicDecimal(qualData.stats.winRate, 2)
+                            ? formatDecimalDynamic(qualData.stats.winRate, 2)
                             : "0"}%
                     </span>
                 </div>
                 <div class="flex justify-between items-center">
                     <span
-                        class="text-[var(--text-secondary)] text-[10px] uppercase"
+                        class="text-[var(--text-secondary)] text-10px uppercase"
                         >{$_(
                             "journal.deepDive.charts.labels.profitFactor",
                         )}</span
@@ -496,7 +497,7 @@
                               : 'text-[var(--danger-ink)]'}"
                     >
                         {qualData?.detailedStats?.profitFactor
-                            ? formatDynamicDecimal(
+                            ? formatDecimalDynamic(
                                   qualData.detailedStats.profitFactor,
                                   2,
                               )
@@ -505,7 +506,7 @@
                 </div>
                 <div class="flex justify-between items-center">
                     <span
-                        class="text-[var(--text-secondary)] text-[10px] uppercase"
+                        class="text-[var(--text-secondary)] text-10px uppercase"
                         >{$_("journal.deepDive.charts.labels.expectancy")}</span
                     >
                     <span
@@ -515,21 +516,21 @@
                             : 'text-[var(--danger-ink)]'}"
                     >
                         ${qualData?.detailedStats?.expectancy
-                            ? formatDynamicDecimal(
+                            ? formatDecimalDynamic(
                                   qualData.detailedStats.expectancy,
                                   2,
                               )
                             : "0"}
                     </span>
                 </div>
-                <div class="flex justify-between items-center text-[11px]">
+                <div class="flex justify-between items-center text-11px">
                     <span class="text-[var(--text-secondary)] uppercase"
                         >{$_("journal.deepDive.charts.labels.avgWinLoss")}</span
                     >
                     <div class="flex gap-1">
                         <span class="text-[var(--success-ink)]"
                             >${qualData?.detailedStats?.avgWin
-                                ? formatDynamicDecimal(
+                                ? formatDecimalDynamic(
                                       qualData.detailedStats.avgWin,
                                       2,
                                   )
@@ -538,7 +539,7 @@
                         <span class="text-[var(--text-secondary)]">/</span>
                         <span class="text-[var(--danger-ink)]"
                             >${qualData?.detailedStats?.avgLoss
-                                ? formatDynamicDecimal(
+                                ? formatDecimalDynamic(
                                       qualData.detailedStats.avgLoss,
                                       2,
                                   )
@@ -546,7 +547,7 @@
                         >
                     </div>
                 </div>
-                <div class="flex justify-between items-center text-[10px]">
+                <div class="flex justify-between items-center text-10px">
                     <span class="text-[var(--text-secondary)] uppercase"
                         >{$_("journal.deepDive.charts.labels.winRateLS")}</span
                     >
@@ -554,10 +555,10 @@
                         <span
                             style="color: {themeColors
                                 ? hexToRgba(themeColors.success, 1)
-                                : readCssColor("--success-color", "#10b981")}"
+                                : "var(--success-ink)"}"
                             >{$_("journal.labels.long")}: {qualData
                                 ?.detailedStats?.winRateLong
-                                ? formatDynamicDecimal(
+                                ? formatDecimalDynamic(
                                       qualData.detailedStats.winRateLong,
                                       1,
                                   )
@@ -566,10 +567,10 @@
                         <span
                             style="color: {themeColors
                                 ? hexToRgba(themeColors.success, 0.6)
-                                : readCssColor("--success-color", "#10b981")}"
+                                : "var(--success-ink)"}"
                             >{$_("journal.labels.short")}: {qualData
                                 ?.detailedStats?.winRateShort
-                                ? formatDynamicDecimal(
+                                ? formatDecimalDynamic(
                                       qualData.detailedStats.winRateShort,
                                       1,
                                   )

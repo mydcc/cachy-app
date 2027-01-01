@@ -26,6 +26,7 @@ import { mount, unmount, flushSync } from "svelte";
 import { Decimal } from "decimal.js";
 import { calculatePerformanceStats } from "../../../lib/calculators/stats";
 import type { JournalEntry } from "../../../stores/types";
+import { CONSTANTS } from "../../../lib/constants";
 
 vi.mock("../../../services/dataRepairService", () => ({
     dataRepairService: {
@@ -42,7 +43,16 @@ vi.mock("../../../locales/i18n", () => {
     return { _: store((key: string) => key), locale: store("en") };
 });
 
+// BUG-1055 — the live grids the form sees; none unless a test sets them.
+const gridStore = vi.hoisted(() => ({ grids: [] as unknown[], states: {} as Record<string, unknown> }));
+vi.mock("../../../services/alertEngine/gridStore", async (original) => ({
+    ...(await original<object>()),
+    readGrids: () => gridStore.grids,
+    readGridStates: () => gridStore.states,
+}));
+
 import TradeDetailDrawer from "./TradeDetailDrawer.svelte";
+import { GRID_STATE_STORAGE_KEY, writeGridState } from "../../../services/alertEngine/gridStore";
 import { journalState } from "../../../stores/journal.svelte";
 import { modalState } from "../../../stores/modal.svelte";
 import { windowManager } from "../../../lib/windows/WindowManager.svelte";
@@ -166,8 +176,9 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
     it.each([
         ["-1200", "-1,200"],
         ["\u221212.5", "-12.5"],
-        ["-0.125", "-0.13"],
-        ["-1.2345", "-1.23"],
+        ["-0.125", "-0.125"],
+        ["-1.2345", "-1.2345"],
+        ["-0.001", "-0.001"],
     ])("shows how it understood %s before it books it", (typed, shown) => {
         render(marked());
         enter(typed);
@@ -195,6 +206,16 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(hint()).toBeNull();
     });
 
+    // It would be shown as 0, which means something else beside a grid.
+    it("takes no more places than it can show", () => {
+        render(marked());
+        enter(`0.${"0".repeat(19)}1`);
+        expect(button().disabled).toBe(false);
+        expect(button().textContent).toContain(`0.${"0".repeat(19)}1 USDT`);
+        enter(`0.${"0".repeat(20)}1`);
+        expect(button().disabled).toBe(true);
+    });
+
     const gridClose = (entry: JournalEntry): JournalEntry => ({
         ...entry, id: "g-1", origin: "bot", isManual: true, unresolvedSince: undefined, venuePositionId: "POS-1",
         status: "Lost", exitOrigin: "bot", totalNetProfit: new Decimal(-20),
@@ -205,7 +226,9 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         ["unknown", true, "0", { status: "Closed", counted: 1, fees: "0" }],
         ["unknown", true, "-5", { status: "Lost", counted: 2, fees: "1" }],
         ["unknown", false, "0", { status: "Won", counted: 2, fees: "1" }],
-        ["short", true, "0", { status: "Won", counted: 2, fees: "1" }],
+        ["long", true, "0", { status: "Closed", counted: 1, fees: "0" }],
+        ["short", true, "0", { status: "Closed", counted: 1, fees: "0" }],
+        ["short", false, "0", { status: "Won", counted: 2, fees: "1" }],
     ])("counts a trade once: direction %s, beside a grid %s, entered %s (BUG-1048)", (tradeType, besideGrid, amount, expected) => {
         const entry = marked({ tradeId: "POS-1", tradeType, totalFees: new Decimal(1), entryFee: new Decimal(1), resultIsNet: true });
         const close = gridClose(entry);
@@ -231,6 +254,107 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         journalState.entries = [gridClose(entry)];
         flushSync();
         expect(host.querySelector('[data-testid="journal-unresolved-grid-maybe"]')?.textContent?.trim()).toBe(text);
+        // The other text asks for the exchange's whole result, which would count the grid's part twice.
+        expect(host.querySelector('[data-testid="journal-unresolved"] p')?.textContent).toBe("journal.unresolved.explainGrid");
+    });
+
+    describe("BUG-1055 — a live grid may still book it", () => {
+        const RUNNING = { status: "active", liveAccountId: "a-1", startedAt: Date.parse("2026-12-24T09:00:00.000Z") };
+        const useGrid = (state: Record<string, unknown> = {}, grid: Record<string, unknown> = {}) => {
+            gridStore.grids = [{ id: "g-1", symbol: "BTCUSDT", side: "long", consequence_level: "send", ...grid }];
+            gridStore.states = { "g-1": { ...RUNNING, ...state } };
+        };
+        const show = (over: Partial<JournalEntry> = {}) => render(marked({ tradeId: "POS-1", accountId: "a-1", ...over }));
+        const warning = () => host.querySelector('[data-testid="journal-unresolved-grid-running"]');
+        const changedIn = (tab: string) => {
+            if (tab === "another") window.dispatchEvent(new Event("storage"));
+            else writeGridState("g-1", { status: "active" } as never);
+            flushSync();
+        };
+        afterEach(() => {
+            gridStore.grids = [];
+            gridStore.states = {};
+            localStorage.removeItem(CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY);
+            localStorage.removeItem(GRID_STATE_STORAGE_KEY);
+        });
+
+        // The grid's own row would come on top of what the trader enters now.
+        it.each<[string, Record<string, unknown>, Record<string, unknown>, Partial<JournalEntry>, boolean]>([
+            ["runs", {}, {}, {}, true],
+            ["runs, the direction unknown", {}, {}, { tradeType: "unknown" }, true],
+            ["runs, the entry's account unknown", {}, {}, { accountId: undefined }, true],
+            ["holds the other side", {}, {}, { tradeType: "short" }, false],
+            ["trades another symbol", {}, { symbol: "ETHUSDT" }, {}, false],
+            ["runs on another account", { liveAccountId: "a-2" }, {}, {}, false],
+            ["started after it opened", { startedAt: Date.parse("2026-12-24T10:06:00.000Z") }, {}, {}, false],
+        ])("warns about counting twice only where it applies: the grid %s", (_case, state, grid, trade, warns) => {
+            useGrid(state, grid);
+            show(trade);
+            expect(warning()?.textContent?.trim()).toBe(warns ? "journal.unresolved.gridMayBook" : undefined);
+            const described = host.querySelector("#journal-unresolved-amount")!.getAttribute("aria-describedby");
+            expect(described?.split(" ").includes("journal-unresolved-grid-hint")).toBe(warns);
+            // The trader still decides.
+            enter("-5");
+            expect(button().disabled).toBe(false);
+        });
+
+        it("warns when the grids cannot be read", () => {
+            gridStore.grids = null as never;
+            show();
+            expect(warning()).not.toBeNull();
+        });
+
+        it("warns while a grid that ended long ago owes the journal a fill", () => {
+            useGrid({ status: "closed" });
+            const fill = { gridId: "g-1", slotIndex: 0, leg: "open", orderId: "o-1", qty: "0.1", price: "50000", at: 1, cumulative: "0.1" };
+            localStorage.setItem(
+                CONSTANTS.LOCAL_STORAGE_LIVE_GRID_FILL_MARKS_KEY,
+                JSON.stringify({ "o-1": { cum: "0.1", notional: "5000", fee: "0", feeThrough: "0", queued: [fill] } }),
+            );
+            show();
+            expect(warning()).not.toBeNull();
+        });
+
+        it.each(["long", "unknown"])("asks for nothing else beside the warning, direction %s", (tradeType) => {
+            const texts = () => [...host.querySelectorAll('[data-testid="journal-unresolved"] > p')].map((p) => p.textContent?.trim()).filter(Boolean);
+            const entry = marked({ tradeId: "POS-1", accountId: "a-1", tradeType });
+            useGrid();
+            render(entry);
+            expect(texts()).toEqual(["journal.unresolved.explainGrid", "journal.unresolved.gridMayBook"]);
+            journalState.entries = [gridClose(entry)];
+            flushSync();
+            expect(texts()).toEqual(["journal.unresolved.explainGrid", "journal.unresolved.gridMayBook"]);
+        });
+
+        it.each(["this", "another"])("warns as soon as a grid starts in %s tab, stops when it is gone, and keeps the input", (tab) => {
+            show();
+            enter("-5");
+            expect(warning()).toBeNull();
+            useGrid();
+            changedIn(tab);
+            expect(warning()).not.toBeNull();
+            gridStore.grids = [];
+            changedIn(tab);
+            expect(warning()).toBeNull();
+            expect(host.querySelector<HTMLInputElement>("#journal-unresolved-amount")!.value).toBe("-5");
+        });
+
+        it("stops warning once the grid has been over for more than ten minutes", () => {
+            vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval"] });
+            useGrid({ status: "closed", endedAt: NOW - 60_000 });
+            show();
+            expect(warning()).not.toBeNull();
+            vi.advanceTimersByTime(9 * 60_000);
+            flushSync();
+            expect(warning()).not.toBeNull();
+            vi.advanceTimersByTime(60_000);
+            flushSync();
+            expect(warning()).toBeNull();
+            const timers = vi.getTimerCount();
+            unmount(mounted!);
+            mounted = null;
+            expect(vi.getTimerCount()).toBeLessThan(timers);
+        });
     });
 
     it("shows no amount from while the position was open", () => {
@@ -256,8 +380,6 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
     it.each([
         ["nothing", "", undefined],
         ["a grouped number", "1.200,50", undefined],
-        ["a number that reads as 1200 or as 1.2", "-1.200", undefined],
-        ["the same with a comma", "-12,345", undefined],
         ["text", "loss", undefined],
         ["a day before it opened", "-5", "2026-12-23"],
         ["a day after the mark", "-5", "2026-12-27"],
@@ -268,6 +390,18 @@ describe("BUG-1047 — entering the result the exchange did not name", () => {
         expect(button().disabled).toBe(true);
         submit();
         expect(onUpdateTrade).not.toHaveBeenCalled();
+    });
+
+    // BUG-1028 — one rule for every field: a single point or comma is the decimal sign.
+    it.each([
+        ["-1.200", "-1.2"],
+        ["-12,345", "-12.345"],
+        ["\u22125", "-5"],
+    ])("reads %s as %s", (typed, booked) => {
+        render(marked());
+        enter(typed);
+        submit();
+        expect(String(onUpdateTrade.mock.calls[0][1].totalNetProfit)).toBe(booked);
     });
 
     it.each(["someday", "0", "12/26/2026"])("can be settled when the mark carries no usable date (%s)", (mark) => {

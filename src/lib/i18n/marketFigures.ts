@@ -19,28 +19,27 @@ import { Decimal } from "decimal.js";
 import { formatDecimalFixed } from "./formatDecimal";
 
 /*
- * FEAT-0998 slice 3 — the market dashboard's figures, written the way the
- * app's language writes numbers. Display only: a funding rate or a volume
+ * FEAT-0998 slice 3 — the market dashboard's figures. Display only: a funding rate or a volume
  * read with the wrong decimal mark is off by a factor of 1000, so the
- * separators come from one place and the tests pin both languages.
+ * separators come from one place.
  */
 
-/** A funding rate as a percentage, four places: `0,0100%` in German. */
-export function formatFundingRate(rate: Decimal.Value, tag: string): string {
-  return `${formatDecimalFixed(new Decimal(rate).times(100), 4, tag)}%`;
+/** A funding rate as a percentage, four places: `0.0100%`. */
+export function formatFundingRate(rate: Decimal.Value): string {
+  return `${formatDecimalFixed(new Decimal(rate).times(100), 4)}%`;
 }
 
-/** A 24 h quote volume, shortened to B, M or K: `$1,25B` in German. */
-export function formatQuoteVolume(volume: Decimal.Value, tag: string): string {
+/** A 24 h quote volume, shortened to B, M or K: `$1.25B`. */
+export function formatQuoteVolume(volume: Decimal.Value): string {
   const d = new Decimal(volume);
-  if (d.gte(1_000_000_000)) return `$${formatDecimalFixed(d.div(1_000_000_000), 2, tag)}B`;
-  if (d.gte(1_000_000)) return `$${formatDecimalFixed(d.div(1_000_000), 1, tag)}M`;
-  if (d.gte(1_000)) return `$${formatDecimalFixed(d.div(1_000), 1, tag)}K`;
-  return `$${formatDecimalFixed(d, 0, tag)}`;
+  if (d.gte(1_000_000_000)) return `$${formatDecimalFixed(d.div(1_000_000_000), 2)}B`;
+  if (d.gte(1_000_000)) return `$${formatDecimalFixed(d.div(1_000_000), 1)}M`;
+  if (d.gte(1_000)) return `$${formatDecimalFixed(d.div(1_000), 1)}K`;
+  return `$${formatDecimalFixed(d, 0)}`;
 }
 
 /** A quote below 1 keeps six places, anything above two. */
-export function formatMarketPrice(price: number, tag: string): string {
-  if (Number.isNaN(price)) return formatDecimalFixed(new Decimal(0), 2, tag);
-  return formatDecimalFixed(new Decimal(price), price < 1 ? 6 : 2, tag);
+export function formatMarketPrice(price: number): string {
+  if (Number.isNaN(price)) return formatDecimalFixed(new Decimal(0), 2);
+  return formatDecimalFixed(new Decimal(price), price < 1 ? 6 : 2);
 }

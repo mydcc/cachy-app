@@ -154,7 +154,7 @@
     {#if live.text !== ""}
         <div class="flex flex-col gap-2">
             {#if live.status === "done" && headline}
-                <p class="text-[10px] uppercase tracking-widest text-[var(--text-tertiary)]">
+                <p class="text-10px uppercase tracking-widest text-[var(--text-tertiary)]">
                     {headline}
                 </p>
             {/if}

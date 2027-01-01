@@ -163,6 +163,30 @@ afterEach(() => {
     registerAuditRecorder(null);
 });
 
+describe("BUG-1041 — an add names its side in both position modes", () => {
+    // The venue ignores `tradeSide` on a one-way account (BUG-1001), so the add
+    // needs no mode and is not refused over an unknown one.
+    it.each([
+        ["MARKET", "HEDGE"],
+        ["MARKET", "ONE_WAY"],
+        ["MARKET", undefined],
+        ["LIMIT", "HEDGE"],
+        ["LIMIT", "ONE_WAY"],
+    ] as const)("sends OPEN for a %s add on a %s account", async (orderType, mode) => {
+        if (mode) accountState.setPositionMode(mode);
+        await tradeService.addToPosition({
+            symbol: "BTCUSDT",
+            positionSide: "long",
+            amount: new Decimal("0.1"),
+            orderType,
+            price: orderType === "LIMIT" ? new Decimal(27_900) : undefined,
+            confirmedAt: Date.now(),
+        });
+        expect(sent).toHaveLength(1);
+        expect(sent[0]).toMatchObject({ side: "BUY", tradeSide: "OPEN", positionId: "pos-1", reduceOnly: false });
+    });
+});
+
 describe("FEAT-0334 — an add the gate actually approves", () => {
     it("reaches the transport rather than being refused", async () => {
         // The claim the two unit suites cannot make between them: the payload

@@ -51,6 +51,7 @@ import {
   withBotOrders,
   type BotOrderEnvironment,
 } from "./botOrders";
+import { serializePayload } from "../trade/payloadCodec";
 import type { FiringSink, RuleFiring } from "./ruleEvaluationLoop";
 import { BOT_PAPER_ONLY_MESSAGE_KEY } from "../orderGate";
 import { isSpentAfterFiring } from "../../stores/alerts.svelte";
@@ -131,6 +132,7 @@ function environment(overrides: Partial<BotOrderEnvironment> = {}) {
     exchange: () => "bitunix",
     closeAt: () => new Decimal("50000"),
     livePrice: () => new Decimal("50000"),
+    quotePrecision: () => 2,
     hasOpenPosition: () => false,
     // FEAT-0822 — the guard ports, defaulted to "nothing on record": a
     // test that does not seed them asserts the defaults, not the guards.
@@ -1247,5 +1249,69 @@ describe("FEAT-0807 — the in-flight observer", () => {
     // the projection for the rest of the session — FEAT-0488's failure
     // direction, now observed instead of assumed.
     expect(onInFlight.mock.calls.at(-1)?.[0]).toEqual(new Set());
+  });
+});
+
+describe("BUG-0963 — a bot's prices fit the venue's price steps", () => {
+  const sell = () => {
+    const rule = botDocument();
+    rule.action.order!.side = "sell";
+    return rule;
+  };
+
+  it.each([
+    ["long", () => botDocument(), "50000.13", "49000.13"],
+    ["short", sell, "50000.12", "51000.12"],
+  ])("rounds a %s's entry against the trader and its stop towards the entry", async (_side, rule, entry, stop) => {
+    const { env, place } = environment({ livePrice: () => new Decimal("50000.123456") });
+
+    expect(await submitBotOrder(firingOf(rule()), env)).toBeNull();
+
+    const wire = serializePayload(place.mock.calls[0][0]) as Record<string, string>;
+    expect(wire.entryPrice).toBe(entry);
+    expect(wire.stopLossPrice).toBe(stop);
+  });
+
+  it("never risks more than the rule asked for once the prices are rounded", async () => {
+    const { env, place } = environment({
+      livePrice: () => new Decimal("50000.6"),
+      quotePrecision: async () => 0,
+    });
+
+    expect(await submitBotOrder(firingOf(botDocument("percent_risk", "1")), env)).toBeNull();
+
+    const plan = place.mock.calls[0][0];
+    expect(plan.entryPrice.toString()).toBe("50001");
+    expect(plan.stopLossPrice.toString()).toBe("49001");
+    expect(plan.qty.times(plan.entryPrice.minus(plan.stopLossPrice)).toString()).toBe("100");
+  });
+
+  it.each([undefined, -1, 1.5, 19])("sends nothing with a price precision of %s", async (precision) => {
+    const { env, place } = environment({ quotePrecision: async () => precision });
+
+    expect(await submitBotOrder(firingOf(botDocument()), env)).toBe("no-price-precision");
+    expect(place).not.toHaveBeenCalled();
+  });
+
+  it.each(["buy", "sell"] as const)("sends nothing when a %s's stop rounds onto the entry", async (side) => {
+    const rule = botDocument("percent_of_equity", "1", { basis: "percent_of_entry", distance: "0.0001" });
+    rule.action.order!.side = side;
+    const { env, place } = environment({ quotePrecision: async () => 0 });
+
+    expect(await submitBotOrder(firingOf(rule), env)).toBe("stop-inside-tick");
+    expect(place).not.toHaveBeenCalled();
+  });
+});
+
+describe("BUG-0963 — a precision that has to be read first", () => {
+  it("is waited for before anything is placed", async () => {
+    const { env, place } = environment({
+      livePrice: () => new Decimal("50000.123456"),
+      quotePrecision: async () => 1,
+    });
+
+    expect(await submitBotOrder(firingOf(botDocument()), env)).toBeNull();
+
+    expect(place.mock.calls[0][0].entryPrice.toString()).toBe("50000.2");
   });
 });

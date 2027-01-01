@@ -16,13 +16,12 @@
 -->
 
 <script lang="ts">
-    import { _, locale } from "../../../locales/i18n";
+    import { journalSymbol } from "../../../lib/journalSymbol";
+    import { _ } from "../../../locales/i18n";
     import { formatDecimalDynamic, formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
     import { settingsState } from "../../../stores/settings.svelte";
 
     // FEAT-0998 — the journal figures are written in the app's language.
-    let intlTag = $derived(intlTagFor($locale));
 
     /*
      * FEAT-0026: which account a journal row came from.
@@ -286,7 +285,7 @@
     /** Funding is stored as a cost; shown like the drawer does, paid with a minus. */
     function formatFunding(cost: Decimal): string {
         if (cost.isZero()) return "0";
-        return `${cost.gt(0) ? "-" : "+"}${formatDecimalDynamic(cost.abs(), 4, intlTag)}`;
+        return `${cost.gt(0) ? "-" : "+"}${formatDecimalDynamic(cost.abs(), 4)}`;
     }
 
     const DIRECTION_LABEL = {
@@ -369,7 +368,7 @@
             y = 16;
         }
 
-        activeHoverScreenshot = { url, symbol, x, y };
+        activeHoverScreenshot = { url, symbol: journalSymbol(symbol), x, y };
     }
 
     function handleThumbnailMouseLeave() {
@@ -379,7 +378,7 @@
     function openLightbox(url: string, symbol: string, e: MouseEvent) {
         e.stopPropagation();
         activeHoverScreenshot = null;
-        activeLightboxScreenshot = { url, symbol };
+        activeLightboxScreenshot = { url, symbol: journalSymbol(symbol) };
     }
 
     function closeLightbox() {
@@ -595,7 +594,7 @@
                                             type="checkbox"
                                             checked={selectedIds.has(String(entryItem.id))}
                                             aria-label={$_("journal.bulkTimeframe.selectTrade", {
-                                                values: { symbol: entryItem.symbol },
+                                                values: { symbol: journalSymbol(entryItem.symbol) },
                                             })}
                                             data-testid={`journal-select-row-${entryItem.id}`}
                                             onclick={(e) => e.stopPropagation()}
@@ -608,9 +607,9 @@
                                             indeterminate={groupSel.indeterminate}
                                             disabled={groupSel.ids.length === 0}
                                             aria-label={$_("journal.bulkTimeframe.selectGroup", {
-                                                values: { symbol: item.symbol },
+                                                values: { symbol: journalSymbol(item.symbol) },
                                             })}
-                                            data-testid={`journal-select-group-${item.symbol}`}
+                                            data-testid={`journal-select-group-${journalSymbol(item.symbol)}`}
                                             onclick={(e) => e.stopPropagation()}
                                             onchange={() => onToggleSelectMany?.(groupSel.ids, !groupSel.allSelected)}
                                         />
@@ -636,15 +635,15 @@
                                                 {expandedGroups.has(item.symbol) ? "▼" : "▶"}
                                             </Button>
                                         {/if}
-                                        <span>{item.symbol}</span>
+                                        <span>{journalSymbol(item.symbol)}</span>
                                         {#if entryItem?.isPaper}
-                                            <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
+                                            <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
                                                 SIM
                                             </span>
                                         {/if}
                                         {#if accountLabels.size > 1}
                                             <span
-                                                class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
+                                                class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
                                                 title={$_("journal.accountColumn")}
                                             >
                                                 {accountLabels.get(entryItem?.accountId ?? "") ?? $_("journal.accountUnknown")}
@@ -658,7 +657,7 @@
                                     {#if entryItem}
                                         {@const direction = directionOfSide(entryItem.tradeType) ?? "unknown"}
                                         <span
-                                            class="text-[10px] px-1.5 py-0.5 rounded font-bold uppercase"
+                                            class="text-10px px-1.5 py-0.5 rounded font-bold uppercase"
                                             class:bg-success-paired={direction === "long"}
                                             class:bg-danger-paired={direction === "short"}
                                             class:bg-warning-paired={direction === "unknown"}
@@ -671,17 +670,17 @@
                             {/if}
                             {#if visibility.entry && !groupBySymbol}
                                 <td class="font-mono text-xs text-right whitespace-nowrap">
-                                    {entryItem?.entryPrice?.gt(0) ? formatDecimalDynamic(entryItem.entryPrice, 4, intlTag) : "—"}
+                                    {entryItem?.entryPrice?.gt(0) ? formatDecimalDynamic(entryItem.entryPrice, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.exit && !groupBySymbol}
                                 <td class="font-mono text-xs text-right whitespace-nowrap">
-                                    {entryItem?.exitPrice ? formatDecimalDynamic(entryItem.exitPrice, 4, intlTag) : "—"}
+                                    {entryItem?.exitPrice ? formatDecimalDynamic(entryItem.exitPrice, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.sl && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
-                                    {entryItem?.stopLossPrice ? formatDecimalDynamic(entryItem.stopLossPrice, 4, intlTag) : "—"}
+                                    {entryItem?.stopLossPrice && !entryItem.stopLossPrice.isZero() ? formatDecimalDynamic(entryItem.stopLossPrice, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.slAtr && !groupBySymbol}
@@ -690,26 +689,26 @@
                                         if (!entryItem?.entryPrice || !entryItem?.stopLossPrice || !entryItem?.atrValue || entryItem.atrValue.isZero() || entryItem.stopLossPrice.isZero()) return "—";
                                         const dist = entryItem.entryPrice.minus(entryItem.stopLossPrice).abs();
                                         const mult = dist.div(entryItem.atrValue);
-                                        return formatDecimalFixed(mult, 2, intlTag) + "x";
+                                        return formatDecimalFixed(mult, 2) + "x";
                                     })()}
                                 </td>
                             {/if}
                             {#if visibility.atr && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--text-secondary)] whitespace-nowrap">
-                                    {entryItem?.atrValue ? formatDecimalDynamic(entryItem.atrValue, 4, intlTag) : "—"}
+                                    {entryItem?.atrValue ? formatDecimalDynamic(entryItem.atrValue, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.size && !groupBySymbol}
                                 <td class="font-mono text-xs text-right whitespace-nowrap">
-                                    {entryItem?.positionSize ? formatDecimalDynamic(entryItem.positionSize, 4, intlTag) : "—"}
+                                    {entryItem?.positionSize ? formatDecimalDynamic(entryItem.positionSize, 4) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.entryFee && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--warning-ink)] whitespace-nowrap">
                                     {#if getEntryFee(item)}
                                         <span class="flex items-center justify-end gap-1">
-                                            <span>-{formatDecimalDynamic(getEntryFee(item)!, 2, intlTag)}</span>
-                                            <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                            <span>-{formatDecimalDynamic(getEntryFee(item)!, 2)}</span>
+                                            <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                 {getEntryFeeType(item)}
                                             </span>
                                         </span>
@@ -722,8 +721,8 @@
                                 <td class="font-mono text-xs text-right text-[var(--warning-ink)] whitespace-nowrap">
                                     {#if getExitFee(item)}
                                         <span class="flex items-center justify-end gap-1">
-                                            <span>-{formatDecimalDynamic(getExitFee(item)!, 2, intlTag)}</span>
-                                            <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                            <span>-{formatDecimalDynamic(getExitFee(item)!, 2)}</span>
+                                            <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                 {getExitFeeType(item)}
                                             </span>
                                         </span>
@@ -735,7 +734,7 @@
                             {#if visibility.totalFees}
                                 {@const feesVal = getTotalFees(item)}
                                 <td class="font-mono text-xs text-right text-[var(--warning-ink)] whitespace-nowrap">
-                                    {feesVal.isZero() ? "—" : `-${formatDecimalDynamic(feesVal, 2, intlTag)}`}
+                                    {feesVal.isZero() ? "—" : `-${formatDecimalDynamic(feesVal, 2)}`}
                                 </td>
                             {/if}
                             {#if visibility.funding && !groupBySymbol}
@@ -751,17 +750,17 @@
                                     class:text-[var(--warning-ink)]={rrVal && rrVal.gt(1) && rrVal.lte(2)}
                                     class:text-[var(--danger-ink)]={rrVal?.lt(0)}
                                 >
-                                    {rrVal ? `${formatDecimalDynamic(rrVal, 2, intlTag)}R` : "—"}
+                                    {rrVal ? `${formatDecimalDynamic(rrVal, 2)}R` : "—"}
                                 </td>
                             {/if}
                             {#if visibility.mae && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
-                                    {entryItem?.mae ? formatDecimalDynamic(entryItem.mae, 2, intlTag) : "—"}
+                                    {entryItem?.mae ? formatDecimalDynamic(entryItem.mae, 2) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.mfe && !groupBySymbol}
                                 <td class="font-mono text-xs text-right text-[var(--success-ink)] whitespace-nowrap">
-                                    {entryItem?.mfe ? formatDecimalDynamic(entryItem.mfe, 2, intlTag) : "—"}
+                                    {entryItem?.mfe ? formatDecimalDynamic(entryItem.mfe, 2) : "—"}
                                 </td>
                             {/if}
                             {#if visibility.efficiency && !groupBySymbol}
@@ -782,12 +781,12 @@
                                         </span>
                                     {:else if entryItem}
                                         {#if entryItem.unresolvedSince !== undefined}
-                                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
+                                            <span class="text-10px px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
                                                 {$_("journal.unresolved.badge")}
                                             </span>
                                         {:else}
                                             <span
-                                                class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
+                                                class="text-10px px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
                                                 class:bg-success-paired={entryItem.status === 'Won'}
                                                 class:bg-danger-paired={entryItem.status === 'Lost'}
                                                 class:bg-[var(--bg-tertiary)]={entryItem.status !== 'Won' && entryItem.status !== 'Lost'}
@@ -816,12 +815,12 @@
                                         >
                                             <img
                                                 src={entryItem.screenshot}
-                                                alt={$_("journal.chartAlt", { values: { symbol: entryItem.symbol } })}
+                                                alt={$_("journal.chartAlt", { values: { symbol: journalSymbol(entryItem.symbol) } })}
                                                 class="w-12 h-7 object-cover transition-transform duration-200 group-hover:scale-110"
                                                 loading="lazy"
                                             />
-                                            <div class="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                                <span class="text-white inline-flex items-center">{@html icons.eye}</span>
+                                            <div class="absolute inset-0 bg-shade/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                                <span class="text-on-shade inline-flex items-center">{@html icons.eye}</span>
                                             </div>
                                         </button>
                                     {:else}
@@ -834,7 +833,7 @@
                                     {#if entryItem?.tags && entryItem.tags.length > 0}
                                         <div class="flex items-center gap-1 flex-wrap max-w-[140px]">
                                             {#each entryItem.tags as tag}
-                                                <span class="text-[9px] px-1 py-0.2 rounded bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                                <span class="text-9px px-1 py-0.2 rounded bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                     {tag}
                                                 </span>
                                             {/each}
@@ -858,7 +857,7 @@
                                     {#if unresolved}
                                         <span title={$_("journal.unresolved.badge")}>—</span>
                                     {:else}
-                                        {netPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnl, 2, intlTag)} {currency}
+                                        {netPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(netPnl, 2)} {currency}
                                     {/if}
                                 </td>
                             {/if}
@@ -908,7 +907,7 @@
                                                 type="checkbox"
                                                 checked={selectedIds.has(String(subTrade.id))}
                                                 aria-label={$_("journal.bulkTimeframe.selectTrade", {
-                                                    values: { symbol: subTrade.symbol },
+                                                    values: { symbol: journalSymbol(subTrade.symbol) },
                                                 })}
                                                 data-testid={`journal-select-row-${subTrade.id}`}
                                                 onclick={(e) => e.stopPropagation()}
@@ -926,13 +925,13 @@
                                             <div class="flex items-center gap-1">
                                                 <span>↳ #{subTrade.id}</span>
                                                 {#if subTrade.isPaper}
-                                                    <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
+                                                    <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]">
                                                         SIM
                                                     </span>
                                                 {/if}
                                                 {#if accountLabels.size > 1}
                                                     <span
-                                                        class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
+                                                        class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border-color)]"
                                                         title={$_("journal.accountColumn")}
                                                     >
                                                         {accountLabels.get(subTrade.accountId ?? "") ?? $_("journal.accountUnknown")}
@@ -945,7 +944,7 @@
                                         {@const direction = directionOfSide(subTrade.tradeType) ?? "unknown"}
                                         <td>
                                             <span
-                                                class="text-[10px] px-1 py-0.2 rounded font-bold uppercase"
+                                                class="text-10px px-1 py-0.2 rounded font-bold uppercase"
                                                 class:bg-success-paired={direction === "long"}
                                                 class:bg-danger-paired={direction === "short"}
                                                 class:bg-warning-paired={direction === "unknown"}
@@ -955,13 +954,13 @@
                                         </td>
                                     {/if}
                                     {#if visibility.entry && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right">{subTrade.entryPrice?.gt(0) ? formatDecimalDynamic(subTrade.entryPrice, 4, intlTag) : "—"}</td>
+                                        <td class="font-mono text-xs text-right">{subTrade.entryPrice?.gt(0) ? formatDecimalDynamic(subTrade.entryPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.exit && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right">{subTrade.exitPrice ? formatDecimalDynamic(subTrade.exitPrice, 4, intlTag) : "—"}</td>
+                                        <td class="font-mono text-xs text-right">{subTrade.exitPrice ? formatDecimalDynamic(subTrade.exitPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.sl && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right text-[var(--danger-ink)]">{subTrade.stopLossPrice ? formatDecimalDynamic(subTrade.stopLossPrice, 4, intlTag) : "—"}</td>
+                                        <td class="font-mono text-xs text-right text-[var(--danger-ink)]">{subTrade.stopLossPrice && !subTrade.stopLossPrice.isZero() ? formatDecimalDynamic(subTrade.stopLossPrice, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.slAtr && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--text-secondary)] whitespace-nowrap">
@@ -969,24 +968,24 @@
                                                 if (!subTrade?.entryPrice || !subTrade?.stopLossPrice || !subTrade?.atrValue || subTrade.atrValue.isZero() || subTrade.stopLossPrice.isZero()) return "—";
                                                 const dist = subTrade.entryPrice.minus(subTrade.stopLossPrice).abs();
                                                 const mult = dist.div(subTrade.atrValue);
-                                                return formatDecimalFixed(mult, 2, intlTag) + "x";
+                                                return formatDecimalFixed(mult, 2) + "x";
                                             })()}
                                         </td>
                                     {/if}
                                     {#if visibility.atr && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--text-secondary)] whitespace-nowrap">
-                                            {subTrade?.atrValue ? formatDecimalDynamic(subTrade.atrValue, 4, intlTag) : "—"}
+                                            {subTrade?.atrValue ? formatDecimalDynamic(subTrade.atrValue, 4) : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.size && !groupBySymbol}
-                                        <td class="font-mono text-xs text-right">{subTrade.positionSize ? formatDecimalDynamic(subTrade.positionSize, 4, intlTag) : "—"}</td>
+                                        <td class="font-mono text-xs text-right">{subTrade.positionSize ? formatDecimalDynamic(subTrade.positionSize, 4) : "—"}</td>
                                     {/if}
                                     {#if visibility.entryFee && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--warning-ink)]">
                                             {#if getEntryFee(subTrade)}
                                                 <span class="flex items-center justify-end gap-1">
-                                                    <span>-{formatDecimalDynamic(getEntryFee(subTrade)!, 2, intlTag)}</span>
-                                                    <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                                    <span>-{formatDecimalDynamic(getEntryFee(subTrade)!, 2)}</span>
+                                                    <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                         {getEntryFeeType(subTrade)}
                                                     </span>
                                                 </span>
@@ -999,8 +998,8 @@
                                         <td class="font-mono text-xs text-right text-[var(--warning-ink)]">
                                             {#if getExitFee(subTrade)}
                                                 <span class="flex items-center justify-end gap-1">
-                                                    <span>-{formatDecimalDynamic(getExitFee(subTrade)!, 2, intlTag)}</span>
-                                                    <span class="text-[9px] px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                                    <span>-{formatDecimalDynamic(getExitFee(subTrade)!, 2)}</span>
+                                                    <span class="text-9px px-1 py-0.2 rounded font-bold bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                         {getExitFeeType(subTrade)}
                                                     </span>
                                                 </span>
@@ -1011,7 +1010,7 @@
                                     {/if}
                                     {#if visibility.totalFees}
                                         <td class="font-mono text-xs text-right text-[var(--warning-ink)]">
-                                            -{formatDecimalDynamic(getTotalFees(subTrade), 2, intlTag)}
+                                            -{formatDecimalDynamic(getTotalFees(subTrade), 2)}
                                         </td>
                                     {/if}
                                     {#if visibility.funding && !groupBySymbol}
@@ -1025,17 +1024,17 @@
                                             class:text-[var(--warning-ink)]={subRrVal && subRrVal.gt(1) && subRrVal.lte(2)}
                                             class:text-[var(--danger-ink)]={subRrVal?.lt(0)}
                                         >
-                                            {subRrVal ? `${formatDecimalDynamic(subRrVal, 2, intlTag)}R` : "—"}
+                                            {subRrVal ? `${formatDecimalDynamic(subRrVal, 2)}R` : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.mae && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--danger-ink)] whitespace-nowrap">
-                                            {subTrade?.mae ? formatDecimalDynamic(subTrade.mae, 2, intlTag) : "—"}
+                                            {subTrade?.mae ? formatDecimalDynamic(subTrade.mae, 2) : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.mfe && !groupBySymbol}
                                         <td class="font-mono text-xs text-right text-[var(--success-ink)] whitespace-nowrap">
-                                            {subTrade?.mfe ? formatDecimalDynamic(subTrade.mfe, 2, intlTag) : "—"}
+                                            {subTrade?.mfe ? formatDecimalDynamic(subTrade.mfe, 2) : "—"}
                                         </td>
                                     {/if}
                                     {#if visibility.efficiency && !groupBySymbol}
@@ -1049,12 +1048,12 @@
                                     {#if visibility.status}
                                         <td class="text-center whitespace-nowrap">
                                             {#if subTrade.unresolvedSince !== undefined}
-                                                <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
+                                                <span class="text-10px px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block bg-warning-paired">
                                                     {$_("journal.unresolved.badge")}
                                                 </span>
                                             {:else}
                                                 <span
-                                                    class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
+                                                    class="text-10px px-2 py-0.5 rounded-full font-bold uppercase tracking-wider inline-block"
                                                     class:bg-success-paired={subTrade.status === 'Won'}
                                                     class:bg-danger-paired={subTrade.status === 'Lost'}
                                                     class:bg-[var(--bg-tertiary)]={subTrade.status !== 'Won' && subTrade.status !== 'Lost'}
@@ -1082,12 +1081,12 @@
                                                 >
                                                     <img
                                                         src={subTrade.screenshot}
-                                                        alt={$_("journal.chartAlt", { values: { symbol: subTrade.symbol } })}
+                                                        alt={$_("journal.chartAlt", { values: { symbol: journalSymbol(subTrade.symbol) } })}
                                                         class="w-12 h-7 object-cover transition-transform duration-200 group-hover:scale-110"
                                                         loading="lazy"
                                                     />
-                                                    <div class="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                                        <span class="text-white inline-flex items-center">{@html icons.eye}</span>
+                                                    <div class="absolute inset-0 bg-shade/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                                        <span class="text-on-shade inline-flex items-center">{@html icons.eye}</span>
                                                     </div>
                                                 </button>
                                             {:else}
@@ -1100,7 +1099,7 @@
                                             {#if subTrade?.tags && subTrade.tags.length > 0}
                                                 <div class="flex items-center gap-1 flex-wrap max-w-[140px]">
                                                     {#each subTrade.tags as tag}
-                                                        <span class="text-[9px] px-1 py-0.2 rounded bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
+                                                        <span class="text-9px px-1 py-0.2 rounded bg-[var(--bg-tertiary)] border border-[var(--border-color)]">
                                                             {tag}
                                                         </span>
                                                     {/each}
@@ -1120,7 +1119,7 @@
                                             {#if subUnresolved}
                                                 <span title={$_("journal.unresolved.badge")}>—</span>
                                             {:else}
-                                                {subPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(subPnl, 2, intlTag)}
+                                                {subPnl.gte(0) ? "+" : ""}{formatDecimalDynamic(subPnl, 2)}
                                             {/if}
                                         </td>
                                     {/if}
@@ -1153,6 +1152,7 @@
             <span class="text-[var(--text-secondary)]">{$_("journal.table.itemsPerPage")}:</span>
             <div class="w-20">
                 <SelectDropdown
+                    floating
                     id="journal-items-per-page"
                     testId="items-per-page-select"
                     label={$_("journal.table.itemsPerPage")}
@@ -1203,14 +1203,14 @@
         <img
             src={activeHoverScreenshot.url}
             alt={$_("journal.chartPreviewAlt", { values: { symbol: activeHoverScreenshot.symbol } })}
-            class="w-full h-auto max-h-[300px] object-cover block bg-black"
+            class="w-full h-auto max-h-[300px] object-cover block bg-shade"
         />
         <div class="px-3 py-1.5 bg-[var(--bg-secondary)] flex items-center justify-between text-xs border-t border-[var(--border-color)]">
             <span class="font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
                 <span>📊</span>
                 <span>{activeHoverScreenshot.symbol}</span>
             </span>
-            <span class="text-[var(--text-secondary)] text-[11px]">{$_("journal.fullscreenHint")}</span>
+            <span class="text-[var(--text-secondary)] text-11px">{$_("journal.fullscreenHint")}</span>
         </div>
     </div>
 {/if}
@@ -1218,7 +1218,7 @@
 <!-- Lightbox Modal -->
 {#if activeLightboxScreenshot}
     <div
-        class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+        class="fixed inset-0 z-50 bg-shade/85 backdrop-blur-sm flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
         tabindex="-1"
@@ -1247,7 +1247,7 @@
                     ✕
                 </Button>
             </div>
-            <div class="p-2 overflow-auto flex items-center justify-center bg-black/20">
+            <div class="p-2 overflow-auto flex items-center justify-center bg-shade/20">
                 <img
                     src={activeLightboxScreenshot.url}
                     alt={$_("journal.chartFullAlt", { values: { symbol: activeLightboxScreenshot.symbol } })}
@@ -1264,7 +1264,7 @@
         flex-direction: column;
         width: 100%;
         background: var(--bg-primary);
-        border-radius: var(--border-radius);
+        border-radius: var(--radius-lg);
         overflow: hidden;
     }
 
@@ -1329,15 +1329,15 @@
         z-index: 11;
         width: 2.25rem;
         min-width: 2.25rem;
-        padding-left: 0.5rem;
-        padding-right: 0.5rem;
+        padding-left: var(--space-2);
+        padding-right: var(--space-2);
     }
 
     .sticky-col.col-date {
         position: sticky;
         left: 0;
         z-index: 10;
-        box-shadow: 3px 0 6px -2px rgba(0, 0, 0, 0.2);
+        box-shadow: 3px 0 6px -2px color-mix(in srgb, var(--shade) 20%, transparent);
     }
 
     .journal-table.has-selection .sticky-col.col-date {

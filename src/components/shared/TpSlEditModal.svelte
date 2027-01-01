@@ -16,6 +16,7 @@
 -->
 
 <script lang="ts">
+  import { groupRefusalFigures } from "../../lib/i18n/formatDecimal";
   import { Decimal } from "decimal.js";
   import { get } from "svelte/store";
   import { activeExchange, type TpSlOrder } from "../../services/exchange";
@@ -54,7 +55,9 @@
   $effect(() => {
     if (order) {
       triggerPrice = order.triggerPrice || "";
-      amount = String(order.qty ?? order.amount ?? "");
+      // A plan for the whole position takes no amount, also when the venue
+      // names one (BUG-1040).
+      amount = order.scopeGuess === "position" ? "" : String(order.qty ?? order.amount ?? "");
     }
   });
   let loading = $state(false);
@@ -198,7 +201,7 @@
         )
       : null;
     if (refusal) {
-      error = get(_)(refusal.messageKey, { values: refusal.values });
+      error = get(_)(refusal.messageKey, { values: groupRefusalFigures(refusal.values) });
       return;
     }
 
@@ -373,7 +376,7 @@
     <ActiveAccountChip />
   {/snippet}
 
-  <div class="flex flex-col gap-4 p-4 min-w-[300px]">
+  <div class="flex flex-col gap-4 p-4 min-w-[var(--dialog-min-width)]">
     <div class="text-sm text-[var(--text-secondary)] mb-2">
       {$_("journal.symbol")}: <span class="text-[var(--text-primary)] font-bold"
         >{order?.symbol}</span
@@ -434,7 +437,7 @@
     </div>
 
     {#if error}
-      <div class="text-xs text-[var(--danger-ink)]">{error}</div>
+      <div class="text-xs text-[var(--danger-ink)]" role="alert">{error}</div>
     {/if}
 
     <div class="flex justify-end gap-2 mt-2">

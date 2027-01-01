@@ -16,7 +16,7 @@
  */
 
 import { Decimal } from "decimal.js";
-import { unresolvedMarkTime } from "../lib/journalEntry";
+import { markNow, markOf, unresolvedMarkTime } from "../lib/journalEntry";
 import type { JournalEntry } from "../stores/types";
 import { parseTimestamp } from "../utils/utils";
 import { directionOfSide, type TradeDirection } from "../lib/tradeDirection";
@@ -72,6 +72,10 @@ export const isUnreadable = (raw: unknown): boolean =>
 export const fundingCost = (position: { funding?: string | number }): Decimal =>
   new Decimal(0).minus(venueAmount(position.funding) ?? 0);
 
+/** BUG-1044 — what the journal stores: nothing for a figure that was not read, never 0. */
+export const storedFunding = (position: { funding?: string | number }): Decimal | undefined =>
+  venueAmount(position.funding) === null ? undefined : fundingCost(position);
+
 /**
  * BUG-1014 — what a closed position made, net of fee and funding whatever the
  * venue's docs say. `null` when the venue names none: a zero in its place
@@ -86,7 +90,7 @@ export const venueResult = (closed: {
 
 /** The note the sync writes on an open position; the trader's own never matches. */
 export const openPositionNote = (funding: string): string => `Open Position. Funding: ${funding}`;
-const OPEN_POSITION_NOTE = /^Open Position\. Funding: -?[\d.]+$/;
+const OPEN_POSITION_NOTE = /^Open Position\. Funding: (-?[\d.]+|—)$/;
 
 /**
  * Whether the sync wrote this entry for a position of this account. A grid, a
@@ -167,7 +171,8 @@ export const heldElsewhere = () => ({
 /** A second entry of a position whose result another entry holds: kept, but it counts nothing. */
 export const closedElsewhere = (entry: JournalEntry): JournalEntry => ({ ...entry, ...heldElsewhere() });
 
-const isGridRow = (row: JournalEntry): boolean => row.origin === "bot" && row.isPaper !== true;
+/** A row a live grid wrote. */
+export const isGridRow = (row: JournalEntry): boolean => row.origin === "bot" && row.isPaper !== true;
 
 /**
  * A live grid's row that carries a result. Its closes name an exit origin; a
@@ -181,12 +186,38 @@ export const isGridResult = (row: JournalEntry): boolean =>
 
 const GRID_TIME_SLACK_MS = 5_000;
 
-/** Whether a grid row opened or closed within this time; rows that never learned a position id are told apart by it. */
+/** A grid keeps its symbol as the trader wrote it. */
+const sameSymbol = (a: string, b: string): boolean => {
+  // An imported row can lack its symbol.
+  const [own, other] = [a, b].map((symbol) => String(symbol ?? "").trim().toUpperCase());
+  return own !== "" && own === other;
+};
+
+/** Whether a grid row opened or closed around this time, so that it could be of a position held then. */
 const tradedWithin = (row: JournalEntry, from: number, to: number): boolean =>
   [row.entryDate ?? row.date, row.exitDate].some((iso) => {
     const at = Date.parse(iso ?? "");
-    return at >= from - GRID_TIME_SLACK_MS && at <= to;
+    return at >= from - GRID_TIME_SLACK_MS && at <= to + GRID_TIME_SLACK_MS;
   });
+
+/** A grid dates a close whose opening it does not know by the close alone; an older export has no opening at all. */
+const knowsOpening = (row: JournalEntry): boolean =>
+  row.status === "Open" || (row.entryDate !== undefined && row.entryDate !== row.exitDate);
+
+/**
+ * Whether a grid row is of the position held in this time. The venue holds one
+ * per symbol and side, so what opened within it is. A row that only knows its
+ * close counts by that, but not right at the opening: there it can be the end
+ * of an earlier trade.
+ */
+const tradedAsPart = (row: JournalEntry, from: number, to: number): boolean => {
+  if (knowsOpening(row)) {
+    const openedAt = Date.parse(row.entryDate ?? row.date);
+    return openedAt >= from - GRID_TIME_SLACK_MS && openedAt <= to;
+  }
+  const closedAt = Date.parse(row.exitDate ?? row.date);
+  return closedAt > from + GRID_TIME_SLACK_MS && closedAt <= to + GRID_TIME_SLACK_MS;
+};
 
 type ClosedPosition = Omit<VenuePosition, "side"> & { side: TradeDirection | undefined };
 
@@ -195,17 +226,26 @@ type ClosedPosition = Omit<VenuePosition, "side"> & { side: TradeDirection | und
  * where either names none. Without a side only the id tells: rows of the other
  * side could match by chance, and a real loss would go for them (BUG-1048).
  */
-export function gridRowsOf(stored: readonly JournalEntry[], closed: ClosedPosition, accountId: string): JournalEntry[] {
+function gridRowsOf(
+  stored: readonly JournalEntry[],
+  closed: ClosedPosition,
+  accountId: string,
+  inTime: typeof tradedWithin,
+): JournalEntry[] {
   const from = parseTimestamp(closed.ctime);
   const to = parseTimestamp(closed.mtime);
   return stored.filter((row) => {
     if (!isGridRow(row)) return false;
     if (row.venuePositionId && closed.positionId) return row.venuePositionId === String(closed.positionId);
-    if (row.symbol !== closed.symbol || row.accountId !== accountId) return false;
+    if (!sameSymbol(row.symbol, closed.symbol) || row.accountId !== accountId) return false;
     if (closed.side === undefined || row.tradeType !== closed.side) return false;
-    return from > 0 && to > 0 && tradedWithin(row, from, to + GRID_TIME_SLACK_MS);
+    return from > 0 && to > 0 && inTime(row, from, to);
   });
 }
+
+/** Whether a live grid has rows that could be of this closed position. */
+export const hasGridRowsBeside = (stored: readonly JournalEntry[], closed: ClosedPosition, accountId: string): boolean =>
+  gridRowsOf(stored, closed, accountId, tradedWithin).length > 0;
 
 /**
  * Whether a live grid's own rows hold the result the venue names for this
@@ -219,7 +259,7 @@ export function gridBookedResult(
   closed: ClosedPosition & { realizedPnl: Decimal; costs: Decimal },
   accountId: string,
 ): boolean {
-  const rows = gridRowsOf(stored, closed, accountId);
+  const rows = gridRowsOf(stored, closed, accountId, tradedAsPart);
   if (rows.some((row) => row.status === "Open")) return false;
   const results = rows.filter(isGridResult);
   if (results.length === 0) return false;
@@ -245,10 +285,12 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
     if (!own) {
       // A position with another id is another one, unless this entry never learned its own.
       if (row.venuePositionId && !id.startsWith("OPEN-")) continue;
-      if (row.symbol !== entry.symbol) continue;
+      if (!sameSymbol(row.symbol, entry.symbol)) continue;
       // Entries from before accounts were recorded count as the synced account's.
       if (entry.accountId !== undefined && row.accountId !== entry.accountId) continue;
-      if (!tradedWithin(row, Date.parse(entry.entryDate ?? entry.date), markedAt ?? Infinity)) continue;
+      // One that may or may not be part of it leaves the comparison to the trader.
+      const inTime = knowsOpening(row) ? tradedAsPart : tradedWithin;
+      if (!inTime(row, Date.parse(entry.entryDate ?? entry.date), markedAt ?? Infinity)) continue;
     }
     // Without a usable mark any later grid trade is in time; that must not hide the form for good.
     if (row.status === "Open" && (own || markedAt !== null)) return "yes";
@@ -259,7 +301,9 @@ export function bookedInGrid(entry: JournalEntry, stored: readonly JournalEntry[
 
 /** The mark of a position without a result: when it closed where the venue says so, to hold that day only. */
 export const markFor = (closed: VenuePosition | undefined): string =>
-  new Date(closed && namesCloseTime(closed) ? parseTimestamp(closed.mtime) : Date.now()).toISOString();
+  closed && namesCloseTime(closed)
+    ? new Date(parseTimestamp(closed.mtime)).toISOString()
+    : markNow(parseTimestamp(closed?.ctime));
 
 /**
  * The later of two marks. One set before the position closed, by hand or by an
@@ -270,19 +314,21 @@ const laterMark = (own: string | undefined, other: string): string =>
 
 /**
  * A closed position without a result, as an entry that waits for one. Without
- * a close time, the mark of the entry that already waited stays.
+ * a close time, the mark of the entry that already waited stays, unless it lies
+ * before the opening.
  */
 export function withoutResult(entry: JournalEntry, closed: VenuePosition, waited?: JournalEntry): JournalEntry {
+  const date = entry.entryDate ?? entry.date;
   return {
     ...entry,
     tradeId: closed.positionId ? String(closed.positionId) : openFallbackId(closed),
     status: "Open",
-    date: entry.entryDate ?? entry.date,
+    date,
     exitDate: undefined,
     // Both would measure a result that is not there.
     totalRR: new Decimal(0),
     efficiency: undefined,
-    unresolvedSince: namesCloseTime(closed) ? markFor(closed) : (waited?.unresolvedSince ?? markFor(closed)),
+    unresolvedSince: namesCloseTime(closed) ? markFor(closed) : markOf(waited?.unresolvedSince, Date.parse(date)),
   };
 }
 
@@ -303,7 +349,7 @@ export function holdsFiguresOf(
     holds(entry.entryPrice, priceOf(closed.entryPrice, closed.avgOpenPrice)) &&
     holds(entry.exitPrice, venueAmount(closed.closePrice) ?? undefined) &&
     holds(entry.totalFees, venueAmount(closed.fee)?.abs()) &&
-    holds(entry.fundingFee, venueAmount(closed.funding) === null ? undefined : fundingCost(closed))
+    holds(entry.fundingFee, storedFunding(closed))
   );
 }
 
@@ -327,7 +373,8 @@ export function refreshOpenEntry(entry: JournalEntry, position: VenuePosition): 
     totalNetProfit: new Decimal(position.unrealizedPNL || 0),
     positionSize: new Decimal(position.qty || position.size || 0),
     totalFees: new Decimal(0),
-    fundingFee: fundingCost(position),
+    // An earlier reading stays; one from an older version holds the other sign (BUG-1014).
+    fundingFee: storedFunding(position) ?? (entry.resultIsNet === true ? entry.fundingFee : undefined),
     resultIsNet: true,
     ...(entry.status === "Open" && entry.unresolvedSince === undefined
       ? {}
@@ -398,17 +445,47 @@ export async function readClosedPositions<T>(
   return { closed, complete: failed === 0 };
 }
 
+/** Risk and realized R of a position by its entry stop; both 0 where they cannot be measured. */
+export function riskFigures(
+  stop: Decimal,
+  entryPrice: Decimal | undefined,
+  qty: Decimal | undefined,
+  netPnl: Decimal,
+): { riskAmount: Decimal; totalRR: Decimal } {
+  const riskAmount =
+    stop.gt(0) && entryPrice !== undefined && qty !== undefined && qty.gt(0)
+      ? entryPrice.minus(stop).abs().times(qty)
+      : new Decimal(0);
+  return { riskAmount, totalRR: riskAmount.gt(0) ? netPnl.div(riskAmount) : new Decimal(0) };
+}
+
+/**
+ * A stop the open entry held that the closed trade does not carry (BUG-1045).
+ * Only the entry order's stop counts for R, so it is not taken over.
+ */
+export function replacedStop(open: JournalEntry, closed: JournalEntry): Decimal | undefined {
+  const held = new Decimal(open.stopLossPrice ?? 0);
+  return held.gt(0) && !held.eq(closed.stopLossPrice ?? 0) ? held : undefined;
+}
+
 /**
  * The open entry as the closed trade: the venue's figures, the trader's own
  * words and settings. One still without a result keeps its opening and the later mark.
  */
-export function closeOpenEntry(open: JournalEntry, closed: JournalEntry): JournalEntry {
+export function closeOpenEntry(
+  open: JournalEntry,
+  closed: JournalEntry,
+  stopNote: (stop: string) => string,
+): JournalEntry {
   const ownTimeframe = open.timeframe !== undefined && open.timeframe !== closed.timeframe;
+  const notes = OPEN_POSITION_NOTE.test(open.notes ?? "") ? closed.notes : open.notes;
+  // Replaced is not lost: the trader can still read it.
+  const replaced = replacedStop(open, closed);
   return {
     ...open,
     ...closed,
     id: open.id,
-    notes: OPEN_POSITION_NOTE.test(open.notes ?? "") ? closed.notes : open.notes,
+    notes: replaced ? [notes, stopNote(replaced.toString())].filter(Boolean).join("\n") : notes,
     tags: open.tags,
     targets: open.targets,
     calculatedTpDetails: open.calculatedTpDetails,

@@ -129,6 +129,10 @@ export function saveBotEdit(
   const current = rules.find((rule) => rule.id === snapshot.id);
   if (!current) throw new BotNotFoundError(snapshot.id);
 
+  // BUG-0978: the form has no reduce-only field, so the stored flag stays.
+  // Dropping it would turn a bot that may only close into one that opens.
+  const reduceOnly = current.action.order?.reduce_only;
+
   // The edited draft, under the stored bot's identity, state and level: the
   // inspector edits what the rule does, never whether it is armed, whose
   // lineage it has, or how far it may act (ADR-0020 decision 4).
@@ -138,7 +142,10 @@ export function saveBotEdit(
       id: current.id,
       enabled: current.enabled,
       provenance: current.provenance,
-      action: { ...current.action, order },
+      action: {
+        ...current.action,
+        order: reduceOnly === undefined ? order : { ...order, reduce_only: reduceOnly },
+      },
     },
     layer,
   );

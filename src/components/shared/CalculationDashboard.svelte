@@ -315,14 +315,14 @@
     .calculation-dashboard {
         display: flex;
         flex-direction: column;
-        gap: 2rem;
+        gap: var(--space-8);
         padding: var(--space-6);
     }
 
     section {
         display: flex;
         flex-direction: column;
-        gap: 1rem;
+        gap: var(--space-4);
     }
 
     h3 {
@@ -336,7 +336,7 @@
     .status-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-        gap: 1rem;
+        gap: var(--space-4);
     }
 
     .status-card {
@@ -346,14 +346,14 @@
         border-radius: var(--radius-xl);
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: var(--space-3);
     }
 
     .card-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     .card-label {
@@ -424,16 +424,16 @@
 
     .progress-fill {
         height: 100%;
-        background: linear-gradient(90deg, var(--success-color), color-mix(in srgb, var(--success-color), white 20%));
+        background: linear-gradient(90deg, var(--success-color), color-mix(in srgb, var(--success-color), var(--on-shade) 20%));
         transition: width 0.3s ease;
     }
 
     .progress-fill.warning {
-        background: linear-gradient(90deg, var(--warning-color), color-mix(in srgb, var(--warning-color), white 20%));
+        background: linear-gradient(90deg, var(--warning-color), color-mix(in srgb, var(--warning-color), var(--on-shade) 20%));
     }
 
     .progress-fill.critical {
-        background: linear-gradient(90deg, var(--danger-color), color-mix(in srgb, var(--danger-color), white 20%));
+        background: linear-gradient(90deg, var(--danger-color), color-mix(in srgb, var(--danger-color), var(--on-shade) 20%));
     }
 
     .memory-bar {
@@ -465,7 +465,7 @@
     .symbols-list {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
     }
 
     .symbol-item {
@@ -486,7 +486,7 @@
 
     .symbol-info {
         display: flex;
-        gap: 0.5rem;
+        gap: var(--space-2);
         flex-wrap: wrap;
     }
 
@@ -541,7 +541,7 @@
     .hints-list {
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: var(--space-3);
     }
 
     .hint {

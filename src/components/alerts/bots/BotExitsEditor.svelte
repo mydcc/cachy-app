@@ -31,6 +31,8 @@
 -->
 
 <script lang="ts">
+    import { decimalText } from "../../../utils/inputUtils";
+    import { fromAction } from "svelte/attachments";
     import { untrack } from "svelte";
     import Button from "../../shared/Button.svelte";
     import { _, locale } from "../../../locales/i18n";
@@ -269,6 +271,7 @@
                         id={`${targetId(i)}-value`}
                         type="text"
                         inputmode="decimal"
+                        {@attach fromAction(decimalText, () => row.value)}
                         bind:value={row.value}
                         oninput={publish}
                         aria-invalid={refusalField === `${targetId(i)}-value` ? "true" : "false"}
@@ -308,6 +311,7 @@
                             id={`${targetId(i)}-fraction`}
                             type="text"
                             inputmode="decimal"
+                            {@attach fromAction(decimalText, () => row.fraction)}
                             bind:value={row.fraction}
                             oninput={publish}
                             aria-invalid={refusalField === `${targetId(i)}-fraction`
@@ -352,6 +356,7 @@
                 id={`${anchor}-take-profit`}
                 type="text"
                 inputmode="decimal"
+                {@attach fromAction(decimalText, () => target)}
                 bind:value={target}
                 oninput={() => ontarget(target)}
                 aria-invalid={refusalField === `${anchor}-take-profit` ? "true" : "false"}

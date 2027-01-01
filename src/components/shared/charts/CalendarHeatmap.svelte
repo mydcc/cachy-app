@@ -18,12 +18,10 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { computePosition, flip, shift, offset, arrow, autoUpdate } from "@floating-ui/dom";
-  import { _, locale } from "../../../locales/i18n";
-  import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
-  import { intlTagFor } from "../../../lib/i18n/intlTag";
+  import { _ } from "../../../locales/i18n";
+  import { formatDecimalFixed, groupThousands } from "../../../lib/i18n/formatDecimal";
   import { Decimal } from "decimal.js";
   // FEAT-0998 - figures are written in the app's language.
-  const intlTag = $derived(intlTagFor($locale));
 
   interface Props {
     data?: {
@@ -176,7 +174,7 @@
         });
 
         arrowEl.style.transform = `rotate(45deg)`;
-        const border = "1px solid var(--border-color, #334155)";
+        const border = "1px solid var(--border-color)";
         const arrowBorders: Record<string, Record<string, string>> = {
           top: { borderRight: border, borderBottom: border, borderLeft: "none", borderTop: "none" },
           bottom: { borderTop: border, borderLeft: border, borderRight: "none", borderBottom: "none" },
@@ -251,10 +249,10 @@
               ? "text-[var(--danger-ink)]"
               : "text-[var(--text-secondary)]"}
           >
-            ${formatDecimalFixed(new Decimal(stats.totalPnl ?? 0), 0, intlTag)}
+            ${formatDecimalFixed(new Decimal(stats.totalPnl ?? 0), 0)}
           </div>
           <div class="text-[var(--text-tertiary)]">
-            {$_("charts.tradesCount", { values: { count: stats.totalTrades } })}
+            {$_("charts.tradesCount", { values: { count: groupThousands(String(stats.totalTrades)) } })}
           </div>
         </div>
       </div>
@@ -304,8 +302,8 @@
     {#if hoveredEntry}
       <div class="text-left">
         <div class="text-[var(--text-secondary)] text-xs mb-1">{hoveredDateStr}</div>
-        <div class="font-bold mb-1" style="color: {hoveredEntry.pnl > 0 ? 'var(--success-ink, #10b981)' : hoveredEntry.pnl < 0 ? 'var(--danger-ink, #ef4444)' : 'var(--text-secondary, #94a3b8)'}">
-          {$_("charts.pnlLabel")} ${formatDecimalFixed(new Decimal(hoveredEntry.pnl ?? 0), 2, intlTag)}
+        <div class="font-bold mb-1" style="color: {hoveredEntry.pnl > 0 ? 'var(--success-ink)' : hoveredEntry.pnl < 0 ? 'var(--danger-ink)' : 'var(--text-secondary)'}">
+          {$_("charts.pnlLabel")} ${formatDecimalFixed(new Decimal(hoveredEntry.pnl ?? 0), 2)}
         </div>
         <div class="text-[var(--text-primary)] text-xs">
           {$_("charts.tradesLabel")} {hoveredEntry.count}
@@ -319,7 +317,7 @@
           {$_("charts.topLabel")} <span class="font-semibold">{hoveredEntry.bestSymbol}</span>
           {#if hoveredEntry.bestSymbolPnl !== undefined && hoveredEntry.bestSymbolPnl !== null}
             <span style="color: {hoveredEntry.bestSymbolPnl > 0 ? 'var(--success-ink)' : hoveredEntry.bestSymbolPnl < 0 ? 'var(--danger-ink)' : 'inherit'}">
-              (${formatDecimalFixed(new Decimal(hoveredEntry.bestSymbolPnl), 2, intlTag)})
+              (${formatDecimalFixed(new Decimal(hoveredEntry.bestSymbolPnl), 2)})
             </span>
           {/if}
         </div>
@@ -352,15 +350,15 @@
     pointer-events: none;
     opacity: 0;
     transition: opacity 0.2s ease-in-out;
-    background-color: var(--bg-tertiary, #1e293b);
-    color: var(--text-primary, #f1f5f9);
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
     font-size: var(--text-xs);
     box-shadow:
-      0 4px 6px -1px rgba(0, 0, 0, 0.1),
-      0 2px 4px -1px rgba(0, 0, 0, 0.06);
-    border: 1px solid var(--border-color, #334155);
+      0 4px 6px -1px color-mix(in srgb, var(--shade) 10%, transparent),
+      0 2px 4px -1px color-mix(in srgb, var(--shade) 6%, transparent);
+    border: 1px solid var(--border-color);
     line-height: 1.4;
     max-width: 300px;
     width: max-content;
@@ -370,8 +368,8 @@
     width: 8px;
     height: 8px;
     background-color: inherit;
-    border-right: 1px solid var(--border-color, #334155);
-    border-bottom: 1px solid var(--border-color, #334155);
+    border-right: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
     z-index: -1;
   }
 </style>

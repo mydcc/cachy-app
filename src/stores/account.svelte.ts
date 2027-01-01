@@ -14,6 +14,7 @@ import type { NormalizedPosition, NormalizedOrder } from "../types/exchange";
 import { calculateBreakEvenPrice } from "../lib/calculators/core";
 import { resolveFeeFallback } from "../lib/fees/feeProvenance";
 import { tradeState } from "./trade.svelte";
+import { accountEpoch, type AccountSession } from "../services/accountEpoch.svelte";
 
 export interface Position {
   positionId: string;
@@ -187,13 +188,16 @@ function storeMarginMode(value: string | undefined, fallback: string): string {
   return (value || fallback).toLowerCase().startsWith("isolat") ? "isolated" : "cross";
 }
 
-/** What a sync reads: account and positions, the open orders, or both. */
-export type SyncScope = "account" | "orders" | "all";
+/** What a sync reads: only the open orders, or the account and positions too. */
+export type SyncScope = "orders" | "all";
 
 /** A read of the open orders under way, with the pushes that came meanwhile (BUG-1035). */
 export interface OpenOrdersRead {
   pushes: RawWsOrder[];
 }
+
+/** How long the venue's list or an older push may still name an order after the push that ended it. */
+const ENDED_ORDER_LAG_MS = 10_000;
 
 const ENDED_ORDER = ["FILLED", "CANCELED", "PART_FILLED_CANCELED", "EXPIRED", "REJECTED"];
 const orderEnded = (data: RawWsOrder) => ENDED_ORDER.includes(data.orderStatus || "");
@@ -300,6 +304,18 @@ class AccountManager {
   }
 
   /**
+   * The account session `positionMode` was read under. An edited API key ends
+   * the session but keeps the displayed mode, so an order has to compare
+   * (BUG-1041).
+   */
+  #positionModeSession: AccountSession | undefined = undefined;
+
+  /** Read-only to the outside, for the same reason as `positionMode`. */
+  get positionModeSession(): AccountSession | undefined {
+    return this.#positionModeSession;
+  }
+
+  /**
    * Which mode the current snapshot belongs to (BUG-0565), or undefined when
    * nothing has written yet — or when the live measurement was demoted (see
    * `markBalanceUnmeasured`).
@@ -359,11 +375,25 @@ class AccountManager {
   /** The reads of the open orders under way; each collects the pushes it must not undo. */
   #orderReads = new Set<OpenOrdersRead>();
 
+  /** Orders a push ended, with the time it came (BUG-1036). */
+  #endedOrders = new Map<string, number>();
+
   private syncCallback: ((scope: SyncScope) => void) | null = null;
   // Fired when a WS push closes an open order (FILLED/CANCELED/...) — lets
   // the UI eagerly refresh the (REST-only, non-live) order history instead
   // of only picking up the fill on the next manual tab switch.
   private orderCloseCallback: (() => void) | null = null;
+
+  /**
+   * The mode with when it was read, for a caller that has to know how old it
+   * is. A mode read with a previous API key says nothing about this account.
+   */
+  get positionModeReading(): { mode: string | undefined; at: number | undefined } {
+    return {
+      mode: this.#positionMode,
+      at: accountEpoch.isCurrent(this.#positionModeSession) ? this.#positionModeAt : undefined,
+    };
+  }
 
   /**
    * Record a position mode that a read actually returned.
@@ -377,6 +407,7 @@ class AccountManager {
   setPositionMode(value: string | undefined) {
     this.#positionMode = value || undefined;
     this.#positionModeAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
+    this.#positionModeSession = accountEpoch.current();
   }
 
   reset() {
@@ -385,11 +416,13 @@ class AccountManager {
     this.assets = [];
     this.#positionMode = undefined;
     this.#positionModeAt = undefined;
+    this.#positionModeSession = undefined;
     this.#snapshotMode = undefined;
     this.#snapshotAt = undefined;
     this.positionsLiveRevision = 0;
     this.openOrdersLiveRevision = 0;
     this.#orderReads.clear();
+    this.#endedOrders.clear();
     this.positionModeVerifying = false;
     this.marginModeVerifying = false;
     this.notifyListeners();
@@ -399,7 +432,7 @@ class AccountManager {
     this.syncCallback = fn;
   }
 
-  requestSync(scope: SyncScope = "account") {
+  requestSync(scope: SyncScope = "all") {
     if (this.syncCallback) {
       this.syncCallback(scope);
     }
@@ -471,7 +504,7 @@ class AccountManager {
         );
         // [FIX] Trigger sync callback if available to repair state
         if (this.syncCallback) {
-            this.syncCallback("account");
+            this.syncCallback("all");
         }
         return;
       }
@@ -538,10 +571,18 @@ class AccountManager {
         // existing "state we can't trust, get the truth from REST" signal
         // (see the missing-`side` case above) to trigger a backfill.
         if (this.syncCallback) {
-          this.syncCallback("account");
+          this.syncCallback("all");
         }
       }
     }
+  }
+
+  #endedLately(orderId: string): boolean {
+    const endedAt = this.#endedOrders.get(orderId);
+    if (endedAt === undefined) return false;
+    if (Date.now() - endedAt <= ENDED_ORDER_LAG_MS) return true; // audit: safe — epoch-ms age
+    this.#endedOrders.delete(orderId);
+    return false;
   }
 
   updateOrderFromWs(data: RawWsOrder) {
@@ -557,10 +598,13 @@ class AccountManager {
     );
 
     if (orderEnded(data)) {
+      this.#endedOrders.set(String(data.orderId), Date.now()); // audit: safe — epoch-ms timestamp, not a financial value
       if (index !== -1) {
         this.openOrders.splice(index, 1);
         this.orderCloseCallback?.();
       }
+    } else if (this.#endedLately(String(data.orderId))) {
+      return;
     } else if (index !== -1) {
       this.openOrders[index] = updatedOrder(this.openOrders[index], data);
     } else {
@@ -763,6 +807,9 @@ class AccountManager {
         const known = this.openOrders.find((o) => o.orderId === orderId);
         if (known) orders.set(orderId, known);
       }
+    }
+    for (const orderId of this.#endedOrders.keys()) {
+      if (this.#endedLately(orderId)) orders.delete(orderId);
     }
     this.openOrders = [...orders.values()];
     this.notifyListeners();

@@ -45,8 +45,13 @@ const plans = vi.hoisted(() => ({
 vi.mock("../../stores/tpsl.svelte", () => ({
     tpSlState: {
         isStale: (symbol: string) => plans.stale.has(symbol),
-        hasPlansFor: (symbol: string) => symbol in plans.table,
-        plansFor: (symbol: string) => plans.table[symbol] ?? {},
+        ordersFor: (symbol: string) =>
+            Object.entries(plans.table[symbol] ?? {}).map(([leg, plan]) => ({
+                orderId: `${symbol}-${leg}`,
+                symbol,
+                planType: leg === "profit" ? "PROFIT" : "LOSS",
+                ...(plan as object),
+            })),
         // Mirrors the real store's attribution: a plan naming another
         // position's id is not this position's stop — and a stale symbol's
         // held stop measures nothing at all (restingStop returns null).
@@ -171,8 +176,14 @@ function choose(testId: string, value: string) {
 describe("FEAT-0824 — N positions, mixed ownership", () => {
     it("renders ten positions across five symbols and three bots, each with its owner and its stop/TP", () => {
         plans.table = {
-            BTCUSDT: { profit: { triggerPrice: "130" }, loss: { triggerPrice: "95" } },
-            ETHUSDT: { profit: { triggerPrice: "140" }, loss: { triggerPrice: "90" } },
+            BTCUSDT: {
+                profit: { triggerPrice: "130", positionId: "rsi-1" },
+                loss: { triggerPrice: "95", positionId: "rsi-1" },
+            },
+            ETHUSDT: {
+                profit: { triggerPrice: "140", positionId: "man-1" },
+                loss: { triggerPrice: "90", positionId: "man-1" },
+            },
         };
         render({ positions: tenPositions(), botOwners: BOTS, onshowbot: vi.fn() });
 
@@ -192,6 +203,10 @@ describe("FEAT-0824 — N positions, mixed ownership", () => {
         const eth = host.querySelector('[data-position-id="man-1"]')!.textContent!;
         expect(eth).toContain("TP 140");
         expect(eth).toContain("SL 90");
+        // BUG-1058: the other side's card names none of them.
+        const otherSide = host.querySelector('[data-position-id="wk-1"]')!.textContent!;
+        expect(otherSide).not.toContain("TP 130");
+        expect(otherSide).not.toContain("SL 95");
     });
 
     it("tells a manual position apart without opening anything", () => {
@@ -232,13 +247,13 @@ describe("FEAT-0824 — aggregates", () => {
         render({ positions: tenPositions(), botOwners: BOTS, onshowbot: vi.fn() });
 
         // 0.1+0.2+0.3-0.05+1+2+3-4+5+6 = 13.55 — a float sum drifts here.
-        expect(text("fleet-pnl")).toBe(`+${formatDecimalDynamic(new Decimal("13.55"), 4, "en-US")}`);
+        expect(text("fleet-pnl")).toBe(`+${formatDecimalDynamic(new Decimal("13.55"), 4)}`);
         expect(text("fleet-count")).toBe("10");
         // 10 × (2 × 110)
-        expect(text("fleet-exposure")).toBe(formatDecimalDynamic(new Decimal("2200"), 4, "en-US"));
+        expect(text("fleet-exposure")).toBe(formatDecimalDynamic(new Decimal("2200"), 4));
         // Only rsi-1 (long, stop 95) and rsi-2 (long, stop 90) are protected:
         // (100-95)*2 + (100-90)*2 = 30. The other eight have no attributable stop.
-        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("30"), 4, "en-US"));
+        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("30"), 4));
         expect(text("fleet-unprotected")).toContain("8 not fully covered");
     });
 
@@ -253,7 +268,7 @@ describe("FEAT-0824 — aggregates", () => {
         // The BTC stop may not be what the venue holds, so it measures
         // nothing: only the ETH risk (100-90)*2 = 20 counts, and rsi-1 joins
         // the uncovered remainder instead of silently covering it.
-        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("20"), 4, "en-US"));
+        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("20"), 4));
         expect(text("fleet-unprotected")).toContain("9 not fully covered");
     });
 
@@ -266,7 +281,7 @@ describe("FEAT-0824 — aggregates", () => {
             ],
         });
         // Only the long owns the stop: risk (100-95)*2 = 10, the short is uncovered.
-        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("10"), 4, "en-US"));
+        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("10"), 4));
         expect(text("fleet-unprotected")).toContain("1 not fully covered");
     });
 
@@ -279,7 +294,7 @@ describe("FEAT-0824 — aggregates", () => {
             ],
         });
         // (100-90)*0.5 = 5, not (100-90)*2 = 20; the other 1.5 is uncovered.
-        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("5"), 4, "en-US"));
+        expect(text("fleet-open-risk")).toBe(formatDecimalDynamic(new Decimal("5"), 4));
         expect(text("fleet-unprotected")).toContain("2 not fully covered");
     });
 
@@ -299,8 +314,8 @@ describe("FEAT-0824 — aggregates", () => {
             onshowbot: vi.fn(),
         });
         expect(text("fleet-count")).toBe("9");
-        expect(text("fleet-pnl")).toBe(`+${formatDecimalDynamic(new Decimal("17.55"), 4, "en-US")}`);
-        expect(text("fleet-exposure")).toBe(formatDecimalDynamic(new Decimal("1980"), 4, "en-US"));
+        expect(text("fleet-pnl")).toBe(`+${formatDecimalDynamic(new Decimal("17.55"), 4)}`);
+        expect(text("fleet-exposure")).toBe(formatDecimalDynamic(new Decimal("1980"), 4));
     });
 
     it("leave an unpriced leg out of the PnL and say so", () => {
@@ -310,7 +325,7 @@ describe("FEAT-0824 — aggregates", () => {
                 position("b", "ETHUSDT", "-999", { unpriced: true }),
             ],
         });
-        expect(text("fleet-pnl")).toBe(`+${formatDecimalDynamic(new Decimal("10"), 4, "en-US")}`);
+        expect(text("fleet-pnl")).toBe(`+${formatDecimalDynamic(new Decimal("10"), 4)}`);
         expect(text("fleet-unpriced")).toContain("1 unpriced");
     });
 

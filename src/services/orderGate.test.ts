@@ -33,6 +33,7 @@ import {
     assertGatePass,
     accountFingerprint,
     registerKillSwitch,
+    registerApiKeyRejected,
     registerBalanceBasis,
     registerActualPositionMode,
     registerRiskLimitCheck,
@@ -825,6 +826,33 @@ describe("orderGate — account state freshness", () => {
         const intent = openIntent();
         delete intent.displayed.accountStateAt;
         expect(orderGate.verify(intent).refusal?.field).toBe("accountState");
+    });
+
+    it("refuses a stamp ahead of the clock, and names no age (BUG-1056)", () => {
+        vi.setSystemTime(1_800_000_000_000);
+        const intent = openIntent();
+        intent.displayed.accountStateAt = Date.now() + 1;
+        const refusal = orderGate.verify(intent).refusal;
+        expect(refusal?.field).toBe("accountState");
+        expect(refusal?.messageKey).toBe("orderGate.clockChanged");
+        expect(refusal?.values?.age).toBe("∞");
+        vi.useRealTimers();
+    });
+
+    it("names no age for a read that was never stamped (BUG-1056)", () => {
+        const intent = openIntent();
+        intent.displayed.accountStateAt = undefined;
+        const refusal = orderGate.verify(intent).refusal;
+        expect(refusal?.messageKey).toBe("orderGate.stale");
+        expect(refusal?.values?.age).toBe("∞");
+    });
+
+    it.each([0, MAX_ACCOUNT_STATE_AGE_MS])("accepts a read %i ms old (BUG-1056)", (age) => {
+        vi.setSystemTime(1_800_000_000_000);
+        const intent = openIntent();
+        intent.displayed.accountStateAt = Date.now() - age;
+        expect(orderGate.verify(intent).approved).toBe(true);
+        vi.useRealTimers();
     });
 
     it("names the age and the limit, so the message can say them", () => {
@@ -1804,15 +1832,15 @@ describe("orderGate — invalidTpSl article", () => {
     }
 
     it.each([
-        ["takeProfit", "Order refused: the take profit price -5 is not valid for this long position with entry price 50000. The order was not sent."],
-        ["stopLoss", "Order refused: the stop loss price -5 is not valid for this long position with entry price 50000. The order was not sent."],
+        ["takeProfit", "Order refused: the take profit price -5 is not valid for this long position with entry price 50,000. The order was not sent."],
+        ["stopLoss", "Order refused: the stop loss price -5 is not valid for this long position with entry price 50,000. The order was not sent."],
     ])("renders the English %s refusal without a doubled article", (field, expected) => {
         expect(translateRefusal(invalidTpSlRefusal(field), catalogueT(enCatalogue))).toBe(expected);
     });
 
     it.each([
-        ["takeProfit", "Order abgelehnt: Der Take-Profit-Preis -5 ist für diese long-Position mit Einstiegskurs 50000 ungültig. Die Order wurde nicht gesendet."],
-        ["stopLoss", "Order abgelehnt: Der Stop-Loss-Preis -5 ist für diese long-Position mit Einstiegskurs 50000 ungültig. Die Order wurde nicht gesendet."],
+        ["takeProfit", "Order abgelehnt: Der Take-Profit-Preis -5 ist für diese long-Position mit Einstiegskurs 50,000 ungültig. Die Order wurde nicht gesendet."],
+        ["stopLoss", "Order abgelehnt: Der Stop-Loss-Preis -5 ist für diese long-Position mit Einstiegskurs 50,000 ungültig. Die Order wurde nicht gesendet."],
     ])("renders the German %s refusal without a doubled article", (field, expected) => {
         expect(translateRefusal(invalidTpSlRefusal(field), catalogueT(deCatalogue))).toBe(expected);
     });
@@ -1904,6 +1932,36 @@ describe("balance basis (BUG-0947)", () => {
         const intent = openIntent();
         intent.displayed.paperMode = true;
         expect(orderGate.verify(intent).checked).not.toContain("balanceBasis");
+    });
+});
+
+describe("rejected API key (BUG-1020)", () => {
+    beforeEach(() => registerApiKeyRejected(() => true));
+    afterEach(() => registerApiKeyRejected(null));
+
+    it("is the reason a live open is refused, ahead of an old account state", () => {
+        const intent = openIntent();
+        intent.displayed.accountStateAt = 0;
+        const verdict = orderGate.verify(intent);
+        expect(verdict.refusal?.messageKey).toBe("orderGate.apiKeyRejected");
+        expect(verdict.checked).toContain("apiKey");
+    });
+
+    it("leaves a paper open alone", () => {
+        const intent = openIntent();
+        intent.displayed.paperMode = true;
+        expect(orderGate.verify(intent).checked).not.toContain("apiKey");
+    });
+
+    it("lets a live close through", () => {
+        const verdict = orderGate.verify(reduceIntent());
+        expect(verdict.approved).toBe(true);
+        expect(verdict.checked).not.toContain("apiKey");
+    });
+
+    it("lets a live open pass once the key is accepted", () => {
+        registerApiKeyRejected(() => false);
+        expect(orderGate.verify(openIntent()).approved).toBe(true);
     });
 });
 
@@ -2056,6 +2114,22 @@ describe("orderGate — prospective margin ceiling on modifies (IDEA-0566)", () 
             messageKey: "orderGate.insufficientMargin",
             values: { limit: "6000", actual: "6500" },
         });
+    });
+
+    it("names a rejected API key when a modify enlarges the order, not when it shrinks it (BUG-1020)", () => {
+        registerApiKeyRejected(() => true);
+        try {
+            expect(orderGate.verify(enlargingModify()).refusal?.messageKey).toBe("orderGate.apiKeyRejected");
+            const smaller = enlargingModify({
+                previousQuantity: new Decimal("1"),
+                previousPrice: new Decimal("50000"),
+                modifyQuantity: new Decimal("0.5"),
+            });
+            smaller.payload.qty = "0.5";
+            expect(orderGate.verify(smaller).approved).toBe(true);
+        } finally {
+            registerApiKeyRejected(null);
+        }
     });
 
     it("enforces balanceBasis on manual live exposure-increasing modifies while exempting reduces, paper, and bot", () => {
@@ -2761,5 +2835,33 @@ describe("orderGate — BUG-0971 Bitunix close guards", () => {
 
         expect(verdict.approved).toBe(true);
         expect(verdict.refusal).toBeNull();
+    });
+});
+
+describe("BUG-1074 — figures in a refusal", () => {
+    const echo = (_key: string, options?: { values?: Record<string, string> }) => JSON.stringify(options?.values ?? {});
+
+    it("groups the amounts from 1,000 up", () => {
+        const values = { field: "availableMargin", limit: "65000.5", actual: "<= 1500" };
+        const text = translateRefusal({ messageKey: "orderGate.insufficientMargin", values }, echo);
+
+        expect(text).toContain('"limit":"65,000.5"');
+        expect(text).toContain('"actual":"<= 1,500"');
+        // What the audit log keeps stays unformatted.
+        expect(values.limit).toBe("65000.5");
+    });
+
+    it("leaves an id and a name as they are", () => {
+        const id = translateRefusal(
+            { messageKey: "orderGate.mismatch", values: { field: "positionId", expected: "12345678", actual: "87654321" } },
+            echo,
+        );
+        const name = translateRefusal(
+            { messageKey: "orderGate.mismatch", values: { field: "symbol", expected: "1000PEPEUSDT", actual: "BTCUSDT" } },
+            echo,
+        );
+
+        expect(id).toContain('"expected":"12345678"');
+        expect(name).toContain('"expected":"1000PEPEUSDT"');
     });
 });

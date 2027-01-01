@@ -17,9 +17,8 @@
 
 <script lang="ts">
     import { Decimal } from "decimal.js";
-    import { _, locale } from "../../../locales/i18n";
+    import { _ } from "../../../locales/i18n";
     import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
 
     interface PerformanceData {
         totalPnl?: number | null;
@@ -55,9 +54,8 @@
     // exact .xx5 tie the last digit can differ by one from Number#toFixed
     // (which rounds the binary float). Deliberate: half-up is the app-wide
     // display convention; the tie is pinned by a test.
-    let intlTag = $derived(intlTagFor($locale));
     function fixed(value: number, places: number, signed = false): string {
-        return formatDecimalFixed(new Decimal(value), places, intlTag, { signed });
+        return formatDecimalFixed(new Decimal(value), places, { signed });
     }
 
     // Sign of a figure after rounding to the places it is shown with, so a
@@ -241,7 +239,7 @@
 <style>
     .journal-statistics {
         background: var(--bg-tertiary);
-        border-radius: var(--border-radius);
+        border-radius: var(--radius-lg);
         padding: var(--space-6);
         margin-bottom: var(--space-6);
         box-shadow: var(--shadow-sm);
@@ -260,7 +258,7 @@
         justify-content: flex-end;
         align-items: center;
         width: 100%;
-        gap: 1.25rem;
+        gap: var(--space-5);
     }
 
     .stat-mini {
@@ -290,7 +288,7 @@
     .stats-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-        gap: 1rem;
+        gap: var(--space-4);
     }
 
     @media (max-width: 768px) {
@@ -302,11 +300,11 @@
     .stat-card {
         background: var(--bg-secondary);
         border: 1px solid var(--border-color);
-        border-radius: var(--border-radius);
+        border-radius: var(--radius-lg);
         padding: var(--space-4);
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: var(--space-2);
         transition:
             transform 0.2s ease,
             box-shadow 0.2s ease;

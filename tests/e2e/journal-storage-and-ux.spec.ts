@@ -450,3 +450,58 @@ test.describe("Journal Storage & UX (Real Browser E2E)", () => {
         await expect(page.locator("#journal-quota-dismiss")).toHaveCount(0);
     });
 });
+
+// BUG-1062 — the page-size menu was cut off by the table that holds it.
+for (const viewport of [
+    { name: "desktop", width: 1280, height: 720, rows: 1 },
+    { name: "desktop with many rows", width: 1280, height: 720, rows: 30 },
+    { name: "phone", width: 390, height: 740, rows: 1 },
+    // 200 % zoom leaves half the CSS pixels.
+    { name: "200 % zoom", width: 640, height: 360, rows: 1 },
+]) {
+    test(`every page size can be seen and chosen (${viewport.name})`, async ({ page }) => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        await setupDeterministicApp(page, {
+            legacyTrades: Array.from({ length: viewport.rows }, (_, i) =>
+                makeLegacyTrade(`page-size-${i}`, "BTCUSDT"),
+            ),
+        });
+        await openJournal(page);
+
+        const field = page.getByRole("combobox", { name: "Items per page" });
+        await field.click();
+        const options = page.getByRole("listbox", { name: "Items per page" }).getByRole("option");
+        const count = await options.count();
+        expect(count).toBeGreaterThan(1);
+
+        // Clicking alone proves nothing: Playwright scrolls a clipping
+        // container to reach a target, which a trader cannot do.
+        for (const index of [0, count - 1]) {
+            const reachable = await options.nth(index).evaluate((option) => {
+                option.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" } as ScrollIntoViewOptions);
+                const box = option.getBoundingClientRect();
+                const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                return hit === option;
+            });
+            expect(reachable).toBe(true);
+        }
+
+        const last = await options.nth(count - 1).getAttribute("data-value");
+        await options.nth(count - 1).click();
+        await expect(field).toHaveAttribute("data-value", last!);
+
+        // Keyboard: Escape closes, arrows and Enter choose, focus stays put.
+        // The pointer would otherwise pick the option under it in the reopened list.
+        await page.mouse.move(0, 0);
+        await field.focus();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Escape");
+        await expect(options).toHaveCount(0);
+        await expect(field).toBeFocused();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Home");
+        await page.keyboard.press("Enter");
+        await expect(field).not.toHaveAttribute("data-value", last!);
+        await expect(field).toBeFocused();
+    });
+}

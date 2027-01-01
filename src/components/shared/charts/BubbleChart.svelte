@@ -27,7 +27,8 @@
   } from "chart.js";
   import InfoTip from "../InfoTip.svelte";
   import { throttle } from "lodash-es";
-  import { readCssColor } from "../../../lib/themeColors";
+  import { applyChartDefaults, themedChartColors } from "../../../lib/chart/chartJsTheme";
+  import { uiState } from "../../../stores/ui.svelte";
 
   Chart.register(LinearScale, PointElement, ChartTooltip, Legend);
 
@@ -54,6 +55,9 @@
   let canvas: HTMLCanvasElement;
   let chart: Chart | null = null;
 
+  let theme = $derived(themedChartColors(uiState.currentTheme));
+  $effect.pre(() => applyChartDefaults(theme));
+
   let options = $derived({
     responsive: true,
     maintainAspectRatio: false,
@@ -64,7 +68,7 @@
       title: {
         display: !!title,
         text: title,
-        color: readCssColor("--text-secondary", "#94a3b8"),
+        color: theme.text,
       },
       tooltip: {
         callbacks: {
@@ -81,26 +85,26 @@
         title: {
           display: !!xLabel,
           text: xLabel,
-          color: readCssColor("--text-tertiary", "#64748b"),
+          color: theme.muted,
         },
         grid: {
-          color: "rgba(148, 163, 184, 0.1)",
+          color: theme.grid,
         },
         ticks: {
-          color: readCssColor("--text-secondary", "#94a3b8"),
+          color: theme.text,
         },
       },
       y: {
         title: {
           display: !!yLabel,
           text: yLabel,
-          color: readCssColor("--text-tertiary", "#64748b"),
+          color: theme.muted,
         },
         grid: {
-          color: "rgba(148, 163, 184, 0.1)",
+          color: theme.grid,
         },
         ticks: {
-          color: readCssColor("--text-secondary", "#94a3b8"),
+          color: theme.text,
         },
       },
     },
@@ -133,11 +137,14 @@
   }, 250);
 
   $effect(() => {
+    // Read here: inside the throttle a delayed call would track nothing.
+    void data;
+    void options;
     throttledChartUpdate();
   });
 </script>
 
-<div class="w-full h-full min-h-[200px] relative">
+<div class="w-full h-full min-h-[var(--chart-min-height)] relative">
   {#if description}
     <div class="absolute bottom-[-10px] left-[-10px] z-10 p-2">
       <InfoTip text={description} />

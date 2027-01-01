@@ -414,6 +414,14 @@ class AccountVerificationStore {
         };
     }
 
+    /**
+     * A sequence number for a read that claims nothing and shows no
+     * `verifying`: the regular balance poll, which records only a change.
+     */
+    issueSeq(): number {
+        return ++this.seq;
+    }
+
     /** Whether a read that will record a verdict is already in flight. */
     isVerificationInFlight(subject: VerificationSubject): boolean {
         return (this.claims[recordKey(subject)] ?? []).length > 0;

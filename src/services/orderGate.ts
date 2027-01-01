@@ -49,6 +49,7 @@
  * for why the DOM variant was rejected.
  */
 
+import { groupRefusalFigures } from "../lib/i18n/formatDecimal";
 import { Decimal } from "decimal.js";
 import {
     normalizePositionSide,
@@ -678,6 +679,13 @@ export function registerBalanceBasis(fn: (() => Decimal | null) | null): void {
     balanceBasis = fn;
 }
 
+/** BUG-1020 — whether the venue rejects the active API key. Registered by `liveBalanceSync`. */
+let apiKeyRejected: (() => boolean) | null = null;
+
+export function registerApiKeyRejected(fn: (() => boolean) | null): void {
+    apiKeyRejected = fn;
+}
+
 /**
  * BUG-1005 — the actual Bitunix position mode for the position a close names,
  * resolved from the position's and the account's state by the same rule the
@@ -780,6 +788,17 @@ export function registerConfirmationCheck(fn: ConfirmationCheck | null): void {
  * the staleness, leaving the refresh to the caller.
  */
 export const MAX_ACCOUNT_STATE_AGE_MS = 60_000;
+
+/**
+ * Whether an account read stamped `at` is recent enough to rely on. The one
+ * rule for the gate, the order panel and the position mode (BUG-1056). A stamp
+ * ahead of the clock (the clock was set back) has no known age.
+ */
+export function isAccountStateCurrent(at: number | undefined): boolean {
+    if (at === undefined) return false;
+    const age = Date.now() - at;
+    return age >= 0 && age <= MAX_ACCOUNT_STATE_AGE_MS;
+}
 
 /**
  * Relative component of the size window: the floor under the downward
@@ -1507,6 +1526,7 @@ class OrderGate {
         }
         if (intent.kind !== "open" && intent.kind !== "add" && intent.kind !== "grid") return null;
         return (
+            this.checkApiKey(intent, checked) ??
             this.checkAccountState(intent, checked) ??
             this.checkBalanceBasis(intent, checked) ??
             this.checkMargin(intent, checked)
@@ -1572,6 +1592,9 @@ class OrderGate {
         if (required !== null && required.lte(0)) {
             return null;
         }
+
+        const keyRefusal = this.checkApiKey(intent, checked);
+        if (keyRefusal) return keyRefusal;
 
         // BUG-0947 parity: manual live exposure-increasing modifies require a
         // confirmed, fresh, account-epoch-matched balance basis when registered,
@@ -1971,6 +1994,20 @@ class OrderGate {
         }
 
         return null;
+    }
+
+    /**
+     * BUG-1020 — a rejected key is the reason a live order that adds risk is
+     * refused, not the old account data that follows from it. Reached and
+     * exempt like `checkBalanceBasis`: a bot's order goes out and the venue
+     * answers it.
+     */
+    private checkApiKey(intent: OrderIntent, checked: string[]): OrderRefusal | null {
+        if (intent.kind === "grid" || intent.origin === "bot" || intent.displayed.paperMode === true) return null;
+        if (apiKeyRejected === null) return null;
+        checked.push("apiKey");
+        if (!apiKeyRejected()) return null;
+        return { field: "account", reason: "stale", messageKey: "orderGate.apiKeyRejected", values: {} };
     }
 
     /**
@@ -2437,18 +2474,19 @@ class OrderGate {
             // `assertGatePass` re-reads the real mode at transmit time and
             // refuses a pass whose paperMode disagrees.
             if (displayed.paperMode === true) return null;
-            const age =
-                displayed.accountStateAt === undefined
-                    ? Number.POSITIVE_INFINITY
-                    : Date.now() - displayed.accountStateAt;
-            if (!(age <= MAX_ACCOUNT_STATE_AGE_MS)) {
+            if (!isAccountStateCurrent(displayed.accountStateAt)) {
+                // No stamp, or one ahead of the clock: there is no age to name.
+                const age =
+                    displayed.accountStateAt === undefined
+                        ? Number.NaN
+                        : Date.now() - displayed.accountStateAt;
                 return {
                     field: "accountState",
                     reason: "stale",
-                    messageKey: "orderGate.stale",
+                    messageKey: age < 0 ? "orderGate.clockChanged" : "orderGate.stale",
                     values: {
                         field: "accountState",
-                        age: Number.isFinite(age) ? String(Math.round(age / 1000)) : "∞",
+                        age: age >= 0 ? String(Math.round(age / 1000)) : "∞",
                         max: String(Math.round(MAX_ACCOUNT_STATE_AGE_MS / 1000)),
                     },
                 };
@@ -2895,10 +2933,11 @@ export function translateRefusalBareField(
  * position size" is what the trader needs to read.
  */
 export function translateRefusal(
-    refusal: OrderRefusal,
+    refusal: Pick<OrderRefusal, "messageKey" | "values">,
     t: (key: string, options?: { values?: Record<string, string> }) => string,
 ): string {
-    const values = { ...refusal.values };
+    // BUG-1074 — grouped here, for reading; before the field name is translated.
+    const values = groupRefusalFigures(refusal.values);
     if (values.field) {
         // The TP/SL templates supply their own article ("the {field} price"),
         // so they take the bare label while every other template keeps the

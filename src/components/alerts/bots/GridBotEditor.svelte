@@ -24,6 +24,8 @@
 -->
 
 <script lang="ts">
+    import { decimalText } from "../../../utils/inputUtils";
+    import { fromAction } from "svelte/attachments";
     import { flushSync, untrack } from "svelte";
     import { Decimal } from "decimal.js";
     import { logger } from "../../../services/logger";
@@ -31,9 +33,7 @@
     import GridBacktestPanel from "./GridBacktestPanel.svelte";
     import GridRiskPanel from "./GridRiskPanel.svelte";
     import InfoTip from "../../shared/InfoTip.svelte";
-    import { locale as appLocale } from "../../../locales/i18n";
-    import { intlTagFor } from "../../../lib/i18n/intlTag";
-    import { formatDecimalFixed } from "../../../lib/i18n/formatDecimal";
+    import { formatDecimalFixed, groupThousands } from "../../../lib/i18n/formatDecimal";
     import type { GridBacktestCacheOutcome } from "../../../services/alertEngine/gridBacktestOnCache";
     import {
         GRID_BACKTEST_DEFAULT_DAYS,
@@ -543,14 +543,13 @@
         }),
     );
 
-    let intlTag = $derived(intlTagFor($appLocale));
 
     function formatDec(value: Decimal, dp = 2): string {
-        return formatDecimalFixed(value, dp, intlTag, { rounding: Decimal.ROUND_HALF_UP });
+        return formatDecimalFixed(value, dp, { rounding: Decimal.ROUND_HALF_UP });
     }
 
     function formatPct(value: Decimal): string {
-        return formatDecimalFixed(value, 3, intlTag, { rounding: Decimal.ROUND_HALF_UP });
+        return formatDecimalFixed(value, 3, { rounding: Decimal.ROUND_HALF_UP });
     }
 
     function applyAtrSuggestion(): void {
@@ -647,6 +646,28 @@
         );
     }
 
+    /**
+     * BUG-1029 - the core reads a number it cannot parse as an unknown field
+     * without a name, so the form names the field itself.
+     */
+    function unreadableNumber(): { field: string; title: string } | null {
+        const fields = [
+            { raw: quoteBudget, field: `${idPrefix}-budget`, title: "settings.automation.grid.quoteBudget" },
+            { raw: triggerRow?.value, field: `${idPrefix}-trigger-value`, title: "settings.automation.grid.startTriggerTitle" },
+            { raw: trendRow?.value, field: `${idPrefix}-trend-value`, title: "settings.automation.grid.trendFilterTitle" },
+            ...stopOutRows.map((row, i) => ({
+                raw: row.value,
+                field: `${idPrefix}-stopout-${i}-value`,
+                title: "settings.automation.grid.stopOutTitle",
+            })),
+        ];
+        // An empty field has its own message further down. The pattern is the
+        // core's number grammar (rust_decimal): signs, exponents, underscores.
+        const readable = /^[+-]?(\d[\d_]*(\.[\d_]*)?|\.\d[\d_]*)([eE][+-]?\d+)?$/;
+        const bad = fields.find((f) => f.raw?.trim() && !readable.test(f.raw.trim()));
+        return bad ?? null;
+    }
+
     function assembleAndValidate(): GridDocument | null {
         refusalMessage = null;
         refusalField = null;
@@ -654,6 +675,12 @@
         if (!normalizedSym) {
             refusalField = `${idPrefix}-symbol`;
             refusalMessage = t("settings.automation.editor.symbolRequired");
+            return null;
+        }
+        const unreadable = unreadableNumber();
+        if (unreadable !== null) {
+            refusalField = unreadable.field;
+            refusalMessage = t("rules.refusal.invalidDecimal", { field: t(unreadable.title) });
             return null;
         }
         if (
@@ -695,7 +722,7 @@
             if (!trailMaxShiftsValid) {
                 refusalField = `${idPrefix}-trail-max`;
                 refusalMessage = t("settings.automation.grid.trailingMaxShiftsInvalid", {
-                    max: MAX_TRAIL_SHIFTS,
+                    max: groupThousands(String(MAX_TRAIL_SHIFTS)),
                 });
                 return null;
             }
@@ -1109,6 +1136,7 @@
                 id={`${idPrefix}-lower`}
                 type="text"
                 inputmode="decimal"
+                {@attach fromAction(decimalText, () => lowerPrice)}
                 bind:value={lowerPrice}
                 aria-invalid={refusalField === `${idPrefix}-lower` ? "true" : "false"}
                 aria-describedby={describedBy(`${idPrefix}-lower`)}
@@ -1123,6 +1151,7 @@
                 id={`${idPrefix}-upper`}
                 type="text"
                 inputmode="decimal"
+                {@attach fromAction(decimalText, () => upperPrice)}
                 bind:value={upperPrice}
                 class="w-full min-w-0 rounded border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1.5 text-[var(--text-primary)]"
             />
@@ -1140,6 +1169,7 @@
                         id={`${idPrefix}-below`}
                         type="text"
                         inputmode="decimal"
+                        {@attach fromAction(decimalText, () => belowPct)}
                         bind:value={belowPct}
                         aria-invalid={refusalField === `${idPrefix}-below` ? "true" : "false"}
                         aria-describedby={describedBy(`${idPrefix}-below`)}
@@ -1151,6 +1181,7 @@
                         id={`${idPrefix}-above`}
                         type="text"
                         inputmode="decimal"
+                        {@attach fromAction(decimalText, () => abovePct)}
                         bind:value={abovePct}
                         aria-invalid={refusalField === `${idPrefix}-above` ? "true" : "false"}
                         aria-describedby={describedBy(`${idPrefix}-above`)}
@@ -1162,6 +1193,7 @@
                         id={`${idPrefix}-stop`}
                         type="text"
                         inputmode="decimal"
+                        {@attach fromAction(decimalText, () => stopPct)}
                         bind:value={stopPct}
                         aria-invalid={refusalField === `${idPrefix}-stop` ? "true" : "false"}
                         aria-describedby={describedBy(`${idPrefix}-stop`)}
@@ -1179,6 +1211,7 @@
                 id={`${idPrefix}-levels`}
                 type="text"
                 inputmode="numeric"
+                {@attach fromAction(decimalText, () => levelCountRaw)}
                 bind:value={levelCountRaw}
                 aria-invalid={refusalField === `${idPrefix}-levels` ? "true" : "false"}
                 aria-describedby={describedBy(`${idPrefix}-levels`)}
@@ -1219,6 +1252,7 @@
                 id={`${idPrefix}-budget`}
                 type="text"
                 inputmode="decimal"
+                {@attach fromAction(decimalText, () => quoteBudget)}
                 bind:value={quoteBudget}
                 aria-invalid={refusalField === `${idPrefix}-budget` ? "true" : "false"}
                 aria-describedby={describedBy(`${idPrefix}-budget`)}
@@ -1233,6 +1267,7 @@
                 id={`${idPrefix}-leverage`}
                 type="text"
                 inputmode="numeric"
+                {@attach fromAction(decimalText, () => leverageRaw)}
                 value={leverageRaw}
                 oninput={(event) => (leverageTyped = event.currentTarget.value)}
                 aria-invalid={refusalField === `${idPrefix}-leverage` || !leverageValid ? "true" : "false"}
@@ -1291,8 +1326,8 @@
             data-testid="grid-step-rounding-notice"
         >
             {t("settings.automation.grid.stepRoundingNotice", {
-                lower: preview.effectiveLower.toFixed(),
-                upper: preview.effectiveUpper.toFixed(),
+                lower: formatDecimalFixed(preview.effectiveLower, preview.effectiveLower.decimalPlaces()),
+                upper: formatDecimalFixed(preview.effectiveUpper, preview.effectiveUpper.decimalPlaces()),
             })}
         </p>
     {/if}
@@ -1375,6 +1410,7 @@
                                 id={`${idPrefix}-trigger-value`}
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => triggerRow?.value)}
                                 bind:value={triggerRow.value}
                                 aria-invalid={refusalField === `${idPrefix}-trigger-value` ? "true" : "false"}
                                 aria-describedby={describedBy(`${idPrefix}-trigger-value`)}
@@ -1438,6 +1474,7 @@
                         id={`${idPrefix}-trail-max`}
                         type="text"
                         inputmode="numeric"
+                        {@attach fromAction(decimalText, () => trailMaxShiftsRaw)}
                         bind:value={trailMaxShiftsRaw}
                         data-testid="grid-trail-max"
                         aria-invalid={refusalField === `${idPrefix}-trail-max` || !trailMaxShiftsValid ? "true" : "false"}
@@ -1454,6 +1491,7 @@
                         id={`${idPrefix}-trail-limit`}
                         type="text"
                         inputmode="decimal"
+                        {@attach fromAction(decimalText, () => trailLimitRaw)}
                         bind:value={trailLimitRaw}
                         data-testid="grid-trail-limit"
                         aria-invalid={refusalField === `${idPrefix}-trail-limit` ? "true" : "false"}
@@ -1470,8 +1508,9 @@
                     {:else}
                         {t("settings.automation.grid.trailingReach", {
                             shifts: trailReach.shifts,
-                            lower: trailReach.lower.toSignificantDigits(8).toString(),
-                            upper: trailReach.upper.toSignificantDigits(8).toString(),
+                            shown: groupThousands(String(trailReach.shifts)),
+                            lower: groupThousands(trailReach.lower.toSignificantDigits(8).toString()),
+                            upper: groupThousands(trailReach.upper.toSignificantDigits(8).toString()),
                         })}
                     {/if}
                 </p>
@@ -1545,6 +1584,7 @@
                                 id={`${idPrefix}-trend-value`}
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => trendRow?.value)}
                                 bind:value={trendRow.value}
                                 aria-invalid={refusalField === `${idPrefix}-trend-value` ? "true" : "false"}
                                 aria-describedby={describedBy(`${idPrefix}-trend-value`)}
@@ -1622,6 +1662,7 @@
                                 id={`${idPrefix}-stopout-${idx}-value`}
                                 type="text"
                                 inputmode="decimal"
+                                {@attach fromAction(decimalText, () => row.value)}
                                 bind:value={row.value}
                                 aria-invalid={refusalField === `${idPrefix}-stopout-${idx}-value` ? "true" : "false"}
                                 aria-describedby={describedBy(`${idPrefix}-stopout-${idx}-value`)}
@@ -1717,7 +1758,7 @@
                 {#if liq.beforeStopOut && stopPrice}
                     <li>
                         {t("settings.automation.grid.liquidationBeforeStop", {
-                            stopPrice: stopPrice.toFixed(),
+                            stopPrice: formatDecimalFixed(stopPrice, stopPrice.decimalPlaces()),
                         })}
                     </li>
                 {/if}
@@ -1782,7 +1823,7 @@
                           })}
                 </dd>
                 <dt>{t("settings.automation.grid.tileBudget")}</dt>
-                <dd data-testid="grid-start-fact-budget">{doc.sizing.amount} USDT</dd>
+                <dd data-testid="grid-start-fact-budget">{groupThousands(doc.sizing.amount)} USDT</dd>
                 <dt>{t("settings.automation.grid.leverage")}</dt>
                 <dd data-testid="grid-start-fact-leverage">{doc.leverage ? `${doc.leverage}x` : "—"}</dd>
             </dl>

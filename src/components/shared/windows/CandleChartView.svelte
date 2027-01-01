@@ -32,6 +32,7 @@
     import { Decimal } from "decimal.js";
     import { get } from "svelte/store";
     import { IndicatorLayer, type IndicatorPaneInfo } from "../../../lib/chart/indicatorLayer";
+    import { CHART_TOKENS, chartColor, type ChartColorUse, type ChartToken } from "../../../lib/chart/chartColors";
     import type { DrawingChartBridge } from "../../../lib/chart/drawings/geometry";
     import type { DrawingKind } from "../../../lib/chart/drawings/types";
     import { drawingStore } from "../../../stores/drawings.svelte";
@@ -81,7 +82,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         buildPendingOrdersQueryParams,
         buildPositionsQueryParams,
     } from "../../../utils/exchange/venueQueries";
-    import { unwrapApiEnvelope, formatDynamicDecimal, deriveTickSizeFromPrice } from "../../../utils/utils";
+    import { unwrapApiEnvelope, deriveTickSizeFromPrice } from "../../../utils/utils";
+    import { formatDecimalDynamic, formatDecimalFixed, groupRefusalFigures, groupThousands } from "../../../lib/i18n/formatDecimal";
     import {
         buildAxisFormatters,
         formatCountdown,
@@ -95,6 +97,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         type GridLevelLineInput,
         type TpSlKind,
     } from "../../../services/chart/priceLineManager";
+  import { levelKindOf, levelQuantity, ownerOf, triggerOf } from "../../../services/chart/tpSlLevels";
     import { parseGridOrderClientId } from "../../../lib/calculators/gridEditorPreview";
     import {
         resolveTpSlOrderId,
@@ -335,7 +338,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     let alertMenuPriceLabel = $derived(
         alertMenu === null
             ? ""
-            : new Decimal(alertMenu.price).toFixed(priceDecimals()),
+            : formatDecimalFixed(new Decimal(alertMenu.price), priceDecimals()),
     );
 
     $effect(() => {
@@ -507,15 +510,25 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         }
     }
 
+    // getVar() is not reactive: the price-line effect reads this to recolour.
+    let themeVersion = $state(0);
+
     // Dynamic Theme Update using MutationObserver
     onMount(() => {
         if (typeof window === "undefined") return;
 
         let frameId: number;
+        // Background and glass sliders also write to <html>. Recolouring
+        // rebuilds every indicator, so it needs a changed chart colour.
+        let applied = "";
         const observer = new MutationObserver(() => {
             cancelAnimationFrame(frameId);
             frameId = requestAnimationFrame(() => {
+                const colours = CHART_TOKENS.map(getVar).join("|");
+                if (colours === applied) return;
                 updateColors();
+                applied = colours;
+                themeVersion++;
             });
         });
 
@@ -534,27 +547,28 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         if (!chartContainer) return;
 
         // Initial Colors (Fallback)
-        const textColor = getVar("--text-secondary") || "#d1d4dc";
+        const textColor = themed("--text-secondary", "chartText");
         chart = createChart(chartContainer, {
             layout: {
                 background: { type: ColorType.Solid, color: "transparent" },
                 textColor: textColor,
+                panes: { separatorColor: themed("--border-color") },
                 fontFamily: "Inter, sans-serif",
             },
             grid: {
                 vertLines: {
                     color:
-                        getVar("--border-color") || "rgba(255, 255, 255, 0.05)",
+                        themed("--border-color", "initialGrid"),
                 },
                 horzLines: {
                     color:
-                        getVar("--border-color") || "rgba(255, 255, 255, 0.05)",
+                        themed("--border-color", "initialGrid"),
                 },
             },
             rightPriceScale: {
                 visible: win.showRightScale ?? true,
                 borderColor:
-                    getVar("--border-color") || "rgba(255, 255, 255, 0.1)",
+                    themed("--border-color"),
                 scaleMargins: {
                     top: 0.1,
                     bottom: 0.2,
@@ -564,7 +578,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             },
             timeScale: {
                 borderColor:
-                    getVar("--border-color") || "rgba(255, 255, 255, 0.1)",
+                    themed("--border-color"),
                 timeVisible: true,
                 secondsVisible: false,
             },
@@ -572,12 +586,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                 mode: 0,
                 vertLine: {
                     color:
-                        getVar("--text-tertiary") || "rgba(255, 255, 255, 0.2)",
+                        themed("--text-tertiary", "crosshair"),
                     labelBackgroundColor: getVar("--accent-color"),
                 },
                 horzLine: {
                     color:
-                        getVar("--text-tertiary") || "rgba(255, 255, 255, 0.2)",
+                        themed("--text-tertiary", "crosshair"),
                     labelBackgroundColor: getVar("--accent-color"),
                 },
             },
@@ -586,11 +600,13 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         });
 
         candleSeries = chart.addSeries(CandlestickSeries, {
-            upColor: getVar("--success-color") || "#26a69a",
-            downColor: getVar("--danger-color") || "#ef5350",
+            upColor: themed("--success-color"),
+            downColor: themed("--danger-color"),
             borderVisible: false,
-            wickUpColor: getVar("--success-color") || "#26a69a",
-            wickDownColor: getVar("--danger-color") || "#ef5350",
+            borderUpColor: themed("--success-color"),
+            borderDownColor: themed("--danger-color"),
+            wickUpColor: themed("--success-color"),
+            wickDownColor: themed("--danger-color"),
             // FEAT-0247's priceLineManager draws its own explicit Entry/Liq/
             // B/E/TP/SL lines — the series' own default last-value line would
             // just duplicate/clutter those.
@@ -653,8 +669,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             bridge: () => drawingBridge,
             preview: () => drawingManager?.previewDrawing() ?? null,
             colors: () => ({
-                line: getVar("--text-secondary") || "#787b86",
-                selected: getVar("--accent-color") || "#2962ff",
+                line: themed("--text-secondary"),
+                selected: themed("--accent-color"),
             }),
         });
         candleSeries.attachPrimitive(drawingPrimitive);
@@ -878,9 +894,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         if (side !== null && refusal === null) return true;
         toastService.error(
             refusal
-                ? get(_)(refusal.messageKey, { values: refusal.values })
+                ? get(_)(refusal.messageKey, { values: groupRefusalFigures(refusal.values) })
                 : get(_)("orderGate.invalidTpSlLevel", {
-                      values: { field, actual: price.toString() },
+                      values: { field, actual: groupThousands(price.toString()) },
                   }),
         );
         priceLineManager?.restoreLine(kind);
@@ -945,14 +961,10 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             return;
         }
         const baseId = resolvedId.orderId;
-        // BUG-0385: `plansFor()` is keyed by symbol alone, so when a position
-        // plan and a pending bracket coexist it can return the *other* plan —
-        // and the store can even shift between mousedown and mouseup. Only
-        // trust a plan that actually owns the dragged line; otherwise the base
-        // id recovered from the dragged line is authoritative.
-        const plans = tpSlState.plansFor(normalizedSymbol);
-        const plan = kind === "takeProfit" ? plans.profit : plans.loss;
         /*
+         * BUG-0385 / BUG-1058: several plans can rest on one symbol, so only the
+         * stored row of the dragged line speaks for it.
+         *
          * BUG-0662: the validation context is resolved from the **plan**, never
          * from "the symbol's only position". The previous order — try the
          * single candidate first, consult the plan only when the symbol was
@@ -968,14 +980,13 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
          * wrong context checks itself.
          */
         const candidates = accountState.positions.filter((p) => p.symbol === normalizedSymbol);
-        const owningPlan = plan?.sourceOrderId === baseId ? plan : undefined;
         let position: (typeof candidates)[number] | undefined;
-        if (owningPlan?.positionId !== undefined && owningPlan.positionId !== null) {
+        if (storedRow?.positionId) {
             // Proof: the plan names its position. If that position is gone the
             // plan is stale and there is nothing to validate against — the
             // pre-check below refuses with the invalidTpSl toast rather than
             // measuring the drop against some other position.
-            const wanted = String(owningPlan.positionId);
+            const wanted = String(storedRow.positionId);
             position = candidates.find((p) => String(p.positionId) === wanted);
         } else if (candidates.length === 1) {
             // No positionId to go on — the venue does not always return one —
@@ -1219,6 +1230,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     });
 
     // Helper to resolve CSS variables
+    const themed = (token: ChartToken, use?: ChartColorUse) => chartColor(token, getVar, use);
+
     function getVar(name: string): string {
         if (typeof window === "undefined") return "";
         return getComputedStyle(document.documentElement)
@@ -1287,15 +1300,16 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     function updateColors() {
         if (!chart || !candleSeries) return;
 
-        const success = getVar("--success-color") || "#26a69a";
-        const danger = getVar("--danger-color") || "#ef5350";
-        const text = getVar("--text-secondary") || "#d1d4dc";
-        const accent = getVar("--accent-color") || "#2962ff";
-        const border = getVar("--border-color") || "rgba(255, 255, 255, 0.1)";
+        const success = themed("--success-color");
+        const danger = themed("--danger-color");
+        const text = themed("--text-secondary", "chartText");
+        const accent = themed("--accent-color");
+        const border = themed("--border-color");
 
         chart.applyOptions({
             layout: {
                 textColor: text,
+                panes: { separatorColor: border },
             },
             grid: {
                 vertLines: { color: border },
@@ -1306,12 +1320,12 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             crosshair: {
                 vertLine: {
                     color:
-                        getVar("--text-tertiary") || "rgba(255, 255, 255, 0.2)",
+                        themed("--text-tertiary", "crosshair"),
                     labelBackgroundColor: accent,
                 },
                 horzLine: {
                     color:
-                        getVar("--text-tertiary") || "rgba(255, 255, 255, 0.2)",
+                        themed("--text-tertiary", "crosshair"),
                     labelBackgroundColor: accent,
                 },
             },
@@ -1320,6 +1334,8 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         candleSeries.applyOptions({
             upColor: success,
             downColor: danger,
+            borderUpColor: success,
+            borderDownColor: danger,
             wickUpColor: success,
             wickDownColor: danger,
         });
@@ -1500,7 +1516,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                                         normalizeSymbol(symbol, "bitunix")
                                     ]?.quotePrecision,
                                 );
-                                win.currentPrice = formatDynamicDecimal(
+                                win.currentPrice = formatDecimalDynamic(
                                     currentLastKline.close,
                                     decimals,
                                 );
@@ -1664,10 +1680,32 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
         // re-runs once the chart mounts and `priceLineManager` stops being
         // null — the manager itself is a plain field, not a rune.
         if (!candleSeries || !priceLineManager) return;
+        void themeVersion;
 
         const normalized = normalizeSymbol(symbol, "bitunix");
         const position = accountState.positions.find((p) => p.symbol === normalized);
-        const plans = tpSlState.plansFor(normalized);
+        const symbolPositions = accountState.positions.filter((p) => p.symbol === normalized);
+        const symbolPlans = tpSlState.ordersFor(normalized);
+        // Both sides can hold levels only on a hedge account.
+        const nameSides =
+            accountState.positionMode === "HEDGE" || new Set(symbolPositions.map((p) => p.side)).size > 1;
+        const sideNames = { long: $_("chart.lines.long"), short: $_("chart.lines.short") };
+        const levels = symbolPlans.flatMap((plan) => {
+            const kind = levelKindOf(plan);
+            const triggerPrice = triggerOf(plan);
+            if (!kind || !triggerPrice) return [];
+            const owner = ownerOf(plan, symbolPositions) ?? null;
+            return [
+                {
+                    orderId: plan.orderId,
+                    kind,
+                    triggerPrice,
+                    owner,
+                    quantity: owner ? levelQuantity(plan, symbolPlans, owner.size) : null,
+                    ...(owner && nameSides ? { sideName: sideNames[owner.side] } : {}),
+                },
+            ];
+        });
         // FEAT-0820 — track grid store updates and read paper grid levels via the
         // paperAccountFeed seam so no extra uphill module edges are introduced.
         void gridOverlayTick;
@@ -1783,15 +1821,9 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                           entryPrice: position.entryPrice,
                           liquidationPrice: position.liquidationPrice,
                           breakEvenPrice: position.breakEvenPrice,
-                          size: position.size,
                       }
                     : null,
-                takeProfit: plans.profit
-                    ? { orderId: plans.profit.orderId, triggerPrice: new Decimal(plans.profit.triggerPrice) }
-                    : null,
-                stopLoss: plans.loss
-                    ? { orderId: plans.loss.orderId, triggerPrice: new Decimal(plans.loss.triggerPrice) }
-                    : null,
+                levels,
                 pendingOrders,
                 gridLevels,
                 tickSize,
@@ -1803,13 +1835,13 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                     // currently underwater, green means it's in profit —
                     // the same signal a trader reads off the PnL number.
                     entry: position?.unrealizedPnl.isNegative()
-                        ? getVar("--danger-color") || "#ef5350"
-                        : getVar("--success-color") || "#26a69a",
-                    liquidation: getVar("--danger-color") || "#ef5350",
-                    breakEven: getVar("--warning-color") || "#ffb300",
-                    takeProfit: getVar("--success-color") || "#26a69a",
-                    stopLoss: getVar("--danger-color") || "#ef5350",
-                    pendingOrder: getVar("--text-secondary") || "#787b86",
+                        ? themed("--danger-color")
+                        : themed("--success-color"),
+                    liquidation: themed("--danger-color"),
+                    breakEven: themed("--warning-color"),
+                    takeProfit: themed("--success-color"),
+                    stopLoss: themed("--danger-color"),
+                    pendingOrder: themed("--text-secondary"),
                     gridResting: getVar("--text-secondary"),
                     gridFilled: getVar("--accent-color"),
                 },
@@ -1828,7 +1860,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
             <div class="flex justify-between items-center border-b border-[var(--border-color)] pb-2">
                 <span class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">{$_("settings.trading.selectPeriod")}</span>
                 <div class="flex items-center gap-2">
-                    <span class="text-[10px] text-[var(--warning-ink)] font-mono">
+                    <span class="text-10px text-[var(--warning-ink)] font-mono">
                         {settingsState.favoriteTimeframes?.length || 0}/10 ★
                     </span>
                     <button
@@ -2060,7 +2092,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
                         class="w-3 h-3 border-2 border-[var(--accent-ink)] border-t-transparent rounded-full animate-spin"
                     ></div>
                     <span
-                        class="text-[10px] text-[var(--text-secondary)] font-mono"
+                        class="text-10px text-[var(--text-secondary)] font-mono"
                         >{$_("chartView.loadingHistory")}</span
                     >
                 </div>
@@ -2095,7 +2127,7 @@ import { pendingOrdersReadOrder, positionsReadOrder } from "../../../services/ac
     }
 
     .chart-container :global(.tv-lightweight-charts) {
-        border-radius: 0 0 12px 12px;
+        border-radius: 0 0 var(--radius-xl) var(--radius-xl);
         /* Pin the chart above the optional watermark overlay: when the
            watermark {#if} block mounts later than the chart, Svelte inserts
            it before the template anchors - i.e. after the chart's appended

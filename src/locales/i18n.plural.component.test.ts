@@ -18,7 +18,7 @@
 
 /**
  * The CSV import confirmation promised a choice its message could not make:
- * `Import {count} trades?` rendered "Import 1 trades?". The copy is an ICU
+ * `Import {count} trades?` rendered "Import 1 trades". The copy is an ICU
  * plural now, and this pins both categories in both languages through the real
  * dictionary — the mocked component tests cannot see a formatting change.
  *
@@ -49,15 +49,18 @@ afterEach(async () => {
     await useLocale("en");
 });
 
-describe("modals.import.message plural", () => {
+describe("modals.import.confirm plural", () => {
     it("names a single imported trade in the singular (en)", () => {
         const t = get(_);
 
-        expect(t("modals.import.message", { values: { count: 1 } })).toBe(
-            "Import 1 trade?",
+        expect(t("modals.import.confirm", { values: { count: 1, shown: "1" } })).toBe(
+            "Import 1 trade",
         );
-        expect(t("modals.import.message", { values: { count: 2 } })).toBe(
-            "Import 2 trades?",
+        expect(t("modals.import.confirm", { values: { count: 2, shown: "2" } })).toBe(
+            "Import 2 trades",
+        );
+        expect(t("modals.import.confirm", { values: { count: 1234, shown: "1,234" } })).toBe(
+            "Import 1,234 trades",
         );
     });
 
@@ -65,11 +68,39 @@ describe("modals.import.message plural", () => {
         await useLocale("de");
         const t = get(_);
 
-        expect(t("modals.import.message", { values: { count: 1 } })).toBe(
-            "1 Trade importieren?",
+        expect(t("modals.import.confirm", { values: { count: 1, shown: "1" } })).toBe(
+            "1 Trade importieren",
         );
-        expect(t("modals.import.message", { values: { count: 2 } })).toBe(
-            "2 Trades importieren?",
+        expect(t("modals.import.confirm", { values: { count: 2, shown: "2" } })).toBe(
+            "2 Trades importieren",
+        );
+        expect(t("modals.import.confirm", { values: { count: 1234, shown: "1,234" } })).toBe(
+            "1,234 Trades importieren",
+        );
+    });
+});
+
+describe("import review counts", () => {
+    const one = { values: { count: 1, shown: "1" } };
+    const many = { values: { count: 1234, shown: "1,234" } };
+
+    it("counts the rows of a status word (en, de)", async () => {
+        expect(get(_)("modals.import.rowCount", one)).toBe("1 row");
+        expect(get(_)("modals.import.rowCount", many)).toBe("1,234 rows");
+        await useLocale("de");
+        expect(get(_)("modals.import.rowCount", one)).toBe("1 Zeile");
+        expect(get(_)("modals.import.rowCount", many)).toBe("1,234 Zeilen");
+    });
+
+    it("says which stored trades stay (en, de)", async () => {
+        const one = { values: { count: 1, shown: "1" } };
+        const many = { values: { count: 1234, shown: "1,234" } };
+        expect(get(_)("modals.import.skippedKeptNote", one)).toBe(
+            "1 stored trade with the same ID stays unchanged.",
+        );
+        await useLocale("de");
+        expect(get(_)("modals.import.skippedKeptNote", many)).toBe(
+            "1,234 vorhandene Trades mit gleicher ID bleiben unverändert.",
         );
     });
 });

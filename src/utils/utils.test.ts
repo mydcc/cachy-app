@@ -177,22 +177,6 @@ describe("parseDateString", () => {
     const date = parseDateString("23.12.2025", "");
     expect(date.toISOString()).toBe("2025-12-23T00:00:00.000Z");
   });
-
-  it("should respect useUtc=true (explicit)", () => {
-    const date = parseDateString("23.12.2025", "10:00:00", true);
-    expect(date.toISOString()).toBe("2025-12-23T10:00:00.000Z");
-  });
-
-  it("should respect useUtc=false (local time)", () => {
-    const dateStr = "2025-12-23";
-    const timeStr = "10:00:00";
-    const date = parseDateString(dateStr, timeStr, false);
-
-    // If local time, creating a new Date with same string but without Z should
-    // match our instance if we don't force UTC.
-    const localDate = new Date(`${dateStr}T${timeStr}`);
-    expect(date.getTime()).toBe(localDate.getTime());
-  });
 });
 
 describe("escapeHtml", () => {
@@ -214,39 +198,35 @@ describe("escapeHtml", () => {
 
 describe("parseAiValue", () => {
   it("should handle normal integers", () => {
-    expect(parseAiValue("100").toNumber()).toBe(100);
-    expect(parseAiValue(100).toNumber()).toBe(100);
+    expect(parseAiValue("100")?.toNumber()).toBe(100);
+    expect(parseAiValue(100)?.toNumber()).toBe(100);
   });
 
   it("should handle English decimal format", () => {
-    expect(parseAiValue("1,200.50").toNumber()).toBe(1200.5);
-    expect(parseAiValue("1200.50").toNumber()).toBe(1200.5);
+    expect(parseAiValue("1,200.50")?.toNumber()).toBe(1200.5);
+    expect(parseAiValue("1200.50")?.toNumber()).toBe(1200.5);
   });
 
   it("should handle German decimal format", () => {
-    expect(parseAiValue("1.200,50").toNumber()).toBe(1200.5);
-    expect(parseAiValue("50,5").toNumber()).toBe(50.5);
+    expect(parseAiValue("1.200,50")?.toNumber()).toBe(1200.5);
+    expect(parseAiValue("50,5")?.toNumber()).toBe(50.5);
   });
 
   it("should handle k/m suffixes", () => {
-    expect(parseAiValue("50k").toNumber()).toBe(50000);
-    expect(parseAiValue("1.5m").toNumber()).toBe(1500000);
+    expect(parseAiValue("50k")?.toNumber()).toBe(50000);
+    expect(parseAiValue("1.5m")?.toNumber()).toBe(1500000);
   });
 
   it("should handle large numbers", () => {
-    expect(parseAiValue("1,000,000").toNumber()).toBe(1000000);
-    expect(parseAiValue("1.000.000").toNumber()).toBe(1000000);
+    expect(parseAiValue("1,000,000")?.toNumber()).toBe(1000000);
+    expect(parseAiValue("1.000.000")?.toNumber()).toBe(1000000);
   });
 
-  it("should handle booleans", () => {
-    expect(parseAiValue(true).toNumber()).toBe(1);
-    expect(parseAiValue(false).toNumber()).toBe(0);
-  });
-
-  it("should handle null/undefined/empty", () => {
-    expect(parseAiValue(null as unknown as string).toNumber()).toBe(0);
-    expect(parseAiValue(undefined as unknown as string).toNumber()).toBe(0);
-    expect(parseAiValue("").toNumber()).toBe(0);
+  it("returns null when there is no readable value", () => {
+    expect(parseAiValue(null as unknown as string)).toBeNull();
+    expect(parseAiValue(undefined as unknown as string)).toBeNull();
+    expect(parseAiValue("")).toBeNull();
+    expect(parseAiValue(Number.NaN)).toBeNull();
   });
 });
 
