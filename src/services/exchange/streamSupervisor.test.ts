@@ -221,14 +221,15 @@ describe("StreamSupervisor", () => {
     const { socket, supervisor } = make();
     connect(supervisor);
     supervisor.lost();
-    vi.advanceTimersByTime(250);
+    // Between two ticks, so 800 ms and 1000 ms end on different ones.
+    vi.advanceTimersByTime(350);
     supervisor.lost();
     const opens = socket.opens.length;
 
     // 0.8 × 1 s: the next attempt comes at the tick after 800 ms.
     vi.advanceTimersByTime(750);
     expect(socket.opens).toHaveLength(opens);
-    vi.advanceTimersByTime(250);
+    vi.advanceTimersByTime(150);
     expect(socket.opens).toHaveLength(opens + 1);
   });
 
@@ -256,6 +257,8 @@ describe("StreamSupervisor", () => {
     // The second attempt is on its way.
     vi.advanceTimersByTime(1000);
     supervisor.start();
+    supervisor.lost();
+    vi.advanceTimersByTime(1000);
     const opens = socket.opens.length;
     supervisor.lost();
 
@@ -342,6 +345,8 @@ describe("StreamSupervisor", () => {
       supervisor.lost(true);
     }
     expect(warn).toHaveBeenCalledTimes(1);
+    // Forced: network logging is off by default.
+    expect(warn).toHaveBeenCalledWith("network", expect.any(String), undefined, true);
   });
 
   it("watches again after stop and start", () => {

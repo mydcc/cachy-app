@@ -46,8 +46,10 @@ reports `opened`, `frame` and `lost`. The numbers live in `STREAM_TIMING`.
   or when only the private stream is missing, red when it is gone. In paper
   mode market data alone decides it. There is no button. `OfflineBanner` is no
   longer mounted; the component stays.
-- **Rejected key.** A venue that refuses the private login is not asked again,
-  and a message says so once per key, in paper mode too.
+- **Rejected key.** A venue that refuses the private login is not retried by the
+  supervisor, and a message says so once per key, in paper mode too. The next
+  explicit connect (provider or account switch, return to a tab hidden for more
+  than 15 s) tries the key again.
 
 This replaces the reconnect budget and the 60 s probe of BUG-0725 and BUG-0788.
 The jitter of BUG-0789 stays.

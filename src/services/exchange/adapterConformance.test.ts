@@ -7,6 +7,7 @@ import { accountState } from "../../stores/account.svelte";
 import { settingsState } from "../../stores/settings.svelte";
 import { marketState } from "../../stores/market.svelte";
 import { toastService } from "../toastService.svelte";
+import { paperState } from "../../stores/paperTrading.svelte";
 import { MAX_WS_FRAME_BYTES } from "../wsFrameGuard";
 import fs from "fs";
 import path from "path";
@@ -327,9 +328,13 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
                     const sockets = wsInstances.length;
                     harness().subscribeNew();
                     expect(wsInstances).toHaveLength(sockets);
-                    await nextSocket(socket);
+                    const next = await nextSocket(socket);
 
                     expect(Date.now() - dropped).toBeGreaterThanOrEqual(30_000);
+                    next.onopen?.();
+                    expect(
+                        next.send.mock.calls.some(([frame]) => String(frame).includes("ETHUSDT")),
+                    ).toBe(true);
                 });
 
                 it("says so once when the venue rejects the key, and stops trying", async () => {
@@ -373,6 +378,25 @@ describe("FEAT-0018: Exchange Adapter Conformance Suite", () => {
 
                     expect(toast.mock.calls.filter(([, ms]) => ms === 10_000)).toHaveLength(2);
                     toast.mockRestore();
+                });
+
+                it("reports a rejected key in paper mode too", async () => {
+                    const toast = vi.spyOn(toastService, "error");
+                    settingsState.accounts = migrateAccounts({ apiKeys: {
+                        bitunix: { key: `${adapter.id}-paper`, secret: "s" },
+                        bitget: { key: `${adapter.id}-paper`, secret: "s", passphrase: "p" },
+                    } }).accounts;
+                    adapter.connection.destroy();
+                    paperState.setEnabled(true);
+                    try {
+                        harness().connect(true);
+                        privateSocket().onmessage?.({ data: harness().rejectedLoginFrame });
+
+                        expect(toast.mock.calls.filter(([, ms]) => ms === 10_000)).toHaveLength(1);
+                    } finally {
+                        paperState.setEnabled(false);
+                        toast.mockRestore();
+                    }
                 });
 
                 it("ignores a login answer on the market socket", async () => {

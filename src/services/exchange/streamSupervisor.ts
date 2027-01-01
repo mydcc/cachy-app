@@ -183,7 +183,7 @@ export class StreamSupervisor {
         this.failures = 0;
         this.rejections = 0;
       } else if (byVenue && ++this.rejections === STREAM_TIMING.rejectionsBeforePause) {
-        logger.warn("network", "[StreamSupervisor] The venue keeps closing new connections, pausing");
+        logger.warn("network", "[StreamSupervisor] The venue keeps closing new connections, pausing", undefined, true);
       }
     }
     this.failures++;

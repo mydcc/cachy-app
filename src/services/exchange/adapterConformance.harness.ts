@@ -109,7 +109,8 @@ const bitgetHarness: AdapterTestHarness = {
         return bitgetWs.ws as WebSocket | null;
     },
     subscribeNew() {
-        bitgetWs.subscribe("ETHUSDT", "price");
+        // Bitget has no "price" channel and drops it before any socket logic.
+        bitgetWs.subscribe("ETHUSDT", "ticker");
     },
     openPrivateStream() {
         bitgetWsPrivate.connect(true);
