@@ -18,12 +18,12 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { accountState } from "./account.svelte";
 
-// Bitget's REST answer names no positionId, while its WS push uses the symbol.
+// Bitget's REST answer names no positionId; its WS push carries the pair-and-side key (BUG-1108).
 const restRows = (size: string) => [
     { symbol: "BTCUSDT", side: "LONG", size, entryPrice: "100", liquidationPrice: "50" },
 ];
 const push = (qty: string) => ({
-    positionId: "BTCUSDT",
+    positionId: "BTCUSDT-long",
     symbol: "BTCUSDT",
     side: "long",
     qty,

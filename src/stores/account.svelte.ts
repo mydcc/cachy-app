@@ -10,6 +10,7 @@
 import { Decimal } from "decimal.js";
 import { parseTimestamp, parseDecimal } from "../utils/utils";
 import { fundingFigure } from "../lib/calculators/gridRunFunding";
+import { positionKey } from "../utils/exchange/positionKey";
 import type { NormalizedPosition, NormalizedOrder } from "../types/exchange";
 import { calculateBreakEvenPrice } from "../lib/calculators/core";
 import { resolveFeeFallback } from "../lib/fees/feeProvenance";
@@ -708,20 +709,12 @@ class AccountManager {
   // `positionId` unset, which broke matching against subsequent WS updates.
 
   /** Applies a push that arrived during a read to the rows of its answer. */
-  #replayPositionPush(rows: Position[], unnamed: Set<string>, data: RawWsPosition) {
+  #replayPositionPush(rows: Position[], data: RawWsPosition) {
+    // Exact id only: REST rows without an id of their own carry the key its
+    // pushes use, and a push that names no side must not land on a row by
+    // symbol alone — a close least of all.
     const id = String(data.positionId);
-    let index = rows.findIndex((p) => String(p.positionId) === id);
-    if (index === -1) {
-      // A row the answer gave no id is found by what else names the position.
-      const side = data.side?.toLowerCase();
-      const candidates = rows.filter(
-        (p) =>
-          unnamed.has(String(p.positionId)) &&
-          p.symbol === data.symbol &&
-          (!side || p.side === side),
-      );
-      if (candidates.length === 1) index = rows.indexOf(candidates[0]);
-    }
+    const index = rows.findIndex((p) => String(p.positionId) === id);
 
     if (positionClosed(data)) {
       if (index !== -1) rows.splice(index, 1);
@@ -758,16 +751,19 @@ class AccountManager {
     this.#snapshotMode = mode;
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
     if (mode === "live") this.positionsLiveRevision += 1;
-    const unnamed = new Set<string>();
+    const keys = new Set<string>();
     const rows: Position[] = raw.map((p, i) => {
       const side = (p.side || "long").toLowerCase() as "long" | "short";
+      // Bitunix names every position; Bitget's REST answer does not, so its
+      // rows get the key its WS pushes are matched by. A second row of the
+      // same pair and side keeps a distinct id for the keyed lists.
+      let positionId = p.positionId;
+      if (positionId === undefined) {
+        const key = positionKey(p.symbol, side);
+        positionId = keys.has(key) ? `${key}-${i}` : key;
+        keys.add(key);
+      }
       const entryPrice = parseDecimal(p.entryPrice);
-      // Bitunix always returns positionId; Bitget's normalized shape
-      // currently doesn't carry one — synthesize a stable key so hydration
-      // still works, at the cost of not correlating with later WS updates
-      // for that exchange (known gap).
-      const positionId = p.positionId ?? `${p.symbol}-${p.side}-${i}`;
-      if (p.positionId === undefined) unnamed.add(positionId);
       return {
         positionId,
         symbol: p.symbol,
@@ -790,7 +786,7 @@ class AccountManager {
         funding: fundingFigure(p.funding),
       };
     });
-    for (const data of read?.pushes ?? []) this.#replayPositionPush(rows, unnamed, data);
+    for (const data of read?.pushes ?? []) this.#replayPositionPush(rows, data);
     this.positions = rows;
     // BUG-0596: the positions lane is where Bitget's mode arrives — UTA puts
     // `holdMode` on positions and orders, not on the account. Only a spelling
