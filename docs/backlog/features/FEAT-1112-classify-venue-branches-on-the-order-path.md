@@ -2,7 +2,7 @@
 id: FEAT-1112
 title: Classify every venue-dependent branch on the order path
 type: feature
-status: in-progress
+status: ready
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -11,8 +11,6 @@ data_class: none
 adr: none
 depends_on: []
 parent: FEAT-1107
-assignee: claude
-branch: docs/feat-1112-order-path-branches
 ---
 
 # FEAT-1112 — Classify every venue-dependent branch on the order path
@@ -50,11 +48,12 @@ count as well.
 
 ## State
 
-The classification is in `docs/exchange-parity/branches-order-path.md`;
-BUG-1117 to BUG-1123 hold the new divergences. Open: the human review; the
-funding-rate refusal, which FEAT-1110 files as a missing port; and the first
-criterion, because missing checks cannot be listed mechanically (a review found
-one the first pass had missed, BUG-1123).
+The classification is in `docs/exchange-parity/branches-order-path.md`
+(merged in #5337); BUG-1117 to BUG-1123 hold the new divergences. Waiting on a
+human: the review of the classification. Also open: the funding-rate refusal,
+which FEAT-1110 files as a missing port; and the first criterion, because
+missing checks cannot be listed mechanically (a review found one the first
+pass had missed, BUG-1123).
 
 ## Out of scope
 
