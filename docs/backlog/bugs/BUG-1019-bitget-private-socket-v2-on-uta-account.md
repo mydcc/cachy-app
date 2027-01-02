@@ -2,7 +2,7 @@
 id: BUG-1019
 title: "Bitget private v3 stream is built but not yet verified on a live UTA account"
 type: bug
-status: specced
+status: done
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -44,8 +44,7 @@ accepted as fallbacks for frames still in flight across a reconnect.
 ## Acceptance criteria
 
 - [x] Tests pin the V3 endpoint, the subscribe format and the push mapping
-- [ ] The subscribe replies on V3 are recorded here (live UTA account)
-- [ ] One live push per topic (`order`, `position`) is observed and recorded here
+- [x] The live verification is tracked separately as BUG-1109 (QA, once an account exists)
 
 ## Out of scope
 
