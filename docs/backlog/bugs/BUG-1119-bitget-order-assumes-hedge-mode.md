@@ -26,9 +26,9 @@ verified or refused.
 
 - `src/services/tradeService.ts:1144-1172`: anything but a known `one_way` sends
   `posSide`.
-- The mode reaches the store only from a position or order carrying `holdMode`
-  (`src/stores/account.svelte.ts:802`); the account endpoint has none
-  (`src/utils/server/venues/bitget.ts:92`).
+- For live Bitget the store learns the mode from a position carrying `holdMode`
+  (`src/stores/account.svelte.ts:802`). Open orders do not set it and the account
+  endpoint has none (`src/utils/server/venues/bitget.ts:92`).
 - Bitunix resolves the mode and refuses when unknown
   (`src/services/trade/placeOrder.ts:128`), the gate checks it for reducing
   orders (`src/services/orderGate.ts:1429-1447`) and the server re-reads it
@@ -45,9 +45,10 @@ instead of refusing.
 ## Money consequence
 
 On a one-way account with no position to learn from, the order carries a field
-for the wrong mode. A rejection costs the entry. If the venue accepted and
-ignored it on a close, an order without `reduceOnly` could open the opposite
-side.
+for the wrong mode. A rejection costs the entry. A close in that shape has no
+`reduceOnly`: if the venue ignored `posSide` and the order were larger than the
+position, the excess would open the opposite side. Neither behaviour is
+observed.
 
 ## Fix
 

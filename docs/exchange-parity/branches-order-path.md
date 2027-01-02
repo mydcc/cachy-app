@@ -9,16 +9,17 @@ The classification is not yet reviewed by a human.
 | Item | Bitunix | Bitget | Evidence |
 | --- | --- | --- | --- |
 | BUG-1117 | order carries the margin mode | every live place-order, closes included, refused before it leaves | close demonstrated, open derived |
-| BUG-1118 | resting orders cancelled after a flash close | cancel cannot be built, only logged | builder demonstrated, effect derived |
+| BUG-1118 | resting orders cancelled after a flash close | cancel cannot be built, only logged | demonstrated |
 | BUG-1119 | position mode verified, unknown is refused | unknown mode sent as hedge | derived |
 | BUG-1120 | own position tiers | Bitunix's tiers | derived |
 | BUG-1121 | all pages of open orders | first page | derived |
 | BUG-1122 | translated error reason | generic text and raw message | derived |
+| BUG-1123 | order can be modified | modify rejected before it is sent (no caller today) | demonstrated |
 | FEAT-0461 | journal history sync | none | existing item |
 | FEAT-1110 | funding-rate route answers | 400 | FEAT-1110 files missing ports |
 
-BUG-1118 and BUG-1119 sit behind BUG-1117: no Bitget order reaches the venue
-today, so fixing BUG-1117 alone exposes both.
+BUG-1118 and BUG-1119 sit behind BUG-1117: no Bitget place-order reaches the
+venue today, so fixing BUG-1117 alone exposes both.
 
 ## Reconciliation with FEAT-1107
 
@@ -70,7 +71,7 @@ FEAT-1107. The tables below list each one.
 | `utils/exchange/venueBodies.ts:164` | `if (venue !== "bitunix") throw new Error(ORDER_ERRORS.VALIDATION_ERRO…` | divergence | cancel-all cannot be built for Bitget (close-all and flash close have other paths there) | BUG-1118 |
 | `utils/exchange/venueBodies.ts:176` | `if (venue !== "bitunix") throw new Error(ORDER_ERRORS.VALIDATION_ERRO…` | capability | account-setting verbs are Bitunix only |  |
 | `utils/exchange/venueQueries.ts:207` | `if (venue !== "bitunix") return { category: "USDT-FUTURES" };` | divergence | Bitunix pending orders are paged, Bitget gets one page | BUG-1121 |
-| `utils/exchange/venueQueries.ts:243` | `if (venue === "bitget") {` | wire | position history query per venue |  |
+| `utils/exchange/venueQueries.ts:243` | `if (venue === "bitget") {` | wire | order history query per venue |  |
 | `utils/exchange/venueQueries.ts:302` | `return venue === "bitunix"` | wire | account query per venue |  |
 | `utils/exchange/venueQueries.ts:324` | `return venue === "bitunix"` | wire | positions query per venue |  |
 | `utils/server/presignedEnvelope.ts:251` | `const needsNonce = input.venue ? input.venue === "bitunix" : routeTak…` | wire | nonce header is Bitunix only |  |
@@ -142,8 +143,8 @@ functions and types in modules that serve both venues.
 | `utils/exchange/restSigningPlan.ts` | 117 | capability | leverage/margin mode: Bitunix only |  |
 | `utils/exchange/restSigningPlan.ts` | 118, 119, 120, 121, 122 | divergence | journal sync: Bitunix only | FEAT-0461 |
 | `utils/exchange/restSigningPlan.ts` | 160, 172 | wire | membership check: passphrase / nonce by venue |  |
-| `utils/exchange/restSigningPlan.ts` | 296, 333, 336, 338 | wire | Bitget path tables; no cancel-all entry |  |
-| `utils/exchange/restSigningPlan.ts` | 311 | wire | Bitget path tables; no cancel-all entry | BUG-1118 |
+| `utils/exchange/restSigningPlan.ts` | 296, 333, 336, 338 | wire | Bitget path tables; no cancel-all and no order-detail entry |  |
+| `utils/exchange/restSigningPlan.ts` | 311 | wire | Bitget path tables; no cancel-all and no order-detail entry | BUG-1118, BUG-1123 |
 | `utils/exchange/venueBodies.ts` | 39, 40, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53, 54, 89, 90, 102, 110, 111, 131, 147, 154, 155, 165, 167, 169, 177 | wire | imports and calls of the per-venue builders |  |
 | `utils/server/presignedEnvelope.ts` | 335, 359, 384 | wire | Bitunix probe query and per-venue header builders |  |
 | `utils/server/symbolParam.ts` | 29 | wire | Bitunix symbol sanitiser used for both venues |  |
@@ -184,6 +185,7 @@ Listed once.
 | `services/tradeService.ts:1144-1172` | refusal of an unknown Bitget position mode | BUG-1119 |
 | `services/tradeService.ts:1143,1171` | a source for the Bitget margin mode | BUG-1117 |
 | `utils/server/venues/bitget.ts:260-264` | cursor paging | BUG-1121 |
+| `services/trade/modifyOrder.ts:66` | venue check before the order read Bitget does not have | BUG-1123 |
 
 ## Limits
 

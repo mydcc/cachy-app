@@ -37,7 +37,7 @@ count as well.
 
 ## Acceptance criteria
 
-- [x] Every venue-dependent branch (FEAT-1107) in the paths above is listed with
+- [ ] Every venue-dependent branch (FEAT-1107) in the paths above is listed with
       file, line and class
 - [x] The comparison and default rows reconcile with FEAT-1107's numbers, or the
       difference is explained
@@ -51,8 +51,10 @@ count as well.
 ## State
 
 The classification is in `docs/exchange-parity/branches-order-path.md`;
-BUG-1117 to BUG-1122 hold the new divergences. Open: the human review, and the
-funding-rate refusal, which FEAT-1110 files as a missing port.
+BUG-1117 to BUG-1123 hold the new divergences. Open: the human review; the
+funding-rate refusal, which FEAT-1110 files as a missing port; and the first
+criterion, because missing checks cannot be listed mechanically (a review found
+one the first pass had missed, BUG-1123).
 
 ## Out of scope
 
@@ -65,5 +67,5 @@ None blocking.
 ## Links
 
 - FEAT-1107, BUG-0576, BUG-0597
-- BUG-1117, BUG-1118, BUG-1119, BUG-1120, BUG-1121, BUG-1122
+- BUG-1117, BUG-1118, BUG-1119, BUG-1120, BUG-1121, BUG-1122, BUG-1123
 - `docs/adr/0008-refuse-unsupported-verbs-before-they-travel.md`

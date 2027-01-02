@@ -35,8 +35,9 @@ The port has no venue and no Bitget tier source.
 
 ## Money consequence
 
-A liquidation or margin estimate for Bitget rests on another venue's limits and
-can show more room than the trader has.
+A grid editor or backtest estimate for Bitget rests on another venue's limits
+and can show more room than the trader has. No live gate is affected, because a
+live grid is Bitunix-only.
 
 ## Fix
 

@@ -25,12 +25,15 @@ not told that the orders are still resting.
 **Demonstrated:** `buildVenueBody("bitget", { type: "cancel-all", … })` throws
 `bitunixErrors.VALIDATION_ERROR` (`src/utils/exchange/venueBodies.ts:164`).
 
-**Derived:** `src/services/trade/flashClose.ts:317` calls
+**Demonstrated** through the real signer with the margin mode set by hand: a
+Bitget flash close resolves and sends the close only, no cancel request.
+
+`src/services/trade/flashClose.ts:317` calls
 `ports.cancelAllOrders` without a venue check; its `catch` only logs. The Bitget
 adapter exposes `cancelAllOrders` (`bitgetAdapter.ts:235`) and no declaration
 says it is missing.
 
-Not reachable today, because BUG-1117 refuses the flash close before the cancel.
+Not reachable in the app today, because BUG-1117 refuses the flash close before the cancel.
 
 ## Cause
 
