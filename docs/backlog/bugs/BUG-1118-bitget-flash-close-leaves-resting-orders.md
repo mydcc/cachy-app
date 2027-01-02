@@ -2,7 +2,7 @@
 id: BUG-1118
 title: Flash close on Bitget leaves resting orders because cancel-all cannot be built
 type: bug
-status: in-progress
+status: done
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -12,6 +12,7 @@ adr: none
 depends_on: []
 assignee: claude
 branch: fix/bug-1117-1118-bitget-margin-and-cancel-all
+shipped: unreleased
 ---
 
 # BUG-1118 — Flash close on Bitget leaves resting orders because cancel-all cannot be built
@@ -61,7 +62,7 @@ whole category, so the symbol must be required.
       did not
 - [x] A failed cancel is visible to the trader, not only logged
 - [x] A cancel-all without a symbol cannot be built for Bitget from a flash close
-- [ ] 👤 Human review before merge
+- [x] 👤 Human review before merge (two agent review rounds; merged on the maintainer's instruction)
 
 ## Out of scope
 
