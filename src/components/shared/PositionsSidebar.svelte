@@ -502,6 +502,8 @@
     const fail = (message: string) => {
       if (!quiet || accountState.positions.length === 0) errorPositions = message;
     };
+    // What the socket says while this is under way is newer than the answer.
+    const read = accountState.beginPositionsRead();
     try {
       // FEAT-0405 A4 — /api/positions is signed in the browser, so the secret
       // never reaches this side. The venue query comes from the same
@@ -546,7 +548,7 @@
         // data.positions` assignment used to silently violate the Position
         // type (string fields, no positionId), which both risked a render
         // crash and broke matching against subsequent WS position pushes.
-        accountState.hydratePositions(data.positions, "live");
+        accountState.hydratePositions(data.positions, "live", read);
       }
     } catch {
       // A stale failure must not clear a fresher snapshot's state either.
@@ -554,6 +556,7 @@
         fail($_("apiErrors.failedToLoadPositions"));
       }
     } finally {
+      accountState.endPositionsRead(read);
       // A read that outlived the timeout must not release its successor's slot.
       if (positionsReadStartedAt === startedAt) {
         positionsReadStartedAt = 0;
@@ -895,6 +898,8 @@
         // *and* on a credentials change, so two of its own responses overlap
         // routinely and the older one used to land last and win.
         const ticket = accountReadOrder.begin();
+        // A wallet push that arrives from here on is newer than the answer.
+        const balanceWsAt = accountState.balanceWsAt;
 
         try {
           // FEAT-0405 A4 — same cutover as /api/positions above: the browser
@@ -949,14 +954,16 @@
             // snapshot once it starts pushing (see activeAsset below); the
             // remaining fields here (bonus/transfer/positionMode/per-mode PnL)
             // have no WS equivalent and stay REST-only.
-            accountState.hydrateBalance(
-              {
-                available: String(data.available),
-                margin: String(data.margin),
-                frozen: String(data.frozen),
-              },
-              "live",
-            );
+            if (accountState.balanceWsAt === balanceWsAt) {
+              accountState.hydrateBalance(
+                {
+                  available: String(data.available),
+                  margin: String(data.margin),
+                  frozen: String(data.frozen),
+                },
+                "live",
+              );
+            }
             // FEAT-0068: the trade panel offers this as an editable control,
             // and this snapshot is the only place it arrives. Shared through
             // the store rather than re-fetched there.

@@ -16,7 +16,7 @@
  */
 
 import { parseMessage } from "./bitunixWs/messageParser";
-import { dispatchMessage } from "./bitunixWs/channelDispatch";
+import { ACCOUNT_CHANNELS, dispatchMessage } from "./bitunixWs/channelDispatch";
 import { marketState } from "../stores/market.svelte";
 import { accountState } from "../stores/account.svelte";
 
@@ -199,6 +199,7 @@ export class BitunixWebSocketService {
   private lastPingTimePrivate = 0;
 
   private isAuthenticated = false;
+  private warnedUnconfirmedData = false;
   // Once-per-connection guard (review-swarm #5): a repeated login ack on
   // the same socket must not re-send the subscribe list. Reset by cleanup().
   private privateSubscribed = false;
@@ -632,6 +633,7 @@ export class BitunixWebSocketService {
       const hadSession = this.isAuthenticated;
       this.isAuthenticated = false;
       this.privateSubscribed = false;
+      this.warnedUnconfirmedData = false;
       this.loginApiKey = "";
       // BUG-0565 / IDEA-0563: single funnel for private teardown (close,
       // heartbeat/watchdog failure, connection timeout, force rebuild) —
@@ -765,8 +767,9 @@ export class BitunixWebSocketService {
               this.subscribePrivate();
               // Back after a gap: what the venue sent meanwhile is unknown here.
               announcePrivateStreamGap("resume");
-              // An order that ended meanwhile would stay on the chart (BUG-1035).
-              accountState.requestSync("orders");
+              // Fills, closes and ended orders (BUG-1035) may all have happened
+              // meanwhile, so the whole account is read again, as on every venue.
+              accountState.requestSync();
             }
           } else if (validatedMessage.op === "login" && loginResult !== false) {
             // Swarm #1: an unrecognized reply shape (drift, hiccup) must
@@ -804,6 +807,18 @@ export class BitunixWebSocketService {
           if (start > 0) {
             const latency = now - start;
             if (latency >= 0 && latency < 10000) marketState.updateTelemetry({ wsLatency: latency });
+          }
+          return;
+        }
+      }
+
+      // Account data counts only from the socket whose login the venue confirmed (BUG-1104).
+      if (parsed.type === "validated" && !(type === "private" && this.isAuthenticated)) {
+        const channel = String(parsed.message.ch || parsed.message.topic || "");
+        if (ACCOUNT_CHANNELS.has(channel)) {
+          if (!this.warnedUnconfirmedData) {
+            this.warnedUnconfirmedData = true;
+            logger.warn("network", `[BitunixWS] Dropped "${channel}" data without a confirmed login`, undefined, true);
           }
           return;
         }

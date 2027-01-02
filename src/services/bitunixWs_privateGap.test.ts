@@ -124,7 +124,7 @@ describe("the private stream names its gaps", () => {
 
     internals.handleMessage({ event: "login", code: 0, msg: "success" }, "private");
 
-    expect(sync.mock.calls).toEqual([["orders"]]);
+    expect(sync.mock.calls).toEqual([["all"]]);
   });
 
   it("tells nobody once the listener unsubscribed, and survives a throwing one", () => {

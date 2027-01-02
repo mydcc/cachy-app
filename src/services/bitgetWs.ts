@@ -122,6 +122,7 @@ export class BitgetWebSocketService {
   private syntheticSubs: Map<string, number> = new Map();
 
   private isAuthenticated = false;
+  private warnedUnconfirmedData = false;
   /** The key the open private socket sent its login with. */
   private loginApiKey = "";
   private isDestroyed = false;
@@ -470,6 +471,7 @@ export class BitgetWebSocketService {
     }
     this.ws = null;
     this.isAuthenticated = false;
+    this.warnedUnconfirmedData = false;
     if (this.countedInTelemetry) {
       this.countedInTelemetry = false;
       marketState.updateTelemetry({
@@ -569,6 +571,8 @@ export class BitgetWebSocketService {
       if (!this.isPrivateSocket) return;
       const code = msg.code === undefined ? "" : String(msg.code);
       if (code === "00000" || code === "0") {
+        // Once per connection: a repeated ack must not read everything again.
+        const firstAck = !this.isAuthenticated;
         this.isAuthenticated = true;
         if (settingsState.enableNetworkLogs) logger.log("network", "[WS-Bitget] Login success");
         // A login frame only ever arrives on the private socket — the public
@@ -591,6 +595,8 @@ export class BitgetWebSocketService {
             }
           }
           this.resubscribe();
+          // What happened while there was no socket is unknown: read it again.
+          if (firstAck) accountState.requestSync();
         } else {
           this.subscribePrivate();
         }
@@ -619,6 +625,17 @@ export class BitgetWebSocketService {
     // The branches below therefore keep handling what the socket delivers; what
     // we refuse is asking for more of it.
     const channel = msg.arg.channel;
+    // Account data counts only from the socket whose login the venue confirmed (BUG-1104).
+    if (
+      (PRIVATE_CHANNELS as readonly string[]).includes(channel) &&
+      !(this.isPrivateSocket && this.isAuthenticated)
+    ) {
+      if (!this.warnedUnconfirmedData) {
+        this.warnedUnconfirmedData = true;
+        logger.warn("network", `[WS-Bitget] Dropped "${channel}" data without a confirmed login`, undefined, true);
+      }
+      return;
+    }
     // BUG-0598: V2 pushes are keyed by the bare pair (`BTCUSDT`), and since
     // BUG-0599 `normalizeSymbol` produces exactly that, so the wire spelling and
     // the store key are the same string. Writing under the wire spelling can no
