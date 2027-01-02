@@ -56,11 +56,11 @@ whole category, so the symbol must be required.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the uncancelled orders and fails without the fix
-- [ ] A Bitget flash close cancels the symbol's resting orders, or says that it
+- [x] A test reproduces the uncancelled orders and fails without the fix
+- [x] A Bitget flash close cancels the symbol's resting orders, or says that it
       did not
-- [ ] A failed cancel is visible to the trader, not only logged
-- [ ] A cancel-all without a symbol cannot be built for Bitget from a flash close
+- [x] A failed cancel is visible to the trader, not only logged
+- [x] A cancel-all without a symbol cannot be built for Bitget from a flash close
 - [ ] 👤 Human review before merge
 
 ## Out of scope

@@ -135,6 +135,7 @@ function ports(overrides: Partial<FlashClosePorts> = {}): FlashClosePorts {
         triggerDuckEvent: () => {},
         t: (key) => key,
         notifyFailure: () => {},
+        notifyRestingOrders: () => {},
         ...overrides,
     };
 }
@@ -255,12 +256,16 @@ describe("flashClose lane", () => {
         const cancelAllOrders = vi.fn().mockRejectedValue(new Error("504"));
         const gatedRequest = vi.fn().mockResolvedValue({ code: "0" });
         const notified: string[] = [];
+        const resting: string[] = [];
         const svc = createFlashCloseService(
             ports({
                 gatedRequest,
                 cancelAllOrders,
                 notifyFailure: (msg) => {
                     notified.push(msg);
+                },
+                notifyRestingOrders: (symbol) => {
+                    resting.push(symbol);
                 },
             }),
         );
@@ -272,6 +277,8 @@ describe("flashClose lane", () => {
         expect(result).toEqual({ success: true, data: { code: "0" } });
         expect(cancelAllOrders).toHaveBeenCalledTimes(1);
         expect(notified).toHaveLength(0);
+        // BUG-1118: the surviving resting orders are named to the trader.
+        expect(resting).toEqual(["BTCUSDT"]);
     });
 
     it("refuses a missing position before anything has a side effect", async () => {

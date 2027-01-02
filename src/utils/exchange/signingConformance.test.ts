@@ -285,10 +285,14 @@ describe("A2 — client and server serialise the same bytes, per route", () => {
         try {
           venueBody = buildVenueBody(venue, sample.payload as never);
         } catch (e) {
-          // An unexpected throw is a broken sample, not an absent body: only the
-          // documented refusal may take this exit.
-          expect(e instanceof Error ? e.message : "").toBe(ORDER_ERRORS.VALIDATION_ERROR);
-          await expect(signCachyRequest(signInput)).rejects.toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+          // An unexpected throw is a broken sample, not an absent body: only a
+          // documented refusal may take this exit (BUG-1117 added the
+          // margin-mode refusal beside the validation one).
+          const refusal = e instanceof Error ? e.message : "";
+          expect([ORDER_ERRORS.VALIDATION_ERROR, ORDER_ERRORS.MARGIN_MODE_UNKNOWN]).toContain(
+            refusal,
+          );
+          await expect(signCachyRequest(signInput)).rejects.toThrow(refusal);
           continue;
         }
       }

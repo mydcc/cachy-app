@@ -77,8 +77,8 @@ export interface PlaceOrderPorts {
     gatedRequest: <T>(intent: PartialIntent) => Promise<T>;
     /** Time-in-force default; reads the venue capabilities (owner-side). */
     effectFor: (effect: PlaceOrderParams["effect"]) => PlaceOrderParams["effect"];
-    /** UTA open fields; reads position mode and remote margin mode. */
-    bitgetUtaOpenFields(direction: "BUY" | "SELL"): {
+    /** UTA open fields; reads position mode and the synced margin mode. */
+    bitgetUtaOpenFields(direction: "BUY" | "SELL", marginMode?: string): {
         posSide?: "LONG" | "SHORT";
         marginMode?: string;
     };

@@ -57,8 +57,8 @@ export interface AddToPositionPorts {
     gatedRequest: <T>(intent: PartialIntent) => Promise<T>;
     /** Time-in-force default; reads the venue capabilities (owner-side). */
     effectFor: (effect: PlaceOrderParams["effect"]) => PlaceOrderParams["effect"];
-    /** UTA open fields; reads position mode and remote margin mode. */
-    bitgetUtaOpenFields(direction: "BUY" | "SELL"): {
+    /** UTA open fields; the position's margin mode wins over the account sync. */
+    bitgetUtaOpenFields(direction: "BUY" | "SELL", marginMode?: string): {
         posSide?: "LONG" | "SHORT";
         marginMode?: string;
     };
@@ -175,7 +175,10 @@ export function createAddToPositionService(ports: AddToPositionPorts) {
             positionId: position.positionId,
             // BUG-0597: direction implies the position side on opens.
             ...(ports.activeVenue() === "bitget"
-              ? ports.bitgetUtaOpenFields(positionSide === "long" ? "BUY" : "SELL")
+              ? ports.bitgetUtaOpenFields(
+                    positionSide === "long" ? "BUY" : "SELL",
+                    position.marginMode,
+                )
               : {}),
         };
 

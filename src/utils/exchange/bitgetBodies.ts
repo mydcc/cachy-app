@@ -93,7 +93,7 @@ export function buildBitgetPlaceOrderBody(
       : marginMode === "isolated" || marginMode === "isolation"
         ? "isolated"
         : null;
-  if (!venueMarginMode) throw new Error(ORDER_ERRORS.VALIDATION_ERROR);
+  if (!venueMarginMode) throw new Error(ORDER_ERRORS.MARGIN_MODE_UNKNOWN);
 
   // `clientOid` is venue metadata, not money: a non-compliant value is
   // dropped (traceability then comes from the response `orderId`) rather
@@ -377,6 +377,23 @@ export function buildBitgetCancelOrderBody(payload: {
   return {
     orderId: payload.orderId,
     category: "USDT-FUTURES",
+  };
+}
+
+/**
+ * The UTA cancel-symbol body (BUG-1118): `category` plus the symbol whose
+ * resting orders a flash close has just made safe to remove. The symbol is
+ * required here, never optional: without it the venue cancels every order in
+ * the category, and a flash close on one symbol must not widen into that.
+ * Documented, unverified live (`docs/bitget-api/15_uta_writes.md`).
+ */
+export function buildBitgetCancelAllBody(payload: {
+  symbol?: string;
+}): Record<string, unknown> {
+  if (!payload.symbol) throw new Error(ORDER_ERRORS.VALIDATION_ERROR);
+  return {
+    category: "USDT-FUTURES",
+    symbol: payload.symbol,
   };
 }
 

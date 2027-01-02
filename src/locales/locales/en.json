@@ -4709,6 +4709,7 @@
     "INVALID_TRIGGER": "Invalid triggerPrice formatting",
     "POSITION_MODE_MISMATCH": "Order refused: it was built for a different position mode than the exchange reports for this account. Nothing was sent. Reload the account and try again, or close the position on the exchange.",
     "POSITION_MODE_UNVERIFIED": "Order refused: the exchange could not confirm the account's position mode in time. Nothing was sent, so the position is still open. Try again, or close it on the exchange.",
+    "MARGIN_MODE_UNKNOWN": "Order refused: Cachy does not know the margin mode of this Bitget account, so nothing was sent. Set the margin mode at the venue (futures settings) first, or open the position there.",
     "BITUNIX_API_ERROR": "Bitunix API error",
     "BITGET_API_ERROR": "Bitget API error"
   },
@@ -5454,6 +5455,7 @@
     "apiError": "API Error: {error}",
     "fetchFailed": "Fetch failed",
     "flashCloseFailed": "Flash Close Failed: {msg}",
+    "flashCloseCancelFailed": "Position closed, but the resting orders for {symbol} could not be cancelled and may still be live. Cancel them on the exchange.",
     "tpSlUpdated": "TP/SL updated",
     "tpSlUpdateFailed": "TP/SL update failed: {msg}",
     "tpSlDragUnresolvableId": "Cannot update {field} from chart: order reference is unavailable. Please refresh or use the TP/SL edit dialog.",

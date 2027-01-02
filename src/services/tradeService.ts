@@ -332,7 +332,8 @@ class TradeService {
         displayedAccount: () => this.displayedAccount(),
         ensurePositionFreshness: (symbol, side) =>
             this.ensurePositionFreshness(symbol, side),
-        bitgetUtaCloseFields: (positionSide) => this.bitgetUtaCloseFields(positionSide),
+        bitgetUtaCloseFields: (positionSide, marginMode) =>
+            this.bitgetUtaCloseFields(positionSide, marginMode),
         accountPositionMode: () => accountState.positionMode,
         refreshAccountPositionMode: () => this.fetchPositionMode(),
         cancelAllOrders: (symbol, throwOnError, onBehalfOf) =>
@@ -354,6 +355,13 @@ class TradeService {
                     values: { msg },
                 }),
             ),
+        notifyRestingOrders: (symbol) =>
+            toastService.error(
+                get(_)(
+                    "trade.flashCloseCancelFailed" as import("../locales/schema").TranslationKey,
+                    { values: { symbol } },
+                ),
+            ),
     });
 
     /**
@@ -374,7 +382,8 @@ class TradeService {
     private readonly orderOpen = createPlaceOrderService({
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         effectFor: (effect) => this.effectFor(effect),
-        bitgetUtaOpenFields: (direction) => this.bitgetUtaOpenFields(direction),
+        bitgetUtaOpenFields: (direction, marginMode) =>
+            this.bitgetUtaOpenFields(direction, marginMode),
         activeVenue: () => settingsState.apiProvider || "bitunix",
         lookupSymbolMeta: (symbol) => this.lookupSymbolMeta(symbol),
         usdtBalance: () => this.usdtBalance(),
@@ -400,7 +409,8 @@ class TradeService {
             this.ensurePositionFreshness(symbol, side),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         effectFor: (effect) => this.effectFor(effect),
-        bitgetUtaOpenFields: (direction) => this.bitgetUtaOpenFields(direction),
+        bitgetUtaOpenFields: (direction, marginMode) =>
+            this.bitgetUtaOpenFields(direction, marginMode),
         activeVenue: () => settingsState.apiProvider || "bitunix",
         lookupSymbolMeta: (symbol) => this.lookupSymbolMeta(symbol),
         usdtBalance: () => this.usdtBalance(),
@@ -419,7 +429,8 @@ class TradeService {
         ensurePositionFreshness: (symbol, side) =>
             this.ensurePositionFreshness(symbol, side),
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
-        bitgetUtaCloseFields: (positionSide) => this.bitgetUtaCloseFields(positionSide),
+        bitgetUtaCloseFields: (positionSide, marginMode) =>
+            this.bitgetUtaCloseFields(positionSide, marginMode),
         accountPositionMode: () => accountState.positionMode,
         refreshAccountPositionMode: () => this.fetchPositionMode(),
         activeVenue: () => settingsState.apiProvider || "bitunix",
@@ -473,13 +484,19 @@ class TradeService {
     private readonly orderGrid = createGridOrderService({
         gatedRequest: <T,>(intent: PartialIntent) => this.gatedRequest<T>(intent),
         effectFor: (effect) => this.effectFor(effect),
-        bitgetUtaOpenFields: (direction) => this.bitgetUtaOpenFields(direction),
-        bitgetUtaCloseFields: (positionSide) => this.bitgetUtaCloseFields(positionSide),
+        bitgetUtaOpenFields: (direction, marginMode) =>
+            this.bitgetUtaOpenFields(direction, marginMode),
+        bitgetUtaCloseFields: (positionSide, marginMode) =>
+            this.bitgetUtaCloseFields(positionSide, marginMode),
         accountPositionMode: () => accountState.positionMode,
         positionModeOf: (positionId) =>
             positionId === undefined
                 ? undefined
                 : omsService.getPositions().find((p) => p.positionId === positionId)?.positionMode,
+        marginModeOf: (positionId) =>
+            positionId === undefined
+                ? undefined
+                : omsService.getPositions().find((p) => p.positionId === positionId)?.marginMode,
         activeVenue: () => settingsState.apiProvider || "bitunix",
         lookupSymbolMeta: (symbol) => this.lookupSymbolMeta(symbol),
         usdtBalance: () => this.usdtBalance(),
@@ -1128,8 +1145,11 @@ class TradeService {
      *
      * `marginMode` is passed through unresolved (possibly ""): the builder
      * refuses an unknown mode instead of letting the venue default to cross.
+     * BUG-1117: a close acts on a position that carries its own margin mode;
+     * that venue-reported value wins over the account sync, which on Bitget
+     * nothing ever writes.
      */
-    private bitgetUtaCloseFields(positionSide: "long" | "short"): {
+    private bitgetUtaCloseFields(positionSide: "long" | "short", reportedMarginMode?: string): {
         side: "BUY" | "SELL";
         posSide?: "LONG" | "SHORT";
         reduceOnly: boolean;
@@ -1140,7 +1160,10 @@ class TradeService {
         // mode when both sides carry one, so an empty string would read as a
         // present-but-wrong value and refuse with a mismatch. The body builder
         // still requires it and throws when it is absent.
-        const marginMode = normalizeMarginMode(tradeState.remoteMarginMode) || undefined;
+        const marginMode =
+            normalizeMarginMode(reportedMarginMode) ||
+            normalizeMarginMode(tradeState.remoteMarginMode) ||
+            undefined;
         if ((accountState.positionMode ?? "").toLowerCase() === "one_way") {
             return { side, reduceOnly: true, marginMode };
         }
@@ -1157,7 +1180,7 @@ class TradeService {
      * side (`BUY` opens long) except in one-way mode, where no `posSide`
      * travels at all.
      */
-    private bitgetUtaOpenFields(direction: "BUY" | "SELL"): {
+    private bitgetUtaOpenFields(direction: "BUY" | "SELL", reportedMarginMode?: string): {
         posSide?: "LONG" | "SHORT";
         marginMode?: string;
     } {
@@ -1168,7 +1191,12 @@ class TradeService {
                     : direction === "BUY"
                       ? "LONG"
                       : "SHORT",
-            marginMode: normalizeMarginMode(tradeState.remoteMarginMode) || undefined,
+            // BUG-1117: an add acts on a position that carries its margin
+            // mode; a fresh open has none and keeps the account-sync source.
+            marginMode:
+                normalizeMarginMode(reportedMarginMode) ||
+                normalizeMarginMode(tradeState.remoteMarginMode) ||
+                undefined,
         };
     }
 
