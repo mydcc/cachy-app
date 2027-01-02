@@ -1,11 +1,12 @@
 {
     "action": "snapshot",
-    "arg": { "instType": "mc", "channel": "orders", "instId": "BTCUSDT_UMCBL" },
+    "arg": { "instType": "UTA", "topic": "order" },
     "data": [{
-        "instId": "BTCUSDT_UMCBL",
+        "category": "usdt-futures",
+        "symbol": "BTCUSDT",
         "orderId": "1234567890123456789",
-        "status": "new",
-        "accFillSize": "0",
-        "price": "50000", "size": "0.012", "side": "buy", "orderType": "limit"
+        "orderStatus": "new",
+        "cumExecQty": "0",
+        "price": "50000", "qty": "0.012", "side": "buy", "orderType": "limit"
     }]
 }

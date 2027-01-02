@@ -1,13 +1,14 @@
 {
     "action": "snapshot",
-    "arg": { "instType": "mc", "channel": "positions", "instId": "BTCUSDT_UMCBL" },
+    "arg": { "instType": "UTA", "topic": "position" },
     "data": [{
-        "instId": "BTCUSDT_UMCBL",
-        "total": "1.5",
-        "openPriceAvg": "50000",
-        "marginMode": "cross",
+        "symbol": "BTCUSDT",
+        "size": "1.5",
+        "avgPrice": "50000",
+        "marginMode": "crossed",
         "leverage": "10",
-        "unrealizedPL": "100",
-        "holdSide": "long"
+        "unrealisedPnl": "100",
+        "posSide": "long",
+        "positionStatus": "opening"
     }]
 }

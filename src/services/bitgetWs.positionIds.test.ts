@@ -31,10 +31,10 @@ const rest = (side: string, size: string) => ({
   size,
   entryPrice: "100",
 });
-const pushed = (holdSide: string, total: string) => ({
-  instId: "BTCUSDT",
-  holdSide,
-  total,
+const pushed = (posSide: string, size: string) => ({
+  symbol: "BTCUSDT",
+  posSide,
+  size,
 });
 const rows = () =>
   accountState.positions.map((p) => `${p.side}:${p.size.toString()}`).sort();
@@ -45,7 +45,7 @@ const sync = vi.fn();
 function snapshot(...data: object[]) {
   (service as unknown as { handleMessage(m: unknown): void }).handleMessage({
     action: "snapshot",
-    arg: { instType: "USDT-FUTURES", channel: "positions", instId: "default" },
+    arg: { instType: "UTA", topic: "position" },
     data,
   });
 }
@@ -55,7 +55,7 @@ beforeEach(() => {
   sync.mockClear();
   accountState.registerSyncCallback(sync);
   service = new BitgetWebSocketService({
-    url: "wss://ws.bitget.com/v2/ws/private",
+    url: "wss://ws.bitget.com/v3/ws/private",
     isPrivate: true,
   });
   // BUG-1104: account frames count only after the venue confirms the login.
@@ -126,7 +126,7 @@ describe("Bitget position pushes after a REST read", () => {
   it("books nothing from a push that names no side, and asks for a read", () => {
     accountState.hydratePositions([rest("LONG", "2")], "live");
 
-    snapshot({ instId: "BTCUSDT", total: "9" });
+    snapshot({ symbol: "BTCUSDT", size: "9" });
 
     expect(rows()).toEqual(["long:2"]);
     expect(sync).toHaveBeenCalled();
@@ -137,8 +137,8 @@ describe("Bitget position pushes after a REST read", () => {
 
     (service as unknown as { handleMessage(m: unknown): void }).handleMessage({
       action: "update",
-      arg: { instType: "USDT-FUTURES", channel: "positions", instId: "default" },
-      data: [{ instId: "BTCUSDT", total: "0" }],
+      arg: { instType: "UTA", topic: "position" },
+      data: [{ symbol: "BTCUSDT", size: "0" }],
     });
 
     expect(rows()).toEqual(["long:2"]);
@@ -169,6 +169,18 @@ describe("Bitget position pushes after a REST read", () => {
     snapshot();
 
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  it("removes the row an ended position names, even without a size", () => {
+    accountState.hydratePositions([rest("LONG", "2")], "live");
+
+    (service as unknown as { handleMessage(m: unknown): void }).handleMessage({
+      action: "update",
+      arg: { instType: "UTA", topic: "position" },
+      data: [{ symbol: "BTCUSDT", posSide: "long", positionStatus: "ended" }],
+    });
+
+    expect(rows()).toEqual([]);
   });
 
   it("gives two rows of the same pair and side distinct ids", () => {

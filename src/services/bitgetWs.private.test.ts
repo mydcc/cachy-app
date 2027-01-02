@@ -41,7 +41,7 @@ import { settingsState } from "../stores/settings.svelte";
 import { connectionManager } from "./connectionManager";
 import { logger } from "./logger";
 
-const V2_PRIVATE_URL = "wss://ws.bitget.com/v2/ws/private";
+const V3_PRIVATE_URL = "wss://ws.bitget.com/v3/ws/private";
 const V2_PUBLIC_URL = "wss://ws.bitget.com/v2/ws/public";
 
 class MockWebSocket {
@@ -101,7 +101,7 @@ function withCredentials() {
 }
 
 function openPrivateSocket(): MockWebSocket {
-  service = new BitgetWebSocketService({ url: V2_PRIVATE_URL, isPrivate: true });
+  service = new BitgetWebSocketService({ url: V3_PRIVATE_URL, isPrivate: true });
   internals = service as unknown as WsInternals;
   internals.connect();
   const opened = MockWebSocket.instances[MockWebSocket.instances.length - 1];
@@ -128,7 +128,7 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
       openPrivateSocket();
 
       expect(MockWebSocket.instances).toHaveLength(1);
-      expect(MockWebSocket.instances[0].url).toBe(V2_PRIVATE_URL);
+      expect(MockWebSocket.instances[0].url).toBe(V3_PRIVATE_URL);
     });
 
     it("sends a login frame on open with the venue's sign input", () => {
@@ -159,7 +159,7 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
     function startHandshake(keys: Keys = { key: "k", secret: "s", passphrase: "p" }): MockWebSocket {
       withCredentials();
       useKeys(keys);
-      service = new BitgetWebSocketService({ url: V2_PRIVATE_URL, isPrivate: true });
+      service = new BitgetWebSocketService({ url: V3_PRIVATE_URL, isPrivate: true });
       internals = service as unknown as WsInternals;
       internals.connect();
       const socket = lastSocket();
@@ -235,7 +235,7 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
       settingsState.entitlement.capabilities.marketData = true;
       settingsState.accounts = [];
       settingsState.activeAccountId = undefined;
-      service = new BitgetWebSocketService({ url: V2_PRIVATE_URL, isPrivate: true });
+      service = new BitgetWebSocketService({ url: V3_PRIVATE_URL, isPrivate: true });
       internals = service as unknown as WsInternals;
 
       internals.connect();
@@ -291,19 +291,21 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
       internals.handleMessage({ event: "login", code: 0 });
 
       const subscribes = opened.frames().filter((f) => f.op === "subscribe");
-      const channels = subscribes.map((f) => f.args?.[0]?.channel).sort();
+      const topics = subscribes.map((f) => f.args?.[0]?.topic).sort();
       // `account` is not subscribed: its documented payload is keyed by `coin`
       // and carries fields no store reads, so it would be a second silent
       // stream. See PRIVATE_CHANNELS.
-      expect(channels).toEqual(["orders", "positions"]);
+      expect(topics).toEqual(["order", "position"]);
       for (const sub of subscribes) {
-        expect(sub.args?.[0]?.instType).toBe("USDT-FUTURES");
-        // The account-wide selector reaches the wire verbatim (see below).
-        expect(sub.args?.[0]?.instId).toBe("default");
+        // BUG-1019: the UTA socket documents instType "UTA" plus a topic and
+        // no per-symbol selector at all.
+        expect(sub.args?.[0]?.instType).toBe("UTA");
+        expect(sub.args?.[0]?.instId).toBeUndefined();
+        expect(sub.args?.[0]?.channel).toBeUndefined();
       }
     });
 
-    it("sends the default selector verbatim, never normalized into a pair", () => {
+    it("subscribes the account-wide UTA topic without any symbol selector", () => {
       withCredentials();
       const opened = openPrivateSocket();
 
@@ -315,12 +317,11 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
 
       const frame = opened
         .frames()
-        .find((f) => f.op === "subscribe" && f.args?.[0]?.channel === "orders");
+        .find((f) => f.op === "subscribe" && f.args?.[0]?.topic === "order");
 
-      // `normalizeSymbol("default")` would produce a key nothing reads; the
-      // subscription is account-wide, so the caller's symbol is irrelevant
-      // and the selector goes out exactly as the venue documents it.
-      expect(frame?.args?.[0]?.instId).toBe("default");
+      // The V3 topic is account-wide: there is no instId selector to send, so
+      // nothing the caller passed can leak into the wire frame.
+      expect(frame?.args?.[0]).toEqual({ instType: "UTA", topic: "order" });
     });
 
     it("keeps an independent subscription ledger per socket", () => {
@@ -392,7 +393,7 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
         await vi.advanceTimersByTimeAsync(2000);
 
         const reconnected = MockWebSocket.instances[1];
-        expect(reconnected.url).toBe(V2_PRIVATE_URL);
+        expect(reconnected.url).toBe(V3_PRIVATE_URL);
         reconnected.onopen?.();
 
         const login = reconnected.frames().find((f) => f.op === "login");
@@ -412,7 +413,7 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
           expect(service.subscriptions.get(`${channel}:default`)).toBe(1);
           const frames = reconnected
             .frames()
-            .filter((f) => f.op === "subscribe" && f.args?.[0]?.channel === channel);
+            .filter((f) => f.op === "subscribe" && f.args?.[0]?.topic === (channel === "orders" ? "order" : "position"));
           expect(frames).toHaveLength(1);
         }
       } finally {
@@ -467,7 +468,7 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
 
     it("restores the online listener after destroy and a forced connect", () => {
       withCredentials();
-      const cycle = new BitgetWebSocketService({ url: V2_PRIVATE_URL, isPrivate: true });
+      const cycle = new BitgetWebSocketService({ url: V3_PRIVATE_URL, isPrivate: true });
       const cycleInternals = cycle as unknown as WsInternals;
 
       cycleInternals.connect();
@@ -502,14 +503,15 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
     function pushOrder(orderId: string, status: string) {
       internals.handleMessage({
         action: "snapshot",
-        arg: { instType: "USDT-FUTURES", channel: "orders", instId: "default" },
+        arg: { instType: "UTA", topic: "order" },
         data: [{
+          category: "usdt-futures",
           orderId,
-          instId: "BTCUSDT",
-          status,
+          symbol: "BTCUSDT",
+          orderStatus: status,
           price: "50000",
-          size: "0.01",
-          accFillSize: "0",
+          qty: "0.01",
+          cumExecQty: "0",
           side: "buy",
           orderType: "limit",
         }],
@@ -544,6 +546,26 @@ describe("Bitget private WebSocket (BUG-0598)", () => {
 
     it("does not insert an order it first hears about as filled", () => {
       pushOrder("o-2", "filled");
+
+      expect(accountState.openOrders).toHaveLength(0);
+    });
+
+    it("ignores orders of other categories on the account-wide topic", () => {
+      internals.handleMessage({
+        action: "snapshot",
+        arg: { instType: "UTA", topic: "order" },
+        data: [{
+          category: "spot",
+          orderId: "spot-1",
+          symbol: "BTCUSDT",
+          orderStatus: "new",
+          price: "50000",
+          qty: "0.01",
+          cumExecQty: "0",
+          side: "buy",
+          orderType: "limit",
+        }],
+      });
 
       expect(accountState.openOrders).toHaveLength(0);
     });

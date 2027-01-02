@@ -40,23 +40,37 @@ type BitgetCandleTuple = [string, string, string, string, string, string];
 // opposed to BitgetOrder (types/bitget.ts), which models the REST shape.
 // These are normalized to RawWsOrder/RawWsPosition before passing to accountState.
 interface BitgetWSOrderData {
+  // V3 (UTA) spellings first in each pair, V2 spellings kept as fallbacks:
+  // a frame still in flight from before a reconnect can carry either.
+  category?: string;
+  symbol?: string;
   orderId?: string;
   instId?: string;
+  orderStatus?: string;
   status?: string;
+  cumExecQty?: string;
   accFillSize?: string;
   price?: string;
   priceAvg?: string;
+  qty?: string;
   size?: string;
   side?: string;
   orderType?: string;
 }
 
 interface BitgetWSPositionData {
+  symbol?: string;
   instId?: string;
+  posSide?: string;
+  positionStatus?: string;
+  size?: string;
   total?: string;
+  avgPrice?: string;
   openPriceAvg?: string;
   marginMode?: string;
+  marginSize?: string;
   leverage?: string;
+  unrealisedPnl?: string;
   unrealizedPL?: string;
   holdSide?: string;
 }
@@ -75,17 +89,26 @@ const WS_URL = "wss://ws.bitget.com/v2/ws/public";
  * `Map` by construction, which is exactly the per-socket ledger BUG-0598
  * requires.
  */
-const WS_PRIVATE_URL = "wss://ws.bitget.com/v2/ws/private";
+// BUG-1019: the account is UTA, and Bitget documents the private stream for
+// UTA as this endpoint with a `topic` subscription. The V2 private socket
+// accepted the login but was never observed delivering a push to a UTA
+// account, so the socket now speaks the documented format; the live check
+// follows once an account exists to run it against.
+const WS_PRIVATE_URL = "wss://ws.bitget.com/v3/ws/private";
 /** How long the same unlisted position rows are not asked about again. */
 const UNLISTED_REASK_MS = 5_000;
 
 /**
- * The subscription selector for account-wide private channels. This is a
- * venue keyword, not a symbol: it must reach the wire verbatim and never pass
- * through `normalizeSymbol`, which would mangle it into a pair that matches
- * nothing (BUG-0598).
+ * Internal ledger marker for the account-wide private channels. On V2 this
+ * reached the wire verbatim as the `default` selector; the V3 topic
+ * subscription has no selector at all, so the marker now exists only inside
+ * this service's own ledger keys.
  */
 const PRIVATE_SUBSCRIBE_INST_ID = "default";
+
+/** Internal channel name to the topic the V3 private socket subscribes. */
+const PRIVATE_TOPICS: Record<string, string> = { orders: "order", positions: "position" };
+const TOPIC_CHANNELS: Record<string, string> = { order: "orders", position: "positions" };
 
 /**
  * V2 replaced V1's `instType: "mc"` with an explicit product type. Public market
@@ -630,7 +653,8 @@ export class BitgetWebSocketService {
     // dropping it silently would be the same failure this whole change is about.
     // The branches below therefore keep handling what the socket delivers; what
     // we refuse is asking for more of it.
-    const channel = msg.arg.channel;
+    // V3 frames name the topic instead of the V2 channel; both route here.
+    const channel: string = msg.arg.channel ?? TOPIC_CHANNELS[msg.arg.topic ?? ""] ?? "";
     // Account data counts only from the socket whose login the venue confirmed (BUG-1104).
     if (
       (PRIVATE_CHANNELS as readonly string[]).includes(channel) &&
@@ -652,7 +676,7 @@ export class BitgetWebSocketService {
     // before it passed through unchanged. That is the behaviour we want, but it
     // is a behaviour change on this line, so it is named here rather than left
     // to be rediscovered.
-    const instId = normalizeSymbol(msg.arg.instId, "bitget");
+    const instId = msg.arg.instId ? normalizeSymbol(msg.arg.instId, "bitget") : "";
 
     // Ticker
     if (channel === "ticker") {
@@ -774,6 +798,10 @@ export class BitgetWebSocketService {
       // Handle order updates
       if (Array.isArray(msg.data)) {
         (msg.data as BitgetWSOrderData[]).forEach((o) => {
+          // The V3 topic is account-wide across every category; this app
+          // trades USDT futures only, so a spot or margin order must not
+          // land in the futures book.
+          if (o.category && o.category !== "usdt-futures") return;
           const normalized = this.normalizeOrderData(o);
           accountState.updateOrderFromWs(normalized);
         });
@@ -789,7 +817,7 @@ export class BitgetWebSocketService {
           accountState.updatePositionFromWs(normalized);
           // Without a side the push names no row, and outside a snapshot
           // nothing else would notice a close it reports.
-          if (!p.holdSide && msg.action !== "snapshot") accountState.requestSync();
+          if (!(p.posSide ?? p.holdSide) && msg.action !== "snapshot") accountState.requestSync();
         });
         // The venue sends this channel as a snapshot of every open position.
         if (msg.action === "snapshot") this.askAboutUnlisted(listed);
@@ -944,7 +972,7 @@ export class BitgetWebSocketService {
           if (this.isPrivateSocket) return internalChannel;
           logger.warn(
               "network",
-              `[WS-Bitget] Refusing to subscribe to the private channel "${internalChannel}" on the public V2 socket; it needs wss://ws.bitget.com/v2/ws/private plus a login (BUG-0598, tracked separately)`,
+              `[WS-Bitget] Refusing to subscribe to the private channel "${internalChannel}" on the public V2 socket; it needs wss://ws.bitget.com/v3/ws/private plus a login (BUG-0598, BUG-1019)`,
               { channel: internalChannel },
           );
           return null;
@@ -994,6 +1022,20 @@ export class BitgetWebSocketService {
   }
 
   private sendSubscribe(ws: WebSocket, symbol: string, channel: string) {
+    // BUG-1019: the private socket speaks the V3 topic format — account-wide,
+    // with no instId selector (see PRIVATE_TOPICS).
+    if (this.isPrivateSocket && (PRIVATE_CHANNELS as readonly string[]).includes(channel)) {
+      const payload = {
+        op: "subscribe",
+        args: [{ instType: "UTA", topic: PRIVATE_TOPICS[channel] }],
+      };
+      try {
+        ws.send(JSON.stringify(payload));
+      } catch (e) {
+        logger.warn("network", "[WS-Bitget] Subscribe error", e);
+      }
+      return;
+    }
     // BUG-0598: V2 takes an explicit product type and the bare pair as `instId`.
     // `symbol` is the store key throughout the service — the ledger and
     // `resubscribe` both speak it — so the suffix is stripped here, at the last
@@ -1068,11 +1110,11 @@ export class BitgetWebSocketService {
   private normalizeOrderData(order: BitgetWSOrderData): RawWsOrder {
     return {
       orderId: order.orderId,
-      symbol: order.instId,
-      orderStatus: normalizeBitgetOrderStatus(order.status),
+      symbol: order.symbol ?? order.instId,
+      orderStatus: normalizeBitgetOrderStatus(order.orderStatus ?? order.status),
       price: order.price,
-      qty: order.size,
-      dealAmount: order.accFillSize,
+      qty: order.qty ?? order.size,
+      dealAmount: order.cumExecQty ?? order.accFillSize,
       side: order.side,
       type: order.orderType,
       ctime: undefined,
@@ -1101,22 +1143,24 @@ export class BitgetWebSocketService {
   }
 
   private normalizePositionData(position: BitgetWSPositionData): RawWsPosition {
+    const symbol = position.symbol ?? position.instId;
+    const side = position.posSide ?? position.holdSide;
     return {
       // Without a side the push names no row; the pair alone then asks for a read.
-      positionId:
-        position.instId && position.holdSide
-          ? positionKey(position.instId, position.holdSide)
-          : position.instId,
-      symbol: position.instId,
-      qty: position.total,
+      positionId: symbol && side ? positionKey(symbol, side) : symbol,
+      symbol,
+      qty: position.size ?? position.total,
       leverage: position.leverage,
-      marginMode: position.marginMode,
-      unrealizedPNL: position.unrealizedPL,
-      averagePrice: position.openPriceAvg,
-      avgOpenPrice: position.openPriceAvg,
-      side: position.holdSide,
-      event: undefined,
-      margin: undefined,
+      marginMode:
+        position.marginMode?.toLowerCase() === "crossed" ? "cross" : position.marginMode,
+      unrealizedPNL: position.unrealisedPnl ?? position.unrealizedPL,
+      averagePrice: position.avgPrice ?? position.openPriceAvg,
+      avgOpenPrice: position.avgPrice ?? position.openPriceAvg,
+      side,
+      // V3 reports a closed position as ended; name the close even when the
+      // incremental row omits the size, so the row is not left standing.
+      event: position.positionStatus === "ended" ? "CLOSE" : undefined,
+      margin: position.marginSize,
     };
   }
 
@@ -1125,8 +1169,9 @@ export class BitgetWebSocketService {
 export const bitgetWs = new BitgetWebSocketService();
 
 /**
- * The private half of the V2 split (BUG-0598): authenticated socket for
- * `orders`, `positions` and `account`, with its own subscription ledger —
+ * The private half (BUG-0598, BUG-1019): since the account is UTA-only, this
+ * authenticated socket speaks the V3 topic format for `order` and
+ * `position`, with its own subscription ledger —
  * the two roles no longer share one. It connects only when the active
  * account holds credentials; without them `connect()` refuses loudly instead
  * of retry-looping a login endpoint. Login, channel subscription and the
