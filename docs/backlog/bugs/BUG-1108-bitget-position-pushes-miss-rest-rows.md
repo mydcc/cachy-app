@@ -35,8 +35,9 @@ The two paths built the row id differently.
 
 One key for both paths, pair and side (`src/utils/exchange/positionKey.ts`). A
 push without a side names no row: nothing is booked and a read is requested. A
-snapshot that no longer lists a shown position requests a read, once per set of
-unlisted rows; absence alone removes nothing.
+snapshot that no longer lists a shown position requests a read, and again for the
+same rows only after 5 s; absence alone removes nothing. The paper book is left
+alone.
 
 ## Acceptance criteria
 
@@ -44,7 +45,8 @@ unlisted rows; absence alone removes nothing.
 - [x] Long and short of one pair stay separate
 - [x] A size of zero removes the row
 - [x] A position missing from a snapshot triggers one read and is not removed
-- [x] A push without a side changes no row
+- [x] A push without a side changes no row and triggers a read, also for a close
+- [x] A failed read is asked for again while the position stays unlisted
 
 ## Not verified
 

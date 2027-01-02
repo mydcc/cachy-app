@@ -126,6 +126,45 @@ describe("Bitget position pushes after a REST read", () => {
     expect(sync).toHaveBeenCalled();
   });
 
+  it("asks for a read when an update closes a position without naming its side", () => {
+    accountState.hydratePositions([rest("LONG", "2")], "live");
+
+    (service as unknown as { handleMessage(m: unknown): void }).handleMessage({
+      action: "update",
+      arg: { instType: "USDT-FUTURES", channel: "positions", instId: "default" },
+      data: [{ instId: "BTCUSDT", total: "0" }],
+    });
+
+    expect(rows()).toEqual(["long:2"]);
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again when the position stays unlisted, but not at once", () => {
+    vi.useFakeTimers();
+    try {
+      accountState.hydratePositions([rest("LONG", "2")], "live");
+
+      snapshot();
+      vi.advanceTimersByTime(4_000);
+      snapshot();
+      expect(sync).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(2_000);
+      snapshot();
+      expect(sync).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks for nothing while the paper book is shown", () => {
+    accountState.hydratePositions([rest("LONG", "2")], "paper");
+
+    snapshot();
+
+    expect(sync).not.toHaveBeenCalled();
+  });
+
   it("gives two rows of the same pair and side distinct ids", () => {
     accountState.hydratePositions([rest("LONG", "2"), rest("LONG", "1")], "live");
 

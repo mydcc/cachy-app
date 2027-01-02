@@ -76,6 +76,8 @@ const WS_URL = "wss://ws.bitget.com/v2/ws/public";
  * requires.
  */
 const WS_PRIVATE_URL = "wss://ws.bitget.com/v2/ws/private";
+/** How long the same unlisted position rows are not asked about again. */
+const UNLISTED_REASK_MS = 5_000;
 
 /**
  * The subscription selector for account-wide private channels. This is a
@@ -125,8 +127,8 @@ export class BitgetWebSocketService {
   private isAuthenticated = false;
   /** The key the open private socket sent its login with. */
   private loginApiKey = "";
-  /** Rows the last position snapshot did not list, already asked about. */
-  private askedAboutUnlisted = "";
+  /** Rows the last position snapshot did not list, and when a read was asked for. */
+  private askedAboutUnlisted = { ids: "", at: 0 };
   private isDestroyed = false;
   /** `activeConnections` is a gauge, not a counter: every increment must be
    *  paired with exactly one decrement, whatever teardown path runs. Without
@@ -436,7 +438,7 @@ export class BitgetWebSocketService {
   }
 
   private cleanup() {
-    this.askedAboutUnlisted = "";
+    this.askedAboutUnlisted = { ids: "", at: 0 };
     this.loginApiKey = "";
     if (this.ws) {
       this.ws.onopen = null;
@@ -745,6 +747,9 @@ export class BitgetWebSocketService {
           const normalized = this.normalizePositionData(p);
           listed.add(String(normalized.positionId));
           accountState.updatePositionFromWs(normalized);
+          // Without a side the push names no row, and outside a snapshot
+          // nothing else would notice a close it reports.
+          if (!p.holdSide && msg.action !== "snapshot") accountState.requestSync();
         });
         // The venue sends this channel as a snapshot of every open position.
         if (msg.action === "snapshot") this.askAboutUnlisted(listed);
@@ -1036,18 +1041,23 @@ export class BitgetWebSocketService {
 
   /**
    * A position snapshot no longer listing a position most likely means it was
-   * closed. Nothing is removed on absence: the REST read decides. Asked once
-   * per set of unlisted rows, so a row the venue keeps listing on REST does not
-   * turn every push into a read.
+   * closed. Nothing is removed on absence: the REST read decides. The same rows
+   * are asked about again only after a pause, so a read that failed is retried
+   * and a row REST keeps listing does not turn every push into a read.
    */
   private askAboutUnlisted(listed: Set<string>) {
-    const unlisted = accountState.positions
+    // Live pushes say nothing about the paper book.
+    if (accountState.snapshotMode === "paper") return;
+    const ids = accountState.positions
       .map((p) => p.positionId)
       .filter((id) => !listed.has(id))
       .sort()
       .join(",");
-    if (unlisted && unlisted !== this.askedAboutUnlisted) accountState.requestSync();
-    this.askedAboutUnlisted = unlisted;
+    const now = Date.now(); // audit: safe — epoch-ms age
+    const asked = this.askedAboutUnlisted;
+    if (ids && ids === asked.ids && now - asked.at < UNLISTED_REASK_MS) return;
+    this.askedAboutUnlisted = { ids, at: now };
+    if (ids) accountState.requestSync();
   }
 
   private normalizePositionData(position: BitgetWSPositionData): RawWsPosition {
