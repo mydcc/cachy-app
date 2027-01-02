@@ -90,6 +90,7 @@ export class StreamSupervisor {
   private askedAt: number | null = null;
   private failures = 0;
   private rejections = 0;
+  private lastOnlineAt = 0;
   private dropped = false;
   private health: StreamHealth | null = null;
   private hadData = false;
@@ -217,9 +218,19 @@ export class StreamSupervisor {
   private readonly handleOnline = (): void => {
     if (this.phase === "open" && this.fresh) return;
     if (this.rejections >= STREAM_TIMING.rejectionsBeforePause) return;
+    // BUG-1106: a flapping network repeats the event; it must not outrun the
+    // retry delay.
+    const now = Date.now();
+    const spacing =
+      this.failures > STREAM_TIMING.fastRetries ? STREAM_TIMING.slowRetryMs : STREAM_TIMING.retryMs;
+    if (now - this.lastOnlineAt < spacing) return;
+    this.lastOnlineAt = now;
+    // The attempt given up here counts like any other failed one: a venue's
+    // teardown detaches `onclose`, so nothing else would report it and a
+    // flapping network would never reach the slow retries.
+    this.lost();
     this.socket.drop();
-    this.phase = "waiting";
-    this.nextAttemptAt = Date.now();
+    this.nextAttemptAt = now;
     this.tick();
   };
 
