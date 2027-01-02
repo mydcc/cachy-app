@@ -22,8 +22,12 @@ const MoneyString = z.union([z.string(), z.number()]).transform((v) => String(v)
  */
 export const BitgetWSArgSchema = z.object({
   instType: z.string().optional(),
-  channel: z.string(),
-  instId: z.string(),
+  // V2 public frames carry channel + instId; the V3 private socket carries
+  // topic instead and no selector (BUG-1019). Both stay optional here: the
+  // routing below decides what a frame without either is worth.
+  channel: z.string().optional(),
+  instId: z.string().optional(),
+  topic: z.string().optional(),
 });
 
 /**
