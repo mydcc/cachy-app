@@ -56,6 +56,7 @@ function position(): OMSPosition {
         unrealizedPnl: new Decimal(10),
         leverage: new Decimal(10),
         marginMode: "isolated",
+        marginModeKnown: true,
         positionId: "pos-1",
         // The lane tests below pin the hedge shape; BUG-1001 below pins one-way.
         positionMode: "hedge",

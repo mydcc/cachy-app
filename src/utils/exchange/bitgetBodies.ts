@@ -390,10 +390,11 @@ export function buildBitgetCancelOrderBody(payload: {
 export function buildBitgetCancelAllBody(payload: {
   symbol?: string;
 }): Record<string, unknown> {
-  if (!payload.symbol) throw new Error(ORDER_ERRORS.VALIDATION_ERROR);
+  const symbol = payload.symbol?.trim();
+  if (!symbol) throw new Error(ORDER_ERRORS.VALIDATION_ERROR);
   return {
     category: "USDT-FUTURES",
-    symbol: payload.symbol,
+    symbol,
   };
 }
 

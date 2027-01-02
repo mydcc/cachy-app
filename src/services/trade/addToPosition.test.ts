@@ -43,6 +43,7 @@ function position(): OMSPosition {
         unrealizedPnl: new Decimal(10),
         leverage: new Decimal(10),
         marginMode: "isolated",
+        marginModeKnown: true,
         positionId: "pos-1",
         markPrice: new Decimal(51000),
     } as OMSPosition;

@@ -382,6 +382,7 @@
         unpriced,
         leverage: p.leverage,
         marginMode: p.marginMode as "cross" | "isolated",
+        marginModeKnown: p.marginModeKnown,
         liquidationPrice: p.liquidationPrice,
         margin: p.margin,
         markPrice,

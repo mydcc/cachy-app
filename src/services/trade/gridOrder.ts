@@ -78,8 +78,8 @@ export interface GridOrderPorts {
    * OMS (BUG-1001) — preferred over the account's snapshot, which can lag.
    */
   positionModeOf(positionId: string | undefined): string | undefined;
-  /** The margin mode the venue stamped on one position, by id (BUG-1117). */
-  marginModeOf?(positionId: string | undefined): string | undefined;
+  /** Known venue-reported margin mode of one held position (BUG-1117). */
+  marginModeOf?(symbol: string, positionSide: "long" | "short"): string | undefined;
   activeVenue(): TpSlVenue;
   lookupSymbolMeta(symbol: string): TradingPairInfo | undefined;
   usdtBalance: () => { available: Decimal; at: number } | undefined;
@@ -139,7 +139,7 @@ export function createGridOrderService(ports: GridOrderPorts) {
           ? {
               tradeSide: "CLOSE" as const,
               positionId: params.positionId,
-              ...ports.bitgetUtaCloseFields(positionSide, ports.marginModeOf?.(params.positionId)),
+              ...ports.bitgetUtaCloseFields(positionSide, ports.marginModeOf?.(params.symbol, positionSide)),
             }
           : buildCloseOrderFields(
               positionSide,

@@ -392,6 +392,9 @@ export function createPositionLifecycleService(
                 marginMode: (p.marginMode || "").toLowerCase().startsWith("isolat")
                     ? "isolated"
                     : "cross",
+                // BUG-1117: only a venue-named spelling counts as known; the
+                // "cross" above is the display default, never a wire value.
+                marginModeKnown: /^(cross|crossed|isolat)/i.test(p.marginMode ?? ""),
                 liquidationPrice: parseDecimal(p.liquidationPrice),
                 margin: parseDecimal(p.margin),
                 markPrice: parseDecimal(p.markPrice),

@@ -177,7 +177,7 @@ export function createAddToPositionService(ports: AddToPositionPorts) {
             ...(ports.activeVenue() === "bitget"
               ? ports.bitgetUtaOpenFields(
                     positionSide === "long" ? "BUY" : "SELL",
-                    position.marginMode,
+                    position.marginModeKnown ? position.marginMode : undefined,
                 )
               : {}),
         };

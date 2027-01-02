@@ -54,7 +54,6 @@ import { accountState } from "../stores/account.svelte";
 import { keysForActiveAccount, activeAccountFor } from "../stores/settings/accounts";
 import { accountEpoch } from "./accountEpoch.svelte";
 import { positionsReadOrder, type AccountReadTicket } from "./accountReadOrder";
-import { normalizeMarginMode } from "../utils/marginMode";
 import { getRestingStopPrice } from "./tpslNormalize";
 
 import {
@@ -493,10 +492,12 @@ class TradeService {
             positionId === undefined
                 ? undefined
                 : omsService.getPositions().find((p) => p.positionId === positionId)?.positionMode,
-        marginModeOf: (positionId) =>
-            positionId === undefined
-                ? undefined
-                : omsService.getPositions().find((p) => p.positionId === positionId)?.marginMode,
+        marginModeOf: (symbol, positionSide) => {
+            const held = omsService
+                .getPositions()
+                .find((p) => p.symbol === symbol && p.side === positionSide);
+            return held?.marginModeKnown ? held.marginMode : undefined;
+        },
         activeVenue: () => settingsState.apiProvider || "bitunix",
         lookupSymbolMeta: (symbol) => this.lookupSymbolMeta(symbol),
         usdtBalance: () => this.usdtBalance(),
@@ -1161,8 +1162,8 @@ class TradeService {
         // present-but-wrong value and refuse with a mismatch. The body builder
         // still requires it and throws when it is absent.
         const marginMode =
-            normalizeMarginMode(reportedMarginMode) ||
-            normalizeMarginMode(tradeState.remoteMarginMode) ||
+            this.strictMarginMode(reportedMarginMode) ||
+            this.strictMarginMode(tradeState.remoteMarginMode) ||
             undefined;
         if ((accountState.positionMode ?? "").toLowerCase() === "one_way") {
             return { side, reduceOnly: true, marginMode };
@@ -1173,6 +1174,19 @@ class TradeService {
             reduceOnly: false,
             marginMode,
         };
+    }
+
+    /**
+     * BUG-1117: only spellings a venue actually uses count. Anything else —
+     * empty, garbled, or a history spelling like `fixed` — is unknown, never
+     * cross by default. Display code keeps `normalizeMarginMode`; the wire
+     * does not share its any-non-isolated-is-cross rule.
+     */
+    private strictMarginMode(value: string | undefined): "" | "cross" | "isolation" {
+        const text = (value ?? "").toLowerCase();
+        if (text === "isolated" || text === "isolation") return "isolation";
+        if (text === "cross" || text === "crossed") return "cross";
+        return "";
     }
 
     /**
@@ -1194,8 +1208,8 @@ class TradeService {
             // BUG-1117: an add acts on a position that carries its margin
             // mode; a fresh open has none and keeps the account-sync source.
             marginMode:
-                normalizeMarginMode(reportedMarginMode) ||
-                normalizeMarginMode(tradeState.remoteMarginMode) ||
+                this.strictMarginMode(reportedMarginMode) ||
+                this.strictMarginMode(tradeState.remoteMarginMode) ||
                 undefined,
         };
     }

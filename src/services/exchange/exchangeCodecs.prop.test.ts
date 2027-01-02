@@ -677,7 +677,7 @@ describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
             }),
           ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
 
-          // Missing marginMode (must never default to crossed)
+          // Missing marginMode (must never default to crossed; BUG-1117 named it)
           expect(() =>
             buildBitgetPlaceOrderBody({
               symbol,
@@ -686,7 +686,7 @@ describe("Bitget UTA wire body builders properties (BUG-0597)", () => {
               size: qty,
               force: "GTC",
             }),
-          ).toThrow(ORDER_ERRORS.VALIDATION_ERROR);
+          ).toThrow(ORDER_ERRORS.MARGIN_MODE_UNKNOWN);
 
           // Unsupported triggerPrice/stopPrice in buildBitgetOrderPayload
           expect(() =>

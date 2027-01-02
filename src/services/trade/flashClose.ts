@@ -209,7 +209,10 @@ async function flashClosePosition(
                             ? {
                                   tradeSide: "CLOSE",
                                   positionId,
-                                  ...ports.bitgetUtaCloseFields(positionSide, position.marginMode),
+                                  ...ports.bitgetUtaCloseFields(
+                                      positionSide,
+                                      position.marginModeKnown ? position.marginMode : undefined,
+                                  ),
                               }
                             : buildCloseOrderFields(
                                   positionSide,

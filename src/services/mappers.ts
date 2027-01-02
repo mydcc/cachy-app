@@ -94,6 +94,8 @@ export function mapToOMSPosition(data: any): OMSPosition {
         unrealizedPnl: upnl,
         leverage: lev,
         marginMode: (data.marginMode || "cross").toLowerCase() as "cross" | "isolated",
+        // BUG-1117: a missing/garbled spelling defaults for display only.
+        marginModeKnown: /^(cross|crossed|isolat)/i.test(String(data.marginMode ?? "")),
         liquidationPrice: liq,
         // Hardening: Extract real values from API instead of using Decimal(0) placeholder.
         // Use undefined when the field is absent — consumers already handle optional fields.
@@ -146,6 +148,7 @@ export function mapToOMSPositionPush(data: Record<string, unknown>): OMSPosition
         unrealizedPnl: statedDecimal(data.unrealizedPNL ?? data.unrealizedPnl),
         leverage: statedPositive(data.leverage),
         marginMode: rawMargin.startsWith("isolat") ? "isolated" : rawMargin.startsWith("cross") ? "cross" : undefined,
+        marginModeKnown: rawMargin.startsWith("isolat") || rawMargin.startsWith("cross") || undefined,
         liquidationPrice: statedPositive(data.liquidationPrice ?? data.liqPrice),
         margin: statedDecimal(data.margin),
         markPrice: statedPositive(data.markPrice),

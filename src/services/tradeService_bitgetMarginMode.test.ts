@@ -81,6 +81,7 @@ interface SentRequest {
 
 const sent: SentRequest[] = [];
 let failCancelAll = false;
+let venueMarginMode: string | undefined = "cross";
 
 const fetchStub = vi.fn(async (input: unknown, init?: { body?: unknown }) => {
     const url = String(input);
@@ -108,7 +109,7 @@ const fetchStub = vi.fn(async (input: unknown, init?: { body?: unknown }) => {
                         entryPrice: "50000",
                         markPrice: "51000",
                         leverage: "10",
-                        marginMode: "cross",
+                        ...(venueMarginMode === undefined ? {} : { marginMode: venueMarginMode }),
                     },
                 ],
             },
@@ -150,6 +151,7 @@ describe("BUG-1117/1118 — Bitget margin mode and cancel-all through the real s
     beforeEach(() => {
         sent.length = 0;
         failCancelAll = false;
+        venueMarginMode = "cross";
         vi.clearAllMocks();
         fetchStub.mockClear();
         vi.stubGlobal("fetch", fetchStub);
@@ -170,6 +172,19 @@ describe("BUG-1117/1118 — Bitget margin mode and cancel-all through the real s
         expect(orders[0].type).toBe("place-order");
         expect(orders[0].venueBody?.["marginMode"]).toBe("crossed");
         expect(orders[0].venueBody?.["symbol"]).toBe("BTCUSDT");
+    });
+
+    it("refuses the close when the venue omits the margin mode (BUG-1117 provenance)", async () => {
+        venueMarginMode = undefined;
+
+        await expect(
+            tradeService.closePosition({
+                symbol: "BTCUSDT",
+                positionSide: "long",
+                forceFullClose: true,
+            }),
+        ).rejects.toThrow("bitunixErrors.MARGIN_MODE_UNKNOWN");
+        expect(sent.filter((s) => s.url.startsWith("/api/orders"))).toHaveLength(0);
     });
 
     it("flash-closes and then cancels the symbol's resting orders", async () => {

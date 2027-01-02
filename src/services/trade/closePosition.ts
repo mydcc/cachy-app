@@ -151,7 +151,10 @@ export function createClosePositionService(ports: ClosePositionPorts) {
                       positionId,
                       // BUG-0597: UTA names the side it closes (transactional
                       // direction + posSide, or reduce-only in one-way).
-                      ...ports.bitgetUtaCloseFields(positionSide, position.marginMode),
+                      ...ports.bitgetUtaCloseFields(
+                          positionSide,
+                          position.marginModeKnown ? position.marginMode : undefined,
+                      ),
                   }
                 : buildCloseOrderFields(
                       positionSide,

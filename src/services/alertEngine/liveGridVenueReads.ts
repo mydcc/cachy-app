@@ -168,6 +168,7 @@ export function omsPositionOf(position: NormalizedPosition, now: number): OMSPos
     unrealizedPnl: optionalDecimal(position.unrealizedPnL) ?? new Decimal(0),
     leverage: optionalDecimal(position.leverage) ?? new Decimal(0),
     marginMode: (position.marginMode || "").toLowerCase().startsWith("isolat") ? "isolated" : "cross",
+    marginModeKnown: /^(cross|crossed|isolat)/i.test(position.marginMode ?? ""),
     liquidationPrice: optionalDecimal(position.liquidationPrice),
     margin: optionalDecimal(position.margin),
     markPrice: optionalDecimal(position.markPrice),
