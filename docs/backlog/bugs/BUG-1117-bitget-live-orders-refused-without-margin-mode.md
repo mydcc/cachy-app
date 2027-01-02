@@ -2,7 +2,7 @@
 id: BUG-1117
 title: Live Bitget orders, closes included, are refused for a margin mode nothing reads
 type: bug
-status: specced
+status: in-progress
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: exchange
 data_class: none
 adr: none
 depends_on: []
+assignee: claude
+branch: fix/bug-1117-1118-bitget-margin-and-cancel-all
 ---
 
 # BUG-1117 — Live Bitget orders, closes included, are refused for a margin mode nothing reads

@@ -2,7 +2,7 @@
 id: BUG-1118
 title: Flash close on Bitget leaves resting orders because cancel-all cannot be built
 type: bug
-status: specced
+status: in-progress
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,8 @@ area: exchange
 data_class: none
 adr: none
 depends_on: []
+assignee: claude
+branch: fix/bug-1117-1118-bitget-margin-and-cancel-all
 ---
 
 # BUG-1118 — Flash close on Bitget leaves resting orders because cancel-all cannot be built
