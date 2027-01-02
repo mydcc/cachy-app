@@ -1,0 +1,56 @@
+---
+id: FEAT-1112
+title: Classify every venue-dependent branch on the order path
+type: feature
+status: ready
+priority: P1
+milestone: none
+editions: [community, pro, private]
+area: exchange
+data_class: none
+adr: none
+depends_on: []
+parent: FEAT-1107
+---
+
+# FEAT-1112 — Classify every venue-dependent branch on the order path
+
+## Problem
+
+Code on the way to an order decides by venue name. A wrong or one-sided branch
+there changes what is sent, or whether an order is refused.
+
+## Proposal
+
+Write `docs/exchange-parity/branches-order-path.md` with every venue-dependent
+branch in `src/services/trade/`, `src/services/tradeService.ts`,
+`src/services/orderGate.ts`, `src/utils/exchange/`, `src/utils/server/` and
+`src/routes/api/`, classified as defined in FEAT-1107.
+
+At `72b559d63`: 45 lines in 23 files compare against a venue name (counting rule
+in FEAT-1107). Comparisons are not the whole scope: defaults such as
+`apiProvider || "bitunix"` (13 in `tradeService.ts`), venue-named imports,
+functions and files, and a venue check that is missing where one venue needs it
+count as well.
+
+## Acceptance criteria
+
+- [ ] Every comparison, default and venue-named dependency in the paths above is
+      listed with file, line and class
+- [ ] Each divergence states what is sent or refused differently per venue
+- [ ] Every divergence has its own backlog item stating the money consequence,
+      or links the item that already covers it
+- [ ] 👤 Human review of the classification
+
+## Out of scope
+
+Changing any order-path code. Branches in other paths (FEAT-1113).
+
+## Open questions
+
+None blocking.
+
+## Links
+
+- FEAT-1107, BUG-0576, BUG-0597
+- `docs/adr/0008-refuse-unsupported-verbs-before-they-travel.md`
