@@ -56,6 +56,7 @@ function position(): OMSPosition {
         unrealizedPnl: new Decimal(10),
         leverage: new Decimal(10),
         marginMode: "isolated",
+        marginModeKnown: true,
         positionId: "pos-1",
         // The lane tests below pin the hedge shape; BUG-1001 below pins one-way.
         positionMode: "hedge",
@@ -251,16 +252,20 @@ describe("closePosition lane", () => {
             seen.push(intent);
             return { code: "0" };
         });
+        const seenModes: Array<string | undefined> = [];
         const hedgeSvc = createClosePositionService(
             ports({
                 gatedRequest,
                 activeVenue: () => "bitget",
-                bitgetUtaCloseFields: (positionSide) => ({
+                bitgetUtaCloseFields: (positionSide, marginMode) => {
+                    seenModes.push(marginMode);
+                    return {
                     side: positionSide === "long" ? ("SELL" as const) : ("BUY" as const),
                     posSide: positionSide === "long" ? ("LONG" as const) : ("SHORT" as const),
                     reduceOnly: false,
                     marginMode: "isolated",
-                }),
+                    };
+                },
             }),
         );
 
@@ -274,11 +279,14 @@ describe("closePosition lane", () => {
             ports({
                 gatedRequest,
                 activeVenue: () => "bitget",
-                bitgetUtaCloseFields: (positionSide) => ({
+                bitgetUtaCloseFields: (positionSide, marginMode) => {
+                    seenModes.push(marginMode);
+                    return {
                     side: positionSide === "long" ? ("SELL" as const) : ("BUY" as const),
                     reduceOnly: true,
                     marginMode: "isolated",
-                }),
+                    };
+                },
             }),
         );
 
@@ -289,6 +297,8 @@ describe("closePosition lane", () => {
         });
 
         expect(seen).toHaveLength(2);
+        // BUG-1117: both closes carry the margin mode of the position fixture.
+        expect(seenModes).toEqual(["isolated", "isolated"]);
         const hedgePayload = (seen[0] as { payload: Record<string, unknown> }).payload;
         // UTA names the side it closes; bitunix keeps its convention.
         expect(hedgePayload["side"]).toBe("SELL");

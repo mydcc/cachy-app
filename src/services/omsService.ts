@@ -337,6 +337,7 @@ class OrderManagementSystem {
             unrealizedPnl: push.unrealizedPnl ?? held?.unrealizedPnl ?? new Decimal(0),
             leverage: push.leverage ?? held?.leverage ?? new Decimal(0),
             marginMode: push.marginMode ?? held?.marginMode ?? "cross",
+            marginModeKnown: push.marginModeKnown ?? held?.marginModeKnown ?? false,
             liquidationPrice: push.liquidationPrice ?? held?.liquidationPrice,
             margin: push.margin ?? held?.margin,
             markPrice: push.markPrice ?? held?.markPrice,

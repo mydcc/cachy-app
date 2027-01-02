@@ -4672,6 +4672,7 @@
     "INVALID_TRIGGER": "Invalid triggerPrice formatting",
     "POSITION_MODE_MISMATCH": "Order abgelehnt: Sie wurde für einen anderen Positionsmodus gebaut, als die Börse für dieses Konto meldet. Es wurde nichts gesendet. Konto neu laden und erneut versuchen, oder die Position an der Börse schließen.",
     "POSITION_MODE_UNVERIFIED": "Order abgelehnt: Die Börse konnte den Positionsmodus des Kontos nicht rechtzeitig bestätigen. Es wurde nichts gesendet, die Position ist noch offen. Erneut versuchen oder an der Börse schließen.",
+    "MARGIN_MODE_UNKNOWN": "Order abgelehnt: Cachy kennt den Margin-Modus für eine neue Bitget-Position nicht, deshalb wurde nichts gesendet. Cachy kann ihn noch nicht lesen — eröffne die Position stattdessen an der Börse; das Schließen aus Cachy funktioniert, sobald die Position existiert.",
     "BITUNIX_API_ERROR": "Bitunix API error",
     "BITGET_API_ERROR": "Bitget API error"
   },
@@ -5697,6 +5698,7 @@
     "invalidSymbol": "Ungültiges Handelspaar.",
     "fetchFailed": "Abrufen fehlgeschlagen",
     "flashCloseFailed": "Flash Close fehlgeschlagen: {msg}",
+    "flashCloseCancelFailed": "Position geschlossen, aber die offenen Orders für {symbol} konnten nicht storniert werden und sind möglicherweise noch aktiv. Storniere sie an der Börse.",
     "tpSlUpdated": "TP/SL aktualisiert",
     "tpSlUpdateFailed": "TP/SL-Aktualisierung fehlgeschlagen: {msg}",
     "tpSlDragUnresolvableId": "{field} kann im Chart nicht aktualisiert werden: Order-Referenz nicht verfügbar. Bitte neu laden oder den TP/SL-Dialog nutzen.",

@@ -71,8 +71,8 @@ export interface FlashClosePorts {
      * refused for an unknown or contradictory mode (BUG-1001). Never throws.
      */
     refreshAccountPositionMode(): Promise<void>;
-    /** UTA close fields; reads the remote margin mode and position mode. */
-    bitgetUtaCloseFields(positionSide: "long" | "short"): {
+    /** UTA close fields; the position's margin mode wins over the account sync. */
+    bitgetUtaCloseFields(positionSide: "long" | "short", marginMode?: string): {
         side: "BUY" | "SELL";
         posSide?: "LONG" | "SHORT";
         reduceOnly: boolean;
@@ -96,6 +96,11 @@ export interface FlashClosePorts {
     t(key: string, options?: { values?: Record<string, string> }): string;
     /** Failure toast; composed and shown by the owner. */
     notifyFailure(message: string): void;
+    /**
+     * The close succeeded but its resting-order cleanup did not (BUG-1118):
+     * shown to the trader, because a resting stop can still fill.
+     */
+    notifyRestingOrders(symbol: string): void;
 }
 
 export interface FlashCloseService {
@@ -204,7 +209,10 @@ async function flashClosePosition(
                             ? {
                                   tradeSide: "CLOSE",
                                   positionId,
-                                  ...ports.bitgetUtaCloseFields(positionSide),
+                                  ...ports.bitgetUtaCloseFields(
+                                      positionSide,
+                                      position.marginModeKnown ? position.marginMode : undefined,
+                                  ),
                               }
                             : buildCloseOrderFields(
                                   positionSide,
@@ -320,6 +328,7 @@ async function flashClosePosition(
             });
         } catch (cancelError) {
             logger.error("market", `[FlashClose] CRITICAL: Close succeeded but failed to cancel open orders for ${symbol}. Resting stops may still be live.`, cancelError);
+            ports.notifyRestingOrders(symbol);
         }
 
         const pnlVal = position.unrealizedPnl ?? new Decimal(0);

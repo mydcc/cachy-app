@@ -58,11 +58,11 @@ export interface PlaceGridOrderParams {
 export interface GridOrderPorts {
   gatedRequest: <T>(intent: PartialIntent) => Promise<T>;
   effectFor: (effect: PlaceOrderParams["effect"]) => PlaceOrderParams["effect"];
-  bitgetUtaOpenFields(direction: "BUY" | "SELL"): {
+  bitgetUtaOpenFields(direction: "BUY" | "SELL", marginMode?: string): {
     posSide?: "LONG" | "SHORT";
     marginMode?: string;
   };
-  bitgetUtaCloseFields(positionSide: "long" | "short"): {
+  bitgetUtaCloseFields(positionSide: "long" | "short", marginMode?: string): {
     side: "BUY" | "SELL";
     posSide?: "LONG" | "SHORT";
     reduceOnly: boolean;
@@ -78,6 +78,8 @@ export interface GridOrderPorts {
    * OMS (BUG-1001) — preferred over the account's snapshot, which can lag.
    */
   positionModeOf(positionId: string | undefined): string | undefined;
+  /** Known venue-reported margin mode of one held position (BUG-1117). */
+  marginModeOf?(symbol: string, positionSide: "long" | "short"): string | undefined;
   activeVenue(): TpSlVenue;
   lookupSymbolMeta(symbol: string): TradingPairInfo | undefined;
   usdtBalance: () => { available: Decimal; at: number } | undefined;
@@ -137,7 +139,7 @@ export function createGridOrderService(ports: GridOrderPorts) {
           ? {
               tradeSide: "CLOSE" as const,
               positionId: params.positionId,
-              ...ports.bitgetUtaCloseFields(positionSide),
+              ...ports.bitgetUtaCloseFields(positionSide, ports.marginModeOf?.(params.symbol, positionSide)),
             }
           : buildCloseOrderFields(
               positionSide,

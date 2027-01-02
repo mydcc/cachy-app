@@ -36,6 +36,7 @@
 import type { AccountSettingsPayload } from "../../types/accountSettingsSchemas";
 import type { OrderRequestPayload } from "../../types/orderSchemas";
 import {
+  buildBitgetCancelAllBody,
   buildBitgetCancelOrderBody,
   buildBitgetClosePositionPayload,
   buildBitgetModifyOrderBody,
@@ -155,14 +156,19 @@ function venueBody(
         : buildBitgetCancelOrderBody(payload);
 
     case "cancel-all":
+      // BUG-1118: Bitget serves this from `cancel-symbol-order` (category +
+      // symbol). `close-all-positions` and `flash-close-position` stay
+      // Bitunix-only below — Bitget closes through place-order instead.
+      if (venue === "bitget") return buildBitgetCancelAllBody(payload);
+      return buildBitunixCancelAllBody(payload);
+
     case "close-all-positions":
     case "flash-close-position":
-      // Bitunix serves all three from a body-signed POST. Bitget wires none of
-      // them (`executeOrder` answers `null`), and its path table has no row
-      // either, so the signer refuses a Bitget envelope for these before the
-      // route is reached — this throw is the backstop, not the message.
+      // Bitunix serves both from a body-signed POST. Bitget wires neither,
+      // and its path table has no row either, so the signer refuses a Bitget
+      // envelope for these before the route is reached — this throw is the
+      // backstop, not the message.
       if (venue !== "bitunix") throw new Error(ORDER_ERRORS.VALIDATION_ERROR);
-      if (payload.type === "cancel-all") return buildBitunixCancelAllBody(payload);
       if (payload.type === "close-all-positions") {
         return buildBitunixCloseAllPositionsBody(payload);
       }

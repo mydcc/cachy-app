@@ -31,6 +31,8 @@ export const ORDER_ERRORS = {
   POSITION_MODE_MISMATCH: "bitunixErrors.POSITION_MODE_MISMATCH",
   /** BUG-1009: the venue's own answer about the mode could not be had. */
   POSITION_MODE_UNVERIFIED: "bitunixErrors.POSITION_MODE_UNVERIFIED",
+  /** BUG-1117: a Bitget order needs a margin mode Cachy could not source. */
+  MARGIN_MODE_UNKNOWN: "bitunixErrors.MARGIN_MODE_UNKNOWN",
   BITUNIX_API_ERROR: "bitunixErrors.BITUNIX_API_ERROR",
   BITGET_API_ERROR: "bitunixErrors.BITGET_API_ERROR",
 };

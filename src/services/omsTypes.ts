@@ -60,6 +60,8 @@ export interface OMSPositionPush {
     unrealizedPnl?: Decimal;
     leverage?: Decimal;
     marginMode?: "cross" | "isolated";
+    /** BUG-1117: true only when a venue frame/read actually named the mode. */
+    marginModeKnown?: boolean;
     liquidationPrice?: Decimal;
     margin?: Decimal;
     markPrice?: Decimal;
@@ -85,6 +87,12 @@ export interface OMSPosition {
     unrealizedPnl: Decimal;
     leverage: Decimal;
     marginMode: "cross" | "isolated";
+    /**
+     * BUG-1117: whether `marginMode` was venue-reported or the OMS default.
+     * An order acts on the mode only when this is true; the display default
+     * must never become a wire value by omission.
+     */
+    marginModeKnown?: boolean;
     liquidationPrice?: Decimal;
     margin?: Decimal; // Hardening: Ensure margin is optional but typed
     markPrice?: Decimal; // Hardening: Ensure markPrice is optional but typed

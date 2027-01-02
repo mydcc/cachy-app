@@ -115,7 +115,8 @@ describe("Bitget UTA modify dispatch (BUG-0597 Phase E)", () => {
     },
   );
 
-  it.each(["close-all-positions", "flash-close-position", "cancel-all", "order-detail"] as const)(
+  // BUG-1118: cancel-all is implemented now (`bitgetCancelAll.test.ts`).
+  it.each(["close-all-positions", "flash-close-position", "order-detail"] as const)(
     "refuses unimplemented Bitget executeOrder action %s with HTTP 400 VALIDATION_ERROR (FEAT-0988)",
     async (action) => {
       await expect(

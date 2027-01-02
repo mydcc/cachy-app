@@ -43,6 +43,7 @@ function position(): OMSPosition {
         unrealizedPnl: new Decimal(10),
         leverage: new Decimal(10),
         marginMode: "isolated",
+        marginModeKnown: true,
         positionId: "pos-1",
         markPrice: new Decimal(51000),
     } as OMSPosition;
@@ -226,6 +227,7 @@ describe("addToPosition lane", () => {
 
     it("adds UTA open fields on bitget", async () => {
         const seen: unknown[] = [];
+        const seenModes: Array<string | undefined> = [];
         const gatedRequest = vi.fn().mockImplementation(async (intent: unknown) => {
             seen.push(intent);
             return { code: "0" };
@@ -234,9 +236,12 @@ describe("addToPosition lane", () => {
             ports({
                 gatedRequest,
                 activeVenue: () => "bitget",
-                bitgetUtaOpenFields: (direction) => ({
-                    posSide: direction === "BUY" ? ("LONG" as const) : ("SHORT" as const),
-                }),
+                bitgetUtaOpenFields: (direction, marginMode) => {
+                    seenModes.push(marginMode);
+                    return {
+                        posSide: direction === "BUY" ? ("LONG" as const) : ("SHORT" as const),
+                    };
+                },
             }),
         );
 
@@ -248,5 +253,7 @@ describe("addToPosition lane", () => {
 
         const intent = seen[0] as { payload: Record<string, unknown> };
         expect(intent.payload["posSide"]).toBe("LONG");
+        // BUG-1117: the add carries the margin mode of the position it adds to.
+        expect(seenModes).toEqual(["isolated"]);
     });
 });

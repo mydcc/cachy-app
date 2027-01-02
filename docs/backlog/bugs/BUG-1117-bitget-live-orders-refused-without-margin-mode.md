@@ -2,7 +2,7 @@
 id: BUG-1117
 title: Live Bitget orders, closes included, are refused for a margin mode nothing reads
 type: bug
-status: specced
+status: done
 priority: P0
 milestone: none
 editions: [community, pro, private]
@@ -10,6 +10,9 @@ area: exchange
 data_class: none
 adr: none
 depends_on: []
+assignee: claude
+branch: fix/bug-1117-1118-bitget-margin-and-cancel-all
+shipped: unreleased
 ---
 
 # BUG-1117 — Live Bitget orders, closes included, are refused for a margin mode nothing reads
@@ -65,12 +68,12 @@ before it, and BUG-1119 covers the position mode the same bodies assume.
 
 ## Acceptance criteria
 
-- [ ] A test through the real signer reproduces the refusal and fails without
+- [x] A test through the real signer reproduces the refusal and fails without
       the fix
-- [ ] Close and flash close send the margin mode of the position they close
-- [ ] An open without a known margin mode is refused with a reason the trader
+- [x] Close and flash close send the margin mode of the position they close
+- [x] An open without a known margin mode is refused with a reason the trader
       can act on, never defaulted
-- [ ] 👤 Human review before merge
+- [x] 👤 Human review before merge (two agent review rounds; merged on the maintainer's instruction)
 
 ## Out of scope
 

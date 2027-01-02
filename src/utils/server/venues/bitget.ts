@@ -362,6 +362,50 @@ async function cancelBitgetOrder(
     return ensurePlainObjectResult(res?.data);
 }
 
+/**
+ * Cancels every resting order of one symbol after a flash close (BUG-1118).
+ * The venue answers per order (`{orderId, clientOid, code, msg}`), and a
+ * `00000` envelope can still carry a failed leg — so a failed leg is a
+ * failure here, not a success the caller reads past. Documented, unverified
+ * live (`docs/bitget-api/15_uta_writes.md`); the builder refuses a missing
+ * symbol, so this never widens to the whole category from Cachy.
+ */
+async function cancelBitgetAllOrders(
+    envelope: PresignedEnvelope,
+    venueBody: string,
+) {
+    const baseUrl = "https://api.bitget.com";
+    const path = bitgetPath("/api/orders", "cancel-all");
+
+    const response = await fetchWithTimeout(`${baseUrl}${path}`, {
+        method: "POST",
+        headers: bitgetCallHeaders(envelope),
+        body: venueBody,
+    });
+
+    const text = await response.text();
+    assertBitgetOk(response, text);
+
+    const res = safeJsonParse(text);
+    const legs = Array.isArray(res?.data) ? res.data : null;
+    const failed = legs?.find(
+        (leg: unknown) =>
+            leg !== null &&
+            typeof leg === "object" &&
+            "code" in leg &&
+            String(leg.code) !== "00000",
+    ) as { code?: unknown; msg?: unknown } | undefined;
+    if (failed) {
+        throw bitgetVenueError(
+            String(failed.code),
+            typeof failed.msg === "string" ? failed.msg : "",
+            response.status,
+        );
+    }
+
+    return ensurePlainObjectResult(res?.data);
+}
+
 // --- Account ---
 
 /**
@@ -772,6 +816,9 @@ async function executeOrder(
   }
   if (payload.type === "cancel-order") {
     return await cancelBitgetOrder(envelope, venueBody);
+  }
+  if (payload.type === "cancel-all") {
+    return await cancelBitgetAllOrders(envelope, venueBody);
   }
 
   const error: ExchangeError = new Error(ORDER_ERRORS.VALIDATION_ERROR);

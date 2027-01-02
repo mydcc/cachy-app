@@ -316,6 +316,10 @@ const BITGET_ORDER_PATHS: Record<string, string> = {
   "place-order": "/api/v3/trade/place-order",
   "close-position": "/api/v3/trade/place-order",
   "cancel-order": "/api/v3/trade/cancel-order",
+  // BUG-1118: the flash-close cleanup rides `cancel-symbol-order`. A cancel
+  // can refuse or mis-target but never open a position; the builder refuses
+  // a missing symbol, so this row cannot widen into a category-wide cancel.
+  "cancel-all": "/api/v3/trade/cancel-symbol-order",
   // Phase E (BUG-0597): modify rides `/api/v3/trade/modify-order`. Like
   // cancel it cannot open a position — it changes price or size of a
   // resting order — so it moves with the safe half, ahead of any preset

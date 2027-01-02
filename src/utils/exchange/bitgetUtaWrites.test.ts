@@ -32,7 +32,7 @@
  *   takes silently)
  */
 import { describe, expect, it } from "vitest";
-import { buildBitgetPlaceOrderBody } from "./bitgetBodies";
+import { buildBitgetCancelAllBody, buildBitgetPlaceOrderBody } from "./bitgetBodies";
 
 const BASE = {
   symbol: "BTCUSDT",
@@ -112,15 +112,16 @@ describe("Bitget UTA place-order body (BUG-0597)", () => {
 
   it("refuses a missing marginMode instead of letting the venue default", () => {
     const { marginMode: _dropped, ...withoutMode } = BASE;
+    // BUG-1117: the refusal names what is missing, so the trader can act on it.
     expect(() =>
       buildBitgetPlaceOrderBody({ ...withoutMode, side: "buy", posSide: "long" }),
-    ).toThrow("bitunixErrors.VALIDATION_ERROR");
+    ).toThrow("bitunixErrors.MARGIN_MODE_UNKNOWN");
   });
 
   it("refuses a marginMode outside crossed and isolated", () => {
     expect(() =>
       buildBitgetPlaceOrderBody({ ...BASE, side: "buy", posSide: "long", marginMode: "portfolio" }),
-    ).toThrow("bitunixErrors.VALIDATION_ERROR");
+    ).toThrow("bitunixErrors.MARGIN_MODE_UNKNOWN");
   });
 
   it("accepts the shared normalizeMarginMode spellings end to end", () => {
@@ -197,5 +198,21 @@ describe("Bitget UTA place-order body (BUG-0597)", () => {
     expect(() =>
       buildBitgetPlaceOrderBody({ ...BASE, side: "buy", posSide: "long", size: "0" }),
     ).toThrow("bitunixErrors.INVALID_QTY");
+  });
+});
+
+describe("Bitget UTA cancel-all body (BUG-1118)", () => {
+  it("builds category plus the one symbol", () => {
+    expect(buildBitgetCancelAllBody({ symbol: "BTCUSDT" })).toEqual({
+      category: "USDT-FUTURES",
+      symbol: "BTCUSDT",
+    });
+  });
+
+  it("refuses without a symbol instead of cancelling the whole category", () => {
+    expect(() => buildBitgetCancelAllBody({})).toThrow("bitunixErrors.VALIDATION_ERROR");
+    expect(() => buildBitgetCancelAllBody({ symbol: undefined })).toThrow(
+      "bitunixErrors.VALIDATION_ERROR",
+    );
   });
 });

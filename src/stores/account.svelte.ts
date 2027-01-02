@@ -27,6 +27,8 @@ export interface Position {
   unrealizedPnl: Decimal;
   margin: Decimal;
   marginMode: string;
+  /** BUG-1117: false when `marginMode` is the display default, not a venue read. */
+  marginModeKnown?: boolean;
   liquidationPrice: Decimal;
   markPrice: Decimal;
   breakEvenPrice: Decimal;
@@ -189,6 +191,11 @@ function storeMarginMode(value: string | undefined, fallback: string): string {
   return (value || fallback).toLowerCase().startsWith("isolat") ? "isolated" : "cross";
 }
 
+/** BUG-1117: only a spelling a venue actually sent counts as known. */
+function marginModeIsNamed(value: string | undefined): boolean {
+  return /^(cross|crossed|isolat)/i.test(value ?? "");
+}
+
 /** What a sync reads: only the open orders, or the account and positions too. */
 export type SyncScope = "orders" | "all";
 
@@ -228,6 +235,7 @@ function updatedPosition(
     unrealizedPnl: safeDecimal(data.unrealizedPNL, existing.unrealizedPnl),
     margin: safeDecimal(data.margin, existing.margin),
     marginMode: storeMarginMode(data.marginMode, existing.marginMode),
+    marginModeKnown: marginModeIsNamed(data.marginMode) ? true : existing.marginModeKnown,
     realizedPnl: safeDecimal(data.realizedPNL, existing.realizedPnl),
     // Preserve existing rarely updated fields — the WS position channel never
     // sends liqPrice/markPrice/marginRate, only REST does.
@@ -555,6 +563,7 @@ class AccountManager {
           unrealizedPnl: safeDecimal(data.unrealizedPNL, new Decimal(0)),
           margin: safeDecimal(data.margin, new Decimal(0)),
           marginMode: storeMarginMode(data.marginMode, "cross"),
+          marginModeKnown: marginModeIsNamed(data.marginMode),
           realizedPnl: safeDecimal(data.realizedPNL, new Decimal(0)),
           liquidationPrice: new Decimal(0),
           markPrice: new Decimal(0),
@@ -774,6 +783,7 @@ class AccountManager {
         unrealizedPnl: parseDecimal(p.unrealizedPnL),
         margin: parseDecimal(p.margin),
         marginMode: (p.marginMode || "cross").toLowerCase(),
+        marginModeKnown: marginModeIsNamed(p.marginMode),
         liquidationPrice: parseDecimal(p.liquidationPrice),
         markPrice: parseDecimal(p.markPrice),
         breakEvenPrice: calculateBreakEvenPrice(

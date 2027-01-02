@@ -65,8 +65,8 @@ export interface ClosePositionPorts {
     ): Promise<OMSPosition | undefined>;
     /** The order gate. Every write goes through it — there is no other path. */
     gatedRequest: <T>(intent: PartialIntent) => Promise<T>;
-    /** UTA close fields; reads the remote margin mode and position mode. */
-    bitgetUtaCloseFields(positionSide: "long" | "short"): {
+    /** UTA close fields; the position's margin mode wins over the account sync. */
+    bitgetUtaCloseFields(positionSide: "long" | "short", marginMode?: string): {
         side: "BUY" | "SELL";
         posSide?: "LONG" | "SHORT";
         reduceOnly: boolean;
@@ -151,7 +151,10 @@ export function createClosePositionService(ports: ClosePositionPorts) {
                       positionId,
                       // BUG-0597: UTA names the side it closes (transactional
                       // direction + posSide, or reduce-only in one-way).
-                      ...ports.bitgetUtaCloseFields(positionSide),
+                      ...ports.bitgetUtaCloseFields(
+                          positionSide,
+                          position.marginModeKnown ? position.marginMode : undefined,
+                      ),
                   }
                 : buildCloseOrderFields(
                       positionSide,
