@@ -2,7 +2,7 @@
 id: FEAT-1112
 title: Classify every venue-dependent branch on the order path
 type: feature
-status: ready
+status: in-progress
 priority: P1
 milestone: none
 editions: [community, pro, private]
@@ -11,6 +11,8 @@ data_class: none
 adr: none
 depends_on: []
 parent: FEAT-1107
+assignee: claude
+branch: docs/feat-1112-order-path-branches
 ---
 
 # FEAT-1112 — Classify every venue-dependent branch on the order path
