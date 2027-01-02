@@ -10,6 +10,7 @@
 import { Decimal } from "decimal.js";
 import { parseTimestamp, parseDecimal } from "../utils/utils";
 import { fundingFigure } from "../lib/calculators/gridRunFunding";
+import { positionKey } from "../utils/exchange/positionKey";
 import type { NormalizedPosition, NormalizedOrder } from "../types/exchange";
 import { calculateBreakEvenPrice } from "../lib/calculators/core";
 import { resolveFeeFallback } from "../lib/fees/feeProvenance";
@@ -707,15 +708,21 @@ class AccountManager {
     this.#snapshotMode = mode;
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
     if (mode === "live") this.positionsLiveRevision += 1;
+    const keys = new Set<string>();
     this.positions = raw.map((p, i) => {
       const side = (p.side || "long").toLowerCase() as "long" | "short";
+      // Bitunix names every position; Bitget's REST answer does not, so its
+      // rows get the key its WS pushes are matched by. A second row of the
+      // same pair and side keeps a distinct id for the keyed lists.
+      let positionId = p.positionId;
+      if (positionId === undefined) {
+        const key = positionKey(p.symbol, side);
+        positionId = keys.has(key) ? `${key}-${i}` : key;
+        keys.add(key);
+      }
       const entryPrice = parseDecimal(p.entryPrice);
       return {
-        // Bitunix always returns positionId; Bitget's normalized shape
-        // currently doesn't carry one — synthesize a stable key so hydration
-        // still works, at the cost of not correlating with WS updates for
-        // that exchange (tracked as a known gap, not silently broken).
-        positionId: p.positionId ?? `${p.symbol}-${p.side}-${i}`,
+        positionId,
         symbol: p.symbol,
         side,
         size: parseDecimal(p.size),

@@ -31,6 +31,7 @@ import { getOptimalTimeframe } from "../utils/timeUtils";
 import { aggregateIntoSyntheticBucket, resetSyntheticCandles } from "../utils/syntheticKlines";
 import { BROKER_CAPABILITIES } from "../config/brokerCapabilities";
 import { normalizeBitgetOrderStatus } from "../utils/exchange/bitgetOrderStatus";
+import { positionKey } from "../utils/exchange/positionKey";
 
 // [ts, open, high, low, close, volume] — Bitget candle array entry.
 type BitgetCandleTuple = [string, string, string, string, string, string];
@@ -124,6 +125,8 @@ export class BitgetWebSocketService {
   private isAuthenticated = false;
   /** The key the open private socket sent its login with. */
   private loginApiKey = "";
+  /** Rows the last position snapshot did not list, already asked about. */
+  private askedAboutUnlisted = "";
   private isDestroyed = false;
   /** `activeConnections` is a gauge, not a counter: every increment must be
    *  paired with exactly one decrement, whatever teardown path runs. Without
@@ -433,6 +436,7 @@ export class BitgetWebSocketService {
   }
 
   private cleanup() {
+    this.askedAboutUnlisted = "";
     this.loginApiKey = "";
     if (this.ws) {
       this.ws.onopen = null;
@@ -736,10 +740,14 @@ export class BitgetWebSocketService {
     // Private: Positions
     else if (channel === "positions") {
       if (Array.isArray(msg.data)) {
+        const listed = new Set<string>();
         (msg.data as BitgetWSPositionData[]).forEach((p) => {
           const normalized = this.normalizePositionData(p);
+          listed.add(String(normalized.positionId));
           accountState.updatePositionFromWs(normalized);
         });
+        // The venue sends this channel as a snapshot of every open position.
+        if (msg.action === "snapshot") this.askAboutUnlisted(listed);
       }
     }
   }
@@ -1026,9 +1034,29 @@ export class BitgetWebSocketService {
     };
   }
 
+  /**
+   * A position snapshot no longer listing a position most likely means it was
+   * closed. Nothing is removed on absence: the REST read decides. Asked once
+   * per set of unlisted rows, so a row the venue keeps listing on REST does not
+   * turn every push into a read.
+   */
+  private askAboutUnlisted(listed: Set<string>) {
+    const unlisted = accountState.positions
+      .map((p) => p.positionId)
+      .filter((id) => !listed.has(id))
+      .sort()
+      .join(",");
+    if (unlisted && unlisted !== this.askedAboutUnlisted) accountState.requestSync();
+    this.askedAboutUnlisted = unlisted;
+  }
+
   private normalizePositionData(position: BitgetWSPositionData): RawWsPosition {
     return {
-      positionId: position.instId,
+      // Without a side the push names no row; the pair alone then asks for a read.
+      positionId:
+        position.instId && position.holdSide
+          ? positionKey(position.instId, position.holdSide)
+          : position.instId,
       symbol: position.instId,
       qty: position.total,
       leverage: position.leverage,

@@ -3,6 +3,7 @@
     "arg": { "instType": "mc", "channel": "positions", "instId": "BTCUSDT_UMCBL" },
     "data": [{
         "instId": "BTCUSDT_UMCBL",
+        "holdSide": "long",
         "unrealizedPL": "150"
     }]
 }
