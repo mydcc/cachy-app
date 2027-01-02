@@ -35,11 +35,15 @@ count as well.
 
 ## Acceptance criteria
 
-- [ ] Every comparison, default and venue-named dependency in the paths above is
-      listed with file, line and class
+- [ ] Every venue-dependent branch (FEAT-1107) in the paths above is listed with
+      file, line and class
+- [ ] The comparison and default rows reconcile with FEAT-1107's numbers, or the
+      difference is explained
 - [ ] Each divergence states what is sent or refused differently per venue
 - [ ] Every divergence has its own backlog item stating the money consequence,
       or links the item that already covers it
+- [ ] Every order-path divergence item requires tests and human review before
+      its fix merges
 - [ ] 👤 Human review of the classification
 
 ## Out of scope

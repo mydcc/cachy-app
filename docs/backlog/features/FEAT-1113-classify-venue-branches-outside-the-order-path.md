@@ -28,18 +28,19 @@ branch outside `src/services/exchange/` that FEAT-1112 does not own, classified
 as defined in FEAT-1107.
 
 At `72b559d63`: 69 lines in 31 files compare against a venue name (counting rule
-in FEAT-1107). Comparisons are not the whole scope: defaults such as
-`apiProvider || "bitunix"` (42 in 18 files, 7 of them in
-`PositionsSidebar.svelte`), venue-named imports, functions and components, and a
-venue check that is missing where one venue needs it count as well.
+in FEAT-1107). Comparisons are not the whole scope: venue defaults (`||` or
+`??`, 42 lines in 18 files, 7 of them in `PositionsSidebar.svelte`) and every
+other form FEAT-1107 lists count as well.
 
 `liveBalanceSync.svelte.ts` sets the sizing basis per venue and belongs to the
 money paths although it is a store.
 
 ## Acceptance criteria
 
-- [ ] Every comparison, default and venue-named dependency in scope is listed
-      with file, line and class
+- [ ] Every venue-dependent branch (FEAT-1107) in scope is listed with file,
+      line and class
+- [ ] The comparison and default rows reconcile with FEAT-1107's numbers, or the
+      difference is explained
 - [ ] Each divergence states what the trader sees differently per venue
 - [ ] Every divergence has its own backlog item stating the money consequence,
       or links the item that already covers it

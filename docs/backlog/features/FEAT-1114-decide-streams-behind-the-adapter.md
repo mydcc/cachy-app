@@ -25,7 +25,8 @@ knows a venue. Nothing fails when one venue lacks what the other has.
 Write an ADR from the four audits: which stream behaviour becomes part of the
 adapter, which files a third venue touches, and which check fails on a missing
 behaviour or a venue dependency outside the adapter. Add `docs/exchange-parity/`
-to the map in `docs/README.md`.
+to the map in `docs/README.md`. The Bitunix gap event has three phases
+(`teardown`, `aborted`, `resume`) that the decision keeps or migrates.
 
 ## Acceptance criteria
 
@@ -37,6 +38,7 @@ to the map in `docs/README.md`.
 - [ ] It states the money consequence of each option
 - [ ] Follow-up items for the implementation exist
 - [ ] `docs/README.md` links `docs/exchange-parity/`
+- [ ] FEAT-1107 is flipped to `done` with its criteria ticked, in the same PR
 
 ## Out of scope
 
@@ -51,4 +53,9 @@ The content depends on the results of the four audits.
 - `docs/adr/0007-exchange-adapter-boundary.md`,
   `docs/adr/0040-a-connection-is-what-the-stream-delivers.md`
 - `src/services/exchange/adapterConformance.test.ts`
+- Already shared: `src/services/exchange/streamSupervisor.ts`,
+  `loginRejectedNotice.ts`
+- Resync callers: `src/stores/account.svelte.ts`,
+  `src/stores/liveBalanceSync.svelte.ts`,
+  `src/components/shared/PositionsSidebar.svelte`
 - FEAT-1107, BUG-1115, BUG-1116

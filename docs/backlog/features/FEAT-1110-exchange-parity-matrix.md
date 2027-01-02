@@ -32,16 +32,19 @@ Starting points at `72b559d63`, not yet analysed:
 - `bitgetAdapter.ts` declares `supports.tpSl`, `leverageMarginMode` and
   `accountSettings` as false, and `streams.trades` as false.
 - `bitgetAdapter.ts` resolves funding-rate history as an empty list.
-- `bitunixWs.ts` announces a private-stream gap and a rejected login to
-  listeners; `bitgetWs.ts` announces neither.
+- Only `bitunixWs.ts` exports a gap listener (phases `teardown`, `aborted`,
+  `resume`) and a rejected-login listener. Both venues show the rejection toast.
+- Both services re-read the account on their own after a login; Bitget also on
+  some position pushes.
 - Bitunix subscribes position, order, balance and TP/SL privately; Bitget order
-  and position only.
+  and position only, and no Bitget push has been observed live (BUG-1109).
 
 ## Acceptance criteria
 
 - [ ] Every member of the port interfaces and every capability field in
       `src/services/exchange/types.ts` and `capabilityTypes.ts` has a row
-- [ ] Every private and public stream event has a row
+- [ ] Every private and public stream event has a row; gap listener,
+      rejected-login listener and re-read triggers each have their own
 - [ ] Each row says same, different or missing per venue and names the
       implementing file
 - [ ] Bitget behaviour that only code and vendor docs support is marked "not
@@ -63,4 +66,4 @@ None blocking.
 - `src/services/exchange/types.ts`, `capabilityTypes.ts`, `bitunixAdapter.ts`,
   `bitgetAdapter.ts`
 - `src/services/bitunixWs.ts`, `src/services/bitgetWs.ts`
-- FEAT-1107, BUG-1109
+- FEAT-1107, BUG-1109, BUG-1116

@@ -36,8 +36,9 @@ list, but the first criterion of FEAT-0227 says no consumer references
 
 ## Cause
 
-The scanner matches only `from "…"`, and its guarded roots are `components`,
-`stores` and `lib`.
+Both scanners in the test, the layer guard and the socket guard over
+`src/services/`, match only `from "…"`. The layer guard's roots are
+`components`, `stores` and `lib`.
 
 ## Money consequence
 
@@ -46,17 +47,19 @@ is how one venue ends up with a signal the other does not send.
 
 ## Fix
 
-Match `import("…")` and bare `import "…"` too, and guard `src/routes/` except
-`src/routes/api/`, the server gateway that speaks venue dialects. List the
-existing sites as exceptions that may only shrink.
+In both scanners, match `await import("…")`, `typeof import("…")` and bare
+`import "…"` too, and treat a `$lib/` path like a relative one. Guard
+`src/routes/` except `src/routes/api/`, the server gateway that speaks venue
+dialects. List the existing sites as an exact set, each with its reason.
 
 ## Acceptance criteria
 
-- [ ] A synthetic dynamic import is flagged, and the test for it fails without
-      the fix
-- [ ] A venue import in a route outside `api/` is flagged
-- [ ] The existing sites are listed explicitly, and an entry that is no longer
-      needed fails the test
+- [ ] Synthetic `await import(…)`, `typeof import(…)` and bare `import "…"` are
+      flagged by both scanners, and these tests fail without the fix
+- [ ] The guarded files include `src/routes/+page.svelte` and nothing under
+      `src/routes/api/`
+- [ ] A site that is not on the exception list fails the test, and so does an
+      entry that is no longer needed
 
 ## Out of scope
 

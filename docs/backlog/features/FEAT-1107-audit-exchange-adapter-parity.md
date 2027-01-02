@@ -55,6 +55,15 @@ Classes for a venue-dependent branch or behaviour:
   explains. It gets its own backlog item stating the money consequence.
 
 A finding that an existing item already covers is linked, not filed again.
+One audit files each new divergence and the others link it: FEAT-1110 for a
+missing or different port, capability or stream event, FEAT-1111 for timing,
+FEAT-1112 and FEAT-1113 for branches in their paths that are neither.
+
+A **venue-dependent branch** is any of: a comparison with a venue name, a default
+to a venue, a substring or membership check, a venue-keyed table, a read of a
+venue declaration (`capabilities`, `supports`, `streams`), a venue-named import,
+function, component or file, and a missing check where one venue needs it. A
+module that holds one venue's wire format and nothing else is listed once.
 
 Counting rule for venue comparisons: lines under `src/` in `*.ts`, `*.svelte`
 and `*.js`, outside comments, that compare with `"bitunix"` or `"bitget"` (`===`,
@@ -62,20 +71,30 @@ and `*.js`, outside comments, that compare with `"bitunix"` or `"bitget"` (`===`
 files, `src/tests/`, `src/locales/` and `src/services/exchange/`. At `72b559d63`
 that is 114 lines in 54 files: 45 in 23 for FEAT-1112, 69 in 31 for FEAT-1113.
 
+Venue defaults, a `||` or `??` fallback to a venue name in the same files: 60
+lines in 24 files, 18 in 6 for FEAT-1112 and 42 in 18 for FEAT-1113.
+
+Substring and membership checks are in neither number but in scope, for example
+`services/api/requestManager.ts` and `services/dataRepairService.ts`
+(FEAT-1113) and `utils/exchange/restSigningPlan.ts` (FEAT-1112).
+
 ## Starting points
 
 Seen in the code on 2027-01-01 and not yet analysed:
 
 - `src/routes/+page.svelte` and `src/stores/alerts.svelte.ts` import the
   private-stream events directly from `bitunixWs` (BUG-1115).
-- `bitgetWs.ts` announces no private-stream gap, so consumers of that signal
-  hear nothing on Bitget.
+- `bitgetWs.ts` exports no listener for a private-stream gap or a rejected
+  login, so consumers of those signals hear nothing on Bitget. It does re-read
+  the account after a login and shows the same rejection toast.
 - Bitget's balance is polled over REST; its `account` channel has no verified
   mapping (`bitgetAdapter.ts`).
-- `accountState.requestSync()` does nothing unless `PositionsSidebar` is
-  mounted, which is the only place that registers the callback.
+- `accountState.requestSync()` does nothing unless the fetch-enabled
+  `PositionsSidebar` instance is mounted, the only place that registers the
+  callback.
 - The sidebar polls positions and open orders every 5 s as a fallback.
-- Two WebSocket services implement login, subscription and dispatch separately.
+- The two WebSocket services share `StreamSupervisor` and the rejected-login
+  notice; login framing, subscribe frames and dispatch are separate.
 
 ## Acceptance criteria
 

@@ -17,8 +17,8 @@ depends_on: []
 ## Symptom
 
 When Bitunix rejects the private login, the panel marks the account and the order
-gate refuses risk-adding orders at once. When Bitget rejects it, only a toast
-appears; panel and gate follow with the next balance read.
+gate refuses manual risk-adding orders at once. When Bitget rejects it, only a
+toast appears; panel and gate follow with the next balance read.
 
 ## Evidence
 
@@ -31,36 +31,43 @@ appears; panel and gate follow with the next balance read.
   listener.
 - The 5 s balance read still reaches the block: `apiKeyRefusal.ts` lists the
   Bitget refusal codes.
+- Bot and grid orders are exempt from this block on both venues
+  (`orderGate.ts:2006`).
 
 ## Cause
 
-The rejected-login event exists only as an export of `bitunixWs`, not on the
-adapter.
+The rejected-login listener exists only as an export of `bitunixWs`.
 
 ## Money consequence
 
 Until the next read (about 5 s, about 10 s with a read in flight, longer in a
-background tab) the figures are unmarked and the gate does not name the key. An
-order sent then reaches the venue, which is expected to refuse a rejected key
-(inferred).
+background tab) the figures are unmarked and the gate does not name the key.
+Manual open and add orders are refused anyway once the last good balance read is
+10 s old (`confirmedBasis`). An order sent before that reaches the venue, which
+is expected to refuse a rejected key (inferred).
 
 ## Fix
 
-Deliver the rejected login of either venue to `liveBalanceSync`, ignoring one for
-a key that is no longer active. The event belongs on the adapter (FEAT-1114); a
-second venue-named import in a consumer would widen BUG-1115.
+Both WebSocket services already call `noticeRejectedLogin`
+(`services/exchange/loginRejectedNotice.ts`). Let consumers subscribe there, with
+venue and key, ahead of its once-per-key filter, and drop the Bitunix-only check
+in `liveBalanceSync`. This needs no ADR; FEAT-1114 may later move the event into
+the adapter port.
 
 ## Acceptance criteria
 
 - [ ] A test shows a rejected Bitget login marking the key rejected without a
       balance read, and fails without the fix
+- [ ] Every rejection reaches the listener, not only the first per key
 - [ ] A rejection for a replaced key changes nothing
+- [ ] A rejection from the login alone is lifted by a successful account read
 - [ ] Bitunix behaviour is unchanged
 - [ ] 👤 Human review (order gate)
 
 ## Out of scope
 
-Bitunix's handling. Other private-stream events (FEAT-1110, FEAT-1114).
+Changing what a rejected key blocks, including bot and grid orders. Other
+private-stream events (FEAT-1110, FEAT-1114).
 
 ## Links
 
