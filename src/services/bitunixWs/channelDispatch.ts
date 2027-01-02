@@ -113,6 +113,16 @@ function fanOutToSyntheticSubscribers(
   }
 }
 
+/** The channels below that carry account data, legacy aliases included. */
+export const ACCOUNT_CHANNELS: ReadonlySet<string> = new Set([
+  "position",
+  "order",
+  "balance",
+  "wallet",
+  "tpsl",
+  "tp_sl",
+]);
+
 export function dispatchMessage(parsed: ParseOutcome, context: DispatchContext) {
   if (parsed.type === "ignore" || parsed.type === "critical_error") return;
   if (parsed.type === "fast_price") {

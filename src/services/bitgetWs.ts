@@ -125,6 +125,7 @@ export class BitgetWebSocketService {
   private syntheticSubs: Map<string, number> = new Map();
 
   private isAuthenticated = false;
+  private warnedUnconfirmedData = false;
   /** The key the open private socket sent its login with. */
   private loginApiKey = "";
   /** Rows the last position snapshot did not list, and when a read was asked for. */
@@ -190,6 +191,16 @@ export class BitgetWebSocketService {
         this.reportStatus(status);
         if (health === "dead") connectionManager.onProviderDisconnected("bitget");
       },
+    );
+  }
+
+  /** Whether these are still the credentials of the active account. */
+  private isStillActive(held: { key: string; secret: string; passphrase?: string }): boolean {
+    const active = keysForActiveAccount(settingsState.accounts, settingsState.activeAccountId, "bitget");
+    return (
+      held.key === active.key &&
+      held.secret === active.secret &&
+      (held.passphrase ?? "") === (active.passphrase ?? "")
     );
   }
 
@@ -270,17 +281,17 @@ export class BitgetWebSocketService {
 
     if (force) this.lane.resetBudget();
 
-    // Cleared here, before any early return, so a secret never outlives the
-    // attempt that read it.
-    this.pendingKeys = null;
-
     if (this.ws) {
       if (
         !force &&
         (this.ws.readyState === WebSocket.OPEN ||
           this.ws.readyState === WebSocket.CONNECTING)
       ) {
-        return;
+        // BUG-1105: a handshake in flight keeps its login and finishes.
+        if (!this.pendingKeys || this.isStillActive(this.pendingKeys)) return;
+        // The account changed under it: waiting for the supervisor would
+        // leave the trader without account data for seconds.
+        logger.warn("network", "[WS-Bitget] The credentials changed during the handshake, reconnecting");
       }
       // FEAT-0026: `force` was accepted and then ignored here, unlike
       // `bitunixWs.connectPrivate`, which honours it for exactly this
@@ -290,6 +301,10 @@ export class BitgetWebSocketService {
       // credentials of the account the trader has since left.
       this.cleanup();
     }
+
+    // Cleared before every new attempt, so a secret never outlives the one that
+    // read it.
+    this.pendingKeys = null;
 
     // Captured *after* `cleanup()`, which clears `pendingKeys` on purpose:
     // reading them earlier meant every reconnect wiped the credentials it had
@@ -330,6 +345,15 @@ export class BitgetWebSocketService {
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
+
+        // The settings may have changed since `connect()` read the keys, and
+        // a login with the old ones would book the wrong account's data.
+        if (this.pendingKeys && !this.isStillActive(this.pendingKeys)) {
+          logger.warn("network", "[WS-Bitget] The credentials changed before the login, reconnecting");
+          this.cleanup();
+          this.connect();
+          return;
+        }
 
         if (settingsState.enableNetworkLogs) {
           logger.log("network", "[WS-Bitget] Connected");
@@ -453,6 +477,7 @@ export class BitgetWebSocketService {
     }
     this.ws = null;
     this.isAuthenticated = false;
+    this.warnedUnconfirmedData = false;
     if (this.countedInTelemetry) {
       this.countedInTelemetry = false;
       marketState.updateTelemetry({
@@ -552,6 +577,8 @@ export class BitgetWebSocketService {
       if (!this.isPrivateSocket) return;
       const code = msg.code === undefined ? "" : String(msg.code);
       if (code === "00000" || code === "0") {
+        // Once per connection: a repeated ack must not read everything again.
+        const firstAck = !this.isAuthenticated;
         this.isAuthenticated = true;
         if (settingsState.enableNetworkLogs) logger.log("network", "[WS-Bitget] Login success");
         // A login frame only ever arrives on the private socket — the public
@@ -574,6 +601,8 @@ export class BitgetWebSocketService {
             }
           }
           this.resubscribe();
+          // What happened while there was no socket is unknown: read it again.
+          if (firstAck) accountState.requestSync();
         } else {
           this.subscribePrivate();
         }
@@ -602,6 +631,17 @@ export class BitgetWebSocketService {
     // The branches below therefore keep handling what the socket delivers; what
     // we refuse is asking for more of it.
     const channel = msg.arg.channel;
+    // Account data counts only from the socket whose login the venue confirmed (BUG-1104).
+    if (
+      (PRIVATE_CHANNELS as readonly string[]).includes(channel) &&
+      !(this.isPrivateSocket && this.isAuthenticated)
+    ) {
+      if (!this.warnedUnconfirmedData) {
+        this.warnedUnconfirmedData = true;
+        logger.warn("network", `[WS-Bitget] Dropped "${channel}" data without a confirmed login`, undefined, true);
+      }
+      return;
+    }
     // BUG-0598: V2 pushes are keyed by the bare pair (`BTCUSDT`), and since
     // BUG-0599 `normalizeSymbol` produces exactly that, so the wire spelling and
     // the store key are the same string. Writing under the wire spelling can no

@@ -58,6 +58,12 @@ beforeEach(() => {
     url: "wss://ws.bitget.com/v2/ws/private",
     isPrivate: true,
   });
+  // BUG-1104: account frames count only after the venue confirms the login.
+  (service as unknown as { handleMessage(m: unknown): void }).handleMessage({
+    event: "login",
+    code: 0,
+  });
+  sync.mockClear();
 });
 
 afterEach(() => {

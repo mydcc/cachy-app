@@ -197,6 +197,48 @@ export interface OpenOrdersRead {
   pushes: RawWsOrder[];
 }
 
+export interface PositionsRead {
+  pushes: RawWsPosition[];
+}
+
+// Only an explicit CLOSE or an explicit qty of zero closes: a push that omits
+// `qty` (a margin or PnL update) says nothing about the size (BUG-0058).
+const positionClosed = (data: RawWsPosition) =>
+  data.event === "CLOSE" ||
+  (data.qty !== undefined &&
+    data.qty !== null &&
+    safeDecimal(data.qty, new Decimal(0)).isZero());
+
+/** `existing` with what the push says; `side` is the caller's resolved one. */
+function updatedPosition(
+  existing: Position,
+  data: RawWsPosition,
+  side: Position["side"],
+): Position {
+  return {
+    positionId: String(data.positionId),
+    symbol: data.symbol ?? "",
+    side,
+    size: safeDecimal(data.qty, existing.size),
+    entryPrice: safeDecimal(
+      data.averagePrice || data.avgOpenPrice,
+      existing.entryPrice,
+    ),
+    leverage: safeDecimal(data.leverage, existing.leverage),
+    unrealizedPnl: safeDecimal(data.unrealizedPNL, existing.unrealizedPnl),
+    margin: safeDecimal(data.margin, existing.margin),
+    marginMode: storeMarginMode(data.marginMode, existing.marginMode),
+    realizedPnl: safeDecimal(data.realizedPNL, existing.realizedPnl),
+    // Preserve existing rarely updated fields — the WS position channel never
+    // sends liqPrice/markPrice/marginRate, only REST does.
+    liquidationPrice: existing.liquidationPrice,
+    markPrice: existing.markPrice,
+    breakEvenPrice: existing.breakEvenPrice,
+    marginRate: existing.marginRate,
+    funding: fundingFigure(data.funding) ?? existing.funding,
+  };
+}
+
 /** How long the venue's list or an older push may still name an order after the push that ended it. */
 const ENDED_ORDER_LAG_MS = 10_000;
 
@@ -375,6 +417,7 @@ class AccountManager {
 
   /** The reads of the open orders under way; each collects the pushes it must not undo. */
   #orderReads = new Set<OpenOrdersRead>();
+  #positionReads = new Set<PositionsRead>();
 
   /** Orders a push ended, with the time it came (BUG-1036). */
   #endedOrders = new Map<string, number>();
@@ -423,6 +466,7 @@ class AccountManager {
     this.positionsLiveRevision = 0;
     this.openOrdersLiveRevision = 0;
     this.#orderReads.clear();
+    this.#positionReads.clear();
     this.#endedOrders.clear();
     this.positionModeVerifying = false;
     this.marginModeVerifying = false;
@@ -464,24 +508,12 @@ class AccountManager {
     this.#snapshotMode = "live";
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
     this.positionsLiveRevision += 1;
+    for (const read of this.#positionReads) read.pushes.push(data);
     const index = this.positions.findIndex(
       (p) => String(p.positionId) === String(data.positionId),
     );
 
-    // Close only on an explicit CLOSE event or a push that *explicitly*
-    // carries qty: "0". A push that omits `qty` entirely (e.g. a
-    // margin/PnL-only UPDATE) must NOT be treated as a close — it
-    // previously was, because `safeDecimal(data.qty, new Decimal(0))`
-    // defaults a *missing* field to Decimal(0) the same way it defaults an
-    // explicit zero, so `.isZero()` was `true` either way. That silently
-    // deleted a still-open position from `this.positions` on the very next
-    // WS push that didn't happen to repeat `qty` (see BUG-0058).
-    const hasExplicitQty = data.qty !== undefined && data.qty !== null;
-    const isClose =
-      data.event === "CLOSE" ||
-      (hasExplicitQty && safeDecimal(data.qty, new Decimal(0)).isZero());
-
-    if (isClose) {
+    if (positionClosed(data)) {
       if (index !== -1) {
         // Remove from array (reactive splice in Svelte 5 via reassignment or method)
         this.positions.splice(index, 1);
@@ -511,33 +543,7 @@ class AccountManager {
       }
 
       if (existing) {
-        const newPos: Position = {
-          positionId: String(data.positionId),
-          symbol: data.symbol ?? "",
-          side: side as "long" | "short",
-          size: safeDecimal(data.qty, existing.size),
-          entryPrice: safeDecimal(
-            data.averagePrice || data.avgOpenPrice,
-            existing.entryPrice,
-          ),
-          leverage: safeDecimal(data.leverage, existing.leverage),
-          unrealizedPnl: safeDecimal(
-            data.unrealizedPNL,
-            existing.unrealizedPnl,
-          ),
-          margin: safeDecimal(data.margin, existing.margin),
-          marginMode: storeMarginMode(data.marginMode, existing.marginMode),
-          realizedPnl: safeDecimal(data.realizedPNL, existing.realizedPnl),
-          // Preserve existing rarely updated fields — the WS position
-          // channel never sends liqPrice/markPrice/marginRate, only
-          // REST does.
-          liquidationPrice: existing.liquidationPrice,
-          markPrice: existing.markPrice,
-          breakEvenPrice: existing.breakEvenPrice,
-          marginRate: existing.marginRate,
-          funding: fundingFigure(data.funding) ?? existing.funding,
-        };
-        this.positions[index] = newPos;
+        this.positions[index] = updatedPosition(existing, data, side as Position["side"]);
       } else {
         const newPos: Position = {
           positionId: String(data.positionId),
@@ -702,14 +708,51 @@ class AccountManager {
   // caught it because `response.json()` returns `any`) and leaving
   // `positionId` unset, which broke matching against subsequent WS updates.
 
-  hydratePositions(raw: NormalizedPosition[], mode: AccountSnapshotMode) {
+  /** Applies a push that arrived during a read to the rows of its answer. */
+  #replayPositionPush(rows: Position[], data: RawWsPosition) {
+    // Exact id only: REST rows without an id of their own carry the key its
+    // pushes use, and a push that names no side must not land on a row by
+    // symbol alone — a close least of all.
+    const id = String(data.positionId);
+    const index = rows.findIndex((p) => String(p.positionId) === id);
+
+    if (positionClosed(data)) {
+      if (index !== -1) rows.splice(index, 1);
+    } else if (index !== -1) {
+      const row = rows[index];
+      // An empty side says nothing, as on the live path.
+      const side = data.side ? (data.side.toLowerCase() as Position["side"]) : row.side;
+      rows[index] = {
+        ...updatedPosition(row, data, side),
+        positionId: row.positionId,
+        symbol: row.symbol,
+      };
+    } else {
+      // Opened after the venue answered: keep what the push itself built.
+      const known = this.positions.find((p) => String(p.positionId) === id);
+      if (known) rows.push(known);
+    }
+  }
+
+  beginPositionsRead(): PositionsRead {
+    const read: PositionsRead = { pushes: [] };
+    this.#positionReads.add(read);
+    return read;
+  }
+
+  endPositionsRead(read: PositionsRead) {
+    this.#positionReads.delete(read);
+  }
+
+  /** `read`: from `beginPositionsRead`, so the answer does not undo what was pushed meanwhile. */
+  hydratePositions(raw: NormalizedPosition[], mode: AccountSnapshotMode, read?: PositionsRead) {
     // BUG-0565: `mode` is required so no call site can omit it and silently
     // take the live path (the BUG-0494 `origin: "manual"` precedent).
     this.#snapshotMode = mode;
     this.#snapshotAt = Date.now(); // audit: safe — epoch-ms timestamp, not a financial value
     if (mode === "live") this.positionsLiveRevision += 1;
     const keys = new Set<string>();
-    this.positions = raw.map((p, i) => {
+    const rows: Position[] = raw.map((p, i) => {
       const side = (p.side || "long").toLowerCase() as "long" | "short";
       // Bitunix names every position; Bitget's REST answer does not, so its
       // rows get the key its WS pushes are matched by. A second row of the
@@ -743,6 +786,8 @@ class AccountManager {
         funding: fundingFigure(p.funding),
       };
     });
+    for (const data of read?.pushes ?? []) this.#replayPositionPush(rows, data);
+    this.positions = rows;
     // BUG-0596: the positions lane is where Bitget's mode arrives — UTA puts
     // `holdMode` on positions and orders, not on the account. Only a spelling
     // the normaliser knows sets the store; anything else leaves the previous

@@ -2,7 +2,7 @@
 id: BUG-1106
 title: Repeated online events reconnect faster than the retry delay
 type: bug
-status: specced
+status: done
 priority: P3
 milestone: none
 editions: [community, pro, private]
@@ -22,7 +22,8 @@ than the 1 s or 5 s retry delay.
 
 ## Evidence
 
-**Derived.** `handleOnline` in `src/services/exchange/streamSupervisor.ts` sets
+**Demonstrated** by the two BUG-1106 cases in `streamSupervisor.test.ts`, which
+failed before the fix. `handleOnline` in `src/services/exchange/streamSupervisor.ts` sets
 the next attempt to now and does not count the dropped socket as a failure. Only
 the 30 s pause after venue-side closes is honoured.
 
@@ -36,9 +37,10 @@ Keep the immediate first retry and apply a minimum spacing to further ones.
 
 ## Acceptance criteria
 
-- [ ] A test reproduces the defect and fails without the fix
-- [ ] The first `online` event after an outage still reconnects at once
-- [ ] Further events within the retry delay open no additional socket
+- [x] A test reproduces the defect and fails without the fix
+- [x] The first `online` event after an outage still reconnects at once
+- [x] Further events within the retry delay open no additional socket
+- [x] An attempt dropped by an `online` event counts towards the slow retries
 
 ## Out of scope
 
